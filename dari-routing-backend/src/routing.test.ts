@@ -171,6 +171,33 @@ test("passes imported eval scorecards to the selector", async () => {
   ]);
 });
 
+test("passes public eval scorecards to the selector", async () => {
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    candidateModels: ["openai/gpt-4.1-mini", "openai/o3"],
+    evals: [
+      {
+        id: "evl_public_swe_bench_verified",
+        name: "SWE-bench Verified",
+        description: "Public benchmark scores.",
+        min_score: 0,
+        max_score: 100,
+        source_kind: "dari_curated",
+        scores: [{ model_id: "openai/o3", score: 58.4, notes: "mini-SWE-agent" }],
+      },
+    ],
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.imported_evals[0]).toMatchObject({
+    id: "evl_public_swe_bench_verified",
+    source: "dari_curated",
+    scores: [{ model_id: "openai/o3", score: 58.4, notes: "mini-SWE-agent" }],
+  });
+});
+
 test("rejects invalid selector JSON instead of guessing", async () => {
   selectorMessage = { stopReason: "stop", content: [{ type: "text", text: "openai/gpt-4.1-mini" }] };
 

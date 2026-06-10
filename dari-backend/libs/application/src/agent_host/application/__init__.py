@@ -73,6 +73,7 @@ from .invitation_emails import (
 )
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
+from .public_benchmark_evals import PublicBenchmarkEvalService
 from .publishing import AgentPublishingService, AgentSummary
 from .routing import (
     ResolvedModelRouter,
@@ -171,6 +172,7 @@ __all__ = [
     "PreparedRuntimeBuildError",
     "PreparedRuntimeBuildPlatformError",
     "OrganizationService",
+    "PublicBenchmarkEvalService",
     "ResolvedModelRouter",
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",

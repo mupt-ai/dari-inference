@@ -246,6 +246,97 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_router_service_uses_active_global_eval_scores() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {"OPENAI_API_KEY": "managed-openai"},
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_benchmarks",
+                    email="router-benchmarks@example.test",
+                    display_name="Router Benchmarks",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", scopes=("routing",)),
+                user_id=bootstrapped.user_id,
+            )
+            public_eval = Eval(
+                id="evl_public_swe_bench_verified",
+                organization_id=None,
+                name="SWE-bench Verified",
+                description="Public benchmark scores.",
+                min_score=0,
+                max_score=100,
+                visibility="global",
+                source_kind="dari_curated",
+                created_by_user_id=None,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add(public_eval)
+            session.add_all(
+                [
+                    EvalScore(
+                        id="evr_public_openai_o3",
+                        eval_id=public_eval.id,
+                        row_index=0,
+                        model_id="openai/o3",
+                        score=58.4,
+                        notes="active upstream row",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_public_openai_old",
+                        eval_id=public_eval.id,
+                        row_index=1,
+                        model_id="openai/gpt-4.1-mini",
+                        score=42.0,
+                        notes="stale upstream row",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "inactive",
+                        },
+                        created_at=NOW,
+                    ),
+                ]
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Benchmarked Router",
+                enabled_models=["openai/o3"],
+                provider_keys={},
+                provider_key_sources={"openai": "managed"},
+                eval_ids=[public_eval.id],
+            )
+            resolved = await router_service.resolve_router(
+                session, router_id=router.id, plaintext_api_key=routing_key.api_key
+            )
+    finally:
+        await engine.dispose()
+
+    assert router.evals[0].id == "evl_public_swe_bench_verified"
+    assert router.evals[0].row_count == 1
+    assert resolved is not None
+    assert resolved.evals[0].source_kind == "dari_curated"
+    assert [score.model_id for score in resolved.evals[0].scores] == ["openai/o3"]
+
+
+@pytest.mark.asyncio
 async def test_model_router_service_uses_managed_provider_keys() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(

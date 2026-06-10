@@ -64,6 +64,9 @@ include-package-data = true
 packages = [
   "agent_host",
   "agent_host.application",
+  "agent_host.application.public_benchmark_evals",
+  "agent_host.application.public_benchmark_evals.benchmarks",
+  "agent_host.application.public_benchmark_evals.benchmarks.swe_bench",
   "agent_host.application.starter_agent_templates",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
@@ -88,6 +91,9 @@ packages = [
 [tool.setuptools.package-dir]
 agent_host = "libs/db/src/agent_host"
 "agent_host.application" = "libs/application/src/agent_host/application"
+"agent_host.application.public_benchmark_evals" = "libs/application/src/agent_host/application/public_benchmark_evals"
+"agent_host.application.public_benchmark_evals.benchmarks" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks"
+"agent_host.application.public_benchmark_evals.benchmarks.swe_bench" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/swe_bench"
 "agent_host.application.starter_agent_templates" = "libs/application/src/agent_host/application/starter_agent_templates"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"

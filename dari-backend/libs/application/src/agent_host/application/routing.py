@@ -7,15 +7,16 @@ from datetime import UTC, datetime
 import json
 from typing import Literal, Protocol
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import ROUTER_EVAL_IMPORTS_MAX_COUNT
 from agent_host.contracts.managed_llm import managed_llm_credential_for
-from agent_host.db import Eval, EvalScore, ModelRouter, ModelRouterEvalImport
+from agent_host.db import Eval, ModelRouter, ModelRouterEvalImport
 from agent_host.domain import generate_prefixed_id
 
 from .credentials import CredentialCipher
+from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError, OrganizationNotFoundError
 from .organizations import (
     OrganizationService,
@@ -465,32 +466,19 @@ class ModelRouterService:
     async def _resolved_eval_scores(
         self, session: AsyncSession, eval_id: str, enabled_models: tuple[str, ...]
     ) -> list[ResolvedRouterEvalScore]:
-        if not enabled_models:
-            return []
-        result = await session.execute(
-            select(EvalScore)
-            .where(
-                EvalScore.eval_id == eval_id,
-                EvalScore.model_id.in_(enabled_models),
-            )
-            .order_by(EvalScore.row_index.asc(), EvalScore.id.asc())
-        )
         return [
             ResolvedRouterEvalScore(
                 model_id=score.model_id,
                 score=score.score,
                 notes=score.notes,
             )
-            for score in result.scalars()
+            for score in await visible_eval_scores(
+                session, eval_id, model_ids=enabled_models
+            )
         ]
 
     async def _eval_score_count(self, session: AsyncSession, eval_id: str) -> int:
-        result = await session.execute(
-            select(func.count())
-            .select_from(EvalScore)
-            .where(EvalScore.eval_id == eval_id)
-        )
-        return int(result.scalar_one())
+        return await visible_eval_score_count(session, eval_id)
 
     async def _provider_credentials(
         self, record: ModelRouter

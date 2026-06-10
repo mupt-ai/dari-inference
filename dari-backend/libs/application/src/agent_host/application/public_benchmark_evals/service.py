@@ -1,0 +1,344 @@
+"""Public benchmark eval synchronization."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+import json
+from typing import Protocol
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.db import Eval, EvalScore
+from agent_host.domain import generate_prefixed_id
+
+from .benchmarks.registry import PUBLIC_BENCHMARK_EVALS
+from .metadata import (
+    PUBLIC_BENCHMARK_METADATA_KEY,
+    PUBLIC_BENCHMARK_SYNC_STATUS_ACTIVE,
+    PUBLIC_BENCHMARK_SYNC_STATUS_INACTIVE,
+    PUBLIC_BENCHMARK_SYNC_STATUS_KEY,
+)
+from .types import (
+    PublicBenchmarkEvalConfig,
+    PublicBenchmarkResult,
+    PublicBenchmarkSyncResult,
+)
+
+
+class BenchmarkFetchError(Exception):
+    """Raised when a public benchmark source cannot be fetched safely."""
+
+
+class BenchmarkSyncError(Exception):
+    """Raised when a public benchmark extractor/config is malformed."""
+
+
+class BenchmarkFetchClient(Protocol):
+    async def fetch_json(
+        self, url: str, *, max_bytes: int, timeout_seconds: float
+    ) -> Mapping[str, object]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class _BenchmarkSyncPlan:
+    config: PublicBenchmarkEvalConfig
+    scores: tuple[PublicBenchmarkResult, ...]
+
+
+class HttpxBenchmarkFetchClient:
+    async def fetch_json(
+        self, url: str, *, max_bytes: int, timeout_seconds: float
+    ) -> Mapping[str, object]:
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=True, timeout=timeout_seconds
+            ) as client:
+                async with client.stream("GET", url) as response:
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise BenchmarkFetchError(
+                                "Public benchmark source exceeded size limit."
+                            )
+                        chunks.append(chunk)
+            decoded = json.loads(b"".join(chunks).decode("utf-8"))
+        except (httpx.HTTPError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise BenchmarkFetchError(str(exc)) from exc
+        if not isinstance(decoded, dict):
+            raise BenchmarkFetchError("Public benchmark source must be a JSON object.")
+        return decoded
+
+
+class PublicBenchmarkEvalService:
+    def __init__(
+        self,
+        fetch_client: BenchmarkFetchClient | None = None,
+        *,
+        configs: Mapping[str, PublicBenchmarkEvalConfig] | None = None,
+    ) -> None:
+        self._fetch_client = fetch_client or HttpxBenchmarkFetchClient()
+        self._configs = PUBLIC_BENCHMARK_EVALS if configs is None else configs
+
+    async def sync_all(
+        self,
+        session: AsyncSession,
+        *,
+        strict: bool = False,
+    ) -> tuple[PublicBenchmarkSyncResult, ...]:
+        results: list[PublicBenchmarkSyncResult] = []
+        configs = tuple(self._configs.values())
+        configured_eval_ids = set(self._configs)
+        for config in configs:
+            _validate_config(config)
+
+        plans: list[_BenchmarkSyncPlan] = []
+        for config in configs:
+            if not config.enabled:
+                continue
+            try:
+                plans.append(await self._build_sync_plan(config))
+            except BenchmarkFetchError as exc:
+                if strict:
+                    raise
+                results.append(
+                    PublicBenchmarkSyncResult(
+                        eval_id=config.id,
+                        score_count=0,
+                        inactive_score_count=0,
+                        skipped=True,
+                        error=str(exc),
+                    )
+                )
+
+        config_state_changed = False
+        for config in configs:
+            if not config.enabled:
+                config_state_changed = (
+                    await _soft_delete_public_benchmark_eval(session, config.id)
+                    or config_state_changed
+                )
+                results.append(
+                    PublicBenchmarkSyncResult(
+                        eval_id=config.id,
+                        score_count=0,
+                        inactive_score_count=0,
+                        skipped=True,
+                    )
+                )
+        removed_eval_ids = await _soft_delete_removed_public_benchmark_evals(
+            session, configured_eval_ids
+        )
+        for eval_id in removed_eval_ids:
+            results.append(
+                PublicBenchmarkSyncResult(
+                    eval_id=eval_id,
+                    score_count=0,
+                    inactive_score_count=0,
+                    skipped=True,
+                )
+            )
+        for plan in plans:
+            results.append(await _apply_sync_plan(session, plan))
+        if config_state_changed or removed_eval_ids or plans:
+            await session.commit()
+        return tuple(results)
+
+    async def sync_one(
+        self,
+        session: AsyncSession,
+        config: PublicBenchmarkEvalConfig,
+    ) -> PublicBenchmarkSyncResult:
+        _validate_config(config)
+        result = await _apply_sync_plan(session, await self._build_sync_plan(config))
+        await session.commit()
+        return result
+
+    async def _build_sync_plan(
+        self, config: PublicBenchmarkEvalConfig
+    ) -> _BenchmarkSyncPlan:
+        payload = await self._fetch_client.fetch_json(
+            config.source_url,
+            max_bytes=config.max_response_bytes,
+            timeout_seconds=config.timeout_seconds,
+        )
+        scores = config.extractor(payload)
+        if not scores:
+            message = f"Public benchmark {config.id!r} produced no mapped score rows."
+            raise BenchmarkSyncError(message)
+        return _BenchmarkSyncPlan(config=config, scores=scores)
+
+
+def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
+    required_values = [
+        config.id,
+        config.name,
+        config.description,
+        config.source_name,
+        config.source_url,
+        config.harness,
+    ]
+    if any(not value.strip() for value in required_values):
+        raise BenchmarkSyncError(
+            f"Public benchmark config {config.id!r} has a blank required field."
+        )
+    if config.min_score >= config.max_score:
+        raise BenchmarkSyncError(
+            f"Public benchmark config {config.id!r} has an invalid score range."
+        )
+
+
+async def _apply_sync_plan(
+    session: AsyncSession, plan: _BenchmarkSyncPlan
+) -> PublicBenchmarkSyncResult:
+    await _upsert_eval(session, plan.config)
+    inactive_count = await _upsert_scores(session, plan.config, plan.scores)
+    return PublicBenchmarkSyncResult(
+        eval_id=plan.config.id,
+        score_count=len(plan.scores),
+        inactive_score_count=inactive_count,
+        skipped=False,
+    )
+
+
+async def _upsert_eval(
+    session: AsyncSession, config: PublicBenchmarkEvalConfig
+) -> None:
+    now = datetime.now(tz=UTC)
+    record = await session.get(Eval, config.id)
+    if record is None:
+        session.add(
+            Eval(
+                id=config.id,
+                organization_id=None,
+                name=config.name,
+                description=config.description,
+                min_score=config.min_score,
+                max_score=config.max_score,
+                visibility="global",
+                source_kind="dari_curated",
+                created_by_user_id=None,
+                created_at=now,
+                updated_at=now,
+                deleted_at=None,
+            )
+        )
+        return
+    record.organization_id = None
+    record.name = config.name
+    record.description = config.description
+    record.min_score = config.min_score
+    record.max_score = config.max_score
+    record.visibility = "global"
+    record.source_kind = "dari_curated"
+    record.created_by_user_id = None
+    record.updated_at = now
+    record.deleted_at = None
+
+
+async def _soft_delete_public_benchmark_eval(
+    session: AsyncSession, eval_id: str
+) -> bool:
+    record = await session.get(Eval, eval_id)
+    if record is None or record.deleted_at is not None:
+        return False
+    if record.visibility != "global" or record.source_kind != "dari_curated":
+        return False
+    now = datetime.now(tz=UTC)
+    record.deleted_at = now
+    record.updated_at = now
+    return True
+
+
+async def _soft_delete_removed_public_benchmark_evals(
+    session: AsyncSession, configured_eval_ids: set[str]
+) -> tuple[str, ...]:
+    result = await session.execute(
+        select(Eval).where(
+            Eval.visibility == "global",
+            Eval.source_kind == "dari_curated",
+            Eval.deleted_at.is_(None),
+            Eval.id.like("evl_public\\_%", escape="\\"),
+        )
+    )
+    removed_eval_ids: list[str] = []
+    now = datetime.now(tz=UTC)
+    for record in result.scalars():
+        if record.id in configured_eval_ids:
+            continue
+        record.deleted_at = now
+        record.updated_at = now
+        removed_eval_ids.append(record.id)
+    return tuple(sorted(removed_eval_ids))
+
+
+async def _upsert_scores(
+    session: AsyncSession,
+    config: PublicBenchmarkEvalConfig,
+    scores: Sequence[PublicBenchmarkResult],
+) -> int:
+    now = datetime.now(tz=UTC)
+    result = await session.execute(
+        select(EvalScore).where(EvalScore.eval_id == config.id)
+    )
+    existing = {score.model_id: score for score in result.scalars()}
+    active_model_ids = {score.model_id for score in scores}
+    for row_index, score in enumerate(sorted(scores, key=lambda item: item.model_id)):
+        metadata = {
+            PUBLIC_BENCHMARK_METADATA_KEY: True,
+            PUBLIC_BENCHMARK_SYNC_STATUS_KEY: PUBLIC_BENCHMARK_SYNC_STATUS_ACTIVE,
+            "benchmark_id": config.id,
+            "source_name": config.source_name,
+            "source_url": config.source_url,
+            "harness": config.harness,
+            "source_row_name": score.row_name,
+            "source_date": score.date,
+            "last_synced_at": now.isoformat(),
+        }
+        existing_score = existing.get(score.model_id)
+        if existing_score is None:
+            session.add(
+                EvalScore(
+                    id=generate_prefixed_id("evr"),
+                    eval_id=config.id,
+                    row_index=row_index,
+                    model_id=score.model_id,
+                    score=score.score,
+                    notes=_score_notes(config, score),
+                    metadata_json=metadata,
+                    created_at=now,
+                )
+            )
+            continue
+        existing_score.row_index = row_index
+        existing_score.score = score.score
+        existing_score.notes = _score_notes(config, score)
+        existing_score.metadata_json = metadata
+
+    inactive_count = 0
+    for model_id, existing_score in existing.items():
+        if model_id in active_model_ids:
+            continue
+        metadata = dict(existing_score.metadata_json)
+        if metadata.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
+            continue
+        metadata[PUBLIC_BENCHMARK_SYNC_STATUS_KEY] = (
+            PUBLIC_BENCHMARK_SYNC_STATUS_INACTIVE
+        )
+        metadata["last_missing_upstream_at"] = now.isoformat()
+        existing_score.metadata_json = metadata
+        inactive_count += 1
+    return inactive_count
+
+
+def _score_notes(
+    config: PublicBenchmarkEvalConfig, score: PublicBenchmarkResult
+) -> str:
+    date_suffix = f", {score.date}" if score.date else ""
+    return f"{config.source_name} via {config.harness}: {score.row_name}{date_suffix}"

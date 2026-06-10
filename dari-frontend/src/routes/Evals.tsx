@@ -18,6 +18,7 @@ export default function Evals() {
   const ctx = useOutletContext<AppContext>();
   const [evals, setEvals] = useState<EvalSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"your" | "public">("your");
 
   useEffect(() => {
     let cancelled = false;
@@ -73,12 +74,33 @@ export default function Evals() {
       ) : evals && evals.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="space-y-8">
-          {organizationEvals.length > 0 && (
-            <EvalSection title="Your evals" evals={organizationEvals} />
-          )}
-          {globalEvals.length > 0 && (
-            <EvalSection title="Dari benchmarks" evals={globalEvals} />
+        <div className="space-y-4">
+          <div className="flex border-b border-border">
+            <TabButton
+              active={activeTab === "your"}
+              onClick={() => setActiveTab("your")}
+            >
+              Your evals
+            </TabButton>
+            <TabButton
+              active={activeTab === "public"}
+              onClick={() => setActiveTab("public")}
+            >
+              Public evals
+            </TabButton>
+          </div>
+          {activeTab === "your" ? (
+            organizationEvals.length > 0 ? (
+              <EvalGrid evals={organizationEvals} />
+            ) : (
+              <EmptyState />
+            )
+          ) : globalEvals.length > 0 ? (
+            <EvalGrid evals={globalEvals} />
+          ) : (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              No public evals are available yet.
+            </div>
           )}
         </div>
       )}
@@ -86,16 +108,37 @@ export default function Evals() {
   );
 }
 
-function EvalSection({ title, evals }: { title: string; evals: EvalSummary[] }) {
+function TabButton({
+  active,
+  children,
+  onClick,
+}: {
+  active: boolean;
+  children: string;
+  onClick: () => void;
+}) {
   return (
-    <section>
-      <h2 className="mb-3 text-sm font-medium text-muted-foreground">{title}</h2>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {evals.map((item) => (
-          <EvalCard key={item.id} item={item} />
-        ))}
-      </div>
-    </section>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`border-b px-3 py-2 text-sm ${
+        active
+          ? "border-foreground text-foreground"
+          : "border-transparent text-muted-foreground hover:text-foreground"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function EvalGrid({ evals }: { evals: EvalSummary[] }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {evals.map((item) => (
+        <EvalCard key={item.id} item={item} />
+      ))}
+    </div>
   );
 }
 
