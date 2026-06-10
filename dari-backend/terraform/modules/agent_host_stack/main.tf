@@ -1318,7 +1318,7 @@ resource "google_cloud_run_v2_job" "public_eval_sync" {
       containers {
         image   = var.db_migration_image
         command = ["python"]
-        args    = ["scripts/sync_public_benchmark_evals.py"]
+        args    = ["scripts/sync_public_benchmark_evals.py", "--strict"]
 
         env {
           name  = "DATABASE_HOST"

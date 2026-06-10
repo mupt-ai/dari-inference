@@ -7,14 +7,9 @@ import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
 import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
+import { buildEvalGroups, type EvalGroup } from "@/lib/routerEvalGroups";
 
 const ROUTER_EVAL_IMPORTS_MAX_COUNT = 10;
-type EvalGroupKind = "organization" | "global";
-type EvalGroup = {
-  kind: EvalGroupKind;
-  label: string;
-  items: EvalSummary[];
-};
 
 export function RouterEvalChecklist({
   evals,
@@ -30,22 +25,7 @@ export function RouterEvalChecklist({
   const [query, setQuery] = useState("");
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matching = q ? evals.filter((item) => evalMatchesQuery(item, q)) : evals;
-    return [
-      {
-        kind: "organization",
-        label: "Your Evals",
-        items: matching.filter((item) => item.visibility === "organization"),
-      },
-      {
-        kind: "global",
-        label: "Public Evals",
-        items: matching.filter((item) => item.visibility === "global"),
-      },
-    ] satisfies EvalGroup[];
-  }, [evals, query]);
+  const groups = useMemo(() => buildEvalGroups(evals, query), [evals, query]);
 
   const toggle = (evalId: string) => {
     const next = new Set(selected);
@@ -96,24 +76,29 @@ export function RouterEvalChecklist({
           </div>
         ) : (
           groups.map((group) => {
-            const isEmptyUserGroup =
-              group.kind === "organization" && group.items.length === 0;
-            if (group.items.length === 0 && !isEmptyUserGroup) return null;
+            const emptyReason = emptyGroupReason(group, query);
+            if (group.items.length === 0 && emptyReason === null) return null;
             return (
               <div key={group.label} className="space-y-2.5">
                 <div className="border-b border-border pb-2 text-sm font-medium">
                   {group.label}
                 </div>
-                {isEmptyUserGroup ? (
+                {emptyReason ? (
                   <p className="text-sm text-muted-foreground">
-                    No eval scorecards yet. Create one from{" "}
-                    <Link
-                      to="/evals"
-                      className="text-foreground underline underline-offset-2"
-                    >
-                      Evals
-                    </Link>{" "}
-                    and import it into this router.
+                    {emptyReason === "no-user-evals" ? (
+                      <>
+                        No eval scorecards yet. Create one from{" "}
+                        <Link
+                          to="/evals"
+                          className="text-foreground underline underline-offset-2"
+                        >
+                          Evals
+                        </Link>{" "}
+                        and import it into this router.
+                      </>
+                    ) : (
+                      <>No {group.label} match "{query.trim()}".</>
+                    )}
                   </p>
                 ) : (
                   <div className="grid gap-2 md:grid-cols-2">
@@ -136,6 +121,16 @@ export function RouterEvalChecklist({
       </div>
     </div>
   );
+}
+
+type EmptyGroupReason = "no-user-evals" | "filtered" | null;
+
+function emptyGroupReason(group: EvalGroup, query: string): EmptyGroupReason {
+  if (group.items.length > 0) return null;
+  if (query.trim()) return group.totalItems > 0 ? "filtered" : null;
+  return group.kind === "organization" && group.totalItems === 0
+    ? "no-user-evals"
+    : null;
 }
 
 function EvalChecklistItem({
@@ -180,17 +175,4 @@ function EvalChecklistItem({
       </span>
     </label>
   );
-}
-
-function evalMatchesQuery(item: EvalSummary, query: string): boolean {
-  return [
-    item.id,
-    item.name,
-    item.description ?? "",
-    String(item.min_score),
-    String(item.max_score),
-    item.visibility,
-    item.source_kind,
-    formatEvalSourceKind(item.source_kind),
-  ].some((term) => term.toLowerCase().includes(query));
 }
