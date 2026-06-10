@@ -124,14 +124,14 @@ function EvalCard({ item }: { item: EvalSummary }) {
         aria-label={`Open ${item.name}`}
         className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       />
-      <CardHeader className="pointer-events-none relative z-10 flex flex-col gap-0 space-y-0 p-4 pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <CardTitle data-card-title>{item.name}</CardTitle>
-          <span className="shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            {formatEvalSourceKind(item.source_kind)}
-          </span>
-        </div>
-        <CardDescription className="text-xs leading-snug">
+      <CardHeader className="pointer-events-none relative z-10 block space-y-0 p-4 pb-3">
+        <span className="float-right mb-1 ml-4 shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          {formatEvalSourceKind(item.source_kind)}
+        </span>
+        <CardTitle data-card-title className="min-w-0 break-words leading-snug">
+          {item.name}
+        </CardTitle>
+        <CardDescription className="min-w-0 break-words text-xs leading-snug">
           {item.description || "No description"}
         </CardDescription>
       </CardHeader>
