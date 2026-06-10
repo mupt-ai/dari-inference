@@ -349,6 +349,34 @@ async def test_record_request_honors_current_router_zdr_over_snapshot(
         assert stored is None
 
 
+async def test_record_request_merge_never_backdates_prefix_entry(
+    log_env: LogEnv,
+) -> None:
+    # The identical turn served twice (client retry) produces the same entry
+    # hash; a delayed ingest of the earlier request must not backdate the
+    # entry or overwrite it with stale data.
+    await log_env.service.record_request(
+        log_env.session, _env_payload(log_env, request_id="chatcmpl-retry-late")
+    )
+    fresh = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    fresh_updated_at = fresh.updated_at
+
+    stale_payload = _env_payload(log_env, request_id="chatcmpl-retry-early")
+    stale_payload = stale_payload.model_copy(
+        update={"received_at": datetime.now(tz=UTC) - timedelta(minutes=3)}
+    )
+    stale_entry = stale_payload.prefix_entry
+    assert stale_entry is not None
+    stale_payload = stale_payload.model_copy(
+        update={"prefix_entry": stale_entry.model_copy(update={"prompt_tokens": 1})}
+    )
+    await log_env.service.record_request(log_env.session, stale_payload)
+
+    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry.updated_at == fresh_updated_at
+    assert entry.prompt_tokens == 2510
+
+
 def test_ingest_payload_requires_aware_received_at() -> None:
     # A naive received_at would silently skew the 5-minute prefix freshness
     # window, so the contract rejects it outright.
@@ -379,30 +407,63 @@ async def test_record_request_concurrent_loser_deletes_its_blobs(
 
     service._existing_request_id = racy_lookup  # type: ignore[method-assign]
 
-    deleted_keys: list[str] = []
+    delete_attempts: list[str] = []
     real_delete = log_env.object_store.delete_object
 
-    async def tracking_delete(*, bucket: str, object_key: str) -> None:
-        deleted_keys.append(object_key)
+    async def flaky_delete(*, bucket: str, object_key: str) -> None:
+        delete_attempts.append(object_key)
+        # The first deletion failing must not fail the ingest.
+        if len(delete_attempts) == 1:
+            raise RuntimeError("object store hiccup")
         await real_delete(bucket=bucket, object_key=object_key)
 
-    log_env.object_store.delete_object = tracking_delete  # type: ignore[method-assign]
+    log_env.object_store.delete_object = flaky_delete  # type: ignore[method-assign]
 
-    loser = await service.record_request(log_env.session, _env_payload(log_env))
+    # The loser carries no response body, so its response blob key is None and
+    # the cleanup loop must skip it.
+    loser_payload = _env_payload(log_env).model_copy(
+        update={"client_response_json": None}
+    )
+    loser = await service.record_request(log_env.session, loser_payload)
 
     assert loser.created is False
     assert loser.id == winner.id
     requests = (await log_env.session.execute(select(RoutingRequest))).scalars().all()
     assert len(requests) == 1
-    # The loser's four blobs were written under its own (discarded) request pk
-    # and must all be cleaned up.
-    assert len(deleted_keys) == len(BLOB_KINDS)
-    for object_key in deleted_keys:
+    # The loser's three written blobs (no response) were under its own
+    # (discarded) request pk; all are attempted even though one delete failed.
+    assert len(delete_attempts) == 3
+    for object_key in delete_attempts:
         assert winner.id not in object_key
-        stored = await log_env.object_store.get_object_metadata(
-            bucket=BUCKET, object_key=object_key
-        )
-        assert stored is None
+
+
+async def test_record_request_reraises_non_duplicate_integrity_errors(
+    log_env: LogEnv,
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    service = log_env.service
+    await service.record_request(log_env.session, _env_payload(log_env))
+
+    # With the idempotency lookup blinded, the duplicate insert raises and no
+    # winning row is found afterwards — the error must propagate.
+    async def blind_lookup(session: AsyncSession, request_id: str) -> str | None:
+        return None
+
+    service._existing_request_id = blind_lookup  # type: ignore[method-assign]
+    with pytest.raises(IntegrityError):
+        await service.record_request(log_env.session, _env_payload(log_env))
+
+
+def test_bounded_json_marks_unserializable_values() -> None:
+    from agent_host.application.routing_logs import _bounded_json
+
+    circular: dict[str, object] = {}
+    circular["self"] = circular
+    assert _bounded_json(circular) == {
+        "_truncated": True,
+        "reason": "not_json_serializable",
+    }
 
 
 async def test_record_request_touches_and_cleans_prefix_entries(

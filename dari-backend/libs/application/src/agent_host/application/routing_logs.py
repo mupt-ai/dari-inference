@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import json
 
 from agent_host.contracts import RoutingRequestIngestPayload
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import clip_optional_string
@@ -332,12 +333,10 @@ class RoutingRequestLogService:
         # after a long generation's completion misses), so entry freshness is
         # stamped with received_at, never ingest time.
         cache_clock = payload.received_at
-        if payload.prefix_entry is not None:
+        if payload.prefix_entry is not None and not await self._has_fresher_entry(
+            session, payload.prefix_entry.prefix_hash, cache_clock
+        ):
             entry = payload.prefix_entry
-            # Unlike the touch below, the merge is not clock-guarded: a key
-            # collision means the exact same conversation prefix was served
-            # twice, so either turn's row is equally valid and the clock skew
-            # is bounded by the race window.
             await session.merge(
                 RoutingPrefixEntry(
                     prefix_hash=entry.prefix_hash,
@@ -382,6 +381,24 @@ class RoutingRequestLogService:
                     RoutingPrefixEntry.updated_at < now - ROUTING_PREFIX_RETENTION
                 )
             )
+
+    async def _has_fresher_entry(
+        self,
+        session: AsyncSession,
+        prefix_hash: str,
+        cache_clock: datetime,
+    ) -> bool:
+        """Freshness only advances, for the merge as well as the touch.
+
+        Two requests can produce the same entry hash when the identical turn
+        is served twice (client retry); a delayed ingest of the earlier one
+        must not backdate the entry past a newer merge or touch.
+        """
+        existing = await session.get(RoutingPrefixEntry, prefix_hash)
+        if existing is None:
+            return False
+        stamped = normalize_utc(existing.updated_at)
+        return stamped is not None and stamped >= cache_clock
 
     async def _require_router_in_organization(
         self,
