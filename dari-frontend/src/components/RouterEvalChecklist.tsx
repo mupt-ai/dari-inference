@@ -160,8 +160,15 @@ function EvalChecklistItem({
       />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-foreground">{item.name}</span>
-        <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {formatScoreRange(item.min_score, item.max_score)} · {item.row_count} rows
+        <span className="mt-1 block text-xs text-muted-foreground">
+          {item.description ? (
+            <span className="line-clamp-2">{item.description}</span>
+          ) : (
+            <span className="block truncate">
+              {formatScoreRange(item.min_score, item.max_score)} ·{" "}
+              {item.row_count} rows
+            </span>
+          )}
         </span>
       </span>
       <span className="shrink-0 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
