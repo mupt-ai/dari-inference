@@ -38,29 +38,17 @@ from agent_host.application.public_benchmark_evals import (
     VALS_TERMINAL_BENCH_2_1_EVAL_ID,
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
-from agent_host.application.public_benchmark_evals.benchmarks.hil.extractor import (
-    extract_results as extract_hil_results,
-)
-from agent_host.application.public_benchmark_evals.benchmarks.mcp_atlas.extractor import (
-    extract_results as extract_mcp_atlas_results,
-)
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
 )
-from agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_private.extractor import (
-    extract_results as extract_private_results,
-)
-from agent_host.application.public_benchmark_evals.benchmarks.swe_bench_pro_public.extractor import (
-    extract_results as extract_public_results,
-)
-from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_qna.extractor import (
-    extract_results as extract_swe_atlas_qna_results,
-)
-from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_refactoring.extractor import (
-    extract_results as extract_swe_atlas_refactoring_results,
-)
-from agent_host.application.public_benchmark_evals.benchmarks.swe_atlas_tw.extractor import (
-    extract_results as extract_swe_atlas_tw_results,
+from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor import (
+    extract_hil_results,
+    extract_mcp_atlas_results,
+    extract_swe_atlas_qna_results,
+    extract_swe_atlas_refactoring_results,
+    extract_swe_atlas_tw_results,
+    extract_swe_bench_pro_private_results as extract_private_results,
+    extract_swe_bench_pro_public_results as extract_public_results,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai.extractor import (
     extract_results as extract_vals_ai_results,
