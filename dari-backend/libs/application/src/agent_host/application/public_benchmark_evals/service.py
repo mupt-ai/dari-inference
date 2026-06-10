@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import json
 from typing import Protocol
 
 import httpx
@@ -38,9 +37,9 @@ class BenchmarkSyncError(Exception):
 
 
 class BenchmarkFetchClient(Protocol):
-    async def fetch_json(
+    async def fetch_text(
         self, url: str, *, max_bytes: int, timeout_seconds: float
-    ) -> Mapping[str, object]: ...
+    ) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,9 +49,9 @@ class _BenchmarkSyncPlan:
 
 
 class HttpxBenchmarkFetchClient:
-    async def fetch_json(
+    async def fetch_text(
         self, url: str, *, max_bytes: int, timeout_seconds: float
-    ) -> Mapping[str, object]:
+    ) -> str:
         chunks: list[bytes] = []
         total = 0
         try:
@@ -68,12 +67,9 @@ class HttpxBenchmarkFetchClient:
                                 "Public benchmark source exceeded size limit."
                             )
                         chunks.append(chunk)
-            decoded = json.loads(b"".join(chunks).decode("utf-8"))
-        except (httpx.HTTPError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return b"".join(chunks).decode("utf-8")
+        except (httpx.HTTPError, UnicodeDecodeError) as exc:
             raise BenchmarkFetchError(str(exc)) from exc
-        if not isinstance(decoded, dict):
-            raise BenchmarkFetchError("Public benchmark source must be a JSON object.")
-        return decoded
 
 
 class PublicBenchmarkEvalService:
@@ -163,12 +159,12 @@ class PublicBenchmarkEvalService:
     async def _build_sync_plan(
         self, config: PublicBenchmarkEvalConfig
     ) -> _BenchmarkSyncPlan:
-        payload = await self._fetch_client.fetch_json(
+        source_text = await self._fetch_client.fetch_text(
             config.source_url,
             max_bytes=config.max_response_bytes,
             timeout_seconds=config.timeout_seconds,
         )
-        scores = config.extractor(payload)
+        scores = config.extractor(source_text)
         if not scores:
             message = f"Public benchmark {config.id!r} produced no mapped score rows."
             raise BenchmarkSyncError(message)

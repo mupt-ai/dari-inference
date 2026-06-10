@@ -21,6 +21,12 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 
 - Capitalize eval group labels as `Your Evals` and `Public Evals` anywhere they appear in frontend UI.
 
+## Public benchmark evals
+
+- When adding public benchmark eval sources, map upstream model names to Dari/Pi slugs with specificity. Treat similarly named models as distinct unless the source clearly identifies them as the same model; for example, `gpt-5.4`, `gpt-5.4-mini`, and `gpt-5.4-nano` are different models. If an upstream label is ambiguous but could reasonably map to more than one exposed model, verify with source docs or web search before adding the alias.
+- Treat benchmark rows that differ only by inference setting as the same model family, then choose the strongest setting row. For example, if the router model is `opus-4.6` and the source lists `opus-4.6 (max)` and `opus-4.6 (high)`, map to the strongest available setting. This is different from model variants like `gpt-5.4-mini` and `gpt-5.4-nano`, which must stay distinct.
+- When the source lists dated rows for the same model family, choose the latest release. If the source lists both dated rows and a dateless official-release row for the same model, prefer the dateless official-release row.
+
 ## Public mirror caveat
 
 Anything committed under `dari-cli/`, `dari-dev-examples/`, or `dari-skill/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.

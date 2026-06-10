@@ -2,7 +2,8 @@
 
 from .benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
-    SWE_BENCH_EVAL_ID,
+    SWE_BENCH_PRO_PRIVATE_EVAL_ID,
+    SWE_BENCH_PRO_PUBLIC_EVAL_ID,
 )
 from .metadata import is_active_public_benchmark_score
 from .service import (
@@ -26,6 +27,7 @@ __all__ = [
     "PublicBenchmarkEvalService",
     "PublicBenchmarkResult",
     "PublicBenchmarkSyncResult",
-    "SWE_BENCH_EVAL_ID",
+    "SWE_BENCH_PRO_PRIVATE_EVAL_ID",
+    "SWE_BENCH_PRO_PUBLIC_EVAL_ID",
     "is_active_public_benchmark_score",
 ]

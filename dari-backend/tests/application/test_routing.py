@@ -249,7 +249,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
 async def test_model_router_service_uses_active_global_eval_scores() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
-        {"OPENAI_API_KEY": "managed-openai"},
+        {"ANTHROPIC_API_KEY": "managed-anthropic"},
     )
     try:
         async with session_factory() as session:
@@ -269,9 +269,9 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 user_id=bootstrapped.user_id,
             )
             public_eval = Eval(
-                id="evl_public_swe_bench_verified",
+                id="evl_public_swe_bench_pro_public",
                 organization_id=None,
-                name="SWE-bench Verified",
+                name="SWE-Bench Pro Public",
                 description="Public benchmark scores.",
                 min_score=0,
                 max_score=100,
@@ -286,11 +286,11 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
             session.add_all(
                 [
                     EvalScore(
-                        id="evr_public_openai_o3",
+                        id="evr_public_claude_sonnet",
                         eval_id=public_eval.id,
                         row_index=0,
-                        model_id="openai/o3",
-                        score=58.4,
+                        model_id="anthropic/claude-sonnet-4-5",
+                        score=43.6,
                         notes="active upstream row",
                         metadata_json={
                             "public_benchmark": True,
@@ -318,9 +318,9 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["openai/o3"],
+                enabled_models=["anthropic/claude-sonnet-4-5"],
                 provider_keys={},
-                provider_key_sources={"openai": "managed"},
+                provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id],
             )
             resolved = await router_service.resolve_router(
@@ -329,11 +329,13 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     finally:
         await engine.dispose()
 
-    assert router.evals[0].id == "evl_public_swe_bench_verified"
+    assert router.evals[0].id == "evl_public_swe_bench_pro_public"
     assert router.evals[0].row_count == 1
     assert resolved is not None
     assert resolved.evals[0].source_kind == "dari_curated"
-    assert [score.model_id for score in resolved.evals[0].scores] == ["openai/o3"]
+    assert [score.model_id for score in resolved.evals[0].scores] == [
+        "anthropic/claude-sonnet-4-5"
+    ]
 
 
 @pytest.mark.asyncio

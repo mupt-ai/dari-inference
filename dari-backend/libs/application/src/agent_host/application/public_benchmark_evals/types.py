@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -14,9 +14,7 @@ class PublicBenchmarkResult:
     date: str | None
 
 
-PublicBenchmarkExtractor = Callable[
-    [Mapping[str, object]], tuple[PublicBenchmarkResult, ...]
-]
+PublicBenchmarkExtractor = Callable[[str], tuple[PublicBenchmarkResult, ...]]
 
 
 @dataclass(frozen=True, slots=True)

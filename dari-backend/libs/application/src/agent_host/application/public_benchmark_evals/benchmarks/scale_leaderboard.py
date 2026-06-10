@@ -1,0 +1,135 @@
+"""Helpers for Scale Labs leaderboard pages."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+import json
+
+from agent_host.application.public_benchmark_evals.types import (
+    PublicBenchmarkResult,
+)
+
+ENTRIES_MARKER = '\\"entries\\":'
+
+
+def extract_scale_leaderboard_results(
+    source_text: str, model_aliases: Mapping[str, Sequence[str]]
+) -> tuple[PublicBenchmarkResult, ...]:
+    entries = _leaderboard_entries(source_text)
+    results: list[PublicBenchmarkResult] = []
+    for model_id, aliases in model_aliases.items():
+        matches = [
+            entry
+            for entry in entries
+            if _entry_matches_any_alias(_model(entry), aliases)
+        ]
+        selected = _best_entry(matches)
+        if selected is None:
+            continue
+        score = _float_field(selected, "score")
+        if score is None:
+            continue
+        results.append(
+            PublicBenchmarkResult(
+                model_id=model_id,
+                score=score,
+                row_name=_model(selected),
+                date=_date_field(selected, "createdAt"),
+            )
+        )
+    return tuple(results)
+
+
+def _leaderboard_entries(source_text: str) -> tuple[Mapping[str, object], ...]:
+    marker_index = source_text.find(ENTRIES_MARKER)
+    if marker_index == -1:
+        return ()
+    array_start = marker_index + len(ENTRIES_MARKER)
+    array_end = _find_escaped_json_array_end(source_text, array_start)
+    if array_end is None:
+        return ()
+    raw_entries = source_text[array_start:array_end].replace('\\"', '"')
+    try:
+        decoded = json.loads(raw_entries)
+    except json.JSONDecodeError:
+        return ()
+    if not isinstance(decoded, list):
+        return ()
+    return tuple(entry for entry in decoded if isinstance(entry, dict))
+
+
+def _find_escaped_json_array_end(source_text: str, array_start: int) -> int | None:
+    depth = 0
+    inside_string = False
+    index = array_start
+    while index < len(source_text):
+        char = source_text[index]
+        next_char = source_text[index + 1] if index + 1 < len(source_text) else ""
+        if char == "\\" and next_char == '"':
+            inside_string = not inside_string
+            index += 2
+            continue
+        if not inside_string:
+            if char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+        index += 1
+    return None
+
+
+def _best_entry(entries: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
+    if not entries:
+        return None
+    return max(
+        entries,
+        key=lambda entry: (_float_field(entry, "score") or 0.0, _date_key(entry)),
+    )
+
+
+def _date_key(entry: Mapping[str, object]) -> datetime:
+    created_at = _string_field(entry, "createdAt")
+    if not created_at:
+        return datetime.min
+    try:
+        return datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return datetime.min
+
+
+def _entry_matches_any_alias(model: str, aliases: Sequence[str]) -> bool:
+    normalized_model = _normalize_label(model)
+    return any(normalized_model == _normalize_label(alias) for alias in aliases)
+
+
+def _normalize_label(value: str) -> str:
+    return " ".join(value.lower().replace("-", " ").replace("_", " ").split())
+
+
+def _model(entry: Mapping[str, object]) -> str:
+    value = entry.get("model")
+    return value if isinstance(value, str) else ""
+
+
+def _date_field(entry: Mapping[str, object], field: str) -> str | None:
+    value = _string_field(entry, field)
+    if not value:
+        return None
+    return value[:10]
+
+
+def _string_field(entry: Mapping[str, object], field: str) -> str | None:
+    value = entry.get(field)
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _float_field(entry: Mapping[str, object], field: str) -> float | None:
+    value = entry.get(field)
+    if isinstance(value, int | float):
+        return float(value)
+    return None

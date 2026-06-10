@@ -221,16 +221,16 @@ test("passes imported eval scorecards to the selector", async () => {
 test("passes public eval scorecards to the selector", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini", "openai/o3"],
+    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
     evals: [
       {
-        id: "evl_public_swe_bench_verified",
-        name: "SWE-bench Verified",
+        id: "evl_public_swe_bench_pro_public",
+        name: "SWE-Bench Pro Public",
         description: "Public benchmark scores.",
         min_score: 0,
         max_score: 100,
         source_kind: "dari_curated",
-        scores: [{ model_id: "openai/o3", score: 58.4, notes: "mini-SWE-agent" }],
+        scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
       },
     ],
   });
@@ -239,9 +239,9 @@ test("passes public eval scorecards to the selector", async () => {
     String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
   );
   expect(selectorPayload.imported_evals[0]).toMatchObject({
-    id: "evl_public_swe_bench_verified",
+    id: "evl_public_swe_bench_pro_public",
     source: "dari_curated",
-    scores: [{ model_id: "openai/o3", score: 58.4, notes: "mini-SWE-agent" }],
+    scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
   });
 });
 
