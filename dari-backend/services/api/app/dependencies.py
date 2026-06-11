@@ -30,7 +30,7 @@ from agent_host.application import (
     SourceSnapshotService,
     WorkspaceArchiveService,
 )
-from agent_host.execution import SourceSnapshotObjectStore
+from agent_host.execution import RoutingUsageRecorder, SourceSnapshotObjectStore
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 from app.temporal import TemporalClientLike
@@ -335,6 +335,14 @@ def get_cost_event_service(request: Request) -> CostEventService:
     if service is None:
         raise RuntimeError("Cost event service is not configured.")
     return service
+
+
+def get_routing_usage_recorder(request: Request) -> RoutingUsageRecorder:
+    """Return the routing-API usage cost recorder."""
+    recorder = getattr(request.app.state, "routing_usage_recorder", None)
+    if recorder is None:
+        raise RuntimeError("Routing usage recorder is not configured.")
+    return recorder
 
 
 def get_billing_service(request: Request) -> BillingService:

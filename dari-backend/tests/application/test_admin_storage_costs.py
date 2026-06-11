@@ -22,7 +22,7 @@ from agent_host.application.storage_bindings import (
 from agent_host.contracts import CreateStorageBindingRequest
 from agent_host.db import (
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
-    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+    COST_EVENT_KIND_LLM_CALL,
     Agent,
     CostEvent,
     Message,
@@ -172,7 +172,7 @@ async def _seed_admin_org(session: AsyncSession) -> None:
                 version_id=version.id,
                 session_id=session_record.id,
                 message_id=message.id,
-                event_kind=COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+                event_kind=COST_EVENT_KIND_LLM_CALL,
                 provider="openrouter",
                 managed=True,
                 total_cost_usd=Decimal("1.50"),

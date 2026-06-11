@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -26,6 +27,7 @@ from agent_host.db import (
 )
 from agent_host.domain import SessionStatus
 from agent_host.contracts.helpers.decimals import as_decimal
+from agent_host.execution.cost_tracking import repository as repository_module
 from agent_host.execution.cost_tracking import (
     CostAttribution,
     CostEvent,
@@ -103,7 +105,7 @@ async def test_repository_persists_all_granular_columns(
             version_id=version_id,
             session_id=session_id,
         ),
-        kind=CostEventKind.OPENROUTER_LLM_CALL,
+        kind=CostEventKind.LLM_CALL,
         provider=CostEventProvider.OPENROUTER,
         managed=True,
         provider_request_id="gen-123",
@@ -131,7 +133,7 @@ async def test_repository_persists_all_granular_columns(
     assert row.version_id == version_id
     assert row.session_id == session_id
     assert row.provider == "openrouter"
-    assert row.event_kind == "openrouter_llm_call"
+    assert row.event_kind == "llm_call"
     assert row.provider_request_id == "gen-123"
     assert row.model == "anthropic/claude-sonnet-4.6"
     assert row.input_tokens == 100
@@ -226,7 +228,7 @@ async def test_tracker_records_managed_native_llm_provider(
     async with session_factory() as session:
         row = (await session.execute(select(CostEventRow))).scalar_one()
     assert row.provider == "openai"
-    assert row.event_kind == "openrouter_llm_call"
+    assert row.event_kind == "llm_call"
     assert row.provider_request_id == "resp_openai_1"
     assert row.model == "openai/gpt-5.5"
     assert as_decimal(row.total_cost_usd) == Decimal("0.00031")
@@ -370,3 +372,160 @@ async def test_tracker_swallows_repository_failures() -> None:
         )
         is None
     )
+
+
+@pytest.mark.anyio
+async def test_dedupe_is_scoped_per_organization(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    async with session_factory() as session:
+        other_user = User(
+            id="user_2",
+            supabase_user_id="sub_2",
+            email="user2@example.com",
+        )
+        other_organization = Organization(
+            id="org_2",
+            name="Other",
+            slug="other",
+            created_by_user_id=other_user.id,
+        )
+        session.add_all([other_user, other_organization])
+        await session.commit()
+
+    repository = CostEventRepository(session_factory)
+
+    def event_for(org_id: str) -> CostEvent:
+        return CostEvent(
+            attribution=CostAttribution(organization_id=org_id),
+            kind=CostEventKind.LLM_CALL,
+            provider=CostEventProvider.OPENAI,
+            managed=True,
+            provider_request_id="resp_shared",
+            total_cost_usd=Decimal("0.001"),
+        )
+
+    first_id = await repository.record_once_by_provider_request_id(
+        event_for(organization_id)
+    )
+    other_org_id = await repository.record_once_by_provider_request_id(
+        event_for("org_2")
+    )
+    duplicate_id = await repository.record_once_by_provider_request_id(
+        event_for(organization_id)
+    )
+
+    assert other_org_id != first_id
+    assert duplicate_id == first_id
+    async with session_factory() as session:
+        rows = (await session.execute(select(CostEventRow))).scalars().all()
+    assert len(rows) == 2
+
+
+@pytest.mark.anyio
+async def test_unique_index_blocks_concurrent_duplicate_inserts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """The DB-level guard behind the read-then-insert idempotency check."""
+    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
+
+    def row(event_id: str) -> CostEventRow:
+        return CostEventRow(
+            id=event_id,
+            organization_id=organization_id,
+            event_kind="llm_call",
+            provider="openai",
+            managed=True,
+            provider_request_id="resp_race",
+            total_cost_usd=Decimal("0.001"),
+        )
+
+    async with session_factory() as session:
+        session.add(row("cost_race_1"))
+        await session.commit()
+
+    with pytest.raises(IntegrityError):
+        async with session_factory() as session:
+            session.add(row("cost_race_2"))
+            await session.commit()
+
+
+def _race_event(organization_id: str, provider_request_id: str | None) -> CostEvent:
+    return CostEvent(
+        attribution=CostAttribution(organization_id=organization_id),
+        kind=CostEventKind.LLM_CALL,
+        provider=CostEventProvider.OPENAI,
+        managed=True,
+        provider_request_id=provider_request_id,
+        total_cost_usd=Decimal("0.001"),
+    )
+
+
+@pytest.mark.anyio
+async def test_record_once_without_provider_request_id_always_inserts(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
+    repository = CostEventRepository(session_factory)
+
+    first_id = await repository.record_once_by_provider_request_id(
+        _race_event(organization_id, None)
+    )
+    second_id = await repository.record_once_by_provider_request_id(
+        _race_event(organization_id, None)
+    )
+
+    assert first_id != second_id
+
+
+@pytest.mark.anyio
+async def test_record_once_resolves_lost_insert_race_to_winning_row(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
+    repository = CostEventRepository(session_factory)
+    event = _race_event(organization_id, "resp_lost_race")
+    winner_id = await repository.record_once_by_provider_request_id(event)
+
+    real_lookup = repository_module._existing_event_id
+    lookups = {"count": 0}
+
+    async def racing_lookup(session: AsyncSession, raced: CostEvent) -> str | None:
+        lookups["count"] += 1
+        if lookups["count"] == 1:
+            # Simulate the winning row landing between the read and the insert.
+            return None
+        return await real_lookup(session, raced)
+
+    monkeypatch.setattr(repository_module, "_existing_event_id", racing_lookup)
+
+    duplicate_id = await repository.record_once_by_provider_request_id(event)
+
+    assert duplicate_id == winner_id
+    assert lookups["count"] == 2
+    async with session_factory() as session:
+        rows = (await session.execute(select(CostEventRow))).scalars().all()
+    assert len(rows) == 1
+
+
+@pytest.mark.anyio
+async def test_record_once_reraises_non_duplicate_integrity_errors(
+    session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
+    repository = CostEventRepository(session_factory)
+    event = _race_event(organization_id, "resp_reraise")
+
+    async def missing_lookup(session: AsyncSession, raced: CostEvent) -> str | None:
+        return None
+
+    monkeypatch.setattr(repository_module, "_existing_event_id", missing_lookup)
+
+    assert await repository.record_once_by_provider_request_id(event) is not None
+    with pytest.raises(IntegrityError):
+        await repository.record_once_by_provider_request_id(event)

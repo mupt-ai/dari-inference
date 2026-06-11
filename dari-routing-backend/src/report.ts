@@ -4,6 +4,7 @@
 
 import { HttpError } from "./errors";
 import { extendChain } from "./fingerprint";
+import { internalBackendFetch } from "./internal_backend";
 import { providerForModel } from "./model";
 import { assistantMessagePayload, chatCompletionResponse } from "./openai";
 import type { SelectorRun } from "./routing";
@@ -356,21 +357,7 @@ export function boundedIngestBody(
 }
 
 export function reportRoutingRequest(payload: Record<string, unknown>): void {
-  const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
-  const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
-  if (!baseUrl || !internalToken) {
-    console.error("routing log ingest skipped: internal URL/token not configured");
-    return;
-  }
-  void fetch(`${baseUrl.replace(/\/$/, "")}/internal/routing/requests`, {
-    method: "POST",
-    headers: {
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-      "X-Dari-Internal-Token": internalToken,
-    },
-    body: boundedIngestBody(payload),
-  })
+  internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
     .then((response) => {
       if (!response.ok) {
         console.error(`routing log ingest failed with status ${response.status}`);

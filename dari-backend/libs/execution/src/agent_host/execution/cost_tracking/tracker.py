@@ -94,7 +94,7 @@ class DatabaseCostTracker:
     ) -> str | None:
         event = CostEvent(
             attribution=attribution,
-            kind=CostEventKind.OPENROUTER_LLM_CALL,
+            kind=CostEventKind.LLM_CALL,
             provider=CostEventProvider(cost.provider),
             managed=cost.managed,
             provider_request_id=cost.provider_request_id,

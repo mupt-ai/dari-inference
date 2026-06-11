@@ -211,6 +211,7 @@ class ResolveRouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
+    credit_exhausted: bool = False
 
 
 class RoutingUsageIngest(BaseModel):
@@ -337,3 +338,30 @@ class RoutingRequestIngestResponseBody(BaseModel):
     """Acknowledgement for one ingested routing request."""
 
     id: str
+
+
+class RecordRoutingUsagePayload(BaseModel):
+    """Internal request to bill one managed-key routed LLM call to an org."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: str = Field(min_length=1)
+    router_id: str = Field(min_length=1)
+    provider: Literal["openrouter", "openai", "anthropic"]
+    model: str = Field(min_length=1)
+    provider_request_id: str = Field(min_length=1)
+    input_tokens: int = Field(ge=0)
+    cached_input_tokens: int = Field(ge=0, default=0)
+    output_tokens: int = Field(ge=0)
+    input_cost_usd: Decimal | None = None
+    cached_input_cost_usd: Decimal | None = None
+    output_cost_usd: Decimal | None = None
+    total_cost_usd: Decimal = Field(ge=0)
+    started_at: datetime
+    ended_at: datetime
+
+
+class RecordRoutingUsageResponseBody(BaseModel):
+    """Internal response after recording one routed LLM call."""
+
+    event_id: str

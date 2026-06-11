@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
-    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+    COST_EVENT_KIND_LLM_CALL,
     CostEventAggregateRow,
     Organization,
     OrganizationBillingSubscription,
@@ -40,7 +40,7 @@ BillingPlan = Literal["free", "pro"]
 
 @dataclass(frozen=True, slots=True)
 class LlmCostBreakdown:
-    """OpenRouter / LLM spend rolled up for one scope."""
+    """LLM call spend rolled up for one scope."""
 
     event_count: int = 0
     total_cost_usd: Decimal = Decimal("0")
@@ -144,6 +144,21 @@ class CostEventService:
                 else {}
             ),
         )
+
+    async def is_organization_credit_exhausted(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> bool:
+        """Whether managed spend has consumed all of the org's active credits."""
+        summary = await self.get_organization_cost_summary(
+            session,
+            organization_id=organization_id,
+            principal_id=organization_id,
+            include_billing_state=False,
+        )
+        return summary.credit_exhausted is True
 
     async def ensure_organization_has_remaining_credit(
         self,
@@ -251,7 +266,7 @@ def _build_summary(
         cost_by_provider[row.provider] = (
             cost_by_provider.get(row.provider, Decimal("0")) + row.total_cost_usd
         )
-        if row.event_kind == COST_EVENT_KIND_OPENROUTER_LLM_CALL:
+        if row.event_kind == COST_EVENT_KIND_LLM_CALL:
             llm = LlmCostBreakdown(
                 event_count=llm.event_count + row.count,
                 total_cost_usd=llm.total_cost_usd + row.total_cost_usd,

@@ -111,6 +111,7 @@ export type ResolvedRouter = {
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   model_prices?: Record<string, RouterModelPrice>;
+  credit_exhausted?: boolean;
 };
 
 export type PrefixHit = {

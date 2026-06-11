@@ -228,7 +228,7 @@ def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
                     agent_id=session_record.agent_id,
                     version_id=session_record.version_id,
                     session_id=session_id,
-                    event_kind="openrouter_llm_call",
+                    event_kind="llm_call",
                     provider="openrouter",
                     managed=True,
                     total_cost_usd=total,

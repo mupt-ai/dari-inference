@@ -430,7 +430,7 @@ async def test_send_session_events_rejects_exhausted_organization_credits() -> N
         CostEvent(
             id="cost_exhausted_org_123",
             organization_id="org_123",
-            event_kind="openrouter_llm_call",
+            event_kind="llm_call",
             provider="openrouter",
             managed=True,
             total_cost_usd=Decimal("10.0000000000"),

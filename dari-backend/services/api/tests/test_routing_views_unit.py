@@ -46,6 +46,16 @@ class FakeRouterService:
         return method
 
 
+class FakeCostEventService:
+    def __init__(self, *, credit_exhausted: bool = False) -> None:
+        self.credit_exhausted = credit_exhausted
+        self.calls = 0
+
+    async def is_organization_credit_exhausted(self, *args: Any, **kwargs: Any) -> bool:
+        self.calls += 1
+        return self.credit_exhausted
+
+
 def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
     return ModelRouterSummary(
         id="rtr_123",
@@ -280,8 +290,36 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         settings=settings,
         session=object(),
         service=FakeRouterService(result=resolved),
+        cost_event_service=FakeCostEventService(),
     )
     assert response.provider_key_sources == {"openai": "managed"}
+    assert response.credit_exhausted is False
+
+    exhausted = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        payload,
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(result=resolved),
+        cost_event_service=FakeCostEventService(credit_exhausted=True),
+    )
+    assert exhausted.credit_exhausted is True
+
+    # Agent-session resolves by organization id are billed by the session
+    # worker, so the credit aggregation must not run for them.
+    worker_cost_service = FakeCostEventService(credit_exhausted=True)
+    worker_resolve = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        ResolveRouterPayload(organization_id="org_123"),
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(result=resolved),
+        cost_event_service=worker_cost_service,
+    )
+    assert worker_resolve.credit_exhausted is False
+    assert worker_cost_service.calls == 0
     assert response.evals[0].scores[0].score == 87.0
     assert response.routing_strategy == "heuristic"
     assert response.heuristic_config is not None
@@ -297,6 +335,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             settings=SimpleNamespace(routing_internal_token=None),
             session=object(),
             service=FakeRouterService(result=resolved),
+            cost_event_service=FakeCostEventService(),
         ),
         503,
     )
@@ -308,6 +347,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             settings=settings,
             session=object(),
             service=FakeRouterService(result=resolved),
+            cost_event_service=FakeCostEventService(),
         ),
         401,
     )
@@ -319,6 +359,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             settings=settings,
             session=object(),
             service=FakeRouterService(result=None),
+            cost_event_service=FakeCostEventService(),
         ),
         401,
     )
@@ -330,6 +371,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             settings=settings,
             session=object(),
             service=FakeRouterService(exc=ValueError("managed key missing")),
+            cost_event_service=FakeCostEventService(),
         ),
         503,
     )

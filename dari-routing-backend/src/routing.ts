@@ -1,4 +1,5 @@
 import { HttpError } from "./errors";
+import { internalBackendFetch } from "./internal_backend";
 import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
 import { validateReasoningOptions } from "./reasoning";
@@ -208,10 +209,6 @@ export async function resolveRouter(args: {
   organizationId?: string;
   prefixHashes?: string[];
 }): Promise<ResolvedRouter> {
-  const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
-  const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
-  if (!baseUrl) throw new HttpError(500, "DARI_BACKEND_INTERNAL_URL is not configured.", "configuration_error");
-  if (!internalToken) throw new HttpError(500, "DARI_ROUTING_INTERNAL_TOKEN is not configured.", "configuration_error");
   const identity = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
   const body = {
     ...identity,
@@ -222,16 +219,9 @@ export async function resolveRouter(args: {
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl.replace(/\/$/, "")}/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`, {
-      method: "POST",
-      headers: {
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-        "X-Dari-Internal-Token": internalToken,
-      },
-      body: JSON.stringify(body),
-    });
-  } catch {
+    response = await internalBackendFetch(`/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`, body);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
   if (!response.ok) {

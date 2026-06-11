@@ -1,0 +1,124 @@
+import { randomUUID } from "node:crypto";
+
+import { HttpError } from "./errors";
+import { internalBackendFetch } from "./internal_backend";
+import { providerForModel } from "./model";
+import type { Provider, ProviderKeySource, ResolvedRouter } from "./types";
+
+export type RoutingUsageContext = {
+  organizationId: string;
+  routerId: string;
+  provider: Provider;
+  model: string;
+  startedAt: Date;
+};
+
+/**
+ * Reject billable requests before the routing decision when every possible
+ * selection would be credit-gated anyway, so exhausted orgs cannot burn
+ * selector-model spend.
+ */
+export function assertCreditAvailableBeforeRouting(billable: boolean, credentials: ResolvedRouter): void {
+  if (billable && credentials.credit_exhausted && allProviderKeysManaged(credentials)) {
+    throw creditExhaustedError();
+  }
+}
+
+/**
+ * Decide whether this routed call bills org credits: returns the usage
+ * context for billable managed-key selections and undefined otherwise.
+ * Throws 402 when the selection needs a managed key while the org's
+ * credits are exhausted.
+ */
+export function usageContextFor(args: {
+  billable: boolean;
+  credentials: ResolvedRouter;
+  routerId: string;
+  selectedModel: string;
+  keySource: ProviderKeySource;
+}): RoutingUsageContext | undefined {
+  if (!args.billable || args.keySource !== "managed") return undefined;
+  if (args.credentials.credit_exhausted) throw creditExhaustedError();
+  return {
+    organizationId: args.credentials.organization_id,
+    routerId: args.routerId,
+    provider: providerForModel(args.selectedModel),
+    model: args.selectedModel,
+    startedAt: new Date(),
+  };
+}
+
+/**
+ * Bill one managed-key routed call to the org's credits via the control
+ * plane. Stream billing calls this from sseStream's onFinal hook; the
+ * non-stream path awaits it before responding. Never throws: the provider
+ * spend already happened, so a recording failure must not fail an
+ * otherwise-successful completion — it is logged instead.
+ */
+export async function reportRoutingUsage(context: RoutingUsageContext, message: Record<string, unknown>): Promise<void> {
+  const payload = usagePayload(context, message);
+  if (payload.total_cost_usd === "0") {
+    console.error("Routing usage billed at zero cost; upstream model pricing is missing.", usageLogFields(payload));
+  }
+  try {
+    const response = await internalBackendFetch("/internal/routing/usage", payload);
+    if (!response.ok) {
+      console.error(`Routing usage not recorded: backend responded ${response.status}.`, usageLogFields(payload));
+    }
+  } catch (error) {
+    console.error(`Routing usage not recorded: ${error instanceof Error ? error.message : String(error)}`, usageLogFields(payload));
+  }
+}
+
+function allProviderKeysManaged(credentials: ResolvedRouter): boolean {
+  const sources = Object.values(credentials.provider_key_sources ?? {});
+  return sources.length > 0 && sources.every((source) => source === "managed");
+}
+
+function creditExhaustedError(): HttpError {
+  return new HttpError(402, "Organization credits are exhausted.", "credit_exhausted");
+}
+
+function usagePayload(context: RoutingUsageContext, message: Record<string, unknown>): Record<string, unknown> {
+  const usage = isRecord(message.usage) ? message.usage : {};
+  const cost = isRecord(usage.cost) ? usage.cost : {};
+  const responseId = typeof message.responseId === "string" && message.responseId ? message.responseId : undefined;
+  return {
+    organization_id: context.organizationId,
+    router_id: context.routerId,
+    provider: context.provider,
+    model: context.model,
+    provider_request_id: responseId ?? `routing-${randomUUID()}`,
+    input_tokens: tokens(usage.input),
+    cached_input_tokens: tokens(usage.cacheRead),
+    output_tokens: tokens(usage.output),
+    input_cost_usd: usd(cost.input),
+    cached_input_cost_usd: usd(cost.cacheRead),
+    output_cost_usd: usd(cost.output),
+    total_cost_usd: usd(cost.total) ?? "0",
+    started_at: context.startedAt.toISOString(),
+    ended_at: new Date().toISOString(),
+  };
+}
+
+function usageLogFields(payload: Record<string, unknown>): Record<string, unknown> {
+  return {
+    organization_id: payload.organization_id,
+    router_id: payload.router_id,
+    provider_request_id: payload.provider_request_id,
+    model: payload.model,
+    total_cost_usd: payload.total_cost_usd,
+  };
+}
+
+function tokens(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+
+function usd(value: unknown): string | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? String(value) : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

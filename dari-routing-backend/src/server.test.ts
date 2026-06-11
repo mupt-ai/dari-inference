@@ -5,6 +5,7 @@ let providerCalls: Array<{ model: string; apiKey: string; sessionId?: string }>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
+let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
 let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,7 +36,8 @@ mock.module("./pi", () => ({
     return {
       stopReason: "stop",
       timestamp: 1_700_000_000_000,
-      usage: { input: 4, output: 2, totalTokens: 6 },
+      responseId: "resp_provider_1",
+      usage: { input: 4, output: 2, cacheRead: 1, totalTokens: 7, cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 } },
       content: [{ type: "text", text: "hello" }],
     };
   },
@@ -73,6 +75,11 @@ function routerFetchMock(args: {
       ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
     }
+    if (url.endsWith("/internal/routing/usage")) {
+      const headers = new Headers(init?.headers);
+      usageCalls.push({ token: headers.get("x-dari-internal-token"), body: JSON.parse(String(init?.body)) });
+      return Response.json({ event_id: "cost_1" });
+    }
     expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
     expect(init?.method).toBe("POST");
     args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
@@ -105,6 +112,7 @@ beforeEach(() => {
   selectorDelayMs = 0;
   streamGapMsByModel = {};
   ingestPayloads = [];
+  usageCalls = [];
   streamEvents = null;
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
@@ -129,6 +137,14 @@ afterEach(() => {
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   globalThis.fetch = originalFetch;
 });
+
+function chatRequest(body: Record<string, unknown>, headers: Record<string, string> = {}): Request {
+  return new Request("https://routing.test/rtr_managed/chat/completions", {
+    method: "POST",
+    headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
 
 test("chat completions use resolved managed provider keys for selected models", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
@@ -334,7 +350,7 @@ test(
   45_000,
 );
 
-test("agent-internal requests resolve routers by organization header", async () => {
+test("agent-internal requests resolve routers by organization header and skip usage billing", async () => {
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.organization_id).toBe("org_agent");
@@ -345,6 +361,7 @@ test("agent-internal requests resolve routers by organization header", async () 
       enabled_models: ["openai/gpt-4.1-mini"],
       provider_keys: { openai: "sk-agent-openai" },
       provider_key_sources: { openai: "managed" },
+      credit_exhausted: true,
     },
   });
 
@@ -357,6 +374,7 @@ test("agent-internal requests resolve routers by organization header", async () 
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
   expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
+  expect(usageCalls).toHaveLength(0);
 });
 
 test("reports completed requests with a prefix entry and conversation id", async () => {
@@ -773,4 +791,147 @@ test("provider failures report scrubbed error detail", async () => {
   expect(ingest.status).toBe("provider_error");
   expect(String(ingest.error_message)).toContain("sk-…");
   expect(String(ingest.error_message)).not.toContain("sk-verysecretkey");
+});
+
+test("managed-key API requests bill usage to the organization", async () => {
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  expect(usageCalls).toHaveLength(1);
+  expect(usageCalls[0].token).toBe("internal-token");
+  expect(usageCalls[0].body).toMatchObject({
+    organization_id: "org_1",
+    router_id: "rtr_managed",
+    provider: "openai",
+    model: "openai/gpt-4.1-mini",
+    provider_request_id: "resp_provider_1",
+    input_tokens: 4,
+    cached_input_tokens: 1,
+    output_tokens: 2,
+    input_cost_usd: "0.0004",
+    cached_input_cost_usd: "0.0001",
+    output_cost_usd: "0.0002",
+    total_cost_usd: "0.0007",
+  });
+});
+
+test("user-key API requests are not billed to organization credits", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      provider_keys: { openai: "sk-user-openai" },
+      provider_key_sources: { openai: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  expect(usageCalls).toHaveLength(0);
+});
+
+test("managed-key API requests are rejected when credits are exhausted, before the selector runs", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: { ...routerBase, credit_exhausted: true, evals: [] },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(402);
+  const body = await response.json();
+  expect(body.error.code).toBe("credit_exhausted");
+  expect(usageCalls).toHaveLength(0);
+  expect(providerCalls).toHaveLength(0);
+});
+
+test("exhausted credits do not gate or bill user-key selections on mixed routers", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+      provider_keys: { openai: "sk-user-openai", anthropic: "sk-managed-anthropic" },
+      provider_key_sources: { openai: "user", anthropic: "managed" },
+      credit_exhausted: true,
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-provider-key-source")).toBe("user");
+  expect(usageCalls).toHaveLength(0);
+  expect(providerCalls.at(-1)).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-user-openai" });
+});
+
+test("errored streams are not billed", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "par" };
+      yield { type: "done", message: { stopReason: "error", responseId: "resp_err_1", usage: { input: 8, output: 1, cost: { total: 0.001 } } } };
+    })();
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }], stream: true });
+
+  expect(response.status).toBe(200);
+  await response.text();
+  await Bun.sleep(0);
+  expect(usageCalls).toHaveLength(0);
+});
+
+test("streams with duplicate done events bill exactly once", async () => {
+  const doneEvent = {
+    type: "done",
+    message: {
+      stopReason: "stop",
+      responseId: "resp_dup_1",
+      usage: { input: 8, output: 3, totalTokens: 11, cost: { input: 0.0008, output: 0.0003, total: 0.0011 } },
+    },
+  };
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hi" };
+      yield doneEvent;
+      yield doneEvent;
+    })();
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }], stream: true });
+
+  expect(response.status).toBe(200);
+  await response.text();
+  await Bun.sleep(0);
+  expect(usageCalls).toHaveLength(1);
+  expect(usageCalls[0].body.provider_request_id).toBe("resp_dup_1");
+});
+
+test("streaming managed-key API requests bill usage after the stream completes", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hel" };
+      yield { type: "text_delta", delta: "lo" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          responseId: "resp_stream_1",
+          usage: { input: 8, output: 3, totalTokens: 11, cost: { input: 0.0008, output: 0.0003, total: 0.0011 } },
+        },
+      };
+    })();
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }], stream: true });
+
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  expect(text).toContain("data: [DONE]");
+  await Bun.sleep(0);
+  expect(usageCalls).toHaveLength(1);
+  expect(usageCalls[0].body).toMatchObject({
+    organization_id: "org_1",
+    provider_request_id: "resp_stream_1",
+    input_tokens: 8,
+    output_tokens: 3,
+    total_cost_usd: "0.0011",
+  });
 });

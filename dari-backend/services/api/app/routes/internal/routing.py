@@ -7,19 +7,28 @@ import secrets
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import ModelRouterService, RoutingRequestLogService
+from agent_host.application import (
+    CostEventService,
+    ModelRouterService,
+    RoutingRequestLogService,
+)
 from agent_host.contracts import (
+    RecordRoutingUsagePayload,
+    RecordRoutingUsageResponseBody,
     ResolveRouterPayload,
     ResolveRouterPrefixHitBody,
     ResolveRouterResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
 )
+from agent_host.execution import RoutingUsageRecorder
 from app.dependencies import (
     get_app_settings,
+    get_cost_event_service,
     get_db_session,
     get_model_router_service,
     get_routing_request_log_service,
+    get_routing_usage_recorder,
 )
 from app.settings import Settings
 
@@ -50,6 +59,7 @@ async def resolve_model_router(
     settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_db_session),
     service: ModelRouterService = Depends(get_model_router_service),
+    cost_event_service: CostEventService = Depends(get_cost_event_service),
 ) -> ResolveRouterResponseBody:
     _require_internal_token(settings, internal_token)
 
@@ -79,12 +89,23 @@ async def resolve_model_router(
         raise HTTPException(
             status_code=401, detail="Missing or invalid router/API key."
         )
+    # Only direct API-key callers are billed and credit-gated by the routing
+    # runtime; agent-session resolves (by organization id) are billed by the
+    # session worker, so skip the credit aggregation for them.
+    credit_exhausted = False
+    if payload.api_key is not None and any(
+        source == "managed" for source in resolved.provider_key_sources.values()
+    ):
+        credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
+            session, organization_id=resolved.organization_id
+        )
     return ResolveRouterResponseBody(
         organization_id=resolved.organization_id,
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
         provider_key_sources=resolved.provider_key_sources,
         zdr=resolved.zdr,
+        credit_exhausted=credit_exhausted,
         routing_strategy=resolved.routing_strategy,
         heuristic_config=resolved.heuristic_config,
         model_prices={
@@ -167,3 +188,17 @@ async def ingest_routing_request(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RoutingRequestIngestResponseBody(id=result.id)
+
+
+@router.post("/usage", response_model=RecordRoutingUsageResponseBody)
+async def record_routing_usage(
+    payload: RecordRoutingUsagePayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    recorder: RoutingUsageRecorder = Depends(get_routing_usage_recorder),
+) -> RecordRoutingUsageResponseBody:
+    """Bill one routed LLM call made with a Dari-managed provider key."""
+    _require_internal_token(settings, internal_token)
+    return RecordRoutingUsageResponseBody(
+        event_id=await recorder.record_llm_call(payload)
+    )

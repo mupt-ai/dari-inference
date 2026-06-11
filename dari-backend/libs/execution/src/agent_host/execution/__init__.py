@@ -37,6 +37,7 @@ from .cost_tracking import (
     CostEventRepository,
     CostTracker,
     DatabaseCostTracker,
+    RoutingUsageRecorder,
 )
 from .sandboxes.e2b import (
     DEFAULT_E2B_PRICING,
@@ -193,6 +194,7 @@ __all__ = [
     "OrganizationCredentialResolver",
     "ResolvedCredential",
     "ResolvedSandboxCredentials",
+    "RoutingUsageRecorder",
     "RuntimeSandbox",
     "RuntimeSandboxProvider",
     "SandboxCommandResult",

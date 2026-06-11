@@ -7,6 +7,7 @@ from .events import (
     CostEventProvider,
 )
 from .repository import CostEventRepository
+from .routing_usage import RoutingUsageRecorder
 from .tracker import CostTracker, DatabaseCostTracker
 
 __all__ = [
@@ -17,4 +18,5 @@ __all__ = [
     "CostEventRepository",
     "CostTracker",
     "DatabaseCostTracker",
+    "RoutingUsageRecorder",
 ]

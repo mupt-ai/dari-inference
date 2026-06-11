@@ -339,7 +339,7 @@ def _llm_row(
     output_tokens: int,
 ) -> dict[str, object]:
     return {
-        "event_kind": "openrouter_llm_call",
+        "event_kind": "llm_call",
         "provider": "openrouter",
         "managed": True,
         "model": "openai/gpt-4o-mini",
@@ -447,7 +447,7 @@ def _seed_org_only_cost(app, *, organization_id: str, total: Decimal) -> None:
                 CostEvent(
                     id=f"cost_usage_{organization_id}",
                     organization_id=organization_id,
-                    event_kind="openrouter_llm_call",
+                    event_kind="llm_call",
                     provider="openrouter",
                     managed=True,
                     total_cost_usd=total,

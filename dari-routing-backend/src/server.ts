@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 
 import { deriveChainHits, estimateCandidateCosts, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
@@ -20,6 +20,7 @@ import {
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, modelPricingLookup, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
+import { assertCreditAvailableBeforeRouting, reportRoutingUsage, usageContextFor } from "./usage";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -61,10 +62,12 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       console.error("prefix fingerprinting failed", error);
     }
 
-    const credentials = await resolveRouter({
-      ...resolveArgs({ routerId, apiKey, headers: request.headers }),
-      prefixHashes: chain,
-    });
+    const resolveRequest = resolveArgs({ routerId, apiKey, headers: request.headers });
+    const credentials = await resolveRouter({ ...resolveRequest, prefixHashes: chain });
+    // Agent-session traffic authenticates with the internal token and is
+    // billed by the session worker; only direct API-key calls on a
+    // Dari-managed provider key bill org credits here.
+    const billable = resolveRequest.organizationId === undefined;
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
     const zdr = credentials.zdr === true;
     const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
@@ -130,6 +133,11 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     });
     const activeReporter = reporter;
 
+    // Reject before the routing decision when every selection would be
+    // credit-gated anyway, so exhausted orgs cannot burn selector spend.
+    // Placed after reporter creation so the 402 lands in routing logs.
+    assertCreditAvailableBeforeRouting(billable, credentials);
+
     let decision: RoutingDecision;
     try {
       const routed = await routeDecision({
@@ -154,9 +162,14 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       throw error;
     }
 
+    // A provider missing from provider_key_sources counts as a user key:
+    // never bill or gate a key source the control plane did not declare.
+    const keySource = credentials.provider_key_sources?.[providerForModel(decision.selectedModel)] ?? "user";
+    const usageContext = usageContextFor({ billable, credentials, routerId, selectedModel: decision.selectedModel, keySource });
     const selectedApiKey = providerKeyForSelectedModel({ selectedModel: decision.selectedModel, credentials });
     const routingHeaders = {
-      ...selectedRoutingHeaders(decision.selectedModel, credentials),
+      "X-Dari-Selected-Model": decision.selectedModel,
+      "X-Dari-Provider-Key-Source": keySource,
       "X-Dari-Conversation-Id": conversationId,
     };
 
@@ -181,6 +194,18 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
               errored,
               providerLatencyMs: Date.now() - providerStartedMs,
             });
+            // Bill once when the provider finished the generation, including
+            // when the client disconnected after the done event; errored,
+            // aborted, and mid-generation-disconnect streams are not billed.
+            if (
+              usageContext &&
+              finalMessage &&
+              !errored &&
+              finalMessage.stopReason !== "error" &&
+              finalMessage.stopReason !== "aborted"
+            ) {
+              void reportRoutingUsage(usageContext, finalMessage);
+            }
           },
         }),
         {
@@ -214,6 +239,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       conversationId,
     });
     activeReporter.reportProviderOutcome({ message, responseBody, providerLatencyMs });
+    if (usageContext) await reportRoutingUsage(usageContext, message);
     return Response.json(responseBody, { headers: routingHeaders });
   } catch (error) {
     // Post-resolution failures (missing provider key, thrown provider calls)
@@ -258,14 +284,6 @@ async function routeDecision(args: {
   return { decision: run.decision, run };
 }
 
-function selectedRoutingHeaders(selectedModel: string, credentials: ResolvedRouter): Record<string, string> {
-  const provider = providerForModel(selectedModel);
-  return {
-    "X-Dari-Selected-Model": selectedModel,
-    "X-Dari-Provider-Key-Source": credentials.provider_key_sources?.[provider] ?? "user",
-  };
-}
-
 function resolveArgs(args: { routerId: string; apiKey: string; headers: Headers }): {
   routerId: string;
   apiKey?: string;
@@ -273,10 +291,16 @@ function resolveArgs(args: { routerId: string; apiKey: string; headers: Headers 
 } {
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
   const organizationId = args.headers.get("x-dari-organization-id")?.trim();
-  if (internalToken && args.apiKey === internalToken && organizationId) {
+  if (internalToken && constantTimeEquals(args.apiKey, internalToken) && organizationId) {
     return { routerId: args.routerId, organizationId };
   }
   return { routerId: args.routerId, apiKey: args.apiKey };
+}
+
+function constantTimeEquals(candidate: string, expected: string): boolean {
+  const candidateBytes = Buffer.from(candidate);
+  const expectedBytes = Buffer.from(expected);
+  return candidateBytes.length === expectedBytes.length && timingSafeEqual(candidateBytes, expectedBytes);
 }
 
 function bearerToken(headers: Headers): string {

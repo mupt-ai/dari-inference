@@ -10,8 +10,8 @@ from typing import Any
 
 from agent_host.db import (
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
+    COST_EVENT_KIND_LLM_CALL,
     COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME,
-    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
 )
 
 
@@ -28,11 +28,11 @@ class CostEventProvider(StrEnum):
 class CostEventKind(StrEnum):
     """The fine-grained unit of cost being recorded.
 
-    Values must stay in sync with the ``cost_events.event_kind`` CHECK
-    constraint in ``db.models``.
+    Values are stored verbatim in ``cost_events.event_kind``; renaming one
+    requires a data migration for existing rows.
     """
 
-    OPENROUTER_LLM_CALL = COST_EVENT_KIND_OPENROUTER_LLM_CALL
+    LLM_CALL = COST_EVENT_KIND_LLM_CALL
     E2B_SANDBOX_RUNTIME = COST_EVENT_KIND_E2B_SANDBOX_RUNTIME
     MODAL_SANDBOX_RUNTIME = COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME
 

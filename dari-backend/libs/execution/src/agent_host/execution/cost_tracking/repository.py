@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.db import CostEvent as CostEventRow
@@ -39,30 +40,49 @@ class CostEventRepository:
             await session.commit()
         return event_id
 
-    async def record_once_by_provider_request_id(self, event: CostEvent) -> str | None:
+    async def record_once_by_provider_request_id(self, event: CostEvent) -> str:
         """Persist one event unless this provider request was already recorded.
 
         Returns the existing event id when a duplicate is found, otherwise the
         newly-created event id. Events without a provider request id are always
         inserted because there is no stable idempotency key.
+
+        Dedupe is scoped to the billed organization so identical provider
+        request ids from different organizations never suppress each other's
+        bills. The partial unique index on (organization_id, event_kind,
+        provider_request_id) makes the check race-safe: a concurrent duplicate
+        insert fails with IntegrityError and resolves to the winning row
+        instead of double-billing.
         """
         if event.provider_request_id is None:
             return await self.record(event)
 
         event_id = generate_prefixed_id("cost")
         async with self._session_factory() as session:
-            existing_result = await session.execute(
-                select(CostEventRow.id).where(
-                    CostEventRow.event_kind == event.kind.value,
-                    CostEventRow.provider_request_id == event.provider_request_id,
-                )
-            )
-            existing_id = existing_result.scalar_one_or_none()
+            existing_id = await _existing_event_id(session, event)
             if existing_id is not None:
                 return existing_id
             session.add(_row_for_event(event_id, event))
-            await session.commit()
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                existing_id = await _existing_event_id(session, event)
+                if existing_id is None:
+                    raise
+                return existing_id
         return event_id
+
+
+async def _existing_event_id(session: AsyncSession, event: CostEvent) -> str | None:
+    result = await session.execute(
+        select(CostEventRow.id).where(
+            CostEventRow.organization_id == event.attribution.organization_id,
+            CostEventRow.event_kind == event.kind.value,
+            CostEventRow.provider_request_id == event.provider_request_id,
+        )
+    )
+    return result.scalars().first()
 
 
 def _row_for_event(event_id: str, event: CostEvent) -> CostEventRow:

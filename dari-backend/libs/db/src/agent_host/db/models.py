@@ -1876,11 +1876,11 @@ class File(Base):
     )
 
 
-COST_EVENT_KIND_OPENROUTER_LLM_CALL = "openrouter_llm_call"
+COST_EVENT_KIND_LLM_CALL = "llm_call"
 COST_EVENT_KIND_E2B_SANDBOX_RUNTIME = "e2b_sandbox_runtime"
 COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME = "modal_sandbox_runtime"
 COST_EVENT_KIND_VALUES = (
-    COST_EVENT_KIND_OPENROUTER_LLM_CALL,
+    COST_EVENT_KIND_LLM_CALL,
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
     COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME,
 )
@@ -1900,6 +1900,18 @@ class CostEvent(Base):
         Index("ix_cost_events_session_id", "session_id"),
         Index("ix_cost_events_message_id", "message_id"),
         Index("ix_cost_events_event_kind", "event_kind"),
+        # Backs the write-path idempotency check: one billing row per
+        # (org, kind, provider request). Partial so request-id-less rows
+        # (no stable idempotency key) can repeat freely.
+        Index(
+            "uq_cost_events_org_kind_provider_request_id",
+            "organization_id",
+            "event_kind",
+            "provider_request_id",
+            unique=True,
+            postgresql_where=text("provider_request_id IS NOT NULL"),
+            sqlite_where=text("provider_request_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)

@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from agent_host.db import CostEvent
+
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
@@ -117,6 +124,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
         "zdr": False,
+        "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
@@ -366,6 +374,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},
         "zdr": False,
+        "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
@@ -581,3 +590,236 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
     assert resolved.status_code == 200
     assert resolved.json()["provider_keys"] == {"openai": "sk-openai-original"}
     assert resolved.json()["evals"] == []
+
+
+def test_internal_resolve_reports_credit_exhausted_for_managed_routers() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.credit_user",
+            subject="sup_routing_credit_user",
+            email="routing-credit@example.test",
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Router client", "scopes": ["routing"]},
+        )
+        managed_router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Managed router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {},
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+        user_router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "User-key router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        # Burn through the whole initial trial grant with one managed event.
+        _seed_managed_llm_cost(
+            client.app,
+            organization_id=organization_id,
+            total=Decimal("10.0000000000"),
+        )
+        resolved_managed = client.post(
+            f"/internal/routing/routers/{managed_router.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+        resolved_user = client.post(
+            f"/internal/routing/routers/{user_router.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+
+    assert managed_router.status_code == 201
+    assert user_router.status_code == 201
+    assert resolved_managed.status_code == 200
+    assert resolved_managed.json()["credit_exhausted"] is True
+    assert resolved_user.status_code == 200
+    assert resolved_user.json()["credit_exhausted"] is False
+
+
+def test_internal_routing_usage_records_managed_cost_event() -> None:
+    payload = {
+        "organization_id": "",
+        "router_id": "rtr_usage_test",
+        "provider": "openai",
+        "model": "openai/gpt-4.1-mini",
+        "provider_request_id": "resp_usage_1",
+        "input_tokens": 1000,
+        "cached_input_tokens": 100,
+        "output_tokens": 200,
+        "input_cost_usd": "0.0004",
+        "cached_input_cost_usd": "0.00001",
+        "output_cost_usd": "0.00032",
+        "total_cost_usd": "0.00073",
+        "started_at": "2026-06-10T00:00:00Z",
+        "ended_at": "2026-06-10T00:00:02Z",
+    }
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.usage_user",
+            subject="sup_routing_usage_user",
+            email="routing-usage@example.test",
+        )
+        payload["organization_id"] = organization_id
+        unauthorized = client.post("/internal/routing/usage", json=payload)
+        recorded = client.post(
+            "/internal/routing/usage",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json=payload,
+        )
+        duplicate = client.post(
+            "/internal/routing/usage",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json=payload,
+        )
+        events = _load_cost_events(client.app, organization_id=organization_id)
+
+    assert unauthorized.status_code == 401
+    assert recorded.status_code == 200
+    assert recorded.json()["event_id"] is not None
+    assert duplicate.status_code == 200
+    assert duplicate.json()["event_id"] == recorded.json()["event_id"]
+    assert len(events) == 1
+    event = events[0]
+    assert event.managed is True
+    assert event.event_kind == "llm_call"
+    assert event.provider == "openai"
+    assert event.model == "openai/gpt-4.1-mini"
+    assert event.provider_request_id == "resp_usage_1"
+    assert event.input_tokens == 1000
+    assert event.cached_input_tokens == 100
+    assert event.output_tokens == 200
+    assert Decimal(event.total_cost_usd) == Decimal("0.00073")
+    assert event.metadata_json == {
+        "source": "routing_api",
+        "router_id": "rtr_usage_test",
+        "requested_model": "dari/routing",
+        "selected_model": "openai/gpt-4.1-mini",
+    }
+
+
+def _seed_managed_llm_cost(app, *, organization_id: str, total: Decimal) -> None:
+    async def seed() -> None:
+        session_factory = app.state.db_session_factory
+        async with session_factory() as session:
+            session.add(
+                CostEvent(
+                    id=f"cost_seed_{organization_id}",
+                    organization_id=organization_id,
+                    event_kind="llm_call",
+                    provider="openrouter",
+                    managed=True,
+                    total_cost_usd=total,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(seed())
+
+
+def _load_cost_events(app, *, organization_id: str) -> list[CostEvent]:
+    async def load() -> list[CostEvent]:
+        session_factory = app.state.db_session_factory
+        async with session_factory() as session:
+            result = await session.execute(
+                select(CostEvent).where(CostEvent.organization_id == organization_id)
+            )
+            return list(result.scalars())
+
+    return asyncio.run(load())
+
+
+def test_internal_routing_usage_bills_same_provider_request_id_per_org() -> None:
+    def usage_payload(organization_id: str) -> dict[str, object]:
+        return {
+            "organization_id": organization_id,
+            "router_id": "rtr_cross_org",
+            "provider": "openai",
+            "model": "openai/gpt-4.1-mini",
+            "provider_request_id": "resp_shared_1",
+            "input_tokens": 10,
+            "cached_input_tokens": 0,
+            "output_tokens": 5,
+            "total_cost_usd": "0.001",
+            "started_at": "2026-06-10T00:00:00Z",
+            "ended_at": "2026-06-10T00:00:01Z",
+        }
+
+    with build_test_client() as client:
+        _, org_a = _bootstrap_org(
+            client,
+            token="header.routing.cross_org_a",
+            subject="sup_routing_cross_org_a",
+            email="routing-cross-a@example.test",
+        )
+        _, org_b = _bootstrap_org(
+            client,
+            token="header.routing.cross_org_b",
+            subject="sup_routing_cross_org_b",
+            email="routing-cross-b@example.test",
+        )
+        recorded_a = client.post(
+            "/internal/routing/usage",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json=usage_payload(org_a),
+        )
+        recorded_b = client.post(
+            "/internal/routing/usage",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json=usage_payload(org_b),
+        )
+        events_a = _load_cost_events(client.app, organization_id=org_a)
+        events_b = _load_cost_events(client.app, organization_id=org_b)
+
+    assert recorded_a.status_code == 200
+    assert recorded_b.status_code == 200
+    assert recorded_b.json()["event_id"] != recorded_a.json()["event_id"]
+    assert len(events_a) == 1
+    assert len(events_b) == 1
+
+
+def test_internal_routing_usage_rejects_invalid_payloads() -> None:
+    valid = {
+        "organization_id": "org_validation",
+        "router_id": "rtr_validation",
+        "provider": "openai",
+        "model": "openai/gpt-4.1-mini",
+        "provider_request_id": "resp_validation_1",
+        "input_tokens": 10,
+        "cached_input_tokens": 0,
+        "output_tokens": 5,
+        "total_cost_usd": "0.001",
+        "started_at": "2026-06-10T00:00:00Z",
+        "ended_at": "2026-06-10T00:00:01Z",
+    }
+    invalid_payloads = [
+        {**valid, "input_tokens": -1},
+        {**valid, "total_cost_usd": "-0.001"},
+        {**valid, "provider": "google"},
+        {**valid, "unexpected_field": "value"},
+        {key: value for key, value in valid.items() if key != "started_at"},
+    ]
+    with build_test_client() as client:
+        responses = [
+            client.post(
+                "/internal/routing/usage",
+                headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+                json=payload,
+            )
+            for payload in invalid_payloads
+        ]
+
+    assert [response.status_code for response in responses] == [422] * 5

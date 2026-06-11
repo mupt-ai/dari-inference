@@ -36,6 +36,7 @@ from agent_host.application import (
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
+    CostEventRepository,
     E2BPreparedRuntimeBuilder,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
@@ -52,6 +53,7 @@ from agent_host.execution import (
     E2BSessionSandboxBackend,
     PreparedRuntimeBuilder,
     PreparedRuntimeBuilderRegistry,
+    RoutingUsageRecorder,
     SessionRuntimeEnvironmentResolver,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
@@ -84,6 +86,7 @@ class ApiDependencies:
     session_service: SessionService
     session_batch_service: SessionBatchService
     cost_event_service: CostEventService
+    routing_usage_recorder: RoutingUsageRecorder
     admin_service: AdminService
     billing_service: BillingService
     workspace_archive_service: WorkspaceArchiveService
@@ -230,6 +233,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             lifecycle_webhook_service=agent_webhook_service,
         ),
         cost_event_service=cost_event_service,
+        routing_usage_recorder=RoutingUsageRecorder(
+            CostEventRepository(session_factory)
+        ),
         admin_service=AdminService(),
         billing_service=billing_service,
         workspace_archive_service=WorkspaceArchiveService(
@@ -268,6 +274,7 @@ def apply_app_state(
     app.state.session_service = dependencies.session_service
     app.state.session_batch_service = dependencies.session_batch_service
     app.state.cost_event_service = dependencies.cost_event_service
+    app.state.routing_usage_recorder = dependencies.routing_usage_recorder
     app.state.admin_service = dependencies.admin_service
     app.state.billing_service = dependencies.billing_service
     app.state.workspace_archive_service = dependencies.workspace_archive_service
