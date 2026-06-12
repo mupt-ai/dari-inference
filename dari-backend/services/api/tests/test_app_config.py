@@ -88,7 +88,6 @@ def _prod_safe_settings(**overrides) -> Settings:
 def test_settings_reject_unsafe_production_modes() -> None:
     cases = [
         ({"allow_test_api_keys": True}, "ALLOW_TEST_API_KEYS"),
-        ({"auto_approve_new_users": True}, "DARI_AUTO_APPROVE_NEW_USERS"),
         ({"credentials_cipher_backend": "insecure"}, "CREDENTIALS_CIPHER_BACKEND"),
         ({"source_snapshot_store_backend": "memory"}, "SOURCE_SNAPSHOT_STORE_BACKEND"),
         (

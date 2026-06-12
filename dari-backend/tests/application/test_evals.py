@@ -41,7 +41,6 @@ def _services() -> tuple[OrganizationService, EvalService]:
     return (
         OrganizationService(
             invitation_email_sender=_UnexpectedInvitationEmailSender(),
-            auto_approve_new_users=True,
         ),
         EvalService(),
     )

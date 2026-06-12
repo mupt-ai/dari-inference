@@ -232,7 +232,7 @@ async def stream_organization_agent_session_events(
     """Stream persisted events for one dashboard session over SSE."""
     async with session_factory() as session:
         try:
-            user_id = await organization_service.require_approved_user_id(
+            user_id = await organization_service.require_user_id(
                 session,
                 supabase_user_id=verified_user.subject,
             )

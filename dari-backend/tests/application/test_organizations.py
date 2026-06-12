@@ -45,7 +45,7 @@ from agent_host.db import (
     User,
     metadata,
 )
-from agent_host.domain import OrganizationApiKeyKind, OrganizationRole, UserAccessStatus
+from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
 
 
 class _UnexpectedInvitationEmailSender:
@@ -59,7 +59,6 @@ class _UnexpectedInvitationEmailSender:
 def _organization_service() -> OrganizationService:
     return OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=True,
     )
 
 
@@ -134,158 +133,6 @@ def _postgres_test_url() -> str | None:
         return None
     port = os.environ.get("DATABASE_PORT", "5432")
     return f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{name}"
-
-
-@pytest.mark.asyncio
-async def test_waitlisted_bootstrap_defers_personal_organization_until_approved() -> (
-    None
-):
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = OrganizationService(
-        invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=False,
-    )
-    try:
-        async with session_factory() as session:
-            pending = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_waitlist",
-                    email="waitlist@example.test",
-                    display_name="Wait List",
-                ),
-            )
-            with pytest.raises(OrganizationAccessError, match="waitlist"):
-                await service.require_approved_user_id(
-                    session,
-                    supabase_user_id="sup_waitlist",
-                )
-            await service.grant_user_access(
-                session,
-                user_id=pending.user_id,
-                granted_by_user_id=pending.user_id,
-            )
-            organizations_after_grant = await service.list_organizations(
-                session,
-                pending.user_id,
-            )
-
-            approved = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_waitlist",
-                    email="waitlist@example.test",
-                    display_name="Wait List",
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert pending.access_status is UserAccessStatus.PENDING
-    assert pending.organizations == ()
-    assert approved.access_status is UserAccessStatus.APPROVED
-    assert len(organizations_after_grant) == 1
-    assert approved.organizations == tuple(organizations_after_grant)
-
-
-@pytest.mark.asyncio
-async def test_user_access_revoke_clears_access_and_managed_cli_keys() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            approved = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_revoke_access",
-                    email="revoke-access@example.test",
-                    display_name="Revoke Access",
-                ),
-            )
-            organization = approved.organizations[0]
-            manual_key = await service.create_api_key(
-                session,
-                organization.id,
-                CreateOrganizationApiKeyRequest(label="Manual"),
-                user_id=approved.user_id,
-            )
-            assert await service.authenticate_api_key(
-                session,
-                plaintext_key=manual_key.api_key,
-            )
-            session.add(
-                OrganizationApiKey(
-                    id="oak_revoke_cli",
-                    organization_id=organization.id,
-                    label="Managed CLI",
-                    key_prefix="dari_revoke_cli",
-                    key_hash="revoke-cli-hash",
-                    key_kind=OrganizationApiKeyKind.MANAGED_CLI,
-                    scopes=["platform"],
-                    created_by_user_id=approved.user_id,
-                    created_for_user_id=approved.user_id,
-                )
-            )
-            await session.commit()
-
-            await service.revoke_user_access(session, user_id=approved.user_id)
-            revoked_user = await session.get(User, approved.user_id)
-            revoked_key = await session.get(OrganizationApiKey, "oak_revoke_cli")
-            manual_after_revoke = await service.authenticate_api_key(
-                session,
-                plaintext_key=manual_key.api_key,
-            )
-            bootstrapped_again = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_revoke_access",
-                    email="revoke-access@example.test",
-                    display_name="Revoke Access",
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert revoked_user is not None
-    assert revoked_user.access_status is UserAccessStatus.PENDING
-    assert revoked_user.access_granted_at is None
-    assert revoked_user.access_granted_by_user_id is None
-    assert revoked_key is not None
-    assert revoked_key.revoked_at is not None
-    assert manual_after_revoke is None
-    assert bootstrapped_again.access_status is UserAccessStatus.PENDING
-    assert bootstrapped_again.organizations == ()
-
-
-@pytest.mark.asyncio
-async def test_auto_approve_new_users_only_applies_to_first_bootstrap() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            approved = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_auto_approve_once",
-                    email="auto-approve-once@example.test",
-                    display_name="Auto Approve Once",
-                ),
-            )
-            await service.revoke_user_access(session, user_id=approved.user_id)
-            bootstrapped_again = await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_auto_approve_once",
-                    email="auto-approve-once@example.test",
-                    display_name="Auto Approve Once",
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert approved.access_status is UserAccessStatus.APPROVED
-    assert bootstrapped_again.access_status is UserAccessStatus.PENDING
-    assert bootstrapped_again.organizations == ()
 
 
 async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
@@ -628,7 +475,6 @@ async def test_organization_service_invitation_member_and_identity_paths(
     sender = _CapturingInvitationEmailSender()
     service = OrganizationService(
         invitation_email_sender=sender,
-        auto_approve_new_users=True,
     )
     identify_calls: list[tuple[str, dict[str, object]]] = []
 
@@ -817,7 +663,6 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
     failing_sender = _CapturingInvitationEmailSender(fail=True)
     failing_service = OrganizationService(
         invitation_email_sender=failing_sender,
-        auto_approve_new_users=True,
     )
     engine, session_factory = await build_sqlite_engine_and_factory()
     try:

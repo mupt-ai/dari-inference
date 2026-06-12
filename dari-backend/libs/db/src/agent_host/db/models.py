@@ -32,7 +32,6 @@ from agent_host.domain import (
     MessageStatus,
     OrganizationApiKeyKind,
     OrganizationRole,
-    UserAccessStatus,
     SessionBatchStatus,
     SessionSandboxStatus,
     SessionStatus,
@@ -47,10 +46,6 @@ from .base import Base
 JSON_TYPE = JSONB().with_variant(JSON(), "sqlite")
 MESSAGE_STATUS_VALUES = tuple(status.value for status in MessageStatus)
 MESSAGE_STATUS_SQL = ", ".join(f"'{status}'" for status in MESSAGE_STATUS_VALUES)
-USER_ACCESS_STATUS_VALUES = tuple(status.value for status in UserAccessStatus)
-USER_ACCESS_STATUS_SQL = ", ".join(
-    f"'{status}'" for status in USER_ACCESS_STATUS_VALUES
-)
 SESSION_STATUS_VALUES = tuple(status.value for status in SessionStatus)
 SESSION_STATUS_SQL = ", ".join(f"'{status}'" for status in SESSION_STATUS_VALUES)
 SESSION_BATCH_STATUS_VALUES = tuple(status.value for status in SessionBatchStatus)
@@ -73,42 +68,11 @@ class User(Base):
     """One Dari user mirrored from Supabase Auth."""
 
     __tablename__ = "users"
-    __table_args__ = (
-        CheckConstraint(
-            f"access_status IN ({USER_ACCESS_STATUS_SQL})",
-            name="ck_users_access_status_valid",
-        ),
-    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    access_status: Mapped[UserAccessStatus] = mapped_column(
-        SQLEnum(
-            UserAccessStatus,
-            name="user_access_status",
-            native_enum=False,
-            values_callable=lambda statuses: [status.value for status in statuses],
-        ),
-        nullable=False,
-        default=UserAccessStatus.PENDING,
-        server_default=UserAccessStatus.PENDING.value,
-    )
-    access_granted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    access_granted_by_user_id: Mapped[str | None] = mapped_column(
-        Text,
-        ForeignKey(
-            "users.id",
-            name="fk_users_access_granted_by_user_id_users",
-            ondelete="SET NULL",
-        ),
-        nullable=True,
-        index=True,
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

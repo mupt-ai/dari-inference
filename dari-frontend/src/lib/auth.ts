@@ -5,7 +5,6 @@ import { apiFetch } from "@/lib/api";
 import { getSupabaseClient, resetSupabaseClient } from "@/lib/supabase";
 
 export type OrganizationRole = "owner" | "admin" | "member";
-export type UserAccessStatus = "pending" | "approved";
 
 export type Organization = {
   id: string;
@@ -38,7 +37,6 @@ export type BootstrappedUser = {
   user_id: string;
   email: string;
   display_name: string | null;
-  access_status: UserAccessStatus;
   organizations: Organization[];
   is_admin: boolean;
 };

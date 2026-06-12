@@ -7,7 +7,6 @@ from .messages import MessageStatus
 from .organizations import (
     OrganizationApiKeyKind,
     OrganizationRole,
-    UserAccessStatus,
     slugify_name,
 )
 from .sessions import SessionBatchStatus, SessionSandboxStatus, SessionStatus
@@ -39,7 +38,6 @@ __all__ = [
     "MessageStatus",
     "OrganizationApiKeyKind",
     "OrganizationRole",
-    "UserAccessStatus",
     "SessionBatchStatus",
     "SessionSandboxStatus",
     "SessionStatus",

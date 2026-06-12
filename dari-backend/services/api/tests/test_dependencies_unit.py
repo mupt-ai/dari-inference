@@ -184,7 +184,7 @@ class _OrganizationService:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
 
-    async def require_approved_user_id(self, *args: object, **kwargs: object) -> str:
+    async def require_user_id(self, *args: object, **kwargs: object) -> str:
         if self.error is not None:
             raise self.error
         return "user_123"

@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_host.domain import (
     OrganizationApiKeyKind,
     OrganizationRole,
-    UserAccessStatus,
 )
 
 
@@ -45,7 +44,6 @@ class BootstrapUserResponseBody(BaseModel):
     user_id: str
     email: str
     display_name: str | None = None
-    access_status: UserAccessStatus
     organizations: list[OrganizationResponseBody]
     is_admin: bool = False
 

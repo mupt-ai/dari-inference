@@ -7,8 +7,6 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_host.domain import UserAccessStatus
-
 
 class AdminAgentSummaryResponseBody(BaseModel):
     """One agent shown in the admin dashboard."""
@@ -32,24 +30,6 @@ class AdminUserSummaryResponseBody(BaseModel):
     created_at: datetime
     session_count: int
     total_cost_usd: Decimal
-
-
-class AdminAccessUserResponseBody(BaseModel):
-    """One bootstrapped user's platform access state."""
-
-    user_id: str
-    email: str
-    display_name: str | None = None
-    access_status: UserAccessStatus
-    created_at: datetime
-    access_granted_at: datetime | None = None
-    access_granted_by_user_id: str | None = None
-
-
-class AdminAccessUsersResponseBody(BaseModel):
-    """Bootstrapped users grouped by platform access state."""
-
-    users: list[AdminAccessUserResponseBody]
 
 
 class AdminOrganizationSummaryResponseBody(BaseModel):

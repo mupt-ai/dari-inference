@@ -1,5 +1,4 @@
 import { apiFetch } from "@/lib/api";
-import type { UserAccessStatus } from "@/lib/auth";
 
 export type AdminUserSummary = {
   user_id: string;
@@ -37,20 +36,6 @@ export type AdminAgentSummary = {
   session_count: number;
 };
 
-export type AdminAccessUser = {
-  user_id: string;
-  email: string;
-  display_name: string | null;
-  access_status: UserAccessStatus;
-  created_at: string;
-  access_granted_at: string | null;
-  access_granted_by_user_id: string | null;
-};
-
-export type AdminAccessUsers = {
-  users: AdminAccessUser[];
-};
-
 export type AdminOrganizationSearch = {
   organizations: AdminOrganizationSummary[];
 };
@@ -70,41 +55,6 @@ export type AdminCreditGrant = {
   created_at: string;
   created_by_user_id: string;
 };
-
-export type AdminAccessStatusFilter = UserAccessStatus | "all";
-
-export async function searchAdminAccessUsers(
-  query: string,
-  options: { accessStatus?: AdminAccessStatusFilter } = {},
-): Promise<AdminAccessUser[]> {
-  const params = new URLSearchParams({ q: query });
-  const accessStatus = options.accessStatus ?? "all";
-  if (accessStatus !== "all") {
-    params.set("access_status", accessStatus);
-  }
-  const resp = await apiFetch<AdminAccessUsers>(
-    `/v1/admin/access/users?${params.toString()}`,
-  );
-  return resp.users;
-}
-
-export async function grantAdminUserAccess(
-  userId: string,
-): Promise<AdminAccessUser> {
-  return apiFetch<AdminAccessUser>(
-    `/v1/admin/access/users/${encodeURIComponent(userId)}/grant`,
-    { method: "POST" },
-  );
-}
-
-export async function revokeAdminUserAccess(
-  userId: string,
-): Promise<AdminAccessUser> {
-  return apiFetch<AdminAccessUser>(
-    `/v1/admin/access/users/${encodeURIComponent(userId)}/revoke`,
-    { method: "POST" },
-  );
-}
 
 export async function searchAdminOrganizations(
   query: string,

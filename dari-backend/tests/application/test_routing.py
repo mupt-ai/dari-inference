@@ -54,7 +54,6 @@ def _services(
 ) -> tuple[OrganizationService, ModelRouterService]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=True,
     )
     return organization_service, ModelRouterService(
         cipher=InsecureTestCredentialCipher(),
@@ -574,7 +573,6 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=True,
     )
     managed_key_resolver = _FakeManagedKeyResolver({"OPENAI_API_KEY": "managed-openai"})
     router_service = ModelRouterService(
@@ -652,7 +650,6 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=True,
     )
     managed_key_resolver = _FakeManagedKeyResolver({"OPENAI_API_KEY": "managed-openai"})
     router_service = ModelRouterService(

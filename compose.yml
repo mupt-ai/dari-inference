@@ -75,7 +75,6 @@ services:
       TEMPORAL_NAMESPACE: default
       TEMPORAL_TASK_QUEUE: dari-sessions
       ALLOW_TEST_API_KEYS: "true"
-      DARI_AUTO_APPROVE_NEW_USERS: ${DARI_AUTO_APPROVE_NEW_USERS:-true}
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store

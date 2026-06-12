@@ -7,13 +7,6 @@ import re
 import unicodedata
 
 
-class UserAccessStatus(str, Enum):
-    """Supported platform access states for logged-in users."""
-
-    PENDING = "pending"
-    APPROVED = "approved"
-
-
 class OrganizationRole(str, Enum):
     """Supported organization membership roles."""
 

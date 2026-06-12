@@ -82,7 +82,6 @@ async def bootstrap_user(
         user_id=bootstrapped.user_id,
         email=bootstrapped.email,
         display_name=bootstrapped.display_name,
-        access_status=bootstrapped.access_status,
         organizations=[
             OrganizationResponseBody.model_validate(
                 organization,

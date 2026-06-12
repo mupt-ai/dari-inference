@@ -5,11 +5,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import AdminService, OrganizationService
-from agent_host.domain import UserAccessStatus
+from agent_host.application import AdminService
 from agent_host.contracts import (
-    AdminAccessUserResponseBody,
-    AdminAccessUsersResponseBody,
     AdminAgentSummaryResponseBody,
     AdminCreditGrantResponseBody,
     AdminGrantCreditsPayload,
@@ -23,80 +20,9 @@ from app.dependencies import (
     get_admin_service,
     get_admin_user_id,
     get_db_session,
-    get_organization_service,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-
-
-@router.get("/access/users", response_model=AdminAccessUsersResponseBody)
-async def list_admin_access_users(
-    q: str = Query(min_length=2, max_length=200),
-    limit: int = Query(default=20, ge=1, le=50),
-    access_status: UserAccessStatus | None = Query(default=None),
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    admin_service: AdminService = Depends(get_admin_service),
-) -> AdminAccessUsersResponseBody:
-    """Search bootstrapped users by platform access status."""
-    users = await admin_service.search_access_users(
-        session,
-        query=q,
-        access_status=access_status,
-        limit=limit,
-    )
-    return AdminAccessUsersResponseBody(
-        users=[
-            AdminAccessUserResponseBody.model_validate(user, from_attributes=True)
-            for user in users
-        ]
-    )
-
-
-@router.post(
-    "/access/users/{user_id}/grant",
-    response_model=AdminAccessUserResponseBody,
-)
-async def grant_admin_user_access(
-    user_id: str,
-    admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    admin_service: AdminService = Depends(get_admin_service),
-    organization_service: OrganizationService = Depends(get_organization_service),
-) -> AdminAccessUserResponseBody:
-    """Grant platform access to one bootstrapped user."""
-    try:
-        await organization_service.grant_user_access(
-            session,
-            user_id=user_id,
-            granted_by_user_id=admin_user_id,
-        )
-        user = await admin_service.get_access_user(session, user_id=user_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return AdminAccessUserResponseBody.model_validate(user, from_attributes=True)
-
-
-@router.post(
-    "/access/users/{user_id}/revoke",
-    response_model=AdminAccessUserResponseBody,
-)
-async def revoke_admin_user_access(
-    user_id: str,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    admin_service: AdminService = Depends(get_admin_service),
-    organization_service: OrganizationService = Depends(get_organization_service),
-) -> AdminAccessUserResponseBody:
-    """Revoke platform access from one non-admin user."""
-    try:
-        await organization_service.revoke_user_access(session, user_id=user_id)
-        user = await admin_service.get_access_user(session, user_id=user_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return AdminAccessUserResponseBody.model_validate(user, from_attributes=True)
 
 
 @router.get("/organizations/search", response_model=AdminOrganizationSearchResponseBody)

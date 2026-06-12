@@ -1,22 +1,25 @@
 import { FormEvent, useEffect, useState, type ReactNode } from "react";
 import { useOutletContext } from "react-router-dom";
 import {
-  ArrowLeft,
   ArrowRightLeft,
   Bot,
+  Building2,
   Plus,
   Search,
   Sliders,
   Users,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -36,7 +39,6 @@ import {
   type AdminOrganizationSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
-import { AdminAccessSection } from "@/routes/admin/AdminAccessSection";
 import type { AppContext } from "@/routes/AppLayout";
 
 type GrantTarget = { id: string; name: string };
@@ -153,8 +155,7 @@ export default function Admin() {
       <div className="mb-6">
         <h1 className="text-xl font-medium">Admin</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Search for an organization to inspect users, agents, and usage, or
-          grant credits.
+          Inspect organizations, manage limits, and grant credits.
         </p>
       </div>
 
@@ -169,58 +170,69 @@ export default function Admin() {
         </Banner>
       ) : null}
 
-      <AdminAccessSection onInfo={setInfo} onError={setError} />
+      <Card className="mb-6">
+        <CardHeader>
+          <div className="flex items-start gap-2.5">
+            <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <div>
+              <CardTitle className="text-base">Organizations</CardTitle>
+              <CardDescription className="mt-1">
+                Search for an organization to inspect users, agents, and usage,
+                or grant credits.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative flex-1 sm:max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by name, slug, id, or creator email"
+                className="pl-9"
+              />
+            </div>
+            <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground sm:px-1">
+              <Checkbox
+                checked={includeDeleted}
+                onChange={(e) => setIncludeDeleted(e.target.checked)}
+              />
+              Include deleted
+            </label>
+          </div>
 
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name, slug, id, or creator email"
-            className="pl-9"
-            autoFocus
-          />
-        </div>
-        <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground sm:px-1">
-          <input
-            type="checkbox"
-            checked={includeDeleted}
-            onChange={(e) => setIncludeDeleted(e.target.checked)}
-            className="h-4 w-4 accent-foreground"
-          />
-          Include deleted
-        </label>
-      </div>
-
-      {showingResults ? (
-        <SearchResults
-          searching={searching}
-          hasSearched={hasSearched}
-          results={results}
-          currentOrgId={ctx.currentOrg.id}
-          switchingOrgId={switchingOrgId}
-          onSelect={selectOrganization}
-          onSwitch={switchToOrganization}
-        />
-      ) : loadingDetail ? (
-        <DetailSkeleton />
-      ) : detail ? (
-        <OrganizationDetail
-          detail={detail}
-          currentOrgId={ctx.currentOrg.id}
-          switchingOrgId={switchingOrgId}
-          onBack={clearSelection}
-          onGrant={() => setGrantOpen(true)}
-          onUpdateLimit={() => setLimitOpen(true)}
-          onSwitch={switchToOrganization}
-        />
-      ) : (
-        <EmptyState>
-          Type at least 2 characters to search. Results are limited so the
-          admin page never loads every organization.
-        </EmptyState>
-      )}
+          {showingResults ? (
+            <SearchResults
+              searching={searching}
+              hasSearched={hasSearched}
+              results={results}
+              currentOrgId={ctx.currentOrg.id}
+              switchingOrgId={switchingOrgId}
+              onSelect={selectOrganization}
+              onSwitch={switchToOrganization}
+            />
+          ) : loadingDetail ? (
+            <DetailSkeleton />
+          ) : detail ? (
+            <OrganizationDetail
+              detail={detail}
+              currentOrgId={ctx.currentOrg.id}
+              switchingOrgId={switchingOrgId}
+              onBack={clearSelection}
+              onGrant={() => setGrantOpen(true)}
+              onUpdateLimit={() => setLimitOpen(true)}
+              onSwitch={switchToOrganization}
+            />
+          ) : (
+            <EmptyState>
+              Type at least 2 characters to search. Results are limited so the
+              admin page never loads every organization.
+            </EmptyState>
+          )}
+        </CardContent>
+      </Card>
 
       {selected ? (
         <>
@@ -280,7 +292,7 @@ function SearchResults({
     );
   }
   return (
-    <Card className="overflow-hidden">
+    <div className="overflow-hidden border border-border">
       <ul className="divide-y divide-border">
         {results.map((org) => {
           const isCurrent = currentOrgId === org.id;
@@ -338,7 +350,7 @@ function SearchResults({
           );
         })}
       </ul>
-    </Card>
+    </div>
   );
 }
 
@@ -375,90 +387,88 @@ function OrganizationDetail({
   const isDeleted = Boolean(org.deleted_at);
   const isSwitching = switchingOrgId === org.id;
   return (
-    <div className="flex flex-col gap-6">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex items-center gap-1.5 self-start text-xs uppercase tracking-widest text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to search
-      </button>
+    <div className="flex flex-col gap-6 border-t border-border pt-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="truncate text-xl font-medium tracking-tight">
+              {org.name}
+            </h2>
+            {isDeleted ? <DeletedBadge /> : null}
+            {isCurrent ? <ActiveBadge /> : null}
+          </div>
+          <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
+            <DetailRow label="slug" value={<code>{org.slug}</code>} />
+            <DetailRow label="id" value={<code>{org.id}</code>} />
+            <DetailRow label="created by" value={org.created_by_email} />
+          </dl>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void onSwitch(org)}
+            disabled={isCurrent || isDeleted || isSwitching}
+            className="gap-2"
+          >
+            <ArrowRightLeft className="h-4 w-4" />
+            {isCurrent
+              ? "Current"
+              : isSwitching
+                ? "Switching…"
+                : "Switch to Org"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onUpdateLimit}
+            className="gap-2"
+          >
+            <Sliders className="h-4 w-4" />
+            Update Limit
+          </Button>
+          <Button type="button" onClick={onGrant} className="gap-2">
+            <Plus className="h-4 w-4" />
+            Grant Credits
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onBack}
+            aria-label="Close organization detail"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <CardTitle className="truncate text-xl">{org.name}</CardTitle>
-              {isDeleted ? <DeletedBadge /> : null}
-              {isCurrent ? <ActiveBadge /> : null}
-            </div>
-            <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[max-content_1fr]">
-              <DetailRow label="slug" value={<code>{org.slug}</code>} />
-              <DetailRow label="id" value={<code>{org.id}</code>} />
-              <DetailRow label="created by" value={org.created_by_email} />
-            </dl>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void onSwitch(org)}
-              disabled={isCurrent || isDeleted || isSwitching}
-              className="gap-2"
-            >
-              <ArrowRightLeft className="h-4 w-4" />
-              {isCurrent
-                ? "Current"
-                : isSwitching
-                  ? "Switching…"
-                  : "Switch to Org"}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onUpdateLimit}
-              className="gap-2"
-            >
-              <Sliders className="h-4 w-4" />
-              Update Limit
-            </Button>
-            <Button type="button" onClick={onGrant} className="gap-2">
-              <Plus className="h-4 w-4" />
-              Grant Credits
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
-            <Stat
-              label="Credits remaining"
-              value={formatUsd(org.credit_remaining_usd)}
-              emphasized
-            />
-            <Stat label="Spent" value={formatUsd(org.credit_used_usd)} />
-            <Stat
-              label="Concurrency"
-              value={formatCount(org.outstanding_message_limit)}
-            />
-            <Stat label="Users" value={formatCount(detail.users.length)} />
-            <Stat label="Agents" value={formatCount(org.agent_count)} />
-            <Stat label="Sessions" value={formatCount(org.session_count)} />
-          </div>
-        </CardContent>
-      </Card>
+      <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+        <Stat
+          label="Credits remaining"
+          value={formatUsd(org.credit_remaining_usd)}
+          emphasized
+        />
+        <Stat label="Spent" value={formatUsd(org.credit_used_usd)} />
+        <Stat
+          label="Concurrency"
+          value={formatCount(org.outstanding_message_limit)}
+        />
+        <Stat label="Users" value={formatCount(detail.users.length)} />
+        <Stat label="Agents" value={formatCount(org.agent_count)} />
+        <Stat label="Sessions" value={formatCount(org.session_count)} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex-row items-center gap-2 space-y-0">
+        <section className="border border-border p-4">
+          <div className="mb-2 flex items-center gap-2">
             <Users className="h-4 w-4 text-muted-foreground" />
-            <CardTitle className="flex-1 text-base">Users</CardTitle>
+            <h3 className="flex-1 text-sm font-medium">Users</h3>
             <span className="text-xs tabular-nums text-muted-foreground">
               {detail.users.length}
             </span>
-          </CardHeader>
-          <CardContent>
-            <DataTable
+          </div>
+          <DataTable
               empty="No users in this organization."
               headers={[
                 { key: "user", label: "User" },
@@ -493,19 +503,17 @@ function OrganizationDetail({
                 },
               }))}
             />
-          </CardContent>
-        </Card>
+        </section>
 
-        <Card>
-          <CardHeader className="flex-row items-center gap-2 space-y-0">
+        <section className="border border-border p-4">
+          <div className="mb-2 flex items-center gap-2">
             <Bot className="h-4 w-4 text-muted-foreground" />
-            <CardTitle className="flex-1 text-base">Agents</CardTitle>
+            <h3 className="flex-1 text-sm font-medium">Agents</h3>
             <span className="text-xs tabular-nums text-muted-foreground">
               {detail.agents.length}
             </span>
-          </CardHeader>
-          <CardContent>
-            <DataTable
+          </div>
+          <DataTable
               empty="No agents yet."
               headers={[
                 { key: "agent", label: "Agent" },
@@ -536,8 +544,7 @@ function OrganizationDetail({
                 },
               }))}
             />
-          </CardContent>
-        </Card>
+        </section>
       </div>
     </div>
   );
@@ -642,35 +649,27 @@ function Banner({
 
 function DetailSkeleton() {
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="mt-2 h-3 w-72" />
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="bg-card p-4">
-                <Skeleton className="h-5 w-20" />
-                <Skeleton className="mt-2 h-3 w-16" />
-              </div>
-            ))}
+    <div className="space-y-6 border-t border-border pt-5">
+      <div>
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="mt-2 h-3 w-72" />
+      </div>
+      <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-3 lg:grid-cols-6">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="bg-card p-4">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="mt-2 h-3 w-16" />
           </div>
-        </CardContent>
-      </Card>
+        ))}
+      </div>
       <div className="grid gap-6 lg:grid-cols-2">
         {[0, 1].map((i) => (
-          <Card key={i}>
-            <CardHeader>
-              <Skeleton className="h-5 w-32" />
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-3/4" />
-            </CardContent>
-          </Card>
+          <div key={i} className="space-y-3 border border-border p-4">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
         ))}
       </div>
     </div>

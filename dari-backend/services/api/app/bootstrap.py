@@ -173,7 +173,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     )
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
-        auto_approve_new_users=settings.auto_approve_new_users,
     )
 
     return ApiDependencies(

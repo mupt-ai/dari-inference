@@ -19,7 +19,7 @@ from agent_host.db import (
     User,
 )
 from agent_host.db import aggregate_cost_events_by_scope, summarize_active_credit_grants
-from agent_host.domain import UserAccessStatus, generate_prefixed_id
+from agent_host.domain import generate_prefixed_id
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 
@@ -34,17 +34,6 @@ class AdminUserSummary:
     created_at: datetime
     session_count: int
     total_cost_usd: Decimal
-
-
-@dataclass(frozen=True, slots=True)
-class AdminAccessUserSummary:
-    user_id: str
-    email: str
-    display_name: str | None
-    access_status: UserAccessStatus
-    created_at: datetime
-    access_granted_at: datetime | None
-    access_granted_by_user_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,50 +159,6 @@ class AdminService:
             agents=await self._list_agents(session, organization_id=organization_id),
         )
 
-    async def search_access_users(
-        self,
-        session: AsyncSession,
-        *,
-        query: str,
-        access_status: UserAccessStatus | None = None,
-        limit: int = 20,
-    ) -> list[AdminAccessUserSummary]:
-        """Search bootstrapped users without loading the whole access list."""
-        normalized = query.strip()
-        if len(normalized) < 2:
-            return []
-        safe_limit = max(1, min(limit, 50))
-        pattern = f"%{normalized}%"
-        filters = [
-            User.email.not_in(ADMIN_EMAILS),
-            or_(
-                User.id.ilike(pattern),
-                User.email.ilike(pattern),
-                User.display_name.ilike(pattern),
-            ),
-        ]
-        if access_status is not None:
-            filters.append(User.access_status == access_status)
-        result = await session.execute(
-            select(User)
-            .where(*filters)
-            .order_by(User.created_at.asc(), User.id.asc())
-            .limit(safe_limit)
-        )
-        return [self.build_access_user_summary(user) for user in result.scalars()]
-
-    async def get_access_user(
-        self,
-        session: AsyncSession,
-        *,
-        user_id: str,
-    ) -> AdminAccessUserSummary:
-        """Return one bootstrapped user's platform access state."""
-        user = await session.get(User, user_id)
-        if user is None:
-            raise LookupError(f"Unknown user {user_id!r}.")
-        return self.build_access_user_summary(user)
-
     async def update_organization_limits(
         self,
         session: AsyncSession,
@@ -275,18 +220,6 @@ class AdminService:
             expires_at=normalize_utc(grant.expires_at) if grant.expires_at else None,
             created_at=normalize_utc(grant.created_at),
             created_by_user_id=grant.created_by_user_id or created_by_user_id,
-        )
-
-    @staticmethod
-    def build_access_user_summary(user: User) -> AdminAccessUserSummary:
-        return AdminAccessUserSummary(
-            user_id=user.id,
-            email=user.email,
-            display_name=user.display_name,
-            access_status=user.access_status,
-            created_at=normalize_utc(user.created_at),
-            access_granted_at=normalize_utc(user.access_granted_at),
-            access_granted_by_user_id=user.access_granted_by_user_id,
         )
 
     async def _list_organizations(

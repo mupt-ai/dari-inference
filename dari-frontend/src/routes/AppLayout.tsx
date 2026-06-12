@@ -95,10 +95,6 @@ type ResolvedAccount = {
 async function resolveBootstrappedAccount(
   user: BootstrappedUser
 ): Promise<ResolvedAccount> {
-  if (user.access_status !== "approved") {
-    return { user, organizations: [], currentOrgId: null };
-  }
-
   let nextOrganizations = user.organizations;
   let nextOrgId = user.organizations[0]?.id ?? null;
   const stored = readStoredOrgId();
@@ -128,8 +124,6 @@ export default function AppLayout({ session }: { session: Session }) {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [refreshingAccess, setRefreshingAccess] = useState(false);
-  const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
   const [creditRequiredDetail, setCreditRequiredDetail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -163,23 +157,6 @@ export default function AppLayout({ session }: { session: Session }) {
     return () => {
       cancelled = true;
     };
-  }, [applyResolvedAccount]);
-
-  const handleRefreshAccess = useCallback(async () => {
-    setRefreshingAccess(true);
-    setWaitlistMessage(null);
-    setError(null);
-    try {
-      const account = await resolveBootstrappedAccount(await bootstrapUser());
-      applyResolvedAccount(account);
-      if (account.user.access_status !== "approved") {
-        setWaitlistMessage("You're still on the waitlist.");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setRefreshingAccess(false);
-    }
   }, [applyResolvedAccount]);
 
   const hydrateOrganization = useCallback(
@@ -278,18 +255,6 @@ export default function AppLayout({ session }: { session: Session }) {
           <div className="text-destructive-foreground">{error}</div>
         </div>
       </div>
-    );
-  }
-
-  if (user && user.access_status !== "approved") {
-    return (
-      <WaitlistPage
-        email={user.email}
-        refreshing={refreshingAccess}
-        message={waitlistMessage}
-        onRefresh={handleRefreshAccess}
-        onSignOut={() => signOut()}
-      />
     );
   }
 
@@ -433,65 +398,6 @@ export default function AppLayout({ session }: { session: Session }) {
   );
 }
 
-function WaitlistPage({
-  email,
-  refreshing,
-  message,
-  onRefresh,
-  onSignOut,
-}: {
-  email: string;
-  refreshing: boolean;
-  message: string | null;
-  onRefresh: () => void;
-  onSignOut: () => void;
-}) {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
-      <div className="w-full max-w-lg border border-border bg-card p-8 text-sm">
-        <div className="mb-6 flex items-center gap-2.5 text-sm tracking-wide">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-[50%] border border-white/40">
-            <img src="/dari-logo.svg" alt="" className="h-7 w-7" />
-          </span>
-          <span className="text-foreground">dari.dev</span>
-        </div>
-        <h1 className="text-xl font-medium tracking-tight">
-          You're on the waitlist
-        </h1>
-        <p className="mt-3 text-muted-foreground">
-          Thanks for signing in as <span className="text-foreground">{email}</span>.
-          We have your request, but an admin needs to approve your account before
-          you can use the Dari app.
-        </p>
-        <p className="mt-3 text-muted-foreground">
-          If someone just granted you access, check again below.
-        </p>
-        {message ? (
-          <div className="mt-5 border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
-            {message}
-          </div>
-        ) : null}
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            className="border border-border px-4 py-2 text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {refreshing ? "Checking…" : "Check access"}
-          </button>
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="px-4 py-2 text-muted-foreground hover:text-foreground"
-          >
-            Sign out
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 type IconComponent = ComponentType<{ className?: string }>;
 

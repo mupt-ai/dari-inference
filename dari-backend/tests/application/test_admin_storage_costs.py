@@ -39,7 +39,6 @@ from agent_host.domain import (
     MessageStatus,
     OrganizationRole,
     SessionStatus,
-    UserAccessStatus,
     StorageBindingProvider,
 )
 
@@ -63,8 +62,6 @@ async def _seed_admin_org(session: AsyncSession) -> None:
         supabase_user_id="sup_admin",
         email="avyay@mupt.ai",
         display_name="Admin",
-        access_status=UserAccessStatus.APPROVED,
-        access_granted_at=now,
         created_at=now,
     )
     regular = User(
@@ -279,16 +276,6 @@ async def test_admin_service_search_detail_update_and_credit_paths() -> None:
                 expires_at=None,
                 created_by_user_id="usr_admin",
             )
-            pending_users = await service.search_access_users(
-                session,
-                query="regular",
-                access_status=UserAccessStatus.PENDING,
-            )
-            approved_users = await service.search_access_users(
-                session,
-                query="regular",
-                access_status=UserAccessStatus.APPROVED,
-            )
 
         assert found[0].id == "org_admin"
         assert found[0].credit_remaining_usd == Decimal("11.25")
@@ -296,8 +283,6 @@ async def test_admin_service_search_detail_update_and_credit_paths() -> None:
         assert detail.agents[0].total_cost_usd == Decimal("3.7500000000")
         assert updated.outstanding_message_limit == 9
         assert grant.note == "promo"
-        assert [user.user_id for user in pending_users] == ["usr_regular"]
-        assert approved_users == []
     finally:
         await engine.dispose()
 

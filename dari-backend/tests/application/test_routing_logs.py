@@ -63,7 +63,6 @@ async def _bootstrap_org_and_router(
 ) -> tuple[str, str]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
-        auto_approve_new_users=True,
     )
     router_service = ModelRouterService(
         cipher=InsecureTestCredentialCipher(),

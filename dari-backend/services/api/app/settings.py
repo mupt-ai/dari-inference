@@ -189,10 +189,6 @@ class Settings(BaseSettings):
         default=False,
         validation_alias="ALLOW_TEST_API_KEYS",
     )
-    auto_approve_new_users: bool = Field(
-        default=False,
-        validation_alias="DARI_AUTO_APPROVE_NEW_USERS",
-    )
     credentials_cipher_backend: Literal["kms", "insecure"] = Field(
         default="kms",
         validation_alias="CREDENTIALS_CIPHER_BACKEND",
@@ -446,8 +442,6 @@ class Settings(BaseSettings):
         unsafe: list[str] = []
         if self.allow_test_api_keys:
             unsafe.append("ALLOW_TEST_API_KEYS must be false")
-        if self.auto_approve_new_users:
-            unsafe.append("DARI_AUTO_APPROVE_NEW_USERS must be false")
         if self.credentials_cipher_backend != "kms":
             unsafe.append("CREDENTIALS_CIPHER_BACKEND must be kms")
         if self.source_snapshot_store_backend in {"memory", "filesystem"}:

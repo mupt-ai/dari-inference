@@ -43,7 +43,7 @@ class FakeOrganizationService:
             raise self.error
         return SimpleNamespace(role=self.role)
 
-    async def require_approved_user_id(
+    async def require_user_id(
         self,
         session: object,
         *,
