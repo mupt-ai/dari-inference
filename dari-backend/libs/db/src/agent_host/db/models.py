@@ -1864,15 +1864,16 @@ class CostEvent(Base):
         Index("ix_cost_events_session_id", "session_id"),
         Index("ix_cost_events_message_id", "message_id"),
         Index("ix_cost_events_event_kind", "event_kind"),
-        # Backs the write-path idempotency check: one billing row per
-        # (org, kind, provider request). Partial so request-id-less rows
-        # (no stable idempotency key) can repeat freely.
+        # Backs the write-path idempotency lookup. Deliberately not unique:
+        # sandbox-runtime events reuse one provider_request_id (the sandbox
+        # id) across suspend/resume billing intervals, so the key repeats
+        # legitimately. Partial because request-id-less rows are never
+        # looked up by this key.
         Index(
-            "uq_cost_events_org_kind_provider_request_id",
+            "ix_cost_events_org_kind_provider_request_id",
             "organization_id",
             "event_kind",
             "provider_request_id",
-            unique=True,
             postgresql_where=text("provider_request_id IS NOT NULL"),
             sqlite_where=text("provider_request_id IS NOT NULL"),
         ),

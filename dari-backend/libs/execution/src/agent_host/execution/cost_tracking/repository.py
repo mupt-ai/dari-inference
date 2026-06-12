@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from agent_host.db import CostEvent as CostEventRow
@@ -49,10 +48,12 @@ class CostEventRepository:
 
         Dedupe is scoped to the billed organization so identical provider
         request ids from different organizations never suppress each other's
-        bills. The partial unique index on (organization_id, event_kind,
-        provider_request_id) makes the check race-safe: a concurrent duplicate
-        insert fails with IntegrityError and resolves to the winning row
-        instead of double-billing.
+        bills. The read-then-insert check is best-effort: it absorbs the
+        realistic duplicate source (sequential retries of the same report),
+        but two truly concurrent inserts can both land. There is deliberately
+        no unique index enforcing the key — sandbox-runtime events reuse one
+        provider_request_id (the sandbox id) across suspend/resume billing
+        intervals, so the key is not globally unique.
         """
         if event.provider_request_id is None:
             return await self.record(event)
@@ -63,14 +64,7 @@ class CostEventRepository:
             if existing_id is not None:
                 return existing_id
             session.add(_row_for_event(event_id, event))
-            try:
-                await session.commit()
-            except IntegrityError:
-                await session.rollback()
-                existing_id = await _existing_event_id(session, event)
-                if existing_id is None:
-                    raise
-                return existing_id
+            await session.commit()
         return event_id
 
 

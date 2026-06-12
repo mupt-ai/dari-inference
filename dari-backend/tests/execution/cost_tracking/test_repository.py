@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -27,7 +26,6 @@ from agent_host.db import (
 )
 from agent_host.domain import SessionStatus
 from agent_host.contracts.helpers.decimals import as_decimal
-from agent_host.execution.cost_tracking import repository as repository_module
 from agent_host.execution.cost_tracking import (
     CostAttribution,
     CostEvent,
@@ -426,31 +424,53 @@ async def test_dedupe_is_scoped_per_organization(
 
 
 @pytest.mark.anyio
-async def test_unique_index_blocks_concurrent_duplicate_inserts(
+async def test_record_allows_repeated_sandbox_interval_rows(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """The DB-level guard behind the read-then-insert idempotency check."""
-    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
+    """One sandbox id bills once per suspend/resume interval, so plain
+    `record` must accept repeated (org, kind, provider_request_id) rows."""
+    organization_id, _, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
+    )
+    attribution = CostAttribution(
+        organization_id=organization_id,
+        version_id=version_id,
+        session_id=session_id,
+    )
+    first_start = datetime(2026, 4, 23, 12, 0, 0, tzinfo=UTC)
+    second_start = first_start + timedelta(minutes=10)
 
-    def row(event_id: str) -> CostEventRow:
-        return CostEventRow(
-            id=event_id,
-            organization_id=organization_id,
-            event_kind="llm_call",
-            provider="openai",
-            managed=True,
-            provider_request_id="resp_race",
-            total_cost_usd=Decimal("0.001"),
-        )
+    first_id = await tracker.record_e2b_sandbox_runtime(
+        attribution=attribution,
+        sandbox_id="sbx-resumed",
+        cpu_count=2,
+        memory_mb=512,
+        started_at=first_start,
+        ended_at=first_start + timedelta(seconds=90),
+        managed=True,
+    )
+    second_id = await tracker.record_e2b_sandbox_runtime(
+        attribution=attribution,
+        sandbox_id="sbx-resumed",
+        cpu_count=2,
+        memory_mb=512,
+        started_at=second_start,
+        ended_at=second_start + timedelta(seconds=30),
+        managed=True,
+    )
 
+    assert first_id is not None
+    assert second_id is not None
+    assert second_id != first_id
     async with session_factory() as session:
-        session.add(row("cost_race_1"))
-        await session.commit()
-
-    with pytest.raises(IntegrityError):
-        async with session_factory() as session:
-            session.add(row("cost_race_2"))
-            await session.commit()
+        rows = (await session.execute(select(CostEventRow))).scalars().all()
+    assert len(rows) == 2
+    assert {row.provider_request_id for row in rows} == {"sbx-resumed"}
 
 
 def _race_event(organization_id: str, provider_request_id: str | None) -> CostEvent:
@@ -479,53 +499,3 @@ async def test_record_once_without_provider_request_id_always_inserts(
     )
 
     assert first_id != second_id
-
-
-@pytest.mark.anyio
-async def test_record_once_resolves_lost_insert_race_to_winning_row(
-    session_factory: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
-    repository = CostEventRepository(session_factory)
-    event = _race_event(organization_id, "resp_lost_race")
-    winner_id = await repository.record_once_by_provider_request_id(event)
-
-    real_lookup = repository_module._existing_event_id
-    lookups = {"count": 0}
-
-    async def racing_lookup(session: AsyncSession, raced: CostEvent) -> str | None:
-        lookups["count"] += 1
-        if lookups["count"] == 1:
-            # Simulate the winning row landing between the read and the insert.
-            return None
-        return await real_lookup(session, raced)
-
-    monkeypatch.setattr(repository_module, "_existing_event_id", racing_lookup)
-
-    duplicate_id = await repository.record_once_by_provider_request_id(event)
-
-    assert duplicate_id == winner_id
-    assert lookups["count"] == 2
-    async with session_factory() as session:
-        rows = (await session.execute(select(CostEventRow))).scalars().all()
-    assert len(rows) == 1
-
-
-@pytest.mark.anyio
-async def test_record_once_reraises_non_duplicate_integrity_errors(
-    session_factory: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    organization_id, _, _, _ = await _seed_minimal_fixtures(session_factory)
-    repository = CostEventRepository(session_factory)
-    event = _race_event(organization_id, "resp_reraise")
-
-    async def missing_lookup(session: AsyncSession, raced: CostEvent) -> str | None:
-        return None
-
-    monkeypatch.setattr(repository_module, "_existing_event_id", missing_lookup)
-
-    assert await repository.record_once_by_provider_request_id(event) is not None
-    with pytest.raises(IntegrityError):
-        await repository.record_once_by_provider_request_id(event)

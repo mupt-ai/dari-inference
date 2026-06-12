@@ -14,7 +14,7 @@ billed under the new kind in that window.
 from alembic import op
 
 revision = "2c708c996f88"
-down_revision = "f998b31dc2b7"
+down_revision = "cfd1060487c2"
 branch_labels = None
 depends_on = None
 
