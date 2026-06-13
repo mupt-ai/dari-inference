@@ -31,8 +31,8 @@ export function sseStream(args: {
   events: AsyncIterable<Record<string, unknown>>;
   conversationId?: string;
   // Invoked exactly once when the stream finishes: with the final message on
-  // success, or null + errored=true on provider failure, or null +
-  // errored=false when the client disconnected (cancel) first.
+  // success, a provider error message plus errored=true when available, or
+  // null + errored=false when the client disconnected (cancel) first.
   onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -65,6 +65,7 @@ export function sseStream(args: {
       send(chunk({ completion, created, model: args.model, delta: { role: "assistant" }, finishReason: null }));
 
       let finalMessage: Record<string, unknown> | null = null;
+      let terminalError: Record<string, unknown> | null = null;
       const argumentDeltaSeen = new Set<string>();
       const toolCallIdsSeen = new Set<string>();
       const toolCallNamesSeen = new Set<string>();
@@ -117,12 +118,14 @@ export function sseStream(args: {
             send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
           } else if (type === "error") {
             errored = true;
+            terminalError = providerErrorFromEvent(event) ?? terminalError;
             send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
           }
         }
-      } catch {
+      } catch (error) {
         lastMessage = null;
         errored = true;
+        terminalError = providerErrorFromCaught(error) ?? terminalError;
         send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
       } finally {
         done();
@@ -132,7 +135,7 @@ export function sseStream(args: {
         // disconnect (disconnects arrive via cancel(), which already
         // finalized).
         if (lastMessage === null) errored = true;
-        finalize(lastMessage);
+        finalize(lastMessage ?? terminalError);
       }
     },
   });
@@ -177,6 +180,22 @@ function errorChunk(args: { completion: string; created: number; model: string; 
     choices: [{ index: 0, delta: {}, finish_reason: "error" }],
     error: { message: args.message, type: "server_error", code: "provider_execution_failed" },
   };
+}
+
+function providerErrorFromEvent(event: Record<string, unknown>): Record<string, unknown> | null {
+  if (isRecord(event.error)) {
+    const message = stringValue(event.error.errorMessage) ?? stringValue(event.error.message);
+    return event.error.stopReason === "error" || event.error.stopReason === "aborted"
+      ? event.error
+      : { ...event.error, stopReason: "error", errorMessage: message ?? "Provider request failed.", content: [] };
+  }
+  const message = stringValue(event.error) ?? stringValue(event.errorMessage) ?? stringValue(event.message);
+  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
+}
+
+function providerErrorFromCaught(error: unknown): Record<string, unknown> | null {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
+  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
 }
 
 export function assistantMessagePayload(message: Record<string, unknown>): Record<string, unknown> {

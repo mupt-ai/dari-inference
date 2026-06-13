@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { modelContextWindow, modelPricingLookup } from "./pi";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
 import type { ChatCompletionRequest } from "./types";
@@ -38,6 +39,23 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     baseUrl: "https://api.openai.com/v1",
     reasoning: false,
     supportedThinkingLevels: ["off"],
+  },
+  "anthropic/claude-fable-5": {
+    id: "claude-fable-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh" },
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+  },
+  "openrouter/anthropic/claude-fable-5": {
+    id: "anthropic/claude-fable-5",
+    provider: "openrouter",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
   },
 };
 
@@ -138,6 +156,18 @@ test("defaults reasoning-required models to medium", async () => {
   expect(options.reasoning).toBe("medium");
 });
 
+test("defaults Claude Fable 5 to reasoning because providers require it", async () => {
+  expect(buildReasoningOptions(
+    "anthropic/claude-fable-5",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+
+  expect(buildReasoningOptions(
+    "openrouter/anthropic/claude-fable-5",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+});
+
 test("rejects unsupported or forced-off reasoning before provider execution", async () => {
   expect(() =>
     buildReasoningOptions(
@@ -168,6 +198,18 @@ test("explicit off suppresses model defaults", async () => {
   );
 
   expect(options.reasoning).toBeUndefined();
+});
+
+test("Claude Fable 5 is available in the Pi model registry", async () => {
+  expect(await modelContextWindow("anthropic/claude-fable-5")).toBe(1_000_000);
+  const pricing = await modelPricingLookup();
+
+  expect(pricing("anthropic/claude-fable-5")).toEqual({
+    input: 10,
+    output: 50,
+    cacheRead: 1,
+    cacheWrite: 12.5,
+  });
 });
 
 function buildReasoningOptions(

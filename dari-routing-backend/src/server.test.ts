@@ -757,7 +757,14 @@ test("provider errors mid-stream report provider_error", async () => {
   streamEvents = () =>
     (async function* () {
       yield { type: "text_delta", delta: "par" };
-      yield { type: "error" };
+      yield {
+        type: "error",
+        error: {
+          stopReason: "error",
+          errorMessage: "model rejected sk-streamsecret9876",
+          content: [],
+        },
+      };
     })();
 
   const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
@@ -769,6 +776,8 @@ test("provider errors mid-stream report provider_error", async () => {
   const ingest = ingestPayloads[0];
   expect(ingest.status).toBe("provider_error");
   expect(ingest.error_code).toBe("provider_execution_failed");
+  expect(String(ingest.error_message)).toContain("sk-…");
+  expect(String(ingest.error_message)).not.toContain("sk-streamsecret");
   expect(ingest.prefix_entry).toBeNull();
 });
 

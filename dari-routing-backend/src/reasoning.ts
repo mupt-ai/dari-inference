@@ -5,6 +5,8 @@ const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low",
 const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
 const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
+  "anthropic/claude-fable-5",
+  "openrouter/anthropic/claude-fable-5",
   "openrouter/google/gemini-3.1-pro-preview",
   "openrouter/google/gemini-3.5-flash",
   "openrouter/google/gemini-2.5-pro",
