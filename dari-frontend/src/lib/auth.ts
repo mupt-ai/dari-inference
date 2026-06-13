@@ -197,6 +197,86 @@ export type Router = {
   deleted_at: string | null;
 };
 
+export type RouterRequestStatus =
+  | "completed"
+  | "provider_error"
+  | "selector_error"
+  | "aborted";
+
+export type RouterRequestUsage = {
+  input_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  output_tokens: number | null;
+  total_tokens: number | null;
+  input_cost_usd: string | null;
+  cache_read_cost_usd: string | null;
+  cache_write_cost_usd: string | null;
+  output_cost_usd: string | null;
+  total_cost_usd: string | null;
+  pricing_known: boolean | null;
+};
+
+export type RouterRequestSelector = {
+  model: string | null;
+  candidate_models: unknown;
+  evals: unknown;
+  cost_estimates: unknown;
+  previous_model: string | null;
+  reason: string | null;
+  usage: RouterRequestUsage | null;
+};
+
+export type RouterRequestProvider = {
+  stop_reason: string | null;
+  usage: RouterRequestUsage | null;
+};
+
+export type RouterRequestStoredContent = {
+  client_request: boolean;
+  client_response: boolean;
+  selector_prompt: boolean;
+  selector_output: boolean;
+};
+
+export type RouterRequest = {
+  id: string;
+  routing_strategy: RoutingStrategy;
+  prefix_match_depth: number | null;
+  prefix_warm_tokens: number | null;
+  stream: boolean;
+  zdr: boolean;
+  status: RouterRequestStatus;
+  error_code: string | null;
+  error_message: string | null;
+  message_count: number;
+  has_tools: boolean;
+  instructions_present: boolean;
+  request_metadata: Record<string, unknown>;
+  selected_model: string | null;
+  selected_provider: string | null;
+  provider_key_source: ProviderKeySource | null;
+  selector: RouterRequestSelector | null;
+  decision_details: Record<string, unknown>;
+  provider: RouterRequestProvider | null;
+  stored_content: RouterRequestStoredContent;
+  // API path of the raw client request payload; null when no blob is stored.
+  client_request_url: string | null;
+  selector_latency_ms: number | null;
+  provider_latency_ms: number | null;
+  total_latency_ms: number | null;
+  received_at: string;
+  completed_at: string | null;
+  created_at: string;
+};
+
+export type RouterRequestsPage = {
+  requests: RouterRequest[];
+  limit: number;
+  offset: number;
+  next_offset: number | null;
+};
+
 export type AgentModelBackend =
   | { kind: "direct"; router_id?: null }
   | { kind: "router"; router_id: string };
@@ -302,6 +382,20 @@ export async function listRouters(organizationId: string): Promise<Router[]> {
 export async function getRouter(organizationId: string, routerId: string): Promise<Router> {
   return apiFetch<Router>(
     `/v1/organizations/${organizationId}/routers/${routerId}`
+  );
+}
+
+export async function listRouterRequests(
+  organizationId: string,
+  routerId: string,
+  options: { limit?: number; offset?: number } = {}
+): Promise<RouterRequestsPage> {
+  const params = new URLSearchParams();
+  if (options.limit !== undefined) params.set("limit", String(options.limit));
+  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return apiFetch<RouterRequestsPage>(
+    `/v1/organizations/${organizationId}/routers/${routerId}/requests${suffix}`
   );
 }
 

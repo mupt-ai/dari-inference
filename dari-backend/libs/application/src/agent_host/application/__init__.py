@@ -77,9 +77,18 @@ from .public_benchmark_evals import PublicBenchmarkEvalService
 from .publishing import AgentPublishingService, AgentSummary
 from .routing import (
     ResolvedModelRouter,
+    ROUTER_REQUESTS_DEFAULT_LIMIT,
+    ROUTER_REQUESTS_MAX_LIMIT,
     ResolvedRouterEval,
     ResolvedRouterEvalScore,
     ResolvedRoutingPrefixHit,
+    RouterRequestClientPayload,
+    RouterRequestPage,
+    RouterRequestProviderSummary,
+    RouterRequestSelectorSummary,
+    RouterRequestStoredContentSummary,
+    RouterRequestSummary,
+    RouterRequestUsageSummary,
     ModelRouterEvalSummary,
     ModelRouterService,
     ModelRouterSummary,
@@ -125,6 +134,8 @@ from .webhooks import (
 )
 
 __all__ = [
+    "ROUTER_REQUESTS_DEFAULT_LIMIT",
+    "ROUTER_REQUESTS_MAX_LIMIT",
     "AdminService",
     "AgentAccessError",
     "AgentDeletedError",
@@ -182,6 +193,13 @@ __all__ = [
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",
     "ResolvedRoutingPrefixHit",
+    "RouterRequestClientPayload",
+    "RouterRequestPage",
+    "RouterRequestProviderSummary",
+    "RouterRequestSelectorSummary",
+    "RouterRequestStoredContentSummary",
+    "RouterRequestSummary",
+    "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
     "RouterModelCatalogEntry",

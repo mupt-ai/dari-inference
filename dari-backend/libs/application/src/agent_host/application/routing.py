@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import json
@@ -18,8 +19,10 @@ from agent_host.db import (
     ModelRouter,
     ModelRouterEvalImport,
     RoutingPrefixEntry,
+    RoutingRequest,
 )
 from agent_host.domain import generate_prefixed_id
+from agent_host.execution import ObjectStore
 
 from .credentials import CredentialCipher
 from .eval_scores import visible_eval_score_count, visible_eval_scores
@@ -58,6 +61,8 @@ _HEURISTIC_CONFIG_FIELDS = frozenset(
         "eval_weights",
     }
 )
+ROUTER_REQUESTS_DEFAULT_LIMIT = 20
+ROUTER_REQUESTS_MAX_LIMIT = 100
 
 
 class ManagedProviderKeyResolver(Protocol):
@@ -143,6 +148,92 @@ class ResolvedModelRouter:
 
 
 @dataclass(frozen=True, slots=True)
+class RouterRequestUsageSummary:
+    input_tokens: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+    input_cost_usd: str | None
+    cache_read_cost_usd: str | None
+    cache_write_cost_usd: str | None
+    output_cost_usd: str | None
+    total_cost_usd: str | None
+    pricing_known: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestSelectorSummary:
+    model: str | None
+    candidate_models: object | None
+    evals: object | None
+    cost_estimates: object | None
+    previous_model: str | None
+    reason: str | None
+    usage: RouterRequestUsageSummary | None
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestProviderSummary:
+    stop_reason: str | None
+    usage: RouterRequestUsageSummary | None
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestStoredContentSummary:
+    client_request: bool
+    client_response: bool
+    selector_prompt: bool
+    selector_output: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestSummary:
+    id: str
+    routing_strategy: str
+    prefix_match_depth: int | None
+    prefix_warm_tokens: int | None
+    stream: bool
+    zdr: bool
+    status: str
+    error_code: str | None
+    error_message: str | None
+    message_count: int
+    has_tools: bool
+    instructions_present: bool
+    request_metadata: dict[str, Any]
+    selected_model: str | None
+    selected_provider: str | None
+    provider_key_source: str | None
+    selector: RouterRequestSelectorSummary | None
+    decision_details: dict[str, Any]
+    provider: RouterRequestProviderSummary | None
+    stored_content: RouterRequestStoredContentSummary
+    selector_latency_ms: int | None
+    provider_latency_ms: int | None
+    total_latency_ms: int | None
+    received_at: datetime
+    completed_at: datetime | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestPage:
+    requests: tuple[RouterRequestSummary, ...]
+    limit: int
+    offset: int
+    next_offset: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRequestClientPayload:
+    """Raw client request payload streamed from the routing blob store."""
+
+    content_type: str
+    chunks: AsyncIterator[bytes]
+
+
+@dataclass(frozen=True, slots=True)
 class _StoredProviderCredential:
     source: ProviderKeySource
     key: str | None = None
@@ -155,10 +246,12 @@ class ModelRouterService:
         cipher: CredentialCipher,
         organization_service: OrganizationService,
         managed_key_resolver: ManagedProviderKeyResolver | None = None,
+        object_store: ObjectStore | None = None,
     ) -> None:
         self._cipher = cipher
         self._organization_service = organization_service
         self._managed_key_resolver = managed_key_resolver
+        self._object_store = object_store
 
     async def list_routers(
         self,
@@ -208,6 +301,94 @@ class ModelRouterService:
         )
         record = await self._get_active_router(session, organization_id, router_id)
         return await self._summary(session, record)
+
+    async def list_router_requests(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        router_id: str,
+        *,
+        user_id: str,
+        limit: int = ROUTER_REQUESTS_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> RouterRequestPage:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        router = await self._get_active_router(session, organization_id, router_id)
+        limit = _validate_request_limit(limit)
+        offset = _validate_request_offset(offset)
+        result = await session.execute(
+            select(RoutingRequest)
+            .where(
+                RoutingRequest.organization_id == organization_id,
+                RoutingRequest.router_id == router.id,
+            )
+            .order_by(RoutingRequest.created_at.desc(), RoutingRequest.id.desc())
+            .offset(offset)
+            .limit(limit + 1)
+        )
+        records = list(result.scalars())
+        has_more = len(records) > limit
+        return RouterRequestPage(
+            requests=tuple(
+                _router_request_summary(record, zdr=router.zdr)
+                for record in records[:limit]
+            ),
+            limit=limit,
+            offset=offset,
+            next_offset=(offset + limit if has_more else None),
+        )
+
+    async def get_router_request_client_payload(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        router_id: str,
+        request_id: str,
+        *,
+        user_id: str,
+    ) -> RouterRequestClientPayload:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        router = await self._get_active_router(session, organization_id, router_id)
+        record = await session.get(RoutingRequest, request_id)
+        if (
+            record is None
+            or record.organization_id != organization_id
+            or record.router_id != router.id
+        ):
+            raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
+        # Blobs written before a router toggled ZDR on may still exist; never
+        # serve stored payloads for a ZDR router.
+        if router.zdr or record.blob_bucket is None or record.request_blob_key is None:
+            raise OrganizationNotFoundError(
+                "No client request payload is stored for this routing request."
+            )
+        if self._object_store is None:
+            raise RuntimeError(
+                "Object store is not configured for routing request payloads."
+            )
+        chunks = self._object_store.read_object_chunks(
+            bucket=record.blob_bucket,
+            object_key=record.request_blob_key,
+        )
+        # read_object_chunks is lazy: a missing blob only raises on first
+        # iteration, which inside StreamingResponse is after the 200 status
+        # has been sent. Prime the first chunk so it surfaces as 404 here.
+        try:
+            first_chunk: bytes | None = await anext(chunks)
+        except StopAsyncIteration:
+            first_chunk = None
+        except FileNotFoundError as exc:
+            raise OrganizationNotFoundError(
+                "No client request payload is stored for this routing request."
+            ) from exc
+        return RouterRequestClientPayload(
+            content_type="application/json",
+            chunks=_prepend_chunk(first_chunk, chunks),
+        )
 
     async def create_router(
         self,
@@ -747,6 +928,182 @@ class ModelRouterService:
         if not isinstance(value, str) or not value.strip():
             return None
         return value.strip()
+
+
+def _validate_request_limit(value: int) -> int:
+    if value < 1:
+        raise ValueError("Request page limit must be at least 1.")
+    if value > ROUTER_REQUESTS_MAX_LIMIT:
+        raise ValueError(
+            f"Request page limit must be at most {ROUTER_REQUESTS_MAX_LIMIT}."
+        )
+    return value
+
+
+def _validate_request_offset(value: int) -> int:
+    if value < 0:
+        raise ValueError("Request page offset must be non-negative.")
+    return value
+
+
+async def _prepend_chunk(
+    first: bytes | None, rest: AsyncIterator[bytes]
+) -> AsyncIterator[bytes]:
+    if first is not None:
+        yield first
+    async for chunk in rest:
+        yield chunk
+
+
+def _router_request_summary(
+    record: RoutingRequest, *, zdr: bool
+) -> RouterRequestSummary:
+    decision_details = _json_object(record.decision_details)
+    return RouterRequestSummary(
+        id=record.id,
+        routing_strategy=_request_routing_strategy(decision_details),
+        prefix_match_depth=record.prefix_match_depth,
+        prefix_warm_tokens=record.prefix_warm_tokens,
+        stream=record.stream,
+        zdr=record.zdr,
+        status=record.status,
+        error_code=record.error_code,
+        # Provider errors can echo request content; requests logged before a
+        # router toggled ZDR on may still carry one. Never serve it for a ZDR
+        # router.
+        error_message=None if zdr else record.error_message,
+        message_count=record.message_count,
+        has_tools=record.has_tools,
+        instructions_present=record.instructions_present,
+        request_metadata=_request_metadata(record),
+        selected_model=record.selected_model,
+        selected_provider=record.selected_provider,
+        provider_key_source=record.provider_key_source,
+        selector=_selector_summary(record, zdr=zdr),
+        decision_details=decision_details,
+        provider=_provider_summary(record),
+        stored_content=RouterRequestStoredContentSummary(
+            client_request=not zdr and record.request_blob_key is not None,
+            client_response=not zdr and record.response_blob_key is not None,
+            selector_prompt=not zdr and record.selector_prompt_blob_key is not None,
+            selector_output=not zdr and record.selector_output_blob_key is not None,
+        ),
+        selector_latency_ms=record.selector_latency_ms,
+        provider_latency_ms=record.provider_latency_ms,
+        total_latency_ms=record.total_latency_ms,
+        received_at=record.received_at,
+        completed_at=record.completed_at,
+        created_at=record.created_at,
+    )
+
+
+def _selector_summary(
+    record: RoutingRequest, *, zdr: bool
+) -> RouterRequestSelectorSummary | None:
+    usage = _selector_usage_summary(record)
+    # Selector reasons routinely paraphrase user content; scrub them for ZDR
+    # routers even on requests logged before the toggle.
+    reason = None if zdr else record.selector_reason
+    if (
+        record.selector_model is None
+        and record.selector_candidate_models is None
+        and record.selector_evals is None
+        and record.selector_cost_estimates is None
+        and record.selector_previous_model is None
+        and reason is None
+        and usage is None
+    ):
+        return None
+    return RouterRequestSelectorSummary(
+        model=record.selector_model,
+        candidate_models=record.selector_candidate_models,
+        evals=record.selector_evals,
+        cost_estimates=record.selector_cost_estimates,
+        previous_model=record.selector_previous_model,
+        reason=reason,
+        usage=usage,
+    )
+
+
+def _provider_summary(record: RoutingRequest) -> RouterRequestProviderSummary | None:
+    usage = _provider_usage_summary(record)
+    if record.provider_stop_reason is None and usage is None:
+        return None
+    return RouterRequestProviderSummary(
+        stop_reason=record.provider_stop_reason,
+        usage=usage,
+    )
+
+
+def _selector_usage_summary(record: RoutingRequest) -> RouterRequestUsageSummary | None:
+    if (
+        record.selector_input_tokens is None
+        and record.selector_cache_read_tokens is None
+        and record.selector_cache_write_tokens is None
+        and record.selector_output_tokens is None
+        and record.selector_total_cost_usd is None
+        and record.selector_pricing_known is None
+    ):
+        return None
+    return RouterRequestUsageSummary(
+        input_tokens=record.selector_input_tokens,
+        cache_read_tokens=record.selector_cache_read_tokens,
+        cache_write_tokens=record.selector_cache_write_tokens,
+        output_tokens=record.selector_output_tokens,
+        total_tokens=None,
+        input_cost_usd=_cost_text(record.selector_input_cost_usd),
+        cache_read_cost_usd=_cost_text(record.selector_cache_read_cost_usd),
+        cache_write_cost_usd=_cost_text(record.selector_cache_write_cost_usd),
+        output_cost_usd=_cost_text(record.selector_output_cost_usd),
+        total_cost_usd=_cost_text(record.selector_total_cost_usd),
+        pricing_known=record.selector_pricing_known,
+    )
+
+
+def _provider_usage_summary(record: RoutingRequest) -> RouterRequestUsageSummary | None:
+    if (
+        record.provider_input_tokens is None
+        and record.provider_cache_read_tokens is None
+        and record.provider_cache_write_tokens is None
+        and record.provider_output_tokens is None
+        and record.provider_total_tokens is None
+        and record.provider_total_cost_usd is None
+        and record.provider_pricing_known is None
+    ):
+        return None
+    return RouterRequestUsageSummary(
+        input_tokens=record.provider_input_tokens,
+        cache_read_tokens=record.provider_cache_read_tokens,
+        cache_write_tokens=record.provider_cache_write_tokens,
+        output_tokens=record.provider_output_tokens,
+        total_tokens=record.provider_total_tokens,
+        input_cost_usd=_cost_text(record.provider_input_cost_usd),
+        cache_read_cost_usd=_cost_text(record.provider_cache_read_cost_usd),
+        cache_write_cost_usd=_cost_text(record.provider_cache_write_cost_usd),
+        output_cost_usd=_cost_text(record.provider_output_cost_usd),
+        total_cost_usd=_cost_text(record.provider_total_cost_usd),
+        pricing_known=record.provider_pricing_known,
+    )
+
+
+def _json_object(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _request_metadata(record: RoutingRequest) -> dict[str, Any]:
+    metadata = _json_object(record.request_metadata)
+    return {key: value for key, value in metadata.items() if key != "message_roles"}
+
+
+def _request_routing_strategy(decision_details: dict[str, Any]) -> str:
+    strategy = decision_details.get("strategy")
+    if isinstance(strategy, str) and strategy in SUPPORTED_ROUTING_STRATEGIES:
+        return strategy
+    return ROUTING_STRATEGY_SLM
+
+
+def _cost_text(value: object) -> str | None:
+    return None if value is None else str(value)
 
 
 def _normalize_eval_ids(eval_ids: list[str] | None) -> tuple[str, ...]:

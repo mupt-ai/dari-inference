@@ -19,6 +19,7 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 
 ## Frontend copy
 
+- Use Title Case for all frontend UI labels: headings, section titles, buttons, tabs, badges, field/metadata labels, and short enum-like values (e.g. `Zero Data Retention`, `Selector Error`, `Load More`). Full-sentence helper text and descriptions stay in sentence case.
 - Capitalize eval group labels as `Your Evals` and `Public Evals` anywhere they appear in frontend UI.
 
 ## Public benchmark evals

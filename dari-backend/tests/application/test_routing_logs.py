@@ -17,6 +17,8 @@ from pydantic import ValidationError
 import pytest
 
 from agent_host.application import (
+    OrganizationAccessError,
+    OrganizationNotFoundError,
     OrganizationService,
     RoutingRequestLogService,
 )
@@ -60,13 +62,15 @@ async def _build_sqlite_engine_and_factory() -> tuple[
 
 async def _bootstrap_org_and_router(
     session: AsyncSession,
-) -> tuple[str, str]:
+    object_store: InMemoryObjectStore,
+) -> tuple[ModelRouterService, str, str, str]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
     )
     router_service = ModelRouterService(
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
+        object_store=object_store,
     )
     bootstrapped = await organization_service.bootstrap_user(
         session,
@@ -85,7 +89,7 @@ async def _bootstrap_org_and_router(
         enabled_models=["openai/gpt-4.1-mini"],
         provider_keys={"openai": "sk-openai"},
     )
-    return organization_id, router.id
+    return router_service, organization_id, router.id, bootstrapped.user_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,8 +97,10 @@ class LogEnv:
     session: AsyncSession
     object_store: InMemoryObjectStore
     service: RoutingRequestLogService
+    router_service: ModelRouterService
     organization_id: str
     router_id: str
+    user_id: str
 
 
 @pytest.fixture
@@ -103,13 +109,20 @@ async def log_env() -> AsyncIterator[LogEnv]:
     object_store = InMemoryObjectStore()
     service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
     async with session_factory() as session:
-        organization_id, router_id = await _bootstrap_org_and_router(session)
+        (
+            router_service,
+            organization_id,
+            router_id,
+            user_id,
+        ) = await _bootstrap_org_and_router(session, object_store)
         yield LogEnv(
             session=session,
             object_store=object_store,
             service=service,
+            router_service=router_service,
             organization_id=organization_id,
             router_id=router_id,
+            user_id=user_id,
         )
     await engine.dispose()
 
@@ -517,3 +530,256 @@ async def test_record_request_touches_and_cleans_prefix_entries(
         refreshed_at = refreshed_at.replace(tzinfo=UTC)
     assert datetime.now(tz=UTC) - refreshed_at < timedelta(minutes=5)
     assert PREFIX_HASH in entries
+
+
+async def test_list_router_requests_strips_message_roles(log_env: LogEnv) -> None:
+    await log_env.service.record_request(log_env.session, _env_payload(log_env))
+
+    page = await log_env.router_service.list_router_requests(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        user_id=log_env.user_id,
+    )
+    assert len(page.requests) == 1
+    summary = page.requests[0]
+    assert "message_roles" not in summary.request_metadata
+    assert summary.stored_content.client_request is True
+
+
+async def test_get_router_request_client_payload_streams_blob(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+
+    payload = await log_env.router_service.get_router_request_client_payload(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        result.id,
+        user_id=log_env.user_id,
+    )
+    assert payload.content_type == "application/json"
+    body = b"".join([chunk async for chunk in payload.chunks])
+    assert body == b'{"model":"dari/routing"}'
+
+
+async def test_get_router_request_client_payload_zdr_not_found(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env, zdr=True)
+    )
+
+    with pytest.raises(OrganizationNotFoundError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
+async def test_zdr_toggle_scrubs_existing_requests(log_env: LogEnv) -> None:
+    # Requests logged before a router toggles ZDR on keep their blobs and
+    # content fields; the read paths must scrub them once the router is ZDR.
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    await log_env.session.execute(
+        update(ModelRouter).where(ModelRouter.id == log_env.router_id).values(zdr=True)
+    )
+
+    page = await log_env.router_service.list_router_requests(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        user_id=log_env.user_id,
+    )
+    summary = page.requests[0]
+    assert summary.error_message is None
+    assert summary.selector is not None
+    assert summary.selector.reason is None
+    assert summary.stored_content.client_request is False
+    assert summary.stored_content.client_response is False
+    assert summary.stored_content.selector_prompt is False
+    assert summary.stored_content.selector_output is False
+
+    with pytest.raises(OrganizationNotFoundError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
+async def test_get_router_request_client_payload_isolation(log_env: LogEnv) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    other_router = await log_env.router_service.create_router(
+        log_env.session,
+        log_env.organization_id,
+        user_id=log_env.user_id,
+        name="Other Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_keys={"openai": "sk-openai"},
+    )
+
+    # Unknown request id.
+    with pytest.raises(OrganizationNotFoundError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            "rreq_missing",
+            user_id=log_env.user_id,
+        )
+    # Request belongs to a different router.
+    with pytest.raises(OrganizationNotFoundError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            other_router.id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
+async def test_get_router_request_client_payload_missing_blob(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
+    assert row.request_blob_key is not None
+    await log_env.object_store.delete_object(
+        bucket=BUCKET, object_key=row.request_blob_key
+    )
+
+    with pytest.raises(OrganizationNotFoundError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
+async def test_get_router_request_client_payload_requires_object_store(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    service_without_store = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=OrganizationService(
+            invitation_email_sender=_UnexpectedInvitationEmailSender(),
+        ),
+    )
+
+    with pytest.raises(RuntimeError):
+        await service_without_store.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
+async def test_router_request_endpoints_require_membership(log_env: LogEnv) -> None:
+    result = await log_env.service.record_request(
+        log_env.session, _env_payload(log_env)
+    )
+    organization_service = OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender(),
+    )
+    outsider = await organization_service.bootstrap_user(
+        log_env.session,
+        BootstrapUserRequest(
+            supabase_user_id="sup_routing_logs_outsider",
+            email="outsider@example.test",
+            display_name="Outsider",
+        ),
+    )
+
+    with pytest.raises(OrganizationAccessError):
+        await log_env.router_service.list_router_requests(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            user_id=outsider.user_id,
+        )
+    with pytest.raises(OrganizationAccessError):
+        await log_env.router_service.get_router_request_client_payload(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=outsider.user_id,
+        )
+
+
+async def test_list_router_requests_pagination(log_env: LogEnv) -> None:
+    ids = []
+    base = datetime.now(tz=UTC)
+    for index in range(3):
+        result = await log_env.service.record_request(
+            log_env.session,
+            _env_payload(log_env, request_id=f"chatcmpl-page-{index}"),
+        )
+        ids.append(result.id)
+        # server_default=func.now() ties within the transaction; stagger
+        # created_at so the ordering assertion is deterministic.
+        await log_env.session.execute(
+            update(RoutingRequest)
+            .where(RoutingRequest.id == result.id)
+            .values(created_at=base + timedelta(seconds=index))
+        )
+
+    first = await log_env.router_service.list_router_requests(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        user_id=log_env.user_id,
+        limit=2,
+    )
+    assert [request.id for request in first.requests] == [ids[2], ids[1]]
+    assert first.next_offset == 2
+
+    second = await log_env.router_service.list_router_requests(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        user_id=log_env.user_id,
+        limit=2,
+        offset=first.next_offset,
+    )
+    assert [request.id for request in second.requests] == [ids[0]]
+    assert second.next_offset is None
+
+    with pytest.raises(ValueError):
+        await log_env.router_service.list_router_requests(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            user_id=log_env.user_id,
+            limit=0,
+        )
+    with pytest.raises(ValueError):
+        await log_env.router_service.list_router_requests(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            user_id=log_env.user_id,
+            offset=-1,
+        )

@@ -20,6 +20,10 @@ from agent_host.application import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
     RouterModelCost,
+    RouterRequestClientPayload,
+    RouterRequestPage,
+    RouterRequestStoredContentSummary,
+    RouterRequestSummary,
 )
 from agent_host.contracts import (
     CreateRouterPayload,
@@ -87,6 +91,126 @@ async def _assert_http(coro: Any, status_code: int) -> None:
     with pytest.raises(HTTPException) as exc_info:
         await coro
     assert exc_info.value.status_code == status_code
+
+
+def _request_summary(
+    *, request_id: str = "rreq_123", stored: bool = True
+) -> RouterRequestSummary:
+    return RouterRequestSummary(
+        id=request_id,
+        routing_strategy="slm",
+        prefix_match_depth=None,
+        prefix_warm_tokens=None,
+        stream=False,
+        zdr=False,
+        status="completed",
+        error_code=None,
+        error_message=None,
+        message_count=1,
+        has_tools=False,
+        instructions_present=False,
+        request_metadata={},
+        selected_model="openai/gpt-4.1-mini",
+        selected_provider="openai",
+        provider_key_source="managed",
+        selector=None,
+        decision_details={},
+        provider=None,
+        stored_content=RouterRequestStoredContentSummary(
+            client_request=stored,
+            client_response=False,
+            selector_prompt=False,
+            selector_output=False,
+        ),
+        selector_latency_ms=None,
+        provider_latency_ms=None,
+        total_latency_ms=None,
+        received_at=NOW,
+        completed_at=None,
+        created_at=NOW,
+    )
+
+
+@pytest.mark.asyncio
+async def test_router_request_views_translate_successes_and_errors() -> None:
+    page = RouterRequestPage(
+        requests=(
+            _request_summary(),
+            _request_summary(request_id="rreq_456", stored=False),
+        ),
+        limit=2,
+        offset=0,
+        next_offset=2,
+    )
+    listed = await routing_views.list_router_requests(
+        "org_123",
+        "rtr_123",
+        limit=2,
+        offset=0,
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(result=page),
+    )
+    assert listed.requests[0].client_request_url == (
+        "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/client-request"
+    )
+    assert listed.requests[1].client_request_url is None
+    assert listed.next_offset == 2
+
+    async def _chunks() -> Any:
+        yield b'{"model":'
+        yield b'"x"}'
+
+    streamed = await routing_views.get_router_request_client_payload(
+        "org_123",
+        "rtr_123",
+        "rreq_123",
+        session=object(),
+        user_id="user_123",
+        service=FakeRouterService(
+            result=RouterRequestClientPayload(
+                content_type="application/json", chunks=_chunks()
+            )
+        ),
+    )
+    assert streamed.media_type == "application/json"
+    assert streamed.headers["cache-control"] == "no-store"
+    body = b"".join([chunk async for chunk in streamed.body_iterator])
+    assert body == b'{"model":"x"}'
+
+    request_route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
+        (
+            "list_router_requests",
+            ("org_123", "rtr_123"),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bad page"), 400),
+            ],
+        ),
+        (
+            "get_router_request_client_payload",
+            ("org_123", "rtr_123", "rreq_123"),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+    ]
+    for view_name, args, branches in request_route_cases:
+        view = getattr(routing_views, view_name)
+        for exc, status_code in branches:
+            await _assert_http(
+                view(
+                    *args,
+                    session=object(),
+                    user_id="user_123",
+                    service=FakeRouterService(exc=exc),
+                ),
+                status_code,
+            )
 
 
 @pytest.mark.asyncio

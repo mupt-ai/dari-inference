@@ -1,11 +1,19 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
-import { ArrowLeft, Check, Copy, Trash2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Trash2,
+} from "lucide-react";
 
 import {
   RouterModelsKeysSection,
   RouterRoutingSection,
 } from "@/components/RouterFormSections";
+import { RouterRequestDetails } from "@/components/RouterRequestDetails";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,9 +25,11 @@ import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
   deleteRouter,
   getRouter,
+  listRouterRequests,
   updateRouter,
   type ProviderKeySource,
   type Router as ModelRouter,
+  type RouterRequest,
   type RoutingStrategy,
 } from "@/lib/auth";
 import {
@@ -29,6 +39,7 @@ import {
   validateHeuristicForm,
 } from "@/lib/routerHeuristics";
 import { ROUTING_URL } from "@/lib/env";
+import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providersForModels } from "@/routes/routerModels";
@@ -37,9 +48,12 @@ const TABS = [
   { key: "general", label: "General" },
   { key: "models", label: "Models & Keys" },
   { key: "routing", label: "Routing" },
+  { key: "requests", label: "Requests" },
 ] as const;
 
 type TabKey = (typeof TABS)[number]["key"];
+
+const REQUESTS_PAGE_SIZE = 20;
 
 export default function RouterDetail() {
   const { routerId } = useParams();
@@ -70,6 +84,17 @@ export default function RouterDetail() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [requests, setRequests] = useState<RouterRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(false);
+  const [requestsLoadingMore, setRequestsLoadingMore] = useState(false);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [requestsNextOffset, setRequestsNextOffset] = useState<number | null>(null);
+  const [expandedRequests, setExpandedRequests] = useState<Set<string>>(
+    () => new Set()
+  );
+  // Bumped whenever the request list reloads so in-flight load-more results
+  // from a previous org/router/tab are discarded instead of appended.
+  const requestsGeneration = useRef(0);
 
   useEffect(() => {
     if (!routerId) return;
@@ -92,6 +117,35 @@ export default function RouterDetail() {
       cancelled = true;
     };
   }, [ctx.currentOrg.id, routerId]);
+
+  const requestsRouterId = router?.id ?? null;
+  useEffect(() => {
+    if (tab !== "requests" || requestsRouterId === null) return;
+    let cancelled = false;
+    requestsGeneration.current += 1;
+    setRequests([]);
+    setRequestsNextOffset(null);
+    setExpandedRequests(new Set());
+    setRequestsLoading(true);
+    setRequestsError(null);
+    listRouterRequests(ctx.currentOrg.id, requestsRouterId, {
+      limit: REQUESTS_PAGE_SIZE,
+    })
+      .then((page) => {
+        if (cancelled) return;
+        setRequests(page.requests);
+        setRequestsNextOffset(page.next_offset);
+      })
+      .catch((e) => {
+        if (!cancelled) setRequestsError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setRequestsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
   const providers = providersForModels(models, modelGroups);
   const providerSource = (provider: string): ProviderKeySource =>
@@ -231,6 +285,41 @@ export default function RouterDetail() {
     }
   }
 
+  async function handleLoadMoreRequests() {
+    if (!router || requestsNextOffset === null) return;
+    const generation = requestsGeneration.current;
+    setRequestsLoadingMore(true);
+    setRequestsError(null);
+    try {
+      const page = await listRouterRequests(ctx.currentOrg.id, router.id, {
+        limit: REQUESTS_PAGE_SIZE,
+        offset: requestsNextOffset,
+      });
+      if (generation !== requestsGeneration.current) return;
+      setRequests((current) => {
+        // Offsets shift as new requests arrive; drop rows already shown.
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...page.requests.filter((item) => !seen.has(item.id))];
+      });
+      setRequestsNextOffset(page.next_offset);
+    } catch (e) {
+      if (generation === requestsGeneration.current) {
+        setRequestsError(e instanceof Error ? e.message : String(e));
+      }
+    } finally {
+      setRequestsLoadingMore(false);
+    }
+  }
+
+  function toggleRequestExpanded(requestId: string) {
+    setExpandedRequests((current) => {
+      const next = new Set(current);
+      if (next.has(requestId)) next.delete(requestId);
+      else next.add(requestId);
+      return next;
+    });
+  }
+
   async function handleDelete() {
     if (!router) return;
     setDeleting(true);
@@ -354,11 +443,8 @@ export default function RouterDetail() {
           <Separator className="my-6" />
 
           <div>
-            <h2 className="text-sm font-medium">Data retention</h2>
-            <p className="mb-3 mt-1 text-sm text-muted-foreground">
-              Control whether Dari stores routed request and response content.
-            </p>
-            <label className="flex cursor-pointer items-start gap-2.5">
+            <h2 className="text-sm font-medium">Data Retention</h2>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-2.5 border border-border bg-muted/20 p-3">
               <Checkbox
                 form="router-settings-form"
                 checked={zdr}
@@ -366,10 +452,10 @@ export default function RouterDetail() {
                 disabled={saving}
                 className="mt-0.5"
               />
-              <span className="min-w-0 text-sm">
-                Zero data retention
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Don't store request and response content for this router.
+              <span className="min-w-0 text-sm font-medium">
+                Zero Data Retention
+                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                  Skip storing request and response content for this router.
                   Token counts and costs are still recorded.
                 </span>
               </span>
@@ -426,6 +512,19 @@ export default function RouterDetail() {
         />
       ) : null}
 
+      {tab === "requests" ? (
+        <RouterRequestsPanel
+          requests={requests}
+          loading={requestsLoading}
+          loadingMore={requestsLoadingMore}
+          error={requestsError}
+          nextOffset={requestsNextOffset}
+          expandedRequests={expandedRequests}
+          onToggleExpanded={toggleRequestExpanded}
+          onLoadMore={handleLoadMoreRequests}
+        />
+      ) : null}
+
       {saveError && (
         <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {saveError}
@@ -450,6 +549,148 @@ export default function RouterDetail() {
         error={deleteError}
       />
     </div>
+  );
+}
+
+function RouterRequestsPanel({
+  requests,
+  loading,
+  loadingMore,
+  error,
+  nextOffset,
+  expandedRequests,
+  onToggleExpanded,
+  onLoadMore,
+}: {
+  requests: RouterRequest[];
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+  nextOffset: number | null;
+  expandedRequests: Set<string>;
+  onToggleExpanded: (requestId: string) => void;
+  onLoadMore: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-base font-medium">Recent Requests</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Request metadata, routing decisions, token usage, and errors for this
+          router. Raw request bodies are available while content retention is
+          enabled.
+        </p>
+      </div>
+
+      {loading ? (
+        <div
+          className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground"
+          aria-live="polite"
+        >
+          Loading requests…
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      ) : null}
+
+      {!loading && !error && requests.length === 0 ? (
+        <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+          No routed requests have been recorded yet.
+        </div>
+      ) : null}
+
+      {requests.length > 0 ? (
+        <div className="divide-y divide-border border border-border">
+          {requests.map((request) => {
+            const expanded = expandedRequests.has(request.id);
+            return (
+              <div key={request.id}>
+                <button
+                  type="button"
+                  onClick={() => onToggleExpanded(request.id)}
+                  className="grid w-full gap-3 px-3 py-3 text-left hover:bg-muted/30 sm:grid-cols-[auto_1fr_auto] sm:items-center"
+                  aria-expanded={expanded}
+                >
+                  <span className="mt-0.5 text-muted-foreground">
+                    {expanded ? (
+                      <ChevronDown className="h-4 w-4" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4" />
+                    )}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm text-foreground">
+                        {request.selected_model ?? "No Model Selected"}
+                      </span>
+                      <StatusPill status={request.status} />
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        {request.routing_strategy === "heuristic" ? "Heuristic" : "SLM"}
+                      </span>
+                      {request.zdr ? (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                          ZDR
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-1 block truncate text-xs text-muted-foreground">
+                      {formatDateTime(request.received_at)}
+                      {request.error_code ? ` · ${request.error_code}` : ""}
+                    </span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDuration(request.total_latency_ms)}
+                  </span>
+                </button>
+                {expanded ? (
+                  <div className="border-t border-border bg-background px-3 py-4">
+                    <RouterRequestDetails request={request} />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {nextOffset !== null ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onLoadMore}
+          disabled={loadingMore}
+        >
+          {loadingMore ? "Loading…" : "Load More"}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function StatusPill({ status }: { status: RouterRequest["status"] }) {
+  const label =
+    status === "completed"
+      ? "Completed"
+      : status === "selector_error"
+        ? "Selector Error"
+        : status === "provider_error"
+          ? "Provider Error"
+          : "Aborted";
+  const className =
+    status === "completed"
+      ? "border-brand/40 bg-brand/10 text-brand"
+      : status === "aborted"
+        ? "border-amber-500/40 bg-amber-500/10 text-amber-700"
+        : "border-destructive/40 bg-destructive/10 text-destructive";
+  return (
+    <span className={`rounded border px-1.5 py-0.5 text-xs ${className}`}>
+      {label}
+    </span>
   );
 }
 

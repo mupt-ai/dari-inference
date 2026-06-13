@@ -252,11 +252,8 @@ export default function RouterNew() {
             disabled={creating}
           />
           <div className="mt-6">
-            <h2 className="text-sm font-medium">Data retention</h2>
-            <p className="mb-3 mt-1 text-sm text-muted-foreground">
-              Control whether Dari stores routed request and response content.
-            </p>
-            <label className="flex cursor-pointer items-start gap-2.5">
+            <h2 className="text-sm font-medium">Data Retention</h2>
+            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-2.5 border border-border bg-muted/20 p-3">
               <Checkbox
                 form="router-create-form"
                 checked={zdr}
@@ -264,10 +261,10 @@ export default function RouterNew() {
                 disabled={creating}
                 className="mt-0.5"
               />
-              <span className="min-w-0 text-sm">
-                Zero data retention
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Don't store request and response content for this router.
+              <span className="min-w-0 text-sm font-medium">
+                Zero Data Retention
+                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                  Skip storing request and response content for this router.
                   Token counts and costs are still recorded.
                 </span>
               </span>

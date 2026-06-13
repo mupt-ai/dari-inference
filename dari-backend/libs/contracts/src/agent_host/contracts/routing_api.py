@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -145,6 +145,93 @@ class RoutersResponseBody(BaseModel):
     """List of model routers for one organization."""
 
     routers: list[RouterResponseBody]
+
+
+class RouterRequestUsageResponseBody(BaseModel):
+    """Token and cost usage persisted for one routing request step."""
+
+    input_tokens: int | None
+    cache_read_tokens: int | None
+    cache_write_tokens: int | None
+    output_tokens: int | None
+    total_tokens: int | None
+    input_cost_usd: str | None
+    cache_read_cost_usd: str | None
+    cache_write_cost_usd: str | None
+    output_cost_usd: str | None
+    total_cost_usd: str | None
+    pricing_known: bool | None
+
+
+class RouterRequestSelectorResponseBody(BaseModel):
+    """Selector-model metadata for one routed request."""
+
+    model: str | None
+    candidate_models: Any | None
+    evals: Any | None
+    cost_estimates: Any | None
+    previous_model: str | None
+    reason: str | None
+    usage: RouterRequestUsageResponseBody | None
+
+
+class RouterRequestProviderResponseBody(BaseModel):
+    """Provider-call metadata for one routed request."""
+
+    stop_reason: str | None
+    usage: RouterRequestUsageResponseBody | None
+
+
+class RouterRequestStoredContentResponseBody(BaseModel):
+    """Whether non-public payload blobs were stored for diagnostics."""
+
+    client_request: bool
+    client_response: bool
+    selector_prompt: bool
+    selector_output: bool
+
+
+class RouterRequestResponseBody(BaseModel):
+    """Safe public metadata for one routed request."""
+
+    id: str
+    routing_strategy: RoutingStrategy
+    prefix_match_depth: int | None
+    prefix_warm_tokens: int | None
+    stream: bool
+    zdr: bool
+    status: RoutingRequestStatus
+    error_code: str | None
+    error_message: str | None
+    message_count: int
+    has_tools: bool
+    instructions_present: bool
+    request_metadata: dict[str, Any]
+    selected_model: str | None
+    selected_provider: str | None
+    provider_key_source: ProviderKeySource | None
+    selector: RouterRequestSelectorResponseBody | None
+    decision_details: dict[str, Any]
+    provider: RouterRequestProviderResponseBody | None
+    stored_content: RouterRequestStoredContentResponseBody
+    # API path of the raw client request payload forwarded to the model, when
+    # a payload blob was stored. Populated by the view, not the summary.
+    client_request_url: str | None = None
+    selector_latency_ms: int | None
+    provider_latency_ms: int | None
+    total_latency_ms: int | None
+    received_at: datetime
+    completed_at: datetime | None
+    created_at: datetime
+
+
+class RouterRequestsResponseBody(BaseModel):
+    """Paginated router request history."""
+
+    requests: list[RouterRequestResponseBody]
+    limit: int
+    offset: int
+    next_offset: int | None
 
 
 class ResolveRouterPayload(BaseModel):

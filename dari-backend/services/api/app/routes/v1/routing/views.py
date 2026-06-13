@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import StreamingResponse
 
 from agent_host.application import (
+    ROUTER_REQUESTS_DEFAULT_LIMIT,
+    ROUTER_REQUESTS_MAX_LIMIT,
     EvalNotFoundError,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     ModelRouterService,
+    RouterRequestSummary,
 )
 from agent_host.contracts import (
     CreateRouterPayload,
     RouterModelCatalogResponseBody,
     RouterModelGroupResponseBody,
     RouterModelResponseBody,
+    RouterRequestResponseBody,
+    RouterRequestsResponseBody,
     RouterResponseBody,
     RoutersResponseBody,
     UpdateRouterPayload,
@@ -135,6 +141,91 @@ async def get_router(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return RouterResponseBody.model_validate(found, from_attributes=True)
+
+
+@router.get("/{router_id}/requests", response_model=RouterRequestsResponseBody)
+async def list_router_requests(
+    organization_id: str,
+    router_id: str,
+    limit: int = Query(
+        default=ROUTER_REQUESTS_DEFAULT_LIMIT, ge=1, le=ROUTER_REQUESTS_MAX_LIMIT
+    ),
+    offset: int = Query(default=0, ge=0),
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RouterRequestsResponseBody:
+    try:
+        page = await service.list_router_requests(
+            session,
+            organization_id,
+            router_id,
+            user_id=user_id,
+            limit=limit,
+            offset=offset,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RouterRequestsResponseBody(
+        requests=[
+            _router_request_body(
+                item, organization_id=organization_id, router_id=router_id
+            )
+            for item in page.requests
+        ],
+        limit=page.limit,
+        offset=page.offset,
+        next_offset=page.next_offset,
+    )
+
+
+def _router_request_body(
+    item: RouterRequestSummary, *, organization_id: str, router_id: str
+) -> RouterRequestResponseBody:
+    body = RouterRequestResponseBody.model_validate(item, from_attributes=True)
+    if not item.stored_content.client_request:
+        return body
+    return body.model_copy(
+        update={
+            "client_request_url": (
+                f"/v1/organizations/{organization_id}/routers/{router_id}"
+                f"/requests/{item.id}/client-request"
+            )
+        }
+    )
+
+
+@router.get("/{router_id}/requests/{request_id}/client-request")
+async def get_router_request_client_payload(
+    organization_id: str,
+    router_id: str,
+    request_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> StreamingResponse:
+    try:
+        payload = await service.get_router_request_client_payload(
+            session,
+            organization_id,
+            router_id,
+            request_id,
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return StreamingResponse(
+        payload.chunks,
+        media_type=payload.content_type,
+        # The payload contains stored user prompts; keep it out of caches.
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.put("/{router_id}", response_model=RouterResponseBody)

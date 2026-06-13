@@ -39,37 +39,20 @@ async function refreshAccessToken(): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
-export async function apiFetch<T>(
+async function authedRequest(
   path: string,
-  opts: RequestOptions = {}
-): Promise<T> {
+  buildInit: (token: string | null) => RequestInit
+): Promise<Response> {
   const url = `${API_URL}${path}`;
-  const method = opts.method ?? "GET";
-
-  const doRequest = async (token: string | null): Promise<Response> => {
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-    };
-    if (opts.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-    }
-    if (token) headers.Authorization = `Bearer ${token}`;
-    return fetch(url, {
-      method,
-      headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      signal: opts.signal,
-    });
-  };
 
   let token = await currentAccessToken();
-  let resp = await doRequest(token);
+  let resp = await fetch(url, buildInit(token));
 
   if (resp.status === 401 && token) {
     const refreshed = await refreshAccessToken();
     if (refreshed && refreshed !== token) {
       token = refreshed;
-      resp = await doRequest(token);
+      resp = await fetch(url, buildInit(token));
     }
   }
 
@@ -91,8 +74,38 @@ export async function apiFetch<T>(
     throw new ApiError(resp.status, detail);
   }
 
+  return resp;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  opts: RequestOptions = {}
+): Promise<T> {
+  const resp = await authedRequest(path, (token) => {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+    if (opts.body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return {
+      method: opts.method ?? "GET",
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: opts.signal,
+    };
+  });
+
   if (resp.status === 204) {
     return undefined as T;
   }
   return (await resp.json()) as T;
+}
+
+export async function apiFetchBlob(path: string): Promise<Blob> {
+  const resp = await authedRequest(path, (token) => ({
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  }));
+  return await resp.blob();
 }
