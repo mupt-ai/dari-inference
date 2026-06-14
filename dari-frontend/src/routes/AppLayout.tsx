@@ -4,8 +4,9 @@ import type { Session } from "@supabase/supabase-js";
 import {
   BookOpen,
   Bot,
-  Shield,
+  Building2,
   ChartNoAxesColumn,
+  Cpu,
   Key,
   Route as RouteIcon,
   Settings as SettingsIcon,
@@ -320,10 +321,19 @@ export default function AppLayout({ session }: { session: Session }) {
           </SidebarGroup>
           {user.is_admin ? (
             <SidebarGroup>
-              <SidebarGroupLabel>Platform</SidebarGroupLabel>
+              <SidebarGroupLabel>Admin</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
-                  <SidebarNavItem to="/admin" label="Admin" icon={Shield} />
+                  <SidebarNavItem
+                    to="/admin/organizations"
+                    label="Organizations"
+                    icon={Building2}
+                  />
+                  <SidebarNavItem
+                    to="/admin/router-models"
+                    label="Router Models"
+                    icon={Cpu}
+                  />
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>

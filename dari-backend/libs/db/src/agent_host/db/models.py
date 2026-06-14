@@ -391,6 +391,44 @@ class OrganizationApiKey(Base):
     )
 
 
+class RoutingModelCatalogEntry(Base):
+    """One platform-configured model available to routers."""
+
+    __tablename__ = "routing_model_catalog_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "input_cost_per_mtok >= 0",
+            name="ck_routing_model_catalog_entries_input_cost_nonnegative",
+        ),
+        CheckConstraint(
+            "output_cost_per_mtok >= 0",
+            name="ck_routing_model_catalog_entries_output_cost_nonnegative",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
+    display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    input_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
+    output_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    router_links: Mapped[list["ModelRouterEnabledModel"]] = relationship(
+        back_populates="catalog_entry",
+        foreign_keys="ModelRouterEnabledModel.model_id",
+        passive_deletes=True,
+    )
+
+
 class ModelRouter(Base):
     """One org-scoped model router configuration."""
 
@@ -419,7 +457,6 @@ class ModelRouter(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    enabled_models: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
     provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
     provider_keys_ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     provider_keys_kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
@@ -468,6 +505,56 @@ class ModelRouter(Base):
         back_populates="router",
         foreign_keys="ModelRouterEvalImport.router_id",
         order_by="ModelRouterEvalImport.row_index",
+    )
+    enabled_model_links: Mapped[list["ModelRouterEnabledModel"]] = relationship(
+        back_populates="router",
+        cascade="all, delete-orphan",
+        foreign_keys="ModelRouterEnabledModel.router_id",
+        order_by="ModelRouterEnabledModel.row_index",
+        passive_deletes=True,
+    )
+
+
+class ModelRouterEnabledModel(Base):
+    """One enabled catalog model for one model router."""
+
+    __tablename__ = "model_router_enabled_models"
+    __table_args__ = (
+        UniqueConstraint(
+            "router_id",
+            "row_index",
+            name="uq_model_router_enabled_models_router_id_row_index",
+        ),
+        Index("ix_model_router_enabled_models_model_id", "model_id"),
+    )
+
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_model_router_enabled_models_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    model_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_model_catalog_entries.id",
+            name="fk_router_enabled_models_model_id_catalog",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    router: Mapped[ModelRouter] = relationship(
+        back_populates="enabled_model_links",
+        foreign_keys=[router_id],
+    )
+    catalog_entry: Mapped[RoutingModelCatalogEntry] = relationship(
+        back_populates="router_links",
+        foreign_keys=[model_id],
     )
 
 

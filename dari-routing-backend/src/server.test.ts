@@ -62,6 +62,7 @@ mock.module("./pi", () => ({
 }));
 
 const { handleRequest, startServer } = await import("./server");
+mock.restore();
 
 let ingestPayloads: Array<Record<string, unknown>>;
 

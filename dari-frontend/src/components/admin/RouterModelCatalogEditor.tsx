@@ -1,0 +1,223 @@
+import { X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { AdminRouterModelInput } from "@/lib/admin";
+import type { RouterModelGroup } from "@/lib/auth";
+
+export type EditableRouterModel = {
+  rowId: string;
+  id: string;
+  provider: AdminRouterModelInput["provider"];
+  displayName: string;
+  inputCost: string;
+  outputCost: string;
+};
+
+export function RouterModelCatalogEditor({
+  rows,
+  saving,
+  onChange,
+  onSave,
+}: {
+  rows: EditableRouterModel[] | null;
+  saving: boolean;
+  onChange: (next: EditableRouterModel[]) => void;
+  onSave: () => void;
+}) {
+  if (rows === null) {
+    return (
+      <div className="space-y-2">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-10 w-3/4" />
+      </div>
+    );
+  }
+
+  const updateRow = (rowId: string, patch: Partial<EditableRouterModel>) => {
+    onChange(rows.map((row) => (row.rowId === rowId ? { ...row, ...patch } : row)));
+  };
+  const removeRow = (rowId: string) => {
+    onChange(rows.filter((row) => row.rowId !== rowId));
+  };
+  const addRow = () => {
+    onChange([...rows, newRouterModelRow()]);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-x-auto border border-border">
+        <table className="w-full min-w-[900px] text-left text-sm">
+          <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 font-medium">Provider</th>
+              <th className="px-3 py-2 font-medium">Model ID</th>
+              <th className="px-3 py-2 font-medium">Display Name</th>
+              <th className="px-3 py-2 font-medium">Input $/MTok</th>
+              <th className="px-3 py-2 font-medium">Output $/MTok</th>
+              <th className="w-12 px-3 py-2 font-medium" aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map((row) => (
+              <tr key={row.rowId}>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.provider}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { provider: e.target.value })
+                    }
+                    placeholder="openai"
+                    disabled={saving}
+                    aria-label="Provider"
+                  />
+                </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.id}
+                    onChange={(e) => updateRow(row.rowId, { id: e.target.value })}
+                    placeholder="openai/model-id"
+                    disabled={saving}
+                    aria-label="Model ID"
+                    className="font-mono"
+                  />
+                </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.displayName}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { displayName: e.target.value })
+                    }
+                    placeholder="Model Name"
+                    disabled={saving}
+                    aria-label="Display Name"
+                  />
+                </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.inputCost}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { inputCost: e.target.value })
+                    }
+                    placeholder="0"
+                    inputMode="decimal"
+                    disabled={saving}
+                    aria-label="Input Cost Per MTok"
+                  />
+                </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.outputCost}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { outputCost: e.target.value })
+                    }
+                    placeholder="0"
+                    inputMode="decimal"
+                    disabled={saving}
+                    aria-label="Output Cost Per MTok"
+                  />
+                </td>
+                <td className="px-3 py-2 text-right align-middle">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => removeRow(row.rowId)}
+                    disabled={saving}
+                    aria-label={`Remove ${row.id || "model"}`}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-xs text-muted-foreground">
+          Provider controls catalog grouping. Model IDs still need a routable
+          prefix such as openai/, anthropic/, or openrouter/.
+        </p>
+        <div className="flex shrink-0 gap-2">
+          <Button type="button" variant="outline" onClick={addRow} disabled={saving}>
+            Add Model
+          </Button>
+          <Button
+            type="button"
+            onClick={onSave}
+            disabled={saving || rows.length === 0}
+          >
+            {saving ? "Saving…" : "Save Models"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function newRouterModelRow(): EditableRouterModel {
+  return {
+    rowId: `new-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    id: "",
+    provider: "",
+    displayName: "",
+    inputCost: "",
+    outputCost: "",
+  };
+}
+
+export function flattenRouterModelGroups(
+  groups: RouterModelGroup[],
+): EditableRouterModel[] {
+  let index = 0;
+  return groups.flatMap((group) =>
+    group.models.map((model) => ({
+      rowId: `${model.id}-${index++}`,
+      id: model.id,
+      provider: model.provider,
+      displayName: model.display_name,
+      inputCost: String(model.cost.input),
+      outputCost: String(model.cost.output),
+    })),
+  );
+}
+
+export function parseRouterModelRows(
+  rows: EditableRouterModel[],
+): AdminRouterModelInput[] | string {
+  if (rows.length === 0) return "At least one router model is required.";
+  const seen = new Set<string>();
+  const parsed: AdminRouterModelInput[] = [];
+  for (const [index, row] of rows.entries()) {
+    const label = `Row ${index + 1}`;
+    const id = row.id.trim();
+    const displayName = row.displayName.trim();
+    const provider = row.provider.trim();
+    if (!id) return `${label}: Model ID is required.`;
+    if (!provider) return `${label}: Provider is required.`;
+    if (!displayName) return `${label}: Display Name is required.`;
+    if (seen.has(id)) return `${label}: Duplicate Model ID.`;
+    if (!row.inputCost.trim()) return `${label}: Input cost is required.`;
+    if (!row.outputCost.trim()) return `${label}: Output cost is required.`;
+    const input = Number(row.inputCost);
+    const output = Number(row.outputCost);
+    if (!Number.isFinite(input) || input < 0) {
+      return `${label}: Input cost must be a non-negative number.`;
+    }
+    if (!Number.isFinite(output) || output < 0) {
+      return `${label}: Output cost must be a non-negative number.`;
+    }
+    seen.add(id);
+    parsed.push({
+      id,
+      provider,
+      display_name: displayName,
+      cost: { input, output },
+    });
+  }
+  return parsed;
+}

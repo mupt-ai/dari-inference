@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,8 +15,21 @@ from agent_host.contracts import (
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
+    AdminRouterSummaryResponseBody,
     AdminUpdateOrganizationLimitsPayload,
+    AdminUpdateRouterModelCatalogPayload,
+    AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
+    RouterModelCatalogResponseBody,
+    RouterModelGroupResponseBody,
+    RouterModelResponseBody,
+)
+from agent_host.application.routing_model_catalog import (
+    RouterModelCatalogEntry,
+    RouterModelCatalogGroup,
+    RouterModelCost,
+    list_router_model_catalog,
+    replace_router_model_catalog,
 )
 from app.dependencies import (
     get_admin_service,
@@ -23,6 +38,62 @@ from app.dependencies import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def _router_model_catalog_body(
+    groups: Sequence[RouterModelCatalogGroup],
+) -> RouterModelCatalogResponseBody:
+    return RouterModelCatalogResponseBody(
+        groups=[
+            RouterModelGroupResponseBody(
+                provider=group.provider,
+                provider_label=group.provider_label,
+                models=[
+                    RouterModelResponseBody.model_validate(model, from_attributes=True)
+                    for model in group.models
+                ],
+            )
+            for group in groups
+        ]
+    )
+
+
+@router.get("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
+async def get_admin_router_model_catalog(
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> RouterModelCatalogResponseBody:
+    """Return the platform-managed router model catalog."""
+    groups = await list_router_model_catalog(session)
+    return _router_model_catalog_body(groups)
+
+
+@router.put("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
+async def update_admin_router_model_catalog(
+    payload: AdminUpdateRouterModelCatalogPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> RouterModelCatalogResponseBody:
+    """Replace the platform-managed router model catalog."""
+    try:
+        groups = await replace_router_model_catalog(
+            session,
+            [
+                RouterModelCatalogEntry(
+                    id=model.id,
+                    provider=model.provider,
+                    display_name=model.display_name,
+                    cost=RouterModelCost(
+                        input=model.cost.input,
+                        output=model.cost.output,
+                    ),
+                )
+                for model in payload.models
+            ],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _router_model_catalog_body(groups)
 
 
 @router.get("/organizations/search", response_model=AdminOrganizationSearchResponseBody)
@@ -83,6 +154,10 @@ async def get_admin_organization_detail(
             AdminAgentSummaryResponseBody.model_validate(agent, from_attributes=True)
             for agent in detail.agents
         ],
+        routers=[
+            AdminRouterSummaryResponseBody.model_validate(router, from_attributes=True)
+            for router in detail.routers
+        ],
     )
 
 
@@ -110,6 +185,34 @@ async def update_admin_organization_limits(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AdminOrganizationSummaryResponseBody.model_validate(
         organization,
+        from_attributes=True,
+    )
+
+
+@router.patch(
+    "/organizations/{organization_id}/routers/{router_id}/retention",
+    response_model=AdminRouterSummaryResponseBody,
+)
+async def update_admin_router_retention(
+    organization_id: str,
+    router_id: str,
+    payload: AdminUpdateRouterRetentionPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    admin_service: AdminService = Depends(get_admin_service),
+) -> AdminRouterSummaryResponseBody:
+    """Update admin-managed retention for one organization router."""
+    try:
+        router_summary = await admin_service.update_router_retention(
+            session,
+            organization_id=organization_id,
+            router_id=router_id,
+            zdr=payload.zdr,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return AdminRouterSummaryResponseBody.model_validate(
+        router_summary,
         from_attributes=True,
     )
 

@@ -87,7 +87,8 @@ export default function App() {
           <Route path="/agents/:agentId/versions/:versionId" element={<AgentVersionDetail />} />
           <Route path="/agents/:agentId/settings" element={<AgentSettings />} />
           <Route path="/agents/:agentId/sessions/:sessionId" element={<AgentSessionDetail />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin" element={<Navigate to="/admin/organizations" replace />} />
+          <Route path="/admin/:section" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />
           <Route path="/invitations/:invitationId/accept" element={<AcceptInvitation />} />
           <Route path="/usage" element={<Usage />} />

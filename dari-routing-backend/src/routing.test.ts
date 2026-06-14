@@ -22,6 +22,7 @@ mock.module("./pi", () => ({
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
+mock.restore();
 
 beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";

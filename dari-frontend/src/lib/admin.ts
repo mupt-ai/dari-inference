@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import type { RouterModelGroup } from "@/lib/auth";
 
 export type AdminUserSummary = {
   user_id: string;
@@ -36,6 +37,19 @@ export type AdminAgentSummary = {
   session_count: number;
 };
 
+export type AdminRouterSummary = {
+  id: string;
+  name: string;
+  organization_id: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  enabled_models: string[];
+  providers: string[];
+  routing_strategy: string;
+  zdr: boolean;
+};
+
 export type AdminOrganizationSearch = {
   organizations: AdminOrganizationSummary[];
 };
@@ -44,6 +58,7 @@ export type AdminOrganizationDetail = {
   organization: AdminOrganizationSummary;
   users: AdminUserSummary[];
   agents: AdminAgentSummary[];
+  routers: AdminRouterSummary[];
 };
 
 export type AdminCreditGrant = {
@@ -55,6 +70,40 @@ export type AdminCreditGrant = {
   created_at: string;
   created_by_user_id: string;
 };
+
+export type AdminRouterModelInput = {
+  id: string;
+  provider: string;
+  display_name: string;
+  cost: {
+    input: number;
+    output: number;
+  };
+};
+
+type RouterModelCatalogResponse = {
+  groups: RouterModelGroup[];
+};
+
+export async function getAdminRouterModelCatalog(): Promise<RouterModelGroup[]> {
+  const resp = await apiFetch<RouterModelCatalogResponse>(
+    "/v1/admin/router-model-catalog",
+  );
+  return resp.groups;
+}
+
+export async function updateAdminRouterModelCatalog(
+  models: AdminRouterModelInput[],
+): Promise<RouterModelGroup[]> {
+  const resp = await apiFetch<RouterModelCatalogResponse>(
+    "/v1/admin/router-model-catalog",
+    {
+      method: "PUT",
+      body: { models },
+    },
+  );
+  return resp.groups;
+}
 
 export async function searchAdminOrganizations(
   query: string,
@@ -83,6 +132,22 @@ export async function updateAdminOrganizationLimits(
 ): Promise<AdminOrganizationSummary> {
   return apiFetch<AdminOrganizationSummary>(
     `/v1/admin/organizations/${encodeURIComponent(organizationId)}/limits`,
+    {
+      method: "PATCH",
+      body: params,
+    },
+  );
+}
+
+export async function updateAdminRouterRetention(
+  organizationId: string,
+  routerId: string,
+  params: { zdr: boolean },
+): Promise<AdminRouterSummary> {
+  return apiFetch<AdminRouterSummary>(
+    `/v1/admin/organizations/${encodeURIComponent(
+      organizationId,
+    )}/routers/${encodeURIComponent(routerId)}/retention`,
     {
       method: "PATCH",
       body: params,

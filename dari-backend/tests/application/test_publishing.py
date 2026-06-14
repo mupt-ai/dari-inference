@@ -197,7 +197,6 @@ async def _seed_model_router(
             id=router_id,
             organization_id=organization_id,
             name="Agent router",
-            enabled_models=["openai/gpt-4.1-mini"],
             provider_names=["openai"],
             provider_keys_ciphertext=base64.b64encode(b"{}").decode("ascii"),
             provider_keys_kms_key_name="test-kms://local",

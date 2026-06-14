@@ -16,7 +16,6 @@ import {
 import { RouterRequestDetails } from "@/components/RouterRequestDetails";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -72,7 +71,6 @@ export default function RouterDetail() {
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
-  const [zdr, setZdr] = useState(false);
   const {
     groups: modelGroups,
     error: modelCatalogError,
@@ -106,7 +104,6 @@ export default function RouterDetail() {
         setName(item.name);
         setModels(item.enabled_models);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
-        setZdr(item.zdr);
         setStrategy(item.routing_strategy);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
       })
@@ -147,7 +144,7 @@ export default function RouterDetail() {
     };
   }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
-  const providers = providersForModels(models, modelGroups);
+  const providers = providersForModels(models);
   const providerSource = (provider: string): ProviderKeySource =>
     providerKeySources[provider] ??
     router?.provider_key_sources[provider] ??
@@ -194,7 +191,6 @@ export default function RouterDetail() {
     ? name.trim() !== router.name ||
       !sameIdSet(models, router.enabled_models) ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
-      zdr !== router.zdr ||
       strategy !== router.routing_strategy ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
@@ -264,7 +260,6 @@ export default function RouterDetail() {
             .filter(([, key]) => key !== "")
         ),
         provider_key_sources: resolvedProviderKeySources,
-        zdr,
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
@@ -273,7 +268,6 @@ export default function RouterDetail() {
       setName(updated.name);
       setModels(updated.enabled_models);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
-      setZdr(updated.zdr);
       setStrategy(updated.routing_strategy);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setProviderKeys({});
@@ -438,28 +432,6 @@ export default function RouterDetail() {
             {copyError ? (
               <p className="text-xs text-destructive">{copyError}</p>
             ) : null}
-          </div>
-
-          <Separator className="my-6" />
-
-          <div>
-            <h2 className="text-sm font-medium">Data Retention</h2>
-            <label className="mt-3 flex max-w-xl cursor-pointer items-start gap-2.5 border border-border bg-muted/20 p-3">
-              <Checkbox
-                form="router-settings-form"
-                checked={zdr}
-                onChange={(event) => setZdr(event.target.checked)}
-                disabled={saving}
-                className="mt-0.5"
-              />
-              <span className="min-w-0 text-sm font-medium">
-                Zero Data Retention
-                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                  Skip storing request and response content for this router.
-                  Token counts and costs are still recorded.
-                </span>
-              </span>
-            </label>
           </div>
 
           <Separator className="my-6" />

@@ -1,4 +1,4 @@
-import type { RouterModel, RouterModelGroup } from "@/lib/auth";
+import type { RouterModel } from "@/lib/auth";
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
@@ -6,32 +6,14 @@ const PROVIDER_LABELS: Record<string, string> = {
   openrouter: "OpenRouter",
 };
 
-export function providersForModels(
-  models: readonly string[],
-  groups: readonly RouterModelGroup[] | null
-): string[] {
-  return [...new Set(models.map((model) => providerForModel(model, groups)))];
+export function providersForModels(models: readonly string[]): string[] {
+  return [...new Set(models.map(providerForModel))];
 }
 
-function providerForModel(
-  model: string,
-  groups: readonly RouterModelGroup[] | null
-): string {
-  const catalogProvider = providerFromCatalog(model, groups);
-  if (catalogProvider) return catalogProvider;
+function providerForModel(model: string): string {
   if (model.startsWith("openai/")) return "openai";
   if (model.startsWith("anthropic/")) return "anthropic";
   return "openrouter";
-}
-
-function providerFromCatalog(
-  modelId: string,
-  groups: readonly RouterModelGroup[] | null
-): string | null {
-  for (const group of groups ?? []) {
-    if (group.models.some((model) => model.id === modelId)) return group.provider;
-  }
-  return null;
 }
 
 export function providerLabel(provider: string): string {

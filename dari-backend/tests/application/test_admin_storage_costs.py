@@ -26,10 +26,13 @@ from agent_host.db import (
     Agent,
     CostEvent,
     Message,
+    ModelRouter,
+    ModelRouterEnabledModel,
     Organization,
     OrganizationBillingSubscription,
     OrganizationCreditGrant,
     OrganizationMembership,
+    RoutingModelCatalogEntry,
     Session,
     User,
     Version,
@@ -139,6 +142,39 @@ async def _seed_admin_org(session: AsyncSession) -> None:
     agent.active_version_id = version.id
     session_record.last_message_id = message.id
     session_record.last_message_status = message.status
+    router = ModelRouter(
+        id="rtr_admin",
+        organization_id=organization.id,
+        name="admin-router",
+        provider_names=["openai"],
+        provider_keys_ciphertext="e30=",
+        provider_keys_kms_key_name="test-kms://local",
+        created_by_user_id=user.id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add_all(
+        [
+            RoutingModelCatalogEntry(
+                id="openai/gpt-admin",
+                provider="openai",
+                display_name="gpt-admin",
+                input_cost_per_mtok=1,
+                output_cost_per_mtok=2,
+                created_at=now,
+                updated_at=now,
+            ),
+            router,
+        ]
+    )
+    await session.flush()
+    session.add(
+        ModelRouterEnabledModel(
+            router_id=router.id,
+            model_id="openai/gpt-admin",
+            row_index=0,
+        )
+    )
     session.add_all(
         [
             OrganizationCreditGrant(
@@ -276,11 +312,28 @@ async def test_admin_service_search_detail_update_and_credit_paths() -> None:
                 expires_at=None,
                 created_by_user_id="usr_admin",
             )
+            with pytest.raises(LookupError):
+                await service.update_router_retention(
+                    session,
+                    organization_id="org_admin",
+                    router_id="rtr_missing",
+                    zdr=True,
+                )
+            retention = await service.update_router_retention(
+                session,
+                organization_id="org_admin",
+                router_id="rtr_admin",
+                zdr=True,
+            )
 
         assert found[0].id == "org_admin"
         assert found[0].credit_remaining_usd == Decimal("11.25")
         assert detail.users[0].session_count == 1
         assert detail.agents[0].total_cost_usd == Decimal("3.7500000000")
+        assert detail.routers[0].name == "admin-router"
+        assert detail.routers[0].enabled_models == ("openai/gpt-admin",)
+        assert detail.routers[0].providers == ("openai",)
+        assert retention.zdr is True
         assert updated.outstanding_message_limit == 9
         assert grant.note == "promo"
     finally:

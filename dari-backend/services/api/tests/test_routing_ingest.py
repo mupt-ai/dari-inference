@@ -39,15 +39,12 @@ def _create_router(
     *,
     token: str,
     organization_id: str,
-    zdr: bool | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "name": "Ingest Router",
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
     }
-    if zdr is not None:
-        payload["zdr"] = zdr
     created = client.post(
         f"/v1/organizations/{organization_id}/routers",
         headers=_auth_headers(token),
@@ -55,6 +52,23 @@ def _create_router(
     )
     assert created.status_code == 201
     return created.json()
+
+
+def _update_router_retention(
+    client,
+    *,
+    token: str,
+    organization_id: str,
+    router_id: str,
+    zdr: bool,
+) -> dict[str, Any]:
+    updated = client.patch(
+        f"/v1/admin/organizations/{organization_id}/routers/{router_id}/retention",
+        headers=_auth_headers(token),
+        json={"zdr": zdr},
+    )
+    assert updated.status_code == 200
+    return updated.json()
 
 
 def _ingest_payload(
@@ -256,12 +270,18 @@ def test_ingest_zdr_router_skips_blobs() -> None:
             client,
             token="header.ingest.zdr",
             subject="sup_ingest_zdr",
-            email="ingest-zdr@example.test",
+            email="avyay@mupt.ai",
         )
-        router = _create_router(
-            client, token=token, organization_id=organization_id, zdr=True
+        router = _create_router(client, token=token, organization_id=organization_id)
+        retention = _update_router_retention(
+            client,
+            token=token,
+            organization_id=organization_id,
+            router_id=router["id"],
+            zdr=True,
         )
-        assert router["zdr"] is True
+        assert router["zdr"] is False
+        assert retention["zdr"] is True
 
         resolved = client.post(
             f"/internal/routing/routers/{router['id']}/resolve",
@@ -312,39 +332,62 @@ def test_ingest_zdr_router_skips_blobs() -> None:
         assert len(resolved_after.json()["prefix_hits"]) == 1
 
 
-def test_router_zdr_create_update_round_trip() -> None:
+def test_router_zdr_is_admin_managed() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
             token="header.ingest.crud",
             subject="sup_ingest_crud",
-            email="ingest-crud@example.test",
+            email="avyay@mupt.ai",
         )
-        created = _create_router(
-            client, token=token, organization_id=organization_id, zdr=True
+        create_payload = {
+            "name": "Ingest Router",
+            "enabled_models": ["openai/gpt-4.1-mini"],
+            "provider_keys": {"openai": "sk-openai"},
+        }
+        rejected_create = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={**create_payload, "zdr": True},
         )
-        assert created["zdr"] is True
-
+        created = _create_router(client, token=token, organization_id=organization_id)
         update_payload = {
             "name": "Ingest Router",
             "enabled_models": ["openai/gpt-4.1-mini"],
             "provider_keys": {},
         }
+        rejected_update = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created['id']}",
+            headers=_auth_headers(token),
+            json={**update_payload, "zdr": True},
+        )
+        enabled = _update_router_retention(
+            client,
+            token=token,
+            organization_id=organization_id,
+            router_id=created["id"],
+            zdr=True,
+        )
         unchanged = client.put(
             f"/v1/organizations/{organization_id}/routers/{created['id']}",
             headers=_auth_headers(token),
             json=update_payload,
         )
-        disabled = client.put(
-            f"/v1/organizations/{organization_id}/routers/{created['id']}",
-            headers=_auth_headers(token),
-            json={**update_payload, "zdr": False},
+        disabled = _update_router_retention(
+            client,
+            token=token,
+            organization_id=organization_id,
+            router_id=created["id"],
+            zdr=False,
         )
 
+    assert rejected_create.status_code == 422
+    assert created["zdr"] is False
+    assert rejected_update.status_code == 422
+    assert enabled["zdr"] is True
     assert unchanged.status_code == 200
     assert unchanged.json()["zdr"] is True
-    assert disabled.status_code == 200
-    assert disabled.json()["zdr"] is False
+    assert disabled["zdr"] is False
 
 
 @pytest.mark.asyncio
@@ -385,7 +428,7 @@ def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
             client,
             token="header.ingest.zdr-toggle",
             subject="sup_ingest_zdr_toggle",
-            email="ingest-zdr-toggle@example.test",
+            email="avyay@mupt.ai",
         )
         router = _create_router(client, token=token, organization_id=organization_id)
         ingested = client.post(
@@ -407,17 +450,13 @@ def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
             json=resolve_body,
         )
 
-        toggled = client.put(
-            f"/v1/organizations/{organization_id}/routers/{router['id']}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Ingest Router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {},
-                "zdr": True,
-            },
+        toggled = _update_router_retention(
+            client,
+            token=token,
+            organization_id=organization_id,
+            router_id=router["id"],
+            zdr=True,
         )
-        assert toggled.status_code == 200
         after = client.post(
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
@@ -426,6 +465,7 @@ def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
 
     assert before.status_code == 200
     assert before.json()["prefix_hits"][0]["reason"] == "warm cache"
+    assert toggled["zdr"] is True
     assert after.status_code == 200
     assert after.json()["prefix_hits"][0]["reason"] is None
 

@@ -131,6 +131,7 @@ When moving paths referenced by CI, grep `.github/workflows/` and update every h
 
 - Do not revert unrelated user changes.
 - Keep public and private boundaries clear.
+- Do not leave one-line pass-through wrappers, alias functions, compatibility shims, dead imports, or other refactor remnants in production code unless there is a concrete compatibility requirement. If a user points out a simplification or asks to inline/remove something, remove the surrounding remnants too and check for the same pattern nearby instead of only fixing the exact line called out.
 - Avoid no-op/default implementations in regular application wiring. If a dependency is required for real behavior (email delivery, billing, auth, credentials, external APIs), make missing configuration fail explicitly rather than silently succeeding with a `Noop*`, `Disabled*`, or fake implementation. Use test fakes only inside tests, and keep local-dev shortcuts explicit at the boundary.
 - Prefer documented, reproducible commands over ad-hoc scripts.
 - For changes crossing service boundaries, validate with root Compose when practical.

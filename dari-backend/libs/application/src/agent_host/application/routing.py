@@ -17,6 +17,7 @@ from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.db import (
     Eval,
     ModelRouter,
+    ModelRouterEnabledModel,
     ModelRouterEvalImport,
     RoutingPrefixEntry,
     RoutingRequest,
@@ -35,14 +36,13 @@ from .organizations import (
 from .routing_model_catalog import (
     RouterModelCatalogGroup,
     RouterModelCost,
-    provider_for_model,
+    list_router_model_catalog,
     provider_label,
-    router_model_catalog_groups,
-    router_model_cost,
-    supported_routing_providers,
+    router_model_costs,
+    router_model_ids,
 )
 
-SUPPORTED_ROUTING_PROVIDERS = supported_routing_providers()
+ROUTING_KEY_PROVIDERS = frozenset({"openai", "anthropic", "openrouter"})
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
 
@@ -286,7 +286,7 @@ class ModelRouterService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        return router_model_catalog_groups()
+        return await list_router_model_catalog(session)
 
     async def get_router(
         self,
@@ -400,7 +400,6 @@ class ModelRouterService:
         enabled_models: list[str],
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None = None,
-        zdr: bool = False,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
@@ -409,7 +408,11 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         normalized_name = _normalize_name(name)
-        normalized_models = _normalize_models(enabled_models)
+        catalog_model_ids = await router_model_ids(session)
+        normalized_models = _normalize_models(
+            enabled_models,
+            catalog_model_ids=catalog_model_ids,
+        )
         normalized_eval_ids = _normalize_eval_ids(eval_ids)
         strategy, heuristic_config_json = _resolve_routing_strategy_config(
             routing_strategy=routing_strategy,
@@ -429,7 +432,6 @@ class ModelRouterService:
             id=generate_prefixed_id("rtr"),
             organization_id=organization_id,
             name=normalized_name,
-            enabled_models=list(normalized_models),
             provider_names=sorted(provider_credentials),
             provider_keys_ciphertext=await self._encrypt_provider_credentials(
                 provider_credentials
@@ -437,13 +439,17 @@ class ModelRouterService:
             provider_keys_kms_key_name=self._cipher.key_name,
             routing_strategy=strategy,
             heuristic_config_json=heuristic_config_json,
-            zdr=zdr,
+            zdr=False,
             created_by_user_id=user_id,
             created_at=now,
             updated_at=now,
             deleted_at=None,
         )
         session.add(record)
+        await session.flush()
+        await _replace_router_enabled_models(
+            session, router_id=record.id, model_ids=normalized_models
+        )
         await self._replace_router_eval_imports(
             session,
             router_id=record.id,
@@ -465,7 +471,6 @@ class ModelRouterService:
         enabled_models: list[str],
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None = None,
-        zdr: bool | None = None,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
@@ -474,9 +479,12 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         record = await self._get_active_router(session, organization_id, router_id)
+        catalog_model_ids = await router_model_ids(session)
+        current_models = await _enabled_models_for(session, record.id)
         normalized_models = _normalize_models(
             enabled_models,
-            existing_models=tuple(record.enabled_models),
+            existing_models=current_models,
+            catalog_model_ids=catalog_model_ids,
         )
         normalized_eval_ids = (
             _normalize_eval_ids(eval_ids)
@@ -498,14 +506,14 @@ class ModelRouterService:
             current_credentials=current_provider_credentials,
         )
         record.name = _normalize_name(name)
-        record.enabled_models = list(normalized_models)
+        await _replace_router_enabled_models(
+            session, router_id=record.id, model_ids=normalized_models
+        )
         record.provider_names = sorted(provider_credentials)
         record.provider_keys_ciphertext = await self._encrypt_provider_credentials(
             provider_credentials
         )
         record.provider_keys_kms_key_name = self._cipher.key_name
-        if zdr is not None:
-            record.zdr = zdr
         record.routing_strategy = strategy
         record.heuristic_config_json = heuristic_config_json
         now = datetime.now(tz=UTC)
@@ -587,13 +595,19 @@ class ModelRouterService:
         prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
+        enabled_models = await _enabled_models_for(session, router.id)
+        active_credentials = _credentials_for_models(credentials, enabled_models)
         return ResolvedModelRouter(
             organization_id=router.organization_id,
-            enabled_models=tuple(router.enabled_models),
-            provider_keys=self._resolved_provider_keys(credentials),
-            provider_key_sources=_provider_key_sources(credentials),
+            enabled_models=enabled_models,
+            provider_keys=self._resolved_provider_keys(active_credentials),
+            provider_key_sources=_provider_key_sources(active_credentials),
             zdr=router.zdr,
-            evals=tuple(await self._resolved_router_evals(session, router)),
+            evals=tuple(
+                await self._resolved_router_evals(
+                    session, router_id=router.id, enabled_models=enabled_models
+                )
+            ),
             prefix_hits=await self._fresh_prefix_hits(
                 session,
                 router_id=router.id,
@@ -602,7 +616,7 @@ class ModelRouterService:
             ),
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
-            model_prices=_model_prices_for(tuple(router.enabled_models)),
+            model_prices=await _model_prices_for(session, enabled_models),
         )
 
     async def _fresh_prefix_hits(
@@ -661,12 +675,14 @@ class ModelRouterService:
         self, session: AsyncSession, record: ModelRouter
     ) -> ModelRouterSummary:
         credentials = await self._provider_credentials(record)
+        enabled_models = await _enabled_models_for(session, record.id)
+        active_credentials = _credentials_for_models(credentials, enabled_models)
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
-            enabled_models=tuple(record.enabled_models),
-            providers=tuple(sorted(record.provider_names)),
-            provider_key_sources=_provider_key_sources(credentials),
+            enabled_models=enabled_models,
+            providers=tuple(sorted(active_credentials)),
+            provider_key_sources=_provider_key_sources(active_credentials),
             zdr=record.zdr,
             evals=tuple(await self._router_eval_summaries(session, record.id)),
             created_by_user_id=record.created_by_user_id,
@@ -761,19 +777,22 @@ class ModelRouterService:
         return summaries
 
     async def _resolved_router_evals(
-        self, session: AsyncSession, router: ModelRouter
+        self,
+        session: AsyncSession,
+        *,
+        router_id: str,
+        enabled_models: tuple[str, ...],
     ) -> list[ResolvedRouterEval]:
         result = await session.execute(
             select(ModelRouterEvalImport, Eval)
             .join(Eval, Eval.id == ModelRouterEvalImport.eval_id)
             .where(
-                ModelRouterEvalImport.router_id == router.id,
+                ModelRouterEvalImport.router_id == router_id,
                 Eval.deleted_at.is_(None),
             )
             .order_by(ModelRouterEvalImport.row_index.asc(), Eval.id.asc())
         )
         evals: list[ResolvedRouterEval] = []
-        enabled_models = tuple(router.enabled_models)
         for _import_record, eval_record in result.all():
             evals.append(
                 ResolvedRouterEval(
@@ -1132,13 +1151,42 @@ def _normalize_name(value: str) -> str:
     return normalized
 
 
-def _model_prices_for(models: tuple[str, ...]) -> dict[str, RouterModelCost]:
-    prices: dict[str, RouterModelCost] = {}
-    for model in models:
-        cost = router_model_cost(model)
-        if cost is not None:
-            prices[model] = cost
-    return prices
+async def _enabled_models_for(
+    session: AsyncSession, router_id: str
+) -> tuple[str, ...]:
+    result = await session.scalars(
+        select(ModelRouterEnabledModel.model_id)
+        .where(ModelRouterEnabledModel.router_id == router_id)
+        .order_by(
+            ModelRouterEnabledModel.row_index.asc(),
+            ModelRouterEnabledModel.model_id.asc(),
+        )
+    )
+    return tuple(result)
+
+
+async def _replace_router_enabled_models(
+    session: AsyncSession, *, router_id: str, model_ids: tuple[str, ...]
+) -> None:
+    await session.execute(
+        delete(ModelRouterEnabledModel).where(
+            ModelRouterEnabledModel.router_id == router_id
+        )
+    )
+    for index, model_id in enumerate(model_ids):
+        session.add(
+            ModelRouterEnabledModel(
+                router_id=router_id,
+                model_id=model_id,
+                row_index=index,
+            )
+        )
+
+
+async def _model_prices_for(
+    session: AsyncSession, models: tuple[str, ...]
+) -> dict[str, RouterModelCost]:
+    return await router_model_costs(session, models)
 
 
 def _resolve_routing_strategy_config(
@@ -1282,6 +1330,7 @@ def _normalize_models(
     models: list[str],
     *,
     existing_models: tuple[str, ...] = (),
+    catalog_model_ids: frozenset[str],
 ) -> tuple[str, ...]:
     normalized = tuple(
         dict.fromkeys(model.strip() for model in models if model.strip())
@@ -1291,9 +1340,9 @@ def _normalize_models(
     previously_enabled = set(existing_models)
     for model in normalized:
         if model in previously_enabled:
-            _provider_for_catalog_or_prefixed_model(model)
-        else:
-            provider_for_model(model)
+            _provider_for_prefixed_model(model)
+        elif model not in catalog_model_ids:
+            raise ValueError(f"Unsupported routing model {model!r}.")
     return normalized
 
 
@@ -1301,7 +1350,7 @@ def _normalize_provider_key_updates(provider_keys: dict[str, object]) -> dict[st
     normalized: dict[str, str] = {}
     for provider, value in provider_keys.items():
         name = provider.strip().lower()
-        if name not in SUPPORTED_ROUTING_PROVIDERS:
+        if name not in ROUTING_KEY_PROVIDERS:
             raise ValueError(f"Unsupported routing provider {provider!r}.")
         if value is None or (isinstance(value, str) and not value.strip()):
             continue
@@ -1321,7 +1370,7 @@ def _normalize_provider_key_sources(
     normalized: dict[str, ProviderKeySource] = {}
     for provider, value in provider_key_sources.items():
         name = provider.strip().lower()
-        if name not in SUPPORTED_ROUTING_PROVIDERS:
+        if name not in ROUTING_KEY_PROVIDERS:
             raise ValueError(f"Unsupported routing provider {provider!r}.")
         if not isinstance(value, str):
             raise ValueError(
@@ -1342,7 +1391,7 @@ def _normalize_stored_provider_credentials(
     normalized: dict[str, _StoredProviderCredential] = {}
     for provider, value in stored.items():
         name = provider.strip().lower()
-        if name not in SUPPORTED_ROUTING_PROVIDERS:
+        if name not in ROUTING_KEY_PROVIDERS:
             raise ValueError(f"Unsupported routing provider {provider!r}.")
         if isinstance(value, str):
             key = value.strip()
@@ -1403,6 +1452,16 @@ def _provider_key_sources(
     return {provider: credentials[provider].source for provider in sorted(credentials)}
 
 
+def _credentials_for_models(
+    credentials: dict[str, _StoredProviderCredential], models: tuple[str, ...]
+) -> dict[str, _StoredProviderCredential]:
+    return {
+        provider: credentials[provider]
+        for provider in sorted(_providers_for_models(models))
+        if provider in credentials
+    }
+
+
 def _selected_provider_key_source(
     *,
     key_update: str | None,
@@ -1419,14 +1478,7 @@ def _selected_provider_key_source(
 
 
 def _providers_for_models(models: tuple[str, ...]) -> set[str]:
-    return {_provider_for_catalog_or_prefixed_model(model) for model in models}
-
-
-def _provider_for_catalog_or_prefixed_model(model: str) -> str:
-    try:
-        return provider_for_model(model)
-    except ValueError:
-        return _provider_for_prefixed_model(model)
+    return {_provider_for_prefixed_model(model) for model in models}
 
 
 def _provider_for_prefixed_model(model: str) -> str:

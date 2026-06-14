@@ -51,7 +51,6 @@ class CreateRouterPayload(BaseModel):
     )
     provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
-    zdr: bool = False
     eval_ids: list[str] = Field(
         default_factory=list,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
@@ -71,7 +70,6 @@ class UpdateRouterPayload(BaseModel):
     )
     provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
-    zdr: bool | None = None
     eval_ids: list[str] | None = Field(
         default=None,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,

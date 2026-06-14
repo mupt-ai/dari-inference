@@ -21,6 +21,7 @@ from agent_host.application import (
     OrganizationNotFoundError,
     OrganizationService,
     RoutingRequestLogService,
+    bootstrap_default_router_model_catalog,
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import (
@@ -57,7 +58,12 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
-    return engine, async_sessionmaker(engine, expire_on_commit=False)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        seeded = await bootstrap_default_router_model_catalog(session)
+        if seeded:
+            await session.commit()
+    return engine, session_factory
 
 
 async def _bootstrap_org_and_router(

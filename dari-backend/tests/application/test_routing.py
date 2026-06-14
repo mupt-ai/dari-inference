@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -12,16 +13,31 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 import pytest
 
-from agent_host.application import EvalNotFoundError, OrganizationService
+from agent_host.application import (
+    EvalNotFoundError,
+    OrganizationService,
+    bootstrap_default_router_model_catalog,
+)
 from agent_host.application.routing import (
     ModelRouterService,
     _model_prices_for,
     _stored_heuristic_config,
     normalize_heuristic_config,
+)
+from agent_host.application.routing_model_catalog import (
+    default_router_model_catalog_entries,
     provider_for_model,
+    replace_router_model_catalog,
 )
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
-from agent_host.db import Eval, EvalScore, ModelRouter, OrganizationApiKey, metadata
+from agent_host.db import (
+    Eval,
+    EvalScore,
+    ModelRouter,
+    ModelRouterEnabledModel,
+    OrganizationApiKey,
+    metadata,
+)
 from agent_host.execution import InsecureTestCredentialCipher
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -46,7 +62,12 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
-    return engine, async_sessionmaker(engine, expire_on_commit=False)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        seeded = await bootstrap_default_router_model_catalog(session)
+        if seeded:
+            await session.commit()
+    return engine, session_factory
 
 
 def _services(
@@ -215,8 +236,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     finally:
         await engine.dispose()
 
-    assert catalog[0].provider == "openai"
-    assert any(model.id == "openai/gpt-5.5" for model in catalog[0].models)
+    openai_catalog = next(group for group in catalog if group.provider == "openai")
+    assert any(model.id == "openai/gpt-5.5" for model in openai_catalog.models)
     assert router.name == "Service Router"
     assert router.enabled_models == (
         "openai/gpt-4.1-mini",
@@ -695,19 +716,19 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
 
 
 @pytest.mark.asyncio
-async def test_model_router_service_preserves_existing_prefixed_models_on_update() -> (
-    None
-):
+async def test_model_router_catalog_removal_prunes_existing_routers() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
+    removed_model = "openai/gpt-4.1-mini"
+    remaining_model = "openai/gpt-5.4-nano"
     try:
         async with session_factory() as session:
             bootstrapped = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
-                    supabase_user_id="sup_router_existing_model_update",
-                    email="router-existing-model-update@example.test",
-                    display_name="Router Existing Model Update",
+                    supabase_user_id="sup_router_catalog_prune",
+                    email="router-catalog-prune@example.test",
+                    display_name="Router Catalog Prune",
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
@@ -715,24 +736,37 @@ async def test_model_router_service_preserves_existing_prefixed_models_on_update
                 session,
                 organization_id,
                 user_id=bootstrapped.user_id,
-                name="Existing Model Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                name="Catalog Prune Router",
+                enabled_models=[removed_model, remaining_model],
                 provider_keys={"openai": "sk-openai"},
             )
-            record = await session.get(ModelRouter, router.id)
-            assert record is not None
-            record.enabled_models = ["openai/catalog-removed-model"]
-            await session.commit()
 
-            updated = await router_service.update_router(
+            await replace_router_model_catalog(
+                session,
+                [
+                    model
+                    for model in default_router_model_catalog_entries()
+                    if model.id != removed_model
+                ],
+            )
+
+            summary = await router_service.get_router(
                 session,
                 organization_id,
                 router.id,
                 user_id=bootstrapped.user_id,
-                name="Renamed Existing Model Router",
-                enabled_models=["openai/catalog-removed-model"],
-                provider_keys={"openai": ""},
             )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                organization_id=organization_id,
+                router_id=router.id,
+            )
+            linked_models = await session.scalars(
+                select(ModelRouterEnabledModel.model_id)
+                .where(ModelRouterEnabledModel.router_id == router.id)
+                .order_by(ModelRouterEnabledModel.row_index.asc())
+            )
+
             with pytest.raises(ValueError, match="Unsupported routing model"):
                 await router_service.update_router(
                     session,
@@ -740,18 +774,17 @@ async def test_model_router_service_preserves_existing_prefixed_models_on_update
                     router.id,
                     user_id=bootstrapped.user_id,
                     name="Bad Existing Model Router",
-                    enabled_models=[
-                        "openai/catalog-removed-model",
-                        "openai/new-catalog-removed-model",
-                    ],
+                    enabled_models=[removed_model, remaining_model],
                     provider_keys={"openai": ""},
                 )
     finally:
         await engine.dispose()
 
-    assert updated.name == "Renamed Existing Model Router"
-    assert updated.enabled_models == ("openai/catalog-removed-model",)
-    assert updated.providers == ("openai",)
+    assert summary.enabled_models == (remaining_model,)
+    assert summary.providers == ("openai",)
+    assert resolved is not None
+    assert resolved.enabled_models == (remaining_model,)
+    assert tuple(linked_models) == (remaining_model,)
 
 
 @pytest.mark.asyncio
@@ -1170,8 +1203,17 @@ async def test_legacy_stored_heuristic_config_round_trips_stripped() -> None:
         await engine.dispose()
 
 
-def test_model_prices_for_skips_unknown_models() -> None:
-    prices = _model_prices_for(("openai/gpt-4.1-mini", "openai/not-in-catalog"))
+@pytest.mark.asyncio
+async def test_model_prices_for_skips_unknown_models() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            prices = await _model_prices_for(
+                session,
+                ("openai/gpt-4.1-mini", "openai/not-in-catalog"),
+            )
+    finally:
+        await engine.dispose()
     assert set(prices) == {"openai/gpt-4.1-mini"}
     assert prices["openai/gpt-4.1-mini"].input == 0.4
     assert prices["openai/gpt-4.1-mini"].output == 1.6

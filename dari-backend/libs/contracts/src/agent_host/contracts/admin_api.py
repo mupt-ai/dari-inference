@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -19,6 +18,21 @@ class AdminAgentSummaryResponseBody(BaseModel):
     deleted_at: datetime | None = None
     total_cost_usd: Decimal
     session_count: int
+
+
+class AdminRouterSummaryResponseBody(BaseModel):
+    """One router shown in the admin dashboard."""
+
+    id: str
+    name: str
+    organization_id: str
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None = None
+    enabled_models: list[str]
+    providers: list[str]
+    routing_strategy: str
+    zdr: bool
 
 
 class AdminUserSummaryResponseBody(BaseModel):
@@ -62,6 +76,35 @@ class AdminOrganizationDetailResponseBody(BaseModel):
     organization: AdminOrganizationSummaryResponseBody
     users: list[AdminUserSummaryResponseBody]
     agents: list[AdminAgentSummaryResponseBody]
+    routers: list[AdminRouterSummaryResponseBody]
+
+
+class AdminRouterModelCostPayload(BaseModel):
+    """Admin-managed router model price metadata."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input: float = Field(ge=0, allow_inf_nan=False)
+    output: float = Field(ge=0, allow_inf_nan=False)
+
+
+class AdminRouterModelPayload(BaseModel):
+    """One router model in the admin-managed catalog."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=240)
+    provider: str = Field(min_length=1, max_length=120)
+    display_name: str = Field(min_length=1, max_length=240)
+    cost: AdminRouterModelCostPayload
+
+
+class AdminUpdateRouterModelCatalogPayload(BaseModel):
+    """Replace the admin-managed router model catalog."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    models: list[AdminRouterModelPayload] = Field(min_length=1, max_length=1000)
 
 
 class AdminGrantCreditsPayload(BaseModel):
@@ -81,6 +124,14 @@ class AdminUpdateOrganizationLimitsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     outstanding_message_limit: int = Field(ge=1)
+
+
+class AdminUpdateRouterRetentionPayload(BaseModel):
+    """Update admin-managed router retention settings."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    zdr: bool
 
 
 class AdminCreditGrantResponseBody(BaseModel):

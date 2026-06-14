@@ -13,6 +13,8 @@ from agent_host.db import (
     Agent,
     CostEvent,
     Organization,
+    ModelRouter,
+    ModelRouterEnabledModel,
     OrganizationCreditGrant,
     OrganizationMembership,
     Session,
@@ -22,6 +24,8 @@ from agent_host.db import aggregate_cost_events_by_scope, summarize_active_credi
 from agent_host.domain import generate_prefixed_id
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
+
+from .routing_model_catalog import provider_for_model
 
 ADMIN_EMAILS = frozenset({"avyay@mupt.ai", "ben@mupt.ai"})
 
@@ -66,10 +70,25 @@ class AdminAgentSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class AdminRouterSummary:
+    id: str
+    name: str
+    organization_id: str
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+    enabled_models: tuple[str, ...]
+    providers: tuple[str, ...]
+    routing_strategy: str
+    zdr: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AdminOrganizationDetail:
     organization: AdminOrganizationSummary
     users: list[AdminUserSummary]
     agents: list[AdminAgentSummary]
+    routers: list[AdminRouterSummary]
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +176,7 @@ class AdminService:
                 session, organization_id=organization_id
             ),
             agents=await self._list_agents(session, organization_id=organization_id),
+            routers=await self._list_routers(session, organization_id=organization_id),
         )
 
     async def update_organization_limits(
@@ -182,6 +202,38 @@ class AdminService:
         if not organizations:
             raise LookupError(f"Unknown organization {organization_id!r}.")
         return organizations[0]
+
+    async def update_router_retention(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        router_id: str,
+        zdr: bool,
+    ) -> AdminRouterSummary:
+        """Update admin-managed retention for one router."""
+        organization = await session.get(Organization, organization_id)
+        if organization is None or organization.deleted_at is not None:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        result = await session.scalars(
+            select(ModelRouter).where(
+                ModelRouter.id == router_id,
+                ModelRouter.organization_id == organization_id,
+                ModelRouter.deleted_at.is_(None),
+            )
+        )
+        router = result.one_or_none()
+        if router is None:
+            raise LookupError(f"Unknown router {router_id!r}.")
+        router.zdr = zdr
+        router.updated_at = datetime.now(tz=UTC)
+        await session.commit()
+        model_ids_by_router = await self._router_model_ids(
+            session, router_ids=[router.id]
+        )
+        return _admin_router_summary(
+            router, model_ids=model_ids_by_router.get(router.id, ())
+        )
 
     async def grant_credits(
         self,
@@ -377,3 +429,66 @@ class AdminService:
             )
             for agent, organization_name, session_count, total_cost in result.all()
         ]
+
+    async def _list_routers(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> list[AdminRouterSummary]:
+        result = await session.scalars(
+            select(ModelRouter)
+            .where(ModelRouter.organization_id == organization_id)
+            .order_by(ModelRouter.created_at.desc(), ModelRouter.id.desc())
+        )
+        routers = list(result)
+        model_ids_by_router = await self._router_model_ids(
+            session, router_ids=[router.id for router in routers]
+        )
+        return [
+            _admin_router_summary(
+                router, model_ids=model_ids_by_router.get(router.id, ())
+            )
+            for router in routers
+        ]
+
+    async def _router_model_ids(
+        self, session: AsyncSession, *, router_ids: list[str]
+    ) -> dict[str, tuple[str, ...]]:
+        if not router_ids:
+            return {}
+        result = await session.execute(
+            select(
+                ModelRouterEnabledModel.router_id,
+                ModelRouterEnabledModel.model_id,
+            )
+            .where(ModelRouterEnabledModel.router_id.in_(router_ids))
+            .order_by(
+                ModelRouterEnabledModel.router_id.asc(),
+                ModelRouterEnabledModel.row_index.asc(),
+                ModelRouterEnabledModel.model_id.asc(),
+            )
+        )
+        grouped: dict[str, list[str]] = {router_id: [] for router_id in router_ids}
+        for router_id, model_id in result.all():
+            grouped.setdefault(router_id, []).append(model_id)
+        return {router_id: tuple(model_ids) for router_id, model_ids in grouped.items()}
+
+
+def _admin_router_summary(
+    router: ModelRouter, *, model_ids: tuple[str, ...]
+) -> AdminRouterSummary:
+    return AdminRouterSummary(
+        id=router.id,
+        name=router.name,
+        organization_id=router.organization_id,
+        created_at=normalize_utc(router.created_at),
+        updated_at=normalize_utc(router.updated_at),
+        deleted_at=normalize_utc(router.deleted_at) if router.deleted_at else None,
+        enabled_models=model_ids,
+        providers=tuple(
+            sorted({provider_for_model(model_id) for model_id in model_ids})
+        ),
+        routing_strategy=router.routing_strategy,
+        zdr=router.zdr,
+    )

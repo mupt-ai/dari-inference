@@ -6,6 +6,8 @@ from agent_host.db import (
     File,
     MESSAGE_STATUS_VALUES,
     Message,
+    ModelRouter,
+    ModelRouterEnabledModel,
     Organization,
     OrganizationApiKey,
     OrganizationBillingSubscription,
@@ -13,6 +15,7 @@ from agent_host.db import (
     OrganizationCreditGrant,
     OrganizationInvitation,
     OrganizationMembership,
+    RoutingModelCatalogEntry,
     Session,
     SessionEvent,
     SessionRuntimeState,
@@ -48,6 +51,15 @@ def test_models_are_registered_with_metadata() -> None:
     )
     assert (
         OrganizationMembership.__table__ is metadata.tables["organization_memberships"]
+    )
+    assert ModelRouter.__table__ is metadata.tables["model_routers"]
+    assert (
+        ModelRouterEnabledModel.__table__
+        is metadata.tables["model_router_enabled_models"]
+    )
+    assert (
+        RoutingModelCatalogEntry.__table__
+        is metadata.tables["routing_model_catalog_entries"]
     )
     assert Session.__table__ is metadata.tables["sessions"]
     assert SessionEvent.__table__ is metadata.tables["session_events"]

@@ -104,8 +104,12 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         )
 
     assert catalog.status_code == 200
-    assert catalog.json()["groups"][0]["provider"] == "openai"
-    assert catalog.json()["groups"][0]["models"][0]["display_name"] == "gpt-5.5-pro"
+    openai_group = next(
+        group for group in catalog.json()["groups"] if group["provider"] == "openai"
+    )
+    assert any(
+        model["display_name"] == "gpt-5.5-pro" for model in openai_group["models"]
+    )
     assert api_key.status_code == 201
     assert api_key.json()["scopes"] == ["routing"]
     assert eval_card.status_code == 201
@@ -153,6 +157,127 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert resolved_after_delete.status_code == 401
+
+
+def test_admin_router_model_catalog_controls_available_models() -> None:
+    with build_test_client() as client:
+        admin_token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.admin",
+            subject="sup_routing_admin",
+            email="avyay@mupt.ai",
+        )
+        initial = client.get(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+        )
+        legacy_router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(admin_token),
+            json={
+                "name": "Legacy Model Router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        updated = client.put(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+            json={
+                "models": [
+                    {
+                        "id": "openai/gpt-admin-router",
+                        "provider": "custom-openai",
+                        "display_name": "gpt-admin-router",
+                        "cost": {"input": 1.25, "output": 9.5},
+                    }
+                ]
+            },
+        )
+        org_catalog = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            headers=_auth_headers(admin_token),
+        )
+        pruned_legacy_router = client.get(
+            f"/v1/organizations/{organization_id}/routers/{legacy_router.json()['id']}",
+            headers=_auth_headers(admin_token),
+        )
+        old_model_rejected = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(admin_token),
+            json={
+                "name": "Old Model Router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(admin_token),
+            json={"label": "Router client", "scopes": ["routing"]},
+        )
+        pruned_legacy_resolved = client.post(
+            f"/internal/routing/routers/{legacy_router.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(admin_token),
+            json={
+                "name": "Admin Model Router",
+                "enabled_models": ["openai/gpt-admin-router"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+
+    assert initial.status_code == 200
+    initial_openai_group = next(
+        group for group in initial.json()["groups"] if group["provider"] == "openai"
+    )
+    assert any(
+        model["id"] == "openai/gpt-5.5-pro"
+        for model in initial_openai_group["models"]
+    )
+    assert legacy_router.status_code == 201
+    assert updated.status_code == 200
+    assert updated.json()["groups"] == [
+        {
+            "provider": "custom-openai",
+            "provider_label": "custom-openai",
+            "models": [
+                {
+                    "id": "openai/gpt-admin-router",
+                    "provider": "custom-openai",
+                    "display_name": "gpt-admin-router",
+                    "cost": {"input": 1.25, "output": 9.5},
+                }
+            ],
+        }
+    ]
+    assert org_catalog.status_code == 200
+    assert org_catalog.json()["groups"] == updated.json()["groups"]
+    assert pruned_legacy_router.status_code == 200
+    assert pruned_legacy_router.json()["enabled_models"] == []
+    assert pruned_legacy_router.json()["providers"] == []
+    assert pruned_legacy_router.json()["provider_key_sources"] == {}
+    assert pruned_legacy_resolved.status_code == 200
+    assert pruned_legacy_resolved.json()["enabled_models"] == []
+    assert pruned_legacy_resolved.json()["provider_keys"] == {}
+    assert pruned_legacy_resolved.json()["provider_key_sources"] == {}
+    assert old_model_rejected.status_code == 400
+    assert "Unsupported routing model" in old_model_rejected.json()["detail"]
+    assert created.status_code == 201
+    assert created.json()["enabled_models"] == ["openai/gpt-admin-router"]
+    assert resolved.status_code == 200
+    assert resolved.json()["model_prices"] == {
+        "openai/gpt-admin-router": {"input": 1.25, "output": 9.5}
+    }
 
 
 def test_router_heuristic_strategy_round_trip() -> None:

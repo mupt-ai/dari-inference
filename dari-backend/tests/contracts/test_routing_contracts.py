@@ -153,11 +153,27 @@ def test_router_mutation_payloads_reject_unknown_fields() -> None:
         )
 
     with pytest.raises(ValidationError, match="extra_forbidden"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            zdr=True,
+        )
+
+    with pytest.raises(ValidationError, match="extra_forbidden"):
         UpdateRouterPayload(
             name="Router",
             enabled_models=["openai/gpt-5.5"],
             provider_keys={"openai": "sk-openai"},
             provider_source={"openai": "user"},
+        )
+
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        UpdateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            zdr=False,
         )
 
     with pytest.raises(ValidationError, match="extra_forbidden"):

@@ -101,6 +101,7 @@ from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
     RouterModelCost,
+    bootstrap_default_router_model_catalog,
 )
 from .session_batches import SessionBatchService
 from .session_execution import SessionExecutionService
@@ -205,6 +206,7 @@ __all__ = [
     "RouterModelCatalogEntry",
     "RouterModelCatalogGroup",
     "RouterModelCost",
+    "bootstrap_default_router_model_catalog",
     "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",

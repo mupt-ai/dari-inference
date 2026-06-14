@@ -200,8 +200,6 @@ test("explicit off suppresses model defaults", async () => {
   expect(options.reasoning).toBeUndefined();
 });
 
-// Import the package registry directly here. Other routing tests mock ./pi, and
-// Bun module mocks are process-global when test files are not isolated.
 test("Claude Fable 5 is available in the Pi model registry", () => {
   const anthropic = getModel("anthropic", "claude-fable-5");
   const openrouter = getModel("openrouter", "anthropic/claude-fable-5");
