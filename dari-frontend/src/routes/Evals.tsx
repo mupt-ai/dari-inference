@@ -16,6 +16,7 @@ import type { EvalSummary } from "@/lib/auth";
 import { sortedPublicEvals } from "@/lib/evalOrdering";
 import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
+import { formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Evals() {
@@ -173,14 +174,4 @@ function EmptyState() {
       </Button>
     </div>
   );
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }

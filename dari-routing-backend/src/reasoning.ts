@@ -1,4 +1,5 @@
 import { HttpError } from "./errors";
+import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
@@ -71,8 +72,4 @@ export function effectiveReasoningForModel(args: {
 
 function isReasoningEffort(value: string): value is ReasoningEffort {
   return REASONING_EFFORTS.has(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

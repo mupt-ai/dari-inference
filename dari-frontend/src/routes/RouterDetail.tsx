@@ -40,7 +40,7 @@ import {
 } from "@/lib/routerHeuristics";
 import { ROUTING_URL } from "@/lib/env";
 import { formatDateTime, formatDuration } from "@/lib/format";
-import { cn } from "@/lib/utils";
+import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providersForModels } from "@/routes/routerModels";
 
@@ -111,7 +111,7 @@ export default function RouterDetail() {
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -221,15 +221,15 @@ export default function RouterDetail() {
   ) {
     if (!value) return;
     setCopyError(null);
-    try {
-      await copyText(value);
-      setCopiedValue(target);
-      window.setTimeout(() => {
-        setCopiedValue((current) => (current === target ? null : current));
-      }, 2000);
-    } catch {
+    const copied = await copyTextToClipboard(value);
+    if (!copied) {
       setCopyError("Could not copy to clipboard. Select the text and copy it manually.");
+      return;
     }
+    setCopiedValue(target);
+    window.setTimeout(() => {
+      setCopiedValue((current) => (current === target ? null : current));
+    }, 2000);
   }
 
   async function handleCopyCurl() {
@@ -279,7 +279,7 @@ export default function RouterDetail() {
       setProviderKeys({});
       setProviderKeySources({});
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
+      setSaveError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -328,7 +328,7 @@ export default function RouterDetail() {
       await deleteRouter(ctx.currentOrg.id, router.id);
       navigate("/routers");
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
+      setDeleteError(errorMessage(e));
       setDeleting(false);
     }
   }
@@ -733,22 +733,6 @@ function CopyIconButton({
   );
 }
 
-async function copyText(value: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return;
-  } catch {
-    const textarea = document.createElement("textarea");
-    textarea.value = value;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.left = "-9999px";
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand("copy");
-    document.body.removeChild(textarea);
-  }
-}
 
 function sameIdSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;

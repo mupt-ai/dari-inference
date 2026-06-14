@@ -7,6 +7,10 @@ import type { ChatCompletionRequest } from "./types";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
+  "anthropic/claude-fable-5": 1_000_000,
+  "openrouter/anthropic/claude-fable-5": 1_000_000,
+};
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -57,7 +61,7 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   const provider = providerForModel(modelId);
   const nativeId = nativeModelId(modelId);
   const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
-  return typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
+  return contextWindowForModel(modelId, registered);
 }
 
 // Registry-only pricing: a model missing from the registry yields null
@@ -94,9 +98,16 @@ function buildModel(pi: PiAi, modelId: string): Record<string, unknown> {
     reasoning: registered?.reasoning ?? false,
     input: registered?.input ?? ["text"],
     cost: registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: registered?.contextWindow ?? 128000,
+    contextWindow: contextWindowForModel(modelId, registered) ?? 128000,
     maxTokens: registered?.maxTokens ?? 16384,
   };
+}
+
+function contextWindowForModel(modelId: string, registered: Record<string, unknown> | undefined): number | null {
+  const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
+  const override = MODEL_CONTEXT_OVERRIDES[modelId];
+  if (override === undefined) return registeredWindow;
+  return Math.max(registeredWindow ?? 0, override);
 }
 
 function defaultApi(provider: string): string {

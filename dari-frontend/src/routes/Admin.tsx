@@ -38,7 +38,7 @@ import {
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
 } from "@/lib/admin";
-import { formatUsd } from "@/lib/utils";
+import { errorMessage, formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 type GrantTarget = { id: string; name: string };
@@ -77,7 +77,7 @@ export default function Admin() {
         })
         .catch((e) => {
           if (!controller.signal.aborted) {
-            setError(e instanceof Error ? e.message : String(e));
+            setError(errorMessage(e));
           }
         })
         .finally(() => {
@@ -100,7 +100,7 @@ export default function Admin() {
       setDetail(nextDetail);
       setQuery("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setLoadingDetail(false);
     }
@@ -126,7 +126,7 @@ export default function Admin() {
       await ctx.onSwitchOrg(org.id);
       setInfo(`Switched to ${org.name}.`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setSwitchingOrgId(null);
     }
@@ -768,7 +768,7 @@ function LimitSheet({
       });
       onUpdated(target.name, updated.outstanding_message_limit);
     } catch (err) {
-      setSheetError(err instanceof Error ? err.message : String(err));
+      setSheetError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -871,7 +871,7 @@ function GrantSheet({
       });
       onGranted(target.name, grant.amount_usd);
     } catch (err) {
-      setSheetError(err instanceof Error ? err.message : String(err));
+      setSheetError(errorMessage(err));
     } finally {
       setBusy(false);
     }

@@ -874,7 +874,7 @@ class ModelRouterService:
         if source == "managed":
             if key_update is not None:
                 raise ValueError(
-                    f"Provider key for {_provider_label(provider)} must be omitted "
+                    f"Provider key for {provider_label(provider)} must be omitted "
                     "when using a Dari-managed key source."
                 )
             if current is None or current.source != "managed":
@@ -885,7 +885,7 @@ class ModelRouterService:
         if current is not None and current.source == "user" and current.key is not None:
             return current
         raise ValueError(
-            f"Provider key for {_provider_label(provider)} is required by the enabled models."
+            f"Provider key for {provider_label(provider)} is required by the enabled models."
         )
 
     def _resolved_provider_keys(
@@ -902,13 +902,13 @@ class ModelRouterService:
         if credential.source == "user":
             if credential.key is None:
                 raise ValueError(
-                    f"Stored router provider key for {_provider_label(provider)} is missing."
+                    f"Stored router provider key for {provider_label(provider)} is missing."
                 )
             return credential.key
         managed_key = self._managed_provider_key(provider)
         if managed_key is None:
             raise ValueError(
-                f"Dari-managed {_provider_label(provider)} provider key is not configured."
+                f"Dari-managed {provider_label(provider)} provider key is not configured."
             )
         return managed_key
 
@@ -916,7 +916,7 @@ class ModelRouterService:
         managed_key = self._managed_provider_key(provider)
         if managed_key is None:
             raise ValueError(
-                f"Dari-managed {_provider_label(provider)} provider key is not configured."
+                f"Dari-managed {provider_label(provider)} provider key is not configured."
             )
         return managed_key
 
@@ -1307,7 +1307,7 @@ def _normalize_provider_key_updates(provider_keys: dict[str, object]) -> dict[st
             continue
         if not isinstance(value, str):
             raise ValueError(
-                f"Provider key for {_provider_label(name)} must be a string."
+                f"Provider key for {provider_label(name)} must be a string."
             )
         normalized[name] = value.strip()
     return normalized
@@ -1325,12 +1325,12 @@ def _normalize_provider_key_sources(
             raise ValueError(f"Unsupported routing provider {provider!r}.")
         if not isinstance(value, str):
             raise ValueError(
-                f"Provider key source for {_provider_label(name)} must be 'user' or 'managed'."
+                f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
             )
         source = value.strip().lower()
         if source not in SUPPORTED_PROVIDER_KEY_SOURCES:
             raise ValueError(
-                f"Provider key source for {_provider_label(name)} must be 'user' or 'managed'."
+                f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
             )
         normalized[name] = "managed" if source == "managed" else "user"
     return normalized
@@ -1351,17 +1351,17 @@ def _normalize_stored_provider_credentials(
             continue
         if not isinstance(value, dict):
             raise ValueError(
-                f"Stored router provider credential for {_provider_label(name)} must be a string or object."
+                f"Stored router provider credential for {provider_label(name)} must be a string or object."
             )
         raw_source = value.get("source")
         if not isinstance(raw_source, str):
             raise ValueError(
-                f"Stored router provider credential for {_provider_label(name)} is missing source."
+                f"Stored router provider credential for {provider_label(name)} is missing source."
             )
         source = raw_source.strip().lower()
         if source not in SUPPORTED_PROVIDER_KEY_SOURCES:
             raise ValueError(
-                f"Stored router provider credential for {_provider_label(name)} has an unsupported source."
+                f"Stored router provider credential for {provider_label(name)} has an unsupported source."
             )
         if source == "managed":
             normalized[name] = _StoredProviderCredential(source="managed")
@@ -1369,7 +1369,7 @@ def _normalize_stored_provider_credentials(
         raw_key = value.get("key")
         if not isinstance(raw_key, str) or not raw_key.strip():
             raise ValueError(
-                f"Stored router provider key for {_provider_label(name)} is missing."
+                f"Stored router provider key for {provider_label(name)} is missing."
             )
         normalized[name] = _StoredProviderCredential(
             source="user",
@@ -1391,7 +1391,7 @@ def _dump_provider_credentials(
             continue
         if credential.key is None:
             raise ValueError(
-                f"Provider key for {_provider_label(provider)} is required by the enabled models."
+                f"Provider key for {provider_label(provider)} is required by the enabled models."
             )
         serialized[provider] = {"source": "user", "key": credential.key}
     return serialized
@@ -1437,7 +1437,3 @@ def _provider_for_prefixed_model(model: str) -> str:
     if model.startswith("openrouter/"):
         return "openrouter"
     raise ValueError(f"Unsupported routing model {model!r}.")
-
-
-def _provider_label(provider: str) -> str:
-    return provider_label(provider)

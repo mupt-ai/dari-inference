@@ -10,7 +10,6 @@ from agent_host.domain import SessionBatchStatus
 
 from .messages_api import MessagePart
 from .session_metadata import validate_session_metadata
-from .sessions_api import CreateSessionPayload
 
 _BATCH_IDEMPOTENCY_KEY_MAX_LENGTH = 128
 _BATCH_MAX_ITEMS = 100
@@ -132,13 +131,3 @@ class SessionBatchResponseBody(BaseModel):
     status: SessionBatchStatus
     counts: SessionBatchCountsBody
     sessions: list[SessionBatchSessionBody]
-
-
-# Convenience model for code paths that need session creation semantics per item.
-def item_session_payload(item: CreateSessionBatchItemPayload) -> CreateSessionPayload:
-    return CreateSessionPayload(
-        version_id=item.version_id,
-        secrets=item.secrets,
-        llm_id=item.llm_id,
-        metadata=item.metadata,
-    )

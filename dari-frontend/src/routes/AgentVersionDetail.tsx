@@ -4,7 +4,12 @@ import { Tree, type NodeRendererProps } from "react-arborist";
 import { ArrowLeft, CheckCircle2, ChevronRight, FileText, Folder } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import {
+  cn,
+  errorMessage,
+  formatBytes,
+  formatDateTimeSeconds,
+} from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -100,7 +105,7 @@ export default function AgentVersionDetail() {
         }
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -119,7 +124,7 @@ export default function AgentVersionDetail() {
         if (!cancelled) setFile(resp);
       })
       .catch((e) => {
-        if (!cancelled) setFileError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setFileError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -162,7 +167,7 @@ export default function AgentVersionDetail() {
               )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>{formatDateTime(detail.version.created_at)}</span>
+              <span>{formatDateTimeSeconds(detail.version.created_at)}</span>
               {detail.version.source_snapshot_id && <span>snapshot {detail.version.source_snapshot_id}</span>}
               {detail.version.archive_sha256 && <span>sha {detail.version.archive_sha256.slice(0, 12)}</span>}
               {detail.version.size_bytes !== null && <span>{formatBytes(detail.version.size_bytes)}</span>}
@@ -281,15 +286,24 @@ function FileTreeRow({
 }
 
 function buildFileTree(entries: BundleEntry[]): FileTreeNode[] {
-  const roots = new Map<string, FileTreeNode>();
+  const roots: FileTreeNode[] = [];
+
+  function upsert(siblings: FileTreeNode[], node: FileTreeNode): void {
+    const existingIndex = siblings.findIndex((child) => child.name === node.name);
+    if (existingIndex === -1) {
+      siblings.push(node);
+    } else {
+      siblings[existingIndex] = node;
+    }
+  }
 
   function ensureDirectory(parts: string[]): FileTreeNode {
-    let map = roots;
+    let siblings = roots;
     let current: FileTreeNode | null = null;
     let currentPath = "";
     for (const part of parts) {
       currentPath = currentPath ? `${currentPath}/${part}` : part;
-      let node = map.get(part);
+      let node = siblings.find((child) => child.name === part);
       if (!node) {
         node = {
           id: currentPath,
@@ -299,11 +313,11 @@ function buildFileTree(entries: BundleEntry[]): FileTreeNode[] {
           size_bytes: null,
           children: [],
         };
-        map.set(part, node);
+        siblings.push(node);
       }
       current = node;
       node.children ??= [];
-      map = mapFromChildren(node.children);
+      siblings = node.children;
     }
     if (current === null) {
       throw new Error("Cannot create root directory node.");
@@ -320,8 +334,11 @@ function buildFileTree(entries: BundleEntry[]): FileTreeNode[] {
     }
     const fileName = parts[parts.length - 1];
     const parentParts = parts.slice(0, -1);
-    const siblings = parentParts.length === 0 ? roots : mapFromChildren(ensureDirectory(parentParts).children ?? []);
-    siblings.set(fileName, {
+    const siblings =
+      parentParts.length === 0
+        ? roots
+        : (ensureDirectory(parentParts).children ??= []);
+    upsert(siblings, {
       id: entry.path,
       name: fileName,
       path: entry.path,
@@ -330,27 +347,7 @@ function buildFileTree(entries: BundleEntry[]): FileTreeNode[] {
     });
   }
 
-  return sortTree(Array.from(roots.values()));
-}
-
-function mapFromChildren(children: FileTreeNode[]): Map<string, FileTreeNode> {
-  const map = new Map<string, FileTreeNode>();
-  for (const child of children) {
-    map.set(child.name, child);
-  }
-  return {
-    get: map.get.bind(map),
-    set(name: string, node: FileTreeNode) {
-      const existingIndex = children.findIndex((child) => child.name === name);
-      if (existingIndex === -1) {
-        children.push(node);
-      } else {
-        children[existingIndex] = node;
-      }
-      map.set(name, node);
-      return this;
-    },
-  } as Map<string, FileTreeNode>;
+  return sortTree(roots);
 }
 
 function sortTree(nodes: FileTreeNode[]): FileTreeNode[] {
@@ -363,23 +360,4 @@ function sortTree(nodes: FileTreeNode[]): FileTreeNode[] {
       if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
 }

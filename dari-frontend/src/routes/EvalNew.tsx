@@ -21,6 +21,7 @@ import {
   missingRouterModelsForScores,
   readEvalScoreCsvFile,
 } from "@/lib/evalCsv";
+import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalNew() {
@@ -58,7 +59,7 @@ export default function EvalNew() {
       setImportMessage(`Loaded ${parsed.length} score rows from ${file.name}.`);
     } catch (e) {
       setScores([]);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       input.value = "";
     }
@@ -79,7 +80,7 @@ export default function EvalNew() {
       });
       navigate(`/evals/${created.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
       setCreating(false);
     }
   }

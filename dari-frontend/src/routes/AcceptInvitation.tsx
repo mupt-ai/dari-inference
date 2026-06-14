@@ -3,6 +3,7 @@ import { Link, useOutletContext, useParams } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { acceptOrganizationInvitation } from "@/lib/auth";
+import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function AcceptInvitation() {
@@ -31,7 +32,7 @@ export default function AcceptInvitation() {
       .catch((error) => {
         if (cancelled) return;
         setStatus("error");
-        setMessage(error instanceof Error ? error.message : String(error));
+        setMessage(errorMessage(error));
       });
     return () => {
       cancelled = true;

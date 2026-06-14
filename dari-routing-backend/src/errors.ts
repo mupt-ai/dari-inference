@@ -24,7 +24,7 @@ export function errorResponse(error: unknown): Response {
   );
 }
 
-export function normalizeError(error: unknown): {
+function normalizeError(error: unknown): {
   status: number;
   message: string;
   code: string;

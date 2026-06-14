@@ -1,3 +1,4 @@
+import { isRecord } from "./types";
 import type { RoutingDecision } from "./types";
 
 export function chatCompletionResponse(args: {
@@ -330,8 +331,4 @@ function stringValue(value: unknown): string | undefined {
 
 function numeric(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

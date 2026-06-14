@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { API_URL } from "@/lib/env";
 
-export type AuthConfig = {
+type AuthConfig = {
   supabase_url: string;
   supabase_publishable_key: string;
   providers: string[];
@@ -11,7 +11,7 @@ export type AuthConfig = {
 
 let clientPromise: Promise<SupabaseClient> | null = null;
 
-export async function fetchAuthConfig(): Promise<AuthConfig> {
+async function fetchAuthConfig(): Promise<AuthConfig> {
   const resp = await fetch(`${API_URL}/v1/auth/config`, {
     headers: { Accept: "application/json" },
   });

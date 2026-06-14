@@ -234,9 +234,7 @@ class SessionWorkflowActivities:
                 request=request,
             )
         finally:
-            heartbeat_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat_task
+            await _cancel_background_task(heartbeat_task)
 
     @activity.defn(name=RUN_PROVIDER_CALL_ACTIVITY_NAME)
     async def run_provider_call(

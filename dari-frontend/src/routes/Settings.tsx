@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
-import { formatDate } from "@/lib/utils";
+import { errorMessage, formatDate } from "@/lib/utils";
 import {
   inviteOrganizationMember,
   listOrganizationMembers,
@@ -67,7 +67,7 @@ export default function Settings() {
       })
       .catch((e) => {
         if (!cancelled) {
-          setMembersError(e instanceof Error ? e.message : String(e));
+          setMembersError(errorMessage(e));
         }
       });
     return () => {
@@ -98,7 +98,7 @@ export default function Settings() {
       setLastInvitation(invitation);
       setInviteEmail("");
     } catch (e) {
-      setInviteError(e instanceof Error ? e.message : String(e));
+      setInviteError(errorMessage(e));
     } finally {
       setInviting(false);
     }
@@ -111,7 +111,7 @@ export default function Settings() {
       await ctx.onDeleteOrg(ctx.currentOrg.id);
       setConfirmOpen(false);
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
+      setDeleteError(errorMessage(e));
     } finally {
       setDeleting(false);
     }

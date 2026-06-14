@@ -21,7 +21,11 @@ import {
   type CreditPurchaseConfig,
 } from "@/lib/billing";
 import { getOrganizationUsage, type OrganizationUsage } from "@/lib/usage";
-import { cn, formatUsd } from "@/lib/utils";
+import { cn, errorMessage, formatDate, formatUsd } from "@/lib/utils";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
 import type { AppContext } from "@/routes/AppLayout";
 
 const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
@@ -59,7 +63,7 @@ export default function Usage() {
         }
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -115,7 +119,7 @@ export default function Usage() {
       const checkout = await createSubscriptionCheckoutSession(ctx.currentOrg.id);
       window.location.assign(checkout.checkout_url);
     } catch (e) {
-      setSubscriptionError(e instanceof Error ? e.message : String(e));
+      setSubscriptionError(errorMessage(e));
       setSubscribing(false);
     }
   };
@@ -128,7 +132,7 @@ export default function Usage() {
       const refreshed = await getOrganizationUsage(ctx.currentOrg.id);
       setUsage(refreshed);
     } catch (e) {
-      setSubscriptionError(e instanceof Error ? e.message : String(e));
+      setSubscriptionError(errorMessage(e));
     } finally {
       setCancelingSubscription(false);
     }
@@ -142,7 +146,7 @@ export default function Usage() {
       const refreshed = await getOrganizationUsage(ctx.currentOrg.id);
       setUsage(refreshed);
     } catch (e) {
-      setSubscriptionError(e instanceof Error ? e.message : String(e));
+      setSubscriptionError(errorMessage(e));
     } finally {
       setResumingSubscription(false);
     }
@@ -173,7 +177,7 @@ export default function Usage() {
       );
       window.location.assign(checkout.checkout_url);
     } catch (e) {
-      setCheckoutError(e instanceof Error ? e.message : String(e));
+      setCheckoutError(errorMessage(e));
       setCheckingOut(false);
     }
   };
@@ -409,12 +413,6 @@ export default function Usage() {
   );
 }
 
-const DIALOG_OVERLAY_CLASS_NAME = cn(
-  "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
-  "data-[state=open]:animate-in data-[state=closed]:animate-out",
-  "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-);
-
 function CreditExhaustedDialog({
   open,
   onOpenChange,
@@ -437,15 +435,9 @@ function CreditExhaustedDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS_NAME} />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
-            "border border-destructive/50 bg-card p-6 shadow-lg focus:outline-none",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-md border border-destructive/50")}
         >
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -530,15 +522,9 @@ function BuyCreditsDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS_NAME} />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
-            "border border-border bg-card p-6 shadow-lg focus:outline-none",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-md border border-border")}
         >
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -628,14 +614,6 @@ function BuyCreditsDialog({
 function moneyValue(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function formatCount(value: number, label: string): string {

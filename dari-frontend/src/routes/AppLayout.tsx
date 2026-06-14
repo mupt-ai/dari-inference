@@ -42,6 +42,7 @@ import {
 import { CREDIT_REQUIRED_EVENT, type CreditRequiredEventDetail } from "@/lib/api";
 import { identifyPostHogUser } from "@/lib/posthog";
 import { signOut } from "@/lib/supabase";
+import { errorMessage } from "@/lib/utils";
 
 export type AppContext = {
   user: BootstrappedUser;
@@ -152,7 +153,7 @@ export default function AppLayout({ session }: { session: Session }) {
         applyResolvedAccount(account);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;

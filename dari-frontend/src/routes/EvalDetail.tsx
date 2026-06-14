@@ -33,6 +33,7 @@ import {
 } from "@/lib/evalCsv";
 import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScore as formatEvalScore, parseEvalScoreRange } from "@/lib/evalScoreRange";
+import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalDetail() {
@@ -75,7 +76,7 @@ export default function EvalDetail() {
         setMaxScore(String(item.max_score));
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -121,7 +122,7 @@ export default function EvalDetail() {
       setMinScore(String(updated.min_score));
       setMaxScore(String(updated.max_score));
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
+      setSaveError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -155,7 +156,7 @@ export default function EvalDetail() {
         `${mode === "replace" ? "Replaced" : "Appended"} ${scores.length} score rows from ${file.name}.`
       );
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
+      setSaveError(errorMessage(e));
     } finally {
       setImporting(false);
       input.value = "";
@@ -170,7 +171,7 @@ export default function EvalDetail() {
       await deleteEval(ctx.currentOrg.id, evalCard.id);
       navigate("/evals");
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
+      setDeleteError(errorMessage(e));
       setDeleting(false);
     }
   }

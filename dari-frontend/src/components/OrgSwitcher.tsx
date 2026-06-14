@@ -2,7 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { useClickOutside } from "@/hooks/useClickOutside";
 import type { Organization } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 
 type Props = {
   organizations: Organization[];
@@ -45,7 +45,7 @@ export default function OrgSwitcher({
       setCreating(false);
       setOpen(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

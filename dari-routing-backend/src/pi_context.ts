@@ -1,3 +1,4 @@
+import { isRecord } from "./types";
 import type { ChatCompletionRequest, ChatMessage } from "./types";
 
 export function buildContext(request: ChatCompletionRequest): Record<string, unknown> {
@@ -126,8 +127,4 @@ function parseToolArguments(value: unknown): Record<string, unknown> {
 
 function zeroUsage(): Record<string, unknown> {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

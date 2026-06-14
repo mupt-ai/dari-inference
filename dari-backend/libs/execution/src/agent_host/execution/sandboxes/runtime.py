@@ -248,7 +248,9 @@ class LocalRuntimeSandboxProvider:
             reconnect_root_dir = None
         else:
             self._root_dir.mkdir(parents=True, exist_ok=True)
-            root_dir = Path(tempfile.mkdtemp(prefix=f"{sandbox_id}-", dir=self._root_dir))
+            root_dir = Path(
+                tempfile.mkdtemp(prefix=f"{sandbox_id}-", dir=self._root_dir)
+            )
             reconnect_root_dir = root_dir
         sandbox = LocalRuntimeSandbox(
             sandbox_id=sandbox_id,
@@ -307,9 +309,7 @@ class LocalRuntimeSandboxProvider:
             return None
 
         matches = sorted(
-            path
-            for path in self._root_dir.glob(f"{sandbox_id}-*")
-            if path.is_dir()
+            path for path in self._root_dir.glob(f"{sandbox_id}-*") if path.is_dir()
         )
         if len(matches) > 1:
             raise RuntimeError(f"Multiple local sandboxes matched {sandbox_id!r}.")

@@ -27,7 +27,7 @@ import {
   type IssuedOrganizationApiKey,
   type OrganizationApiKey,
 } from "@/lib/auth";
-import { formatDate } from "@/lib/utils";
+import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const API_KEY_SCOPES = [
@@ -60,7 +60,7 @@ export default function ApiKeys() {
         if (!cancelled) setKeys(items);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -85,7 +85,7 @@ export default function ApiKeys() {
       setScopes(["platform"]);
       setShowCreateForm(false);
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : String(err));
+      setCreateError(errorMessage(err));
     } finally {
       setCreating(false);
     }
@@ -122,7 +122,7 @@ export default function ApiKeys() {
       setKeys((prev) => prev?.filter((key) => key.id !== target.id) ?? prev);
       setPendingRevoke(null);
     } catch (err) {
-      setRevokeError(err instanceof Error ? err.message : String(err));
+      setRevokeError(errorMessage(err));
     } finally {
       setRevoking(false);
     }
@@ -335,33 +335,4 @@ function CreateKeyDialog({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
-}
-
-async function copyTextToClipboard(value: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return true;
-    } catch {
-      // Fall back below for browsers that block the async Clipboard API.
-    }
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = value;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.top = "0";
-  textarea.style.left = "0";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    document.body.removeChild(textarea);
-  }
 }

@@ -3,7 +3,7 @@ import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/env";
-import { cn } from "@/lib/utils";
+import { cn, copyTextToClipboard } from "@/lib/utils";
 
 const DEFAULT_API_URL = "https://api.dari.dev";
 const SAMPLE_MESSAGE = "Hello from Dari";
@@ -81,7 +81,7 @@ function TabbedSnippet({ snippets }: { snippets: Snippet[] }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const handleCopy = async () => {
-    const copied = await copyText(active.value);
+    const copied = await copyTextToClipboard(active.value);
     setCopyState(copied ? "copied" : "failed");
     setTimeout(() => setCopyState("idle"), 2000);
   };
@@ -158,39 +158,6 @@ function renderInlineCode(text: string): ReactNode {
     return <span key={i}>{part}</span>;
   });
 }
-
-async function copyText(value: string): Promise<boolean> {
-  try {
-    if (window.isSecureContext && navigator.clipboard) {
-      await navigator.clipboard.writeText(value);
-      return true;
-    }
-  } catch {
-    // Fall back for browsers that expose clipboard but reject this origin.
-  }
-
-  const textarea = document.createElement("textarea");
-  textarea.value = value;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.left = "0";
-  textarea.style.top = "0";
-  textarea.style.opacity = "0";
-  textarea.style.pointerEvents = "none";
-
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
-
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    document.body.removeChild(textarea);
-  }
-}
-
 function getDisplayApiUrl(): string {
   const fallbackUrl =
     typeof window !== "undefined" && window.location.origin

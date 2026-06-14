@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import type { ChatCompletionRequest } from "./types";
+
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;
 let selectorRequests: Array<Record<string, unknown>>;
@@ -103,14 +105,14 @@ test("rejects malformed message content, options, tool history, and tool definit
 
   expect(() =>
     validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], n: 2 } as any,
+      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], n: 2 } as ChatCompletionRequest,
       ["openai/gpt-4.1-mini"],
     ),
   ).toThrow("Only n=1 is supported");
 
   expect(() =>
     validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "tool", content: "72 and sunny" } as any] },
+      { model: "dari/routing", messages: [{ role: "tool", content: "72 and sunny" }] },
       ["openai/gpt-4.1-mini"],
     ),
   ).toThrow("tool_call_id is required");
@@ -120,7 +122,7 @@ test("rejects malformed message content, options, tool history, and tool definit
       {
         model: "dari/routing",
         messages: [{ role: "user", content: "hello" }],
-        tools: [{ type: "function", function: { parameters: { type: "object" } } } as any],
+        tools: [{ type: "function", function: { parameters: { type: "object" } } }],
       },
       ["openai/gpt-4.1-mini"],
     ),

@@ -3,8 +3,12 @@ import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { Check, Copy, Plus } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
-import { cn } from "@/lib/utils";
+import { cn, errorMessage, formatDate } from "@/lib/utils";
 
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
 import {
   Card,
   CardContent,
@@ -72,7 +76,7 @@ export default function AgentsIndex() {
         if (!cancelled) setAgents(resp.agents);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -104,7 +108,7 @@ export default function AgentsIndex() {
       );
       navigate(`/agents/${resp.agent_id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
       setCreatingStarter(false);
     }
   };
@@ -271,22 +275,9 @@ function BuildYourOwnDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className={cn(
-            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          )}
-        />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-full max-w-xl -translate-x-1/2 -translate-y-1/2",
-            "border border-border bg-card p-8 shadow-lg",
-            "focus:outline-none",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-xl border border-border p-8")}
         >
           <DialogPrimitive.Title className="text-base font-medium text-foreground">
             Build with a Coding Agent
@@ -358,14 +349,4 @@ function compareAgents(a: Agent, b: Agent, sortBy: SortOption): number {
 function getTime(iso: string): number {
   const time = new Date(iso).getTime();
   return Number.isNaN(time) ? 0 : time;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }

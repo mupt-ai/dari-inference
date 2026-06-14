@@ -1,6 +1,6 @@
 import type { RouterModel, RouterModelGroup } from "@/lib/auth";
 
-export const PROVIDER_LABELS: Record<string, string> = {
+const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   openrouter: "OpenRouter",
@@ -36,6 +36,10 @@ function providerFromCatalog(
 
 export function providerLabel(provider: string): string {
   return PROVIDER_LABELS[provider] ?? provider;
+}
+
+export function formatProviderNames(providers: string[]): string {
+  return providers.map(providerLabel).join(", ");
 }
 
 export function shortModelName(model: string): string {

@@ -202,6 +202,7 @@ test("explicit off suppresses model defaults", async () => {
 
 test("Claude Fable 5 is available in the Pi model registry", async () => {
   expect(await modelContextWindow("anthropic/claude-fable-5")).toBe(1_000_000);
+  expect(await modelContextWindow("openrouter/anthropic/claude-fable-5")).toBe(1_000_000);
   const pricing = await modelPricingLookup();
 
   expect(pricing("anthropic/claude-fable-5")).toEqual({

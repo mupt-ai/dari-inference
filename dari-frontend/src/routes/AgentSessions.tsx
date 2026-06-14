@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { SessionQuickStart } from "@/components/SessionQuickStart";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { errorMessage } from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -71,7 +72,7 @@ export default function AgentSessions() {
           }
         })
         .catch((e) => {
-          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+          if (!cancelled) setError(errorMessage(e));
         });
     };
 
@@ -92,7 +93,7 @@ export default function AgentSessions() {
       });
       setRefreshKey((value) => value + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setRetryingDeploy(false);
     }

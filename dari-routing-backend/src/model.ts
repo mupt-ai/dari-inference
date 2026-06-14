@@ -9,9 +9,7 @@ export function providerForModel(model: string): Provider {
 }
 
 export function nativeModelId(model: string): string {
-  const provider = providerForModel(model);
-  if (provider === "openrouter") return model.slice("openrouter/".length);
-  return model.slice(`${provider}/`.length);
+  return model.slice(`${providerForModel(model)}/`.length);
 }
 
 export function requireCandidateModels(value: unknown): string[] {

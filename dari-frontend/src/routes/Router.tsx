@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { listRouters, type Router as ModelRouter } from "@/lib/auth";
+import { errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providerLabel } from "@/routes/routerModels";
 
@@ -42,7 +43,7 @@ export default function Router() {
         if (!cancelled) setRouters(items);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -270,14 +271,4 @@ function providerKeySourceLabel(
 function getTime(iso: string): number {
   const time = new Date(iso).getTime();
   return Number.isNaN(time) ? 0 : time;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }

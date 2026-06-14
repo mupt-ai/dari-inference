@@ -50,7 +50,9 @@ async def build_workspace_zip_archive(
         timeout_seconds=timeout_seconds,
     )
     if result.exit_code != 0 or result.error is not None:
-        raise WorkspaceArchiveError(_format_command_failure(result.stderr, result.error))
+        raise WorkspaceArchiveError(
+            _format_command_failure(result.stderr, result.error)
+        )
 
     try:
         response = json.loads(result.stdout.strip() or "{}")
@@ -93,7 +95,7 @@ def _format_command_failure(stderr: str, error: str | None) -> str:
     return "Failed to create workspace archive."
 
 
-_WORKSPACE_ZIP_SCRIPT = r'''
+_WORKSPACE_ZIP_SCRIPT = r"""
 import json
 import os
 from pathlib import Path
@@ -181,4 +183,4 @@ with zipfile.ZipFile(
         add_directory(zip_file, directory)
 
 emit("ok")
-'''.strip()
+""".strip()

@@ -12,6 +12,7 @@ import {
   signInWithGoogle,
   signInWithMagicLink,
 } from "@/lib/supabase";
+import { errorMessage } from "@/lib/utils";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -37,7 +38,7 @@ export default function Login() {
         navigate("/", { replace: true });
       } catch (e) {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     })();
 
@@ -56,7 +57,7 @@ export default function Login() {
       await signInWithGoogle(redirectTo, cliLogin?.codeChallenge);
     } catch (e) {
       setBusy(null);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     }
   };
 
@@ -78,7 +79,7 @@ export default function Login() {
       );
       setMessage("Check your email for a Dari sign-in link.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(null);
     }

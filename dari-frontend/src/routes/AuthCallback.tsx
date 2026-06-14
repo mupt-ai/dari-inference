@@ -8,6 +8,7 @@ import {
   getPendingCliLogin,
 } from "@/lib/cliAuth";
 import { getSupabaseClient } from "@/lib/supabase";
+import { errorMessage } from "@/lib/utils";
 
 export default function AuthCallback() {
   const navigate = useNavigate();
@@ -73,7 +74,7 @@ export default function AuthCallback() {
         navigate(next && next.startsWith("/") ? next : "/", { replace: true });
       } catch (e) {
         if (cancelled) return;
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     })();
 

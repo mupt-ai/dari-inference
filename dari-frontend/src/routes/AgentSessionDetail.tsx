@@ -11,7 +11,7 @@ import {
 import { SessionQuickStart } from "@/components/SessionQuickStart";
 import { apiFetch, currentAccessToken } from "@/lib/api";
 import { API_URL } from "@/lib/env";
-import { formatUsd } from "@/lib/utils";
+import { errorMessage, formatDateTimeSeconds, formatUsd } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 type Agent = {
@@ -106,7 +106,7 @@ export default function AgentSessionDetail() {
           if (!cancelled) setData(resp);
         })
         .catch((e) => {
-          if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+          if (!cancelled) setError(errorMessage(e));
         });
 
     void load();
@@ -219,7 +219,7 @@ function SessionView({ data }: { data: SessionDetailResponse }) {
               version {shortId(data.session.version_id)}
             </Link>
             <span className="text-muted-foreground/50">·</span>
-            <span>{formatDateTime(data.session.created_at)}</span>
+            <span>{formatDateTimeSeconds(data.session.created_at)}</span>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>token {formatUsd(data.cost_summary.token_cost_usd)}</span>
@@ -286,7 +286,7 @@ function UserMessage({ parts, createdAt }: { parts: MessagePart[]; createdAt: st
     <div className="border border-border bg-card">
       <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
         <span className="text-xs uppercase tracking-widest text-muted-foreground">User</span>
-        <span className="text-xs text-muted-foreground">{formatDateTime(createdAt)}</span>
+        <span className="text-xs text-muted-foreground">{formatDateTimeSeconds(createdAt)}</span>
       </div>
       <div className="space-y-2 px-4 py-3">
         {parts.map((part, i) => (
@@ -317,7 +317,7 @@ function AssistantMessage({ item }: { item: AssistantMessageItem }) {
       <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2">
         <span className="text-xs uppercase tracking-widest text-muted-foreground">Assistant</span>
         <span className="text-xs text-muted-foreground">
-          {item.status} · {formatDateTime(item.created_at)}
+          {item.status} · {formatDateTimeSeconds(item.created_at)}
         </span>
       </div>
       <div className="space-y-3 px-4 py-3">
@@ -503,17 +503,4 @@ function parseSseEventId(rawEvent: string): string | null {
 
 function shortId(id: string): string {
   return id.length > 16 ? id.slice(0, 16) : id;
-}
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
 }

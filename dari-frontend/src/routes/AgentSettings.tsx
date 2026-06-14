@@ -18,7 +18,11 @@ import {
   type AgentModelBackendResponse,
   type Router as ModelRouter,
 } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
+import { cn, errorMessage } from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -77,7 +81,7 @@ export default function AgentSettings() {
         if (!cancelled) setConfig(resp);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -105,7 +109,7 @@ export default function AgentSettings() {
       })
       .catch((e) => {
         if (!cancelled) {
-          setModelBackendError(e instanceof Error ? e.message : String(e));
+          setModelBackendError(errorMessage(e));
         }
       });
     listRouters(ctx.currentOrg.id)
@@ -173,7 +177,7 @@ export default function AgentSettings() {
         setInfo("Webhook updated.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -194,7 +198,7 @@ export default function AgentSettings() {
       setConfirmRemoveOpen(false);
       setInfo("Webhook removed.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -215,7 +219,7 @@ export default function AgentSettings() {
       setSecret(resp.signing_secret);
       setConfirmRotateOpen(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -245,7 +249,7 @@ export default function AgentSettings() {
         "Model backend updated. New sessions will use the new active version."
       );
     } catch (e) {
-      setModelBackendError(e instanceof Error ? e.message : String(e));
+      setModelBackendError(errorMessage(e));
     } finally {
       setModelBackendSaving(false);
     }
@@ -259,7 +263,7 @@ export default function AgentSettings() {
       await deleteAgent(ctx.currentOrg.id, agentId);
       navigate("/agents");
     } catch (e) {
-      setDeleteError(e instanceof Error ? e.message : String(e));
+      setDeleteError(errorMessage(e));
       setDeleting(false);
     }
   }
@@ -722,22 +726,9 @@ function SigningSecretDialog({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className={cn(
-            "fixed inset-0 z-50 bg-black/70 backdrop-blur-sm",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          )}
-        />
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(
-            "fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2",
-            "border border-border bg-card p-6 shadow-lg",
-            "focus:outline-none",
-            "data-[state=open]:animate-in data-[state=closed]:animate-out",
-            "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
-            "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-md border border-border")}
         >
           <DialogPrimitive.Title className="text-base font-medium text-foreground">
             New Signing Secret

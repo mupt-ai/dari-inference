@@ -3,6 +3,11 @@ import { Link, useOutletContext, useParams } from "react-router-dom";
 import { CheckCircle2, ChevronRight } from "lucide-react";
 
 import { apiFetch } from "@/lib/api";
+import {
+  errorMessage,
+  formatBytes,
+  formatDateTimeSeconds,
+} from "@/lib/utils";
 import { AgentLayout } from "@/routes/AgentLayout";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -48,7 +53,7 @@ export default function AgentVersions() {
         if (!cancelled) setData(resp);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
@@ -89,7 +94,7 @@ export default function AgentVersions() {
                   )}
                 </div>
                 <span className="text-xs text-muted-foreground">
-                  {formatDateTime(version.created_at)}
+                  {formatDateTimeSeconds(version.created_at)}
                   {version.archive_sha256 ? ` · ${shortHash(version.archive_sha256)}` : ""}
                   {version.size_bytes !== null ? ` · ${formatBytes(version.size_bytes)}` : ""}
                 </span>
@@ -105,23 +110,4 @@ export default function AgentVersions() {
 
 function shortHash(hash: string): string {
   return hash.length > 12 ? hash.slice(0, 12) : hash;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
 }

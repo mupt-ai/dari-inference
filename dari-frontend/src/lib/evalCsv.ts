@@ -1,9 +1,10 @@
 import type { EvalScoreInput } from "@/lib/auth";
 
-export const EVAL_SCORE_CSV_MAX_BYTES = 1_000_000;
+const EVAL_SCORE_CSV_MAX_BYTES = 1_000_000;
+export const EVAL_SCORE_CSV_MAX_BYTES_LABEL = "1 MB";
 export const EVAL_SCORE_MAX_ROWS = 5_000;
-export const EVAL_SCORE_MODEL_ID_MAX_CHARS = 200;
-export const EVAL_SCORE_NOTES_MAX_CHARS = 2_000;
+const EVAL_SCORE_MODEL_ID_MAX_CHARS = 200;
+const EVAL_SCORE_NOTES_MAX_CHARS = 2_000;
 
 export type EvalCsvRouterModelCatalogEntry = {
   id: string;
@@ -17,7 +18,7 @@ export type EvalCsvMissingRouterModel = {
 
 export async function readEvalScoreCsvFile(file: File): Promise<EvalScoreInput[]> {
   if (file.size > EVAL_SCORE_CSV_MAX_BYTES) {
-    throw new Error("CSV file must be 1 MB or smaller.");
+    throw new Error(`CSV file must be ${EVAL_SCORE_CSV_MAX_BYTES_LABEL} or smaller.`);
   }
   return parseEvalScoreCsv(await file.text());
 }

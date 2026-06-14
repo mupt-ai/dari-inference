@@ -1,3 +1,5 @@
+import { errorMessage } from "@/lib/utils";
+
 const STORAGE_KEY = "dari.pendingCliLogin";
 const PENDING_TTL_MS = 10 * 60 * 1000;
 
@@ -39,7 +41,7 @@ export function getPendingCliLogin(): PendingCliLogin | null {
   } catch (error) {
     clearPendingCliLogin();
     throw new Error(
-      `Stored CLI login state is invalid JSON: ${error instanceof Error ? error.message : String(error)}`
+      `Stored CLI login state is invalid JSON: ${errorMessage(error)}`
     );
   }
   if (!isPendingCliLogin(parsed)) {

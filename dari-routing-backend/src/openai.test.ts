@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { chatCompletionResponse, sseStream } from "./openai";
+import { isRecord } from "./types";
 
 const routing = { selectedModel: "openai/gpt-4.1-mini", reason: "fast" };
 
@@ -196,8 +197,4 @@ function toolCallDeltas(frames: Record<string, unknown>[]): Record<string, unkno
 
 function arrayValue(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

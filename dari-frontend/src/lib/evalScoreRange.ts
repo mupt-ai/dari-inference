@@ -19,13 +19,9 @@ export function parseEvalScoreRange(
 }
 
 export function formatScoreRange(minScore: number, maxScore: number): string {
-  return `${formatNumber(minScore)}–${formatNumber(maxScore)}`;
+  return `${formatScore(minScore)}–${formatScore(maxScore)}`;
 }
 
 export function formatScore(score: number): string {
-  return formatNumber(score);
-}
-
-function formatNumber(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return Number.isInteger(score) ? String(score) : score.toFixed(2);
 }

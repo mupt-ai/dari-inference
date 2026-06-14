@@ -190,32 +190,13 @@ class AgentPublishingService:
                 session, request.source_snapshot_id, principal_id=principal_id
             )
             validated_bundle = await self._load_snapshot_bundle(snapshot)
-            bundle = validated_bundle.bundle
-            manifest = bundle.manifest
+            manifest = validated_bundle.bundle.manifest
             agent_name = _resolve_agent_name(request.name, manifest)
-            agent_name_normalized = agent_name
-            await self._lock_agent_name_lookup(
+            matching_agents = await self._locked_agents_by_name(
                 session,
                 organization_id=principal_id,
-                name_normalized=agent_name_normalized,
+                name=agent_name,
             )
-            matching_agents = await list_agents_by_normalized_name_for_organization(
-                session,
-                organization_id=principal_id,
-                name_normalized=agent_name_normalized,
-            )
-            if len(matching_agents) > 1:
-                raise AgentNameAmbiguousError(
-                    name=agent_name,
-                    agents=[
-                        {
-                            "id": agent.id,
-                            "name": agent.name,
-                            "created_at": agent.created_at.isoformat(),
-                        }
-                        for agent in matching_agents
-                    ],
-                )
         except Exception as exc:
             await capture_event(
                 "publish.failed",
@@ -230,21 +211,13 @@ class AgentPublishingService:
             raise
 
         if matching_agents:
-            published = await self.publish_agent_version(
+            return await self._publish_to_existing_agent(
                 session,
-                PublishAgentVersionRequest(
-                    agent_id=matching_agents[0].id,
-                    source_snapshot_id=request.source_snapshot_id,
-                    runtime_metadata=request.runtime_metadata,
-                ),
+                agent_id=matching_agents[0].id,
+                request=request,
                 principal_id=principal_id,
                 api_key_id=api_key_id,
                 user_id=user_id,
-            )
-            return CreateAgentResponse(
-                agent_id=published.agent_id,
-                version_id=published.version_id,
-                active_version_id=published.version_id,
             )
 
         try:
@@ -276,46 +249,21 @@ class AgentPublishingService:
             # snapshot deletes. That commit releases transaction-scoped advisory
             # locks, so reacquire the org/name lock for the rest of the create
             # decision and re-check before we build/persist a new agent.
-            await self._lock_agent_name_lookup(
+            matching_agents = await self._locked_agents_by_name(
                 session,
                 organization_id=principal_id,
-                name_normalized=agent_name_normalized,
+                name=agent_name,
             )
-            matching_agents = await list_agents_by_normalized_name_for_organization(
-                session,
-                organization_id=principal_id,
-                name_normalized=agent_name_normalized,
-            )
-            if len(matching_agents) > 1:
-                raise AgentNameAmbiguousError(
-                    name=agent_name,
-                    agents=[
-                        {
-                            "id": agent.id,
-                            "name": agent.name,
-                            "created_at": agent.created_at.isoformat(),
-                        }
-                        for agent in matching_agents
-                    ],
-                )
             if matching_agents:
                 matching_agent_id = matching_agents[0].id
                 await session.rollback()
-                published = await self.publish_agent_version(
+                return await self._publish_to_existing_agent(
                     session,
-                    PublishAgentVersionRequest(
-                        agent_id=matching_agent_id,
-                        source_snapshot_id=request.source_snapshot_id,
-                        runtime_metadata=request.runtime_metadata,
-                    ),
+                    agent_id=matching_agent_id,
+                    request=request,
                     principal_id=principal_id,
                     api_key_id=api_key_id,
                     user_id=user_id,
-                )
-                return CreateAgentResponse(
-                    agent_id=published.agent_id,
-                    version_id=published.version_id,
-                    active_version_id=published.version_id,
                 )
             await capture_event(
                 "publish.started",
@@ -350,107 +298,53 @@ class AgentPublishingService:
             raise
 
         agent_id = generate_prefixed_id("agt")
-        version_id = generate_prefixed_id("ver")
-        snapshot_id = snapshot.id
-        state_object_key = snapshot.object_key
-        source_metadata = self._build_source_metadata(snapshot)
-        manifest_json = manifest.to_dict()
-        prepared_runtime: PreparedRuntimeBuildResult | None = None
-        try:
-            prepared_runtime = await self._build_prepared_runtime(
-                _build_prepared_runtime_request(
-                    version_id=version_id,
-                    source_archive_bytes=validated_bundle.archive_bytes,
-                    manifest=manifest,
-                    provider_api_key=provider_api_key,
-                )
-            )
-            runtime_metadata = _finalize_runtime_metadata(
-                requested_runtime_metadata,
-                manifest=manifest,
-                system_prompt=bundle.system_prompt,
-                agents_md=bundle.agents_md,
-                prepared_runtime=prepared_runtime,
-            )
-            await capture_event(
-                "publish.runtime_metadata_finalized",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "is_new_agent": True,
-                    "sandbox_provider": (
-                        ExecutionBackendProvider.E2B
-                        if manifest.sandbox is None
-                        else manifest.sandbox.provider
-                    ),
-                },
-            )
-
-            agent = Agent(
-                id=agent_id,
-                name=agent_name,
-                organization_id=principal_id,
-            )
-            version = Version(
-                id=version_id,
-                agent=agent,
-                source_snapshot_id=snapshot_id,
-                manifest_json=manifest_json,
-                source_bundle_key=state_object_key,
-                source_metadata=source_metadata,
-                runtime_metadata_json=runtime_metadata,
-                created_by_api_key_id=api_key_id,
-            )
-            session.add_all([agent, version])
-            try:
-                await session.flush()
-            except IntegrityError as exc:
-                await session.rollback()
-                raise SourceSnapshotInUseError(
-                    f"Source snapshot {snapshot_id!r} was deleted before publish "
-                    "could commit; please retry with a fresh snapshot."
-                ) from exc
-            agent.active_version_id = version.id
-            await session.commit()
-        except Exception as exc:
-            await session.rollback()
-            await self._release_publish_lease(session, snapshot_id)
-            await self._cleanup_failed_prepared_runtime(
-                principal_id=principal_id,
-                version_id=version_id,
-                manifest=manifest,
-                prepared_runtime=prepared_runtime,
-            )
-            await capture_event(
-                "publish.failed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "stage": (
-                        "prepared_runtime_build"
-                        if prepared_runtime is None
-                        else "commit"
-                    ),
-                    "is_new_agent": True,
-                    "error_type": type(exc).__name__,
-                },
-            )
-            raise
-
-        await capture_event(
-            "publish.completed",
-            distinct_id=event_user_id,
-            organization_id=principal_id,
-            properties={
-                "is_new_agent": True,
-                "agent_id": agent.id,
-                "version_id": version.id,
-            },
+        version_id = await self._build_and_persist_version(
+            session,
+            event_user_id=event_user_id,
+            principal_id=principal_id,
+            api_key_id=api_key_id,
+            agent_id=agent_id,
+            new_agent_name=agent_name,
+            version_id=generate_prefixed_id("ver"),
+            snapshot_id=snapshot.id,
+            state_object_key=snapshot.object_key,
+            source_metadata=self._build_source_metadata(snapshot),
+            validated_bundle=validated_bundle,
+            requested_runtime_metadata=requested_runtime_metadata,
+            provider_api_key=provider_api_key,
         )
         return CreateAgentResponse(
-            agent_id=agent.id,
-            version_id=version.id,
-            active_version_id=version.id,
+            agent_id=agent_id,
+            version_id=version_id,
+            active_version_id=version_id,
+        )
+
+    async def _publish_to_existing_agent(
+        self,
+        session: AsyncSession,
+        *,
+        agent_id: str,
+        request: CreateAgentRequest,
+        principal_id: str,
+        api_key_id: str | None,
+        user_id: str | None,
+    ) -> CreateAgentResponse:
+        """Route a deploy-by-name request to the existing agent with that name."""
+        published = await self.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=agent_id,
+                source_snapshot_id=request.source_snapshot_id,
+                runtime_metadata=request.runtime_metadata,
+            ),
+            principal_id=principal_id,
+            api_key_id=api_key_id,
+            user_id=user_id,
+        )
+        return CreateAgentResponse(
+            agent_id=published.agent_id,
+            version_id=published.version_id,
+            active_version_id=published.version_id,
         )
 
     async def publish_agent_version(
@@ -488,8 +382,7 @@ class AgentPublishingService:
             await self._acquire_publish_lease(session, snapshot.id)
             leased_snapshot_id = snapshot.id
             validated_bundle = await self._load_snapshot_bundle(snapshot)
-            bundle = validated_bundle.bundle
-            manifest = bundle.manifest
+            manifest = validated_bundle.bundle.manifest
             prior_runtime_metadata: dict[str, Any] | None = None
             if agent.active_version_id is not None:
                 _, prior_runtime_metadata = await self._get_active_version_data(
@@ -535,19 +428,63 @@ class AgentPublishingService:
                 },
             )
             raise
-        version_id = generate_prefixed_id("ver")
         agent_id = agent.id
-        snapshot_id = snapshot.id
-        state_object_key = snapshot.object_key
-        source_metadata = self._build_source_metadata(snapshot)
-        manifest_json = manifest.to_dict()
+        version_id = await self._build_and_persist_version(
+            session,
+            event_user_id=event_user_id,
+            principal_id=principal_id,
+            api_key_id=api_key_id,
+            agent_id=agent_id,
+            new_agent_name=None,
+            version_id=generate_prefixed_id("ver"),
+            snapshot_id=snapshot.id,
+            state_object_key=snapshot.object_key,
+            source_metadata=self._build_source_metadata(snapshot),
+            validated_bundle=validated_bundle,
+            requested_runtime_metadata=requested_runtime_metadata,
+            provider_api_key=None,
+        )
+        return PublishAgentVersionResponse(
+            agent_id=agent_id,
+            version_id=version_id,
+        )
+
+    async def _build_and_persist_version(
+        self,
+        session: AsyncSession,
+        *,
+        event_user_id: str,
+        principal_id: str,
+        api_key_id: str | None,
+        agent_id: str,
+        new_agent_name: str | None,
+        version_id: str,
+        snapshot_id: str,
+        state_object_key: str,
+        source_metadata: dict[str, Any],
+        validated_bundle: _ValidatedSnapshotBundle,
+        requested_runtime_metadata: dict[str, Any] | None,
+        provider_api_key: str | None,
+    ) -> str:
+        """Build the prepared runtime and persist the new version.
+
+        Shared tail of ``create_agent`` and ``publish_agent_version``. When
+        ``new_agent_name`` is set a new agent row is created alongside the
+        version. On failure this rolls back, releases the publish lease,
+        cleans up the prepared runtime, and emits ``publish.failed``.
+        """
+        bundle = validated_bundle.bundle
+        manifest = bundle.manifest
+        is_new_agent = new_agent_name is not None
+        event_agent_id = None if is_new_agent else agent_id
         prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
-            provider_api_key = await self._resolve_manifest_sandbox_api_key(
-                principal_id=principal_id,
-                manifest=manifest,
-                touch_last_used=True,
-            )
+            if provider_api_key is None:
+                provider_api_key = await self._resolve_manifest_sandbox_api_key(
+                    principal_id=principal_id,
+                    manifest=manifest,
+                    touch_last_used=True,
+                )
             prepared_runtime = await self._build_prepared_runtime(
                 _build_prepared_runtime_request(
                     version_id=version_id,
@@ -563,30 +500,37 @@ class AgentPublishingService:
                 agents_md=bundle.agents_md,
                 prepared_runtime=prepared_runtime,
             )
+            finalized_properties: dict[str, Any] = {
+                "is_new_agent": is_new_agent,
+                "sandbox_provider": _manifest_sandbox_provider(manifest),
+            }
+            if event_agent_id is not None:
+                finalized_properties["agent_id"] = event_agent_id
             await capture_event(
                 "publish.runtime_metadata_finalized",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
-                properties={
-                    "is_new_agent": False,
-                    "agent_id": agent_id,
-                    "sandbox_provider": (
-                        ExecutionBackendProvider.E2B
-                        if manifest.sandbox is None
-                        else manifest.sandbox.provider
-                    ),
-                },
+                properties=finalized_properties,
             )
-            persisted_agent = await session.get(Agent, agent_id)
-            if persisted_agent is None:
-                raise RuntimeError(
-                    f"Agent {agent_id!r} disappeared before publish commit."
+            if new_agent_name is not None:
+                agent = Agent(
+                    id=agent_id,
+                    name=new_agent_name,
+                    organization_id=principal_id,
                 )
+                session.add(agent)
+            else:
+                persisted_agent = await session.get(Agent, agent_id)
+                if persisted_agent is None:
+                    raise RuntimeError(
+                        f"Agent {agent_id!r} disappeared before publish commit."
+                    )
+                agent = persisted_agent
             version = Version(
                 id=version_id,
-                agent=persisted_agent,
+                agent=agent,
                 source_snapshot_id=snapshot_id,
-                manifest_json=manifest_json,
+                manifest_json=manifest.to_dict(),
                 source_bundle_key=state_object_key,
                 source_metadata=source_metadata,
                 runtime_metadata_json=runtime_metadata,
@@ -601,7 +545,7 @@ class AgentPublishingService:
                     f"Source snapshot {snapshot_id!r} was deleted before publish "
                     "could commit; please retry with a fresh snapshot."
                 ) from exc
-            persisted_agent.active_version_id = version.id
+            agent.active_version_id = version.id
             await session.commit()
         except Exception as exc:
             await session.rollback()
@@ -612,20 +556,20 @@ class AgentPublishingService:
                 manifest=manifest,
                 prepared_runtime=prepared_runtime,
             )
+            failed_properties: dict[str, Any] = {
+                "stage": (
+                    "prepared_runtime_build" if prepared_runtime is None else "commit"
+                ),
+                "is_new_agent": is_new_agent,
+                "error_type": type(exc).__name__,
+            }
+            if event_agent_id is not None:
+                failed_properties["agent_id"] = event_agent_id
             await capture_event(
                 "publish.failed",
                 distinct_id=event_user_id,
                 organization_id=principal_id,
-                properties={
-                    "stage": (
-                        "prepared_runtime_build"
-                        if prepared_runtime is None
-                        else "commit"
-                    ),
-                    "is_new_agent": False,
-                    "agent_id": agent_id,
-                    "error_type": type(exc).__name__,
-                },
+                properties=failed_properties,
             )
             raise
 
@@ -634,15 +578,12 @@ class AgentPublishingService:
             distinct_id=event_user_id,
             organization_id=principal_id,
             properties={
-                "is_new_agent": False,
+                "is_new_agent": is_new_agent,
                 "agent_id": agent_id,
                 "version_id": version.id,
             },
         )
-        return PublishAgentVersionResponse(
-            agent_id=agent_id,
-            version_id=version.id,
-        )
+        return version.id
 
     async def _lock_agent_name_lookup(
         self,
@@ -659,6 +600,38 @@ class AgentPublishingService:
             text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
             {"lock_key": f"agent-name:{organization_id}:{name_normalized}"},
         )
+
+    async def _locked_agents_by_name(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        name: str,
+    ) -> list[Agent]:
+        """Lock the org/name decision and list existing agents with that name."""
+        await self._lock_agent_name_lookup(
+            session,
+            organization_id=organization_id,
+            name_normalized=name,
+        )
+        matching_agents = await list_agents_by_normalized_name_for_organization(
+            session,
+            organization_id=organization_id,
+            name_normalized=name,
+        )
+        if len(matching_agents) > 1:
+            raise AgentNameAmbiguousError(
+                name=name,
+                agents=[
+                    {
+                        "id": agent.id,
+                        "name": agent.name,
+                        "created_at": agent.created_at.isoformat(),
+                    }
+                    for agent in matching_agents
+                ],
+            )
+        return matching_agents
 
     async def list_agents(
         self,
@@ -1678,8 +1651,6 @@ def _merge_manifest_tool_profile(
     *,
     manifest: AgentManifest,
 ) -> dict[str, Any]:
-    merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
-
     selected: list[str] = []
     seen: set[str] = set()
     for index, tool in enumerate(manifest.built_in_tools):
@@ -1695,22 +1666,11 @@ def _merge_manifest_tool_profile(
         seen.add(name)
         selected.append(name)
 
-    raw_agent_host = merged.get("agent_host")
-    if isinstance(raw_agent_host, dict):
-        agent_host = raw_agent_host
-    else:
-        agent_host = {}
-        merged["agent_host"] = agent_host
-
-    raw_managed_resources = agent_host.get("managed_resources")
-    if isinstance(raw_managed_resources, dict):
-        managed_resources = raw_managed_resources
-    else:
-        managed_resources = {}
-        agent_host["managed_resources"] = managed_resources
-
-    managed_resources["tool_profile"] = {"builtin_tools": selected}
-    return merged
+    return _set_managed_resource(
+        runtime_metadata,
+        key="tool_profile",
+        value={"builtin_tools": selected},
+    )
 
 
 def _finalize_runtime_metadata(

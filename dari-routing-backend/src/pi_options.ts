@@ -1,4 +1,5 @@
 import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
+import { isRecord } from "./types";
 import type { ChatCompletionRequest, ResponseFormat } from "./types";
 
 const DEFAULT_OPENAI_RESPONSES_REASONING = "low";
@@ -79,8 +80,4 @@ function supportedThinkingLevels(
   return model.reasoning === true
     ? ["off", "minimal", "low", "medium", "high", "xhigh"]
     : ["off"];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

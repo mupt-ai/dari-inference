@@ -22,6 +22,7 @@ import {
   defaultHeuristicFormState,
   validateHeuristicForm,
 } from "@/lib/routerHeuristics";
+import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providersForModels } from "@/routes/routerModels";
 
@@ -127,7 +128,7 @@ export default function RouterNew() {
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
       setCreating(false);
     }
   }

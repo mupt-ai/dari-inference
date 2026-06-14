@@ -4,6 +4,7 @@ import { providerForModel, requireCandidateModels } from "./model";
 import { completeModel } from "./pi";
 import { validateReasoningOptions } from "./reasoning";
 import { SELECTOR_MAX_OUTPUT_TOKENS, truncateForContextError } from "./selector_truncation";
+import { isRecord } from "./types";
 import type {
   CandidateCostEstimate,
   ChatCompletionRequest,
@@ -190,10 +191,6 @@ function isSupportedDataImageURL(url: string): boolean {
   const header = url.slice(5, commaIndex).toLowerCase();
   const data = url.slice(commaIndex + 1);
   return header.startsWith("image/") && header.endsWith(";base64") && data.length > 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // The backend caps prefix_hashes; send the deepest entries, which carry the
@@ -418,7 +415,7 @@ function assistantText(message: Record<string, unknown>): string {
   const content = message.content;
   if (!Array.isArray(content)) return "";
   return content
-    .filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null && !Array.isArray(item))
+    .filter(isRecord)
     .filter((item) => item.type === "text" && typeof item.text === "string")
     .map((item) => String(item.text))
     .join("");
@@ -429,7 +426,7 @@ function parseDecision(text: string): RoutingDecision {
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
-  } catch (error) {
+  } catch {
     throw new HttpError(502, "Selector returned invalid JSON.", "selector_invalid_json");
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
