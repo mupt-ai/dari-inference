@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { getModel } from "@mupt-ai/pi-ai";
 
-import { modelContextWindow, modelPricingLookup } from "./pi";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
 import type { ChatCompletionRequest } from "./types";
@@ -200,12 +200,15 @@ test("explicit off suppresses model defaults", async () => {
   expect(options.reasoning).toBeUndefined();
 });
 
-test("Claude Fable 5 is available in the Pi model registry", async () => {
-  expect(await modelContextWindow("anthropic/claude-fable-5")).toBe(1_000_000);
-  expect(await modelContextWindow("openrouter/anthropic/claude-fable-5")).toBe(1_000_000);
-  const pricing = await modelPricingLookup();
+// Import the package registry directly here. Other routing tests mock ./pi, and
+// Bun module mocks are process-global when test files are not isolated.
+test("Claude Fable 5 is available in the Pi model registry", () => {
+  const anthropic = getModel("anthropic", "claude-fable-5");
+  const openrouter = getModel("openrouter", "anthropic/claude-fable-5");
 
-  expect(pricing("anthropic/claude-fable-5")).toEqual({
+  expect(anthropic?.contextWindow).toBe(1_000_000);
+  expect(openrouter?.contextWindow).toBe(1_000_000);
+  expect(anthropic?.cost).toEqual({
     input: 10,
     output: 50,
     cacheRead: 1,
