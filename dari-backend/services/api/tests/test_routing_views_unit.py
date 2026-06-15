@@ -30,10 +30,15 @@ from agent_host.contracts import (
     ResolveRouterPayload,
     UpdateRouterPayload,
 )
+from app.dependencies import OrganizationRouteAuthContext
 from app.routes.internal import routing as internal_routing_views
 from app.routes.v1.routing import views as routing_views
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+def _org_context() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="user_123")
 
 
 class FakeRouterService:
@@ -143,12 +148,11 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         next_offset=2,
     )
     listed = await routing_views.list_router_requests(
-        "org_123",
         "rtr_123",
         limit=2,
         offset=0,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=page),
     )
     assert listed.requests[0].client_request_url == (
@@ -162,11 +166,10 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         yield b'"x"}'
 
     streamed = await routing_views.get_router_request_client_payload(
-        "org_123",
         "rtr_123",
         "rreq_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(
             result=RouterRequestClientPayload(
                 content_type="application/json", chunks=_chunks()
@@ -178,10 +181,12 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
     body = b"".join([chunk async for chunk in streamed.body_iterator])
     assert body == b'{"model":"x"}'
 
-    request_route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
+    request_route_cases: list[
+        tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]
+    ] = [
         (
             "list_router_requests",
-            ("org_123", "rtr_123"),
+            ("rtr_123",),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -191,7 +196,7 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         ),
         (
             "get_router_request_client_payload",
-            ("org_123", "rtr_123", "rreq_123"),
+            ("rtr_123", "rreq_123"),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -206,7 +211,7 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
                 view(
                     *args,
                     session=object(),
-                    user_id="user_123",
+                    org=_org_context(),
                     service=FakeRouterService(exc=exc),
                 ),
                 status_code,
@@ -229,45 +234,39 @@ async def test_router_views_translate_successes_and_errors() -> None:
 
     response = Response()
     created = await routing_views.create_router(
-        "org_123",
         payload,
         response,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=summary),
     )
     listed = await routing_views.list_routers(
-        "org_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=[summary]),
     )
     found = await routing_views.get_router(
-        "org_123",
         "rtr_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=summary),
     )
     updated = await routing_views.update_router(
-        "org_123",
         "rtr_123",
         update_payload,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=summary),
     )
     deleted = await routing_views.delete_router(
-        "org_123",
         "rtr_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(result=_router_summary(deleted=True)),
     )
     catalog = await routing_views.list_router_model_catalog(
-        "org_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeRouterService(
             result=(
                 RouterModelCatalogGroup(
@@ -300,7 +299,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (
             "list_routers",
-            ("org_123",),
+            (),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -309,7 +308,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "create_router",
-            ("org_123", payload, Response()),
+            (payload, Response()),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -320,7 +319,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "list_router_model_catalog",
-            ("org_123",),
+            (),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -329,7 +328,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "get_router",
-            ("org_123", "rtr_123"),
+            ("rtr_123",),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -338,7 +337,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "update_router",
-            ("org_123", "rtr_123", update_payload),
+            ("rtr_123", update_payload),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -349,7 +348,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "delete_router",
-            ("org_123", "rtr_123"),
+            ("rtr_123",),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -364,7 +363,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 view(
                     *args,
                     session=object(),
-                    user_id="user_123",
+                    org=_org_context(),
                     service=FakeRouterService(exc=exc),
                 ),
                 status_code,

@@ -159,6 +159,53 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert resolved_after_delete.status_code == 401
 
 
+def test_router_management_accepts_platform_api_key() -> None:
+    headers = _auth_headers("platform-router-key")
+    with build_test_client() as client:
+        catalog = client.get(
+            "/v1/organizations/current/routers/model-catalog", headers=headers
+        )
+        created = client.post(
+            "/v1/organizations/current/routers",
+            headers=headers,
+            json={
+                "name": "API key router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+        assert created.status_code == 201
+        router_id = created.json()["id"]
+        listed = client.get("/v1/organizations/current/routers", headers=headers)
+        fetched = client.get(
+            f"/v1/organizations/current/routers/{router_id}", headers=headers
+        )
+        updated = client.put(
+            f"/v1/organizations/current/routers/{router_id}",
+            headers=headers,
+            json={
+                "name": "API key router renamed",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_key_sources": {"openai": "managed"},
+            },
+        )
+        deleted = client.delete(
+            f"/v1/organizations/current/routers/{router_id}", headers=headers
+        )
+
+    assert catalog.status_code == 200
+    assert any(group["provider"] == "openai" for group in catalog.json()["groups"])
+    assert created.json()["provider_key_sources"] == {"openai": "managed"}
+    assert listed.status_code == 200
+    assert listed.json()["routers"][0]["id"] == router_id
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == router_id
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "API key router renamed"
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted_at"] is not None
+
+
 def test_admin_router_model_catalog_controls_available_models() -> None:
     with build_test_client() as client:
         admin_token, organization_id = _bootstrap_org(

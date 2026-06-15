@@ -14,6 +14,7 @@ import AgentsIndex from "@/routes/AgentsIndex";
 import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
+import Credentials from "@/routes/Credentials";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/admin" element={<Navigate to="/admin/organizations" replace />} />
           <Route path="/admin/:section" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />
+          <Route path="/credentials" element={<Credentials />} />
           <Route path="/invitations/:invitationId/accept" element={<AcceptInvitation />} />
           <Route path="/usage" element={<Usage />} />
           <Route path="/settings" element={<Settings />} />

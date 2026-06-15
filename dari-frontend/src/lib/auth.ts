@@ -120,6 +120,21 @@ export async function deleteAgent(
   );
 }
 
+export type OrganizationCredential = {
+  id: string;
+  name: string;
+  created_by_user_id: string;
+  updated_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+  deleted_at: string | null;
+};
+
+export type UpsertedOrganizationCredential = OrganizationCredential & {
+  created: boolean;
+};
+
 export type OrganizationApiKeyKind = "manual" | "managed_cli";
 
 export type OrganizationApiKey = {
@@ -329,6 +344,40 @@ export type EvalSummary = {
 export type Eval = EvalSummary & {
   scores: EvalScore[];
 };
+
+type CredentialsResponse = {
+  credentials: OrganizationCredential[];
+};
+
+export async function listCredentials(
+  organizationId: string
+): Promise<OrganizationCredential[]> {
+  const resp = await apiFetch<CredentialsResponse>(
+    `/v1/organizations/${organizationId}/credentials`
+  );
+  return resp.credentials;
+}
+
+export async function upsertCredential(
+  organizationId: string,
+  name: string,
+  value: string
+): Promise<UpsertedOrganizationCredential> {
+  return apiFetch<UpsertedOrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}`,
+    { method: "PUT", body: { value } }
+  );
+}
+
+export async function deleteCredential(
+  organizationId: string,
+  name: string
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}`,
+    { method: "DELETE" }
+  );
+}
 
 type ApiKeysResponse = {
   api_keys: OrganizationApiKey[];

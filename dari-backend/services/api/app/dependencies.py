@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -36,6 +37,14 @@ from app.settings import Settings, get_settings
 from app.temporal import TemporalClientLike
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True, slots=True)
+class OrganizationRouteAuthContext:
+    """Authenticated caller context for one organization-scoped route."""
+
+    organization_id: str
+    user_id: str
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -213,29 +222,44 @@ async def get_api_key_auth_context(
     """Resolve one presented org API key into an auth context."""
     session_factory = get_db_session_factory(request)
     async with session_factory() as session:
-        resolved = await organization_service.authenticate_api_key(
+        return await _authenticate_organization_api_key(
+            request=request,
+            session=session,
+            organization_service=organization_service,
+            token=token,
+        )
+
+
+async def _authenticate_organization_api_key(
+    *,
+    request: Request,
+    session: AsyncSession,
+    organization_service: OrganizationService,
+    token: str,
+) -> AuthenticatedOrganizationApiKey:
+    resolved = await organization_service.authenticate_api_key(
+        session,
+        plaintext_key=token,
+    )
+    if (
+        resolved is None
+        and get_app_settings(request).allow_test_api_keys
+        and not _looks_like_jwt(token)
+    ):
+        resolved = await organization_service.ensure_test_api_key(
             session,
             plaintext_key=token,
         )
-        if (
-            resolved is None
-            and get_app_settings(request).allow_test_api_keys
-            and not _looks_like_jwt(token)
-        ):
-            resolved = await organization_service.ensure_test_api_key(
-                session,
-                plaintext_key=token,
-            )
-        if resolved is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Missing or invalid API key",
-            )
-        await organization_service.sync_posthog_identity(
-            session,
-            user_id=resolved.effective_user_id,
-            organization_id=resolved.organization_id,
+    if resolved is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid API key",
         )
+    await organization_service.sync_posthog_identity(
+        session,
+        user_id=resolved.effective_user_id,
+        organization_id=resolved.organization_id,
+    )
     return resolved
 
 
@@ -303,6 +327,68 @@ async def get_current_user_id(
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+async def get_organization_route_auth_context(
+    organization_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_db_session),
+    token: str | None = Depends(get_bearer_token),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationRouteAuthContext:
+    """Resolve auth for routes under /organizations/{organization_id}.
+
+    The dashboard calls these routes with a Supabase user JWT and an explicit
+    organization ID. CLI management commands call the same routes with an org
+    API key and the reserved organization ID "current", so the server can infer
+    the organization from the key without the CLI ever reading or sending a JWT.
+    Org API keys are deliberately accepted only through the "current" shortcut.
+    """
+    if not token:
+        detail = (
+            "Missing or invalid API key"
+            if organization_id == "current"
+            else "Missing or invalid user session"
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=detail,
+        )
+
+    if organization_id == "current":
+        resolved = await _authenticate_organization_api_key(
+            request=request,
+            session=session,
+            organization_service=organization_service,
+            token=token,
+        )
+        return OrganizationRouteAuthContext(
+            organization_id=resolved.organization_id,
+            user_id=resolved.effective_user_id,
+        )
+
+    if not _looks_like_jwt(token):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid user session",
+        )
+    try:
+        verified_user = get_supabase_jwt_verifier(request).verify_access_token(token)
+        user_id = await organization_service.require_user_id(
+            session,
+            supabase_user_id=verified_user.subject,
+        )
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid user session",
+        ) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationRouteAuthContext(
+        organization_id=organization_id,
+        user_id=user_id,
+    )
 
 
 def get_session_service(request: Request) -> SessionService:

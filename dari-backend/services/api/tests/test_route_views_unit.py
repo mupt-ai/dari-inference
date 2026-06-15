@@ -36,6 +36,7 @@ from agent_host.contracts import (
     OrganizationSummary,
 )
 from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
+from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.billing import views as billing_views
 from app.routes.v1.organizations import views as organization_views
 
@@ -65,6 +66,10 @@ class FakeRequest:
 
     async def body(self) -> bytes:
         return self._payload
+
+
+def _org_route_auth() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="user_123")
 
 
 def _org() -> OrganizationSummary:
@@ -229,7 +234,7 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
         ),
         (
             "list_members",
-            ("org_123",),
+            (),
             [_member()],
             [
                 (OrganizationNotFoundError("missing"), 404),
@@ -239,7 +244,6 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
         (
             "invite_member",
             (
-                "org_123",
                 InviteOrganizationMemberPayload(
                     email="teammate@example.test",
                     role=OrganizationRole.MEMBER,
@@ -257,7 +261,7 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
         ),
         (
             "list_api_keys",
-            ("org_123",),
+            (),
             [_api_key()],
             [
                 (OrganizationNotFoundError("missing"), 404),
@@ -267,7 +271,7 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
         ),
         (
             "create_api_key",
-            ("org_123", CreateOrganizationApiKeyPayload(label="manual")),
+            (CreateOrganizationApiKeyPayload(label="manual"),),
             _issued_api_key(),
             [
                 (OrganizationNotFoundError("missing"), 404),
@@ -278,7 +282,7 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
         ),
         (
             "revoke_api_key",
-            ("org_123", "key_123"),
+            ("key_123",),
             _api_key(),
             [
                 (OrganizationApiKeyNotFoundError("missing key"), 404),
@@ -305,25 +309,35 @@ async def test_organization_routes_translate_service_errors(
     branches: list[tuple[Exception, int]],
 ) -> None:
     view = getattr(organization_views, view_name)
+    org_context_views = {
+        "list_members",
+        "invite_member",
+        "list_api_keys",
+        "create_api_key",
+        "revoke_api_key",
+    }
     service = FakeService(result=result)
-    response = await view(
-        *args,
-        session=object(),
-        user_id="user_123",
-        organization_service=service,
-    )
+    kwargs: dict[str, Any] = {"session": object(), "organization_service": service}
+    if view_name in org_context_views:
+        kwargs["org"] = _org_route_auth()
+    else:
+        kwargs["user_id"] = "user_123"
+    response = await view(*args, **kwargs)
 
     assert response is not None
     assert service.calls
 
     for exc, status_code in branches:
+        error_kwargs: dict[str, Any] = {
+            "session": object(),
+            "organization_service": FakeService(exc=exc),
+        }
+        if view_name in org_context_views:
+            error_kwargs["org"] = _org_route_auth()
+        else:
+            error_kwargs["user_id"] = "user_123"
         await _assert_http_exception(
-            view(
-                *args,
-                session=object(),
-                user_id="user_123",
-                organization_service=FakeService(exc=exc),
-            ),
+            view(*args, **error_kwargs),
             status_code,
         )
 

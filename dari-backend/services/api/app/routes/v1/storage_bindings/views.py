@@ -20,8 +20,9 @@ from agent_host.contracts import (
     StorageBindingsResponseBody,
 )
 from app.dependencies import (
-    get_current_user_id,
+    OrganizationRouteAuthContext,
     get_db_session,
+    get_organization_route_auth_context,
     get_storage_binding_service,
 )
 
@@ -33,9 +34,8 @@ router = APIRouter(
 
 @router.get("", response_model=StorageBindingsResponseBody)
 async def list_storage_bindings(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     storage_binding_service: StorageBindingService = Depends(
         get_storage_binding_service
     ),
@@ -44,8 +44,8 @@ async def list_storage_bindings(
     try:
         storage_bindings = await storage_binding_service.list_storage_bindings(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -65,10 +65,9 @@ async def list_storage_bindings(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_storage_binding(
-    organization_id: str,
     payload: CreateStorageBindingPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     storage_binding_service: StorageBindingService = Depends(
         get_storage_binding_service
     ),
@@ -77,7 +76,7 @@ async def create_storage_binding(
     try:
         created = await storage_binding_service.create_storage_binding(
             session,
-            organization_id,
+            org.organization_id,
             CreateStorageBindingRequest(
                 provider=payload.provider,
                 name=payload.name,
@@ -87,7 +86,7 @@ async def create_storage_binding(
                     payload.service_account_key_credential_name
                 ),
             ),
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -105,10 +104,9 @@ async def create_storage_binding(
     response_model=StorageBindingResponseBody,
 )
 async def get_storage_binding(
-    organization_id: str,
     storage_binding_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     storage_binding_service: StorageBindingService = Depends(
         get_storage_binding_service
     ),
@@ -117,9 +115,9 @@ async def get_storage_binding(
     try:
         storage_binding = await storage_binding_service.get_storage_binding(
             session,
-            organization_id,
+            org.organization_id,
             storage_binding_id,
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except (OrganizationNotFoundError, StorageBindingNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -136,10 +134,9 @@ async def get_storage_binding(
     response_model=StorageBindingResponseBody,
 )
 async def delete_storage_binding(
-    organization_id: str,
     storage_binding_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     storage_binding_service: StorageBindingService = Depends(
         get_storage_binding_service
     ),
@@ -148,9 +145,9 @@ async def delete_storage_binding(
     try:
         deleted = await storage_binding_service.delete_storage_binding(
             session,
-            organization_id,
+            org.organization_id,
             storage_binding_id,
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except (OrganizationNotFoundError, StorageBindingNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

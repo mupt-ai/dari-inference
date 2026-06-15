@@ -20,9 +20,10 @@ from agent_host.contracts import (
     UpsertOrganizationCredentialResponseBody,
 )
 from app.dependencies import (
-    get_current_user_id,
+    OrganizationRouteAuthContext,
     get_db_session,
     get_organization_credential_service,
+    get_organization_route_auth_context,
 )
 
 router = APIRouter(
@@ -33,9 +34,8 @@ router = APIRouter(
 
 @router.get("", response_model=OrganizationCredentialsResponseBody)
 async def list_credentials(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
@@ -44,8 +44,8 @@ async def list_credentials(
     try:
         credentials = await credential_service.list_credentials(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -67,12 +67,11 @@ async def list_credentials(
     response_model=UpsertOrganizationCredentialResponseBody,
 )
 async def upsert_credential(
-    organization_id: str,
     name: str,
     payload: UpsertOrganizationCredentialPayload,
     response: Response,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
@@ -81,9 +80,9 @@ async def upsert_credential(
     try:
         stored = await credential_service.upsert_credential(
             session,
-            organization_id,
+            org.organization_id,
             UpsertOrganizationCredentialRequest(name=name, value=payload.value),
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -108,10 +107,9 @@ async def upsert_credential(
     response_model=OrganizationCredentialResponseBody,
 )
 async def delete_credential(
-    organization_id: str,
     name: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
@@ -120,9 +118,9 @@ async def delete_credential(
     try:
         deleted = await credential_service.delete_credential(
             session,
-            organization_id,
+            org.organization_id,
             name,
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -48,6 +48,7 @@ from agent_host.domain import (
     SourceSnapshotStatus,
     StorageBindingProvider,
 )
+from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.costs import views as cost_views
 from app.routes.v1.credentials import views as credential_views
 from app.routes.v1.files import views as file_views
@@ -77,6 +78,10 @@ async def _assert_http(coro: Any, status_code: int) -> None:
     with pytest.raises(HTTPException) as exc_info:
         await coro
     assert exc_info.value.status_code == status_code
+
+
+def _org_route_auth() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="user_123")
 
 
 def _credential() -> OrganizationCredentialSummary:
@@ -139,7 +144,7 @@ def _message() -> MessageResponse:
     [
         (
             "list_credentials",
-            ("org_123",),
+            (),
             [_credential()],
             [
                 (OrganizationNotFoundError("missing"), 404),
@@ -150,7 +155,6 @@ def _message() -> MessageResponse:
         (
             "upsert_credential",
             (
-                "org_123",
                 "OPENROUTER_API_KEY",
                 UpsertOrganizationCredentialPayload(value="secret"),
                 Response(),
@@ -165,7 +169,7 @@ def _message() -> MessageResponse:
         ),
         (
             "delete_credential",
-            ("org_123", "OPENROUTER_API_KEY"),
+            ("OPENROUTER_API_KEY",),
             _credential(),
             [
                 (OrganizationCredentialNotFoundError("missing cred"), 404),
@@ -187,7 +191,7 @@ async def test_credential_routes_translate_service_errors(
     response = await view(
         *args,
         session=object(),
-        user_id="user_123",
+        org=_org_route_auth(),
         credential_service=FakeService(result=result),
     )
     assert response is not None
@@ -197,7 +201,7 @@ async def test_credential_routes_translate_service_errors(
             view(
                 *args,
                 session=object(),
-                user_id="user_123",
+                org=_org_route_auth(),
                 credential_service=FakeService(exc=exc),
             ),
             status_code,
@@ -210,7 +214,7 @@ async def test_credential_routes_translate_service_errors(
     [
         (
             "list_storage_bindings",
-            ("org_123",),
+            (),
             [_storage_binding()],
             [
                 (OrganizationNotFoundError("missing"), 404),
@@ -221,7 +225,6 @@ async def test_credential_routes_translate_service_errors(
         (
             "create_storage_binding",
             (
-                "org_123",
                 CreateStorageBindingPayload(
                     provider=StorageBindingProvider.GCS,
                     name="uploads",
@@ -241,7 +244,7 @@ async def test_credential_routes_translate_service_errors(
         ),
         (
             "get_storage_binding",
-            ("org_123", "sb_123"),
+            ("sb_123",),
             _storage_binding(),
             [
                 (OrganizationNotFoundError("missing org"), 404),
@@ -252,7 +255,7 @@ async def test_credential_routes_translate_service_errors(
         ),
         (
             "delete_storage_binding",
-            ("org_123", "sb_123"),
+            ("sb_123",),
             _storage_binding(),
             [
                 (OrganizationNotFoundError("missing org"), 404),
@@ -273,7 +276,7 @@ async def test_storage_binding_routes_translate_service_errors(
     response = await view(
         *args,
         session=object(),
-        user_id="user_123",
+        org=_org_route_auth(),
         storage_binding_service=FakeService(result=result),
     )
     assert response is not None
@@ -283,7 +286,7 @@ async def test_storage_binding_routes_translate_service_errors(
             view(
                 *args,
                 session=object(),
-                user_id="user_123",
+                org=_org_route_auth(),
                 storage_binding_service=FakeService(exc=exc),
             ),
             status_code,

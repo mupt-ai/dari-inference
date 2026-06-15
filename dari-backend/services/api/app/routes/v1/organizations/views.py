@@ -37,9 +37,11 @@ from agent_host.contracts import (
     OrganizationsResponseBody,
 )
 from app.dependencies import (
+    OrganizationRouteAuthContext,
     get_cost_event_service,
     get_current_user_id,
     get_db_session,
+    get_organization_route_auth_context,
     get_organization_service,
 )
 from app.routes.v1.costs.translation import build_cost_summary_response
@@ -171,17 +173,16 @@ async def delete_organization(
     response_model=OrganizationMembersResponseBody,
 )
 async def list_members(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> OrganizationMembersResponseBody:
     """List members of one accessible organization."""
     try:
         members = await organization_service.list_members(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -207,22 +208,21 @@ async def list_members(
     status_code=status.HTTP_201_CREATED,
 )
 async def invite_member(
-    organization_id: str,
     payload: InviteOrganizationMemberPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> OrganizationInvitationResponseBody:
     """Invite a user to an organization by email."""
     try:
         invitation = await organization_service.invite_member(
             session,
-            organization_id,
+            org.organization_id,
             InviteOrganizationMemberRequest(
                 email=payload.email,
                 role=payload.role,
             ),
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -251,17 +251,16 @@ async def invite_member(
     response_model=OrganizationApiKeysResponseBody,
 )
 async def list_api_keys(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> OrganizationApiKeysResponseBody:
     """List manual and managed org API keys."""
     try:
         api_keys = await organization_service.list_api_keys(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -311,23 +310,22 @@ async def get_organization_usage(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_api_key(
-    organization_id: str,
     payload: CreateOrganizationApiKeyPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> IssuedOrganizationApiKeyResponseBody:
     """Create a new manual org API key."""
     try:
         issued = await organization_service.create_api_key(
             session,
-            organization_id,
+            org.organization_id,
             CreateOrganizationApiKeyRequest(
                 label=payload.label,
                 scopes=tuple(payload.scopes),
                 expires_at=payload.expires_at,
             ),
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -343,19 +341,18 @@ async def create_api_key(
     response_model=OrganizationApiKeyResponseBody,
 )
 async def revoke_api_key(
-    organization_id: str,
     api_key_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> OrganizationApiKeyResponseBody:
     """Revoke one org API key."""
     try:
         revoked = await organization_service.revoke_api_key(
             session,
-            organization_id,
+            org.organization_id,
             api_key_id,
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationApiKeyNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

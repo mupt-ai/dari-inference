@@ -21,9 +21,14 @@ from agent_host.contracts import (
     SetEvalScoresPayload,
     UpdateEvalPayload,
 )
+from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.evals import views as eval_views
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+def _org_context() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="user_123")
 
 
 class FakeEvalService:
@@ -103,55 +108,48 @@ async def test_eval_views_translate_successes_and_errors() -> None:
 
     response = Response()
     created = await eval_views.create_eval(
-        "org_123",
         create_payload,
         response,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=detail),
     )
     listed = await eval_views.list_evals(
-        "org_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=[_summary()]),
     )
     found = await eval_views.get_eval(
-        "org_123",
         "evl_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=detail),
     )
     updated = await eval_views.update_eval(
-        "org_123",
         "evl_123",
         update_payload,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=detail),
     )
     replaced = await eval_views.replace_eval_scores(
-        "org_123",
         "evl_123",
         scores_payload,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=detail),
     )
     appended = await eval_views.append_eval_scores(
-        "org_123",
         "evl_123",
         scores_payload,
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=detail),
     )
     deleted = await eval_views.delete_eval(
-        "org_123",
         "evl_123",
         session=object(),
-        user_id="user_123",
+        org=_org_context(),
         service=FakeEvalService(result=_detail(deleted=True)),
     )
 
@@ -167,7 +165,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (
             "list_evals",
-            ("org_123",),
+            (),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -176,7 +174,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "create_eval",
-            ("org_123", create_payload, Response()),
+            (create_payload, Response()),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -186,7 +184,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "get_eval",
-            ("org_123", "evl_123"),
+            ("evl_123",),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (EvalNotFoundError("missing"), 404),
@@ -196,7 +194,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "update_eval",
-            ("org_123", "evl_123", update_payload),
+            ("evl_123", update_payload),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (EvalNotFoundError("missing"), 404),
@@ -207,7 +205,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "delete_eval",
-            ("org_123", "evl_123"),
+            ("evl_123",),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (EvalNotFoundError("missing"), 404),
@@ -217,7 +215,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "replace_eval_scores",
-            ("org_123", "evl_123", scores_payload),
+            ("evl_123", scores_payload),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (EvalNotFoundError("missing"), 404),
@@ -228,7 +226,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         ),
         (
             "append_eval_scores",
-            ("org_123", "evl_123", scores_payload),
+            ("evl_123", scores_payload),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (EvalNotFoundError("missing"), 404),
@@ -245,7 +243,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
                 view(
                     *args,
                     session=object(),
-                    user_id="user_123",
+                    org=_org_context(),
                     service=FakeEvalService(exc=exc),
                 ),
                 status_code,

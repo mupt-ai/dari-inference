@@ -20,20 +20,28 @@ from agent_host.contracts import (
     SetEvalScoresPayload,
     UpdateEvalPayload,
 )
-from app.dependencies import get_current_user_id, get_db_session, get_eval_service
+from app.dependencies import (
+    OrganizationRouteAuthContext,
+    get_db_session,
+    get_eval_service,
+    get_organization_route_auth_context,
+)
 
 router = APIRouter(prefix="/organizations/{organization_id}/evals", tags=["evals"])
 
 
 @router.get("", response_model=EvalsResponseBody)
 async def list_evals(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalsResponseBody:
     try:
-        evals = await service.list_evals(session, organization_id, user_id=user_id)
+        evals = await service.list_evals(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+        )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -48,18 +56,17 @@ async def list_evals(
 
 @router.post("", response_model=EvalResponseBody)
 async def create_eval(
-    organization_id: str,
     payload: CreateEvalPayload,
     response: Response,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         created = await service.create_eval(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
             name=payload.name,
             description=payload.description,
             min_score=payload.min_score,
@@ -78,15 +85,17 @@ async def create_eval(
 
 @router.get("/{eval_id}", response_model=EvalResponseBody)
 async def get_eval(
-    organization_id: str,
     eval_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         found = await service.get_eval(
-            session, organization_id, eval_id, user_id=user_id
+            session,
+            org.organization_id,
+            eval_id,
+            user_id=org.user_id,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -97,19 +106,18 @@ async def get_eval(
 
 @router.put("/{eval_id}", response_model=EvalResponseBody)
 async def update_eval(
-    organization_id: str,
     eval_id: str,
     payload: UpdateEvalPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         updated = await service.update_eval(
             session,
-            organization_id,
+            org.organization_id,
             eval_id,
-            user_id=user_id,
+            user_id=org.user_id,
             name=payload.name,
             description=payload.description,
             min_score=payload.min_score,
@@ -126,15 +134,17 @@ async def update_eval(
 
 @router.delete("/{eval_id}", response_model=EvalResponseBody)
 async def delete_eval(
-    organization_id: str,
     eval_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         deleted = await service.delete_eval(
-            session, organization_id, eval_id, user_id=user_id
+            session,
+            org.organization_id,
+            eval_id,
+            user_id=org.user_id,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -145,19 +155,18 @@ async def delete_eval(
 
 @router.put("/{eval_id}/scores", response_model=EvalResponseBody)
 async def replace_eval_scores(
-    organization_id: str,
     eval_id: str,
     payload: SetEvalScoresPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         updated = await service.replace_scores(
             session,
-            organization_id,
+            org.organization_id,
             eval_id,
-            user_id=user_id,
+            user_id=org.user_id,
             scores=payload.scores,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
@@ -171,19 +180,18 @@ async def replace_eval_scores(
 
 @router.post("/{eval_id}/scores", response_model=EvalResponseBody)
 async def append_eval_scores(
-    organization_id: str,
     eval_id: str,
     payload: SetEvalScoresPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
 ) -> EvalResponseBody:
     try:
         updated = await service.append_scores(
             session,
-            organization_id,
+            org.organization_id,
             eval_id,
-            user_id=user_id,
+            user_id=org.user_id,
             scores=payload.scores,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:

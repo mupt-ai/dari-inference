@@ -28,9 +28,10 @@ from agent_host.contracts import (
     UpdateRouterPayload,
 )
 from app.dependencies import (
-    get_current_user_id,
+    OrganizationRouteAuthContext,
     get_db_session,
     get_model_router_service,
+    get_organization_route_auth_context,
 )
 
 router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["routing"])
@@ -38,13 +39,16 @@ router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["rou
 
 @router.get("", response_model=RoutersResponseBody)
 async def list_routers(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RoutersResponseBody:
     try:
-        routers = await service.list_routers(session, organization_id, user_id=user_id)
+        routers = await service.list_routers(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+        )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -59,18 +63,17 @@ async def list_routers(
 
 @router.post("", response_model=RouterResponseBody)
 async def create_router(
-    organization_id: str,
     payload: CreateRouterPayload,
     response: Response,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterResponseBody:
     try:
         created = await service.create_router(
             session,
-            organization_id,
-            user_id=user_id,
+            org.organization_id,
+            user_id=org.user_id,
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
@@ -95,14 +98,15 @@ async def create_router(
 
 @router.get("/model-catalog", response_model=RouterModelCatalogResponseBody)
 async def list_router_model_catalog(
-    organization_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterModelCatalogResponseBody:
     try:
         groups = await service.list_model_catalog(
-            session, organization_id, user_id=user_id
+            session,
+            org.organization_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -125,15 +129,17 @@ async def list_router_model_catalog(
 
 @router.get("/{router_id}", response_model=RouterResponseBody)
 async def get_router(
-    organization_id: str,
     router_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterResponseBody:
     try:
         found = await service.get_router(
-            session, organization_id, router_id, user_id=user_id
+            session,
+            org.organization_id,
+            router_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -144,22 +150,21 @@ async def get_router(
 
 @router.get("/{router_id}/requests", response_model=RouterRequestsResponseBody)
 async def list_router_requests(
-    organization_id: str,
     router_id: str,
     limit: int = Query(
         default=ROUTER_REQUESTS_DEFAULT_LIMIT, ge=1, le=ROUTER_REQUESTS_MAX_LIMIT
     ),
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterRequestsResponseBody:
     try:
         page = await service.list_router_requests(
             session,
-            organization_id,
+            org.organization_id,
             router_id,
-            user_id=user_id,
+            user_id=org.user_id,
             limit=limit,
             offset=offset,
         )
@@ -172,7 +177,7 @@ async def list_router_requests(
     return RouterRequestsResponseBody(
         requests=[
             _router_request_body(
-                item, organization_id=organization_id, router_id=router_id
+                item, organization_id=org.organization_id, router_id=router_id
             )
             for item in page.requests
         ],
@@ -200,20 +205,19 @@ def _router_request_body(
 
 @router.get("/{router_id}/requests/{request_id}/client-request")
 async def get_router_request_client_payload(
-    organization_id: str,
     router_id: str,
     request_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> StreamingResponse:
     try:
         payload = await service.get_router_request_client_payload(
             session,
-            organization_id,
+            org.organization_id,
             router_id,
             request_id,
-            user_id=user_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -229,19 +233,18 @@ async def get_router_request_client_payload(
 
 @router.put("/{router_id}", response_model=RouterResponseBody)
 async def update_router(
-    organization_id: str,
     router_id: str,
     payload: UpdateRouterPayload,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterResponseBody:
     try:
         updated = await service.update_router(
             session,
-            organization_id,
+            org.organization_id,
             router_id,
-            user_id=user_id,
+            user_id=org.user_id,
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
@@ -265,15 +268,17 @@ async def update_router(
 
 @router.delete("/{router_id}", response_model=RouterResponseBody)
 async def delete_router(
-    organization_id: str,
     router_id: str,
     session: AsyncSession = Depends(get_db_session),
-    user_id: str = Depends(get_current_user_id),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
 ) -> RouterResponseBody:
     try:
         deleted = await service.delete_router(
-            session, organization_id, router_id, user_id=user_id
+            session,
+            org.organization_id,
+            router_id,
+            user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
