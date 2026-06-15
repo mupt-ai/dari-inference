@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 
 const typewriterWords = ["evals", "production feedback", "custom finetuning"];
 
@@ -48,7 +47,7 @@ const faqItems = [
   {
     question: "Can you handle full agent deployment with these routers?",
     answer:
-      "We have the instructure to manage your full agent deployment. Book a call to learn more calendly.com/avyay-dari/30min.",
+      "We have the infrastructure to manage your full agent deployment. Book a call to learn more calendly.com/avyay-dari/30min.",
   },
 ];
 
@@ -72,14 +71,14 @@ function LandingNav() {
     <header className="absolute left-0 right-0 top-0 z-30 px-6 py-5 sm:px-10 lg:px-12">
       <nav className="flex items-center justify-between">
         <Logo />
-        <Link
-          to="/login"
+        <a
+          href="https://deploy.dari.dev/login"
           className="hidden border border-white/15 bg-white/15 px-5 py-3 text-sm font-medium leading-none text-white backdrop-blur transition hover:bg-white/20 sm:inline-flex"
         >
           Get Started
-        </Link>
-        <Link
-          to="/login"
+        </a>
+        <a
+          href="https://deploy.dari.dev/login"
           aria-label="Get Started"
           className="inline-flex h-11 w-11 items-center justify-center rounded-[50%] bg-white text-black sm:hidden"
         >
@@ -88,7 +87,7 @@ function LandingNav() {
             <span className="block h-0.5 w-5 bg-black" />
             <span className="block h-0.5 w-5 bg-black" />
           </span>
-        </Link>
+        </a>
       </nav>
     </header>
   );
@@ -345,10 +344,10 @@ function LandingFooter() {
 
 function Logo() {
   return (
-    <Link to="/" className="inline-flex items-center gap-3">
+    <a href="/" className="inline-flex items-center gap-3">
       <img src="/landing/logo-mark.svg" alt="" className="h-5 w-5" />
       <span className="text-[17px] font-bold leading-[1.5]">dari.dev</span>
-    </Link>
+    </a>
   );
 }
 

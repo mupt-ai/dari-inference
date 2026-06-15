@@ -66,10 +66,14 @@ locals {
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
   public_routing_base_url          = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
   web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
-  web_hostnames                    = var.web_hostname == null ? [] : distinct(concat([var.web_hostname], var.additional_web_hostnames))
+  web_hostnames                    = var.web_hostname == null ? [] : [var.web_hostname]
   web_origins                      = [for hostname in local.web_hostnames : "https://${hostname}"]
+  landing_page_hostnames           = distinct(var.landing_page_hostnames)
+  landing_page_origins             = [for hostname in local.landing_page_hostnames : "https://${hostname}"]
+  landing_page_lb_configured       = var.landing_page_backend_bucket_id != null && length(local.landing_page_hostnames) > 0
   effective_cors_allow_origins = distinct(concat(
     local.web_origins,
+    local.landing_page_origins,
     var.additional_cors_allow_origins,
   ))
   supabase_configured                = var.supabase_url != null && var.supabase_publishable_key != null
@@ -1447,14 +1451,11 @@ resource "google_compute_managed_ssl_certificate" "api_lb" {
   }
 }
 
-# Shared front-door URL map. The API is the default backend; when a web
-# frontend is wired in (var.web_backend_bucket_id), the web hostname gets
-# its own host_rule → path_matcher → backend bucket. Legacy web hostnames can
-# also get host_rules that redirect to var.web_hostname while preserving path
-# and query string.
+# Shared front-door URL map. The API is the default backend; optional static
+# frontend buckets get their own host_rule → path_matcher → backend bucket.
 #
 # Despite the `api_lb_*` naming (kept to avoid resource-address churn), this
-# URL map may route traffic for api, web, and legacy app hostnames.
+# URL map may route traffic for API, app, landing page, and routing hostnames.
 resource "google_compute_url_map" "api_lb" {
   count = var.api_hostname == null ? 0 : 1
 
@@ -1475,6 +1476,22 @@ resource "google_compute_url_map" "api_lb" {
     content {
       name            = "web"
       default_service = var.web_backend_bucket_id
+    }
+  }
+
+  dynamic "host_rule" {
+    for_each = local.landing_page_lb_configured ? [1] : []
+    content {
+      hosts        = local.landing_page_hostnames
+      path_matcher = "landing-page"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.landing_page_lb_configured ? [1] : []
+    content {
+      name            = "landing-page"
+      default_service = var.landing_page_backend_bucket_id
     }
   }
 
@@ -1510,8 +1527,8 @@ resource "google_compute_url_map" "api_lb_http_redirect" {
 }
 
 # Shared HTTPS proxy. Attaches the API cert plus — when set — the frontend
-# cert owned by `web_frontend_stack`. A target HTTPS proxy can hold up to
-# ~15 certs; SNI picks the right one per SNI hostname.
+# certs owned by the static frontend modules. A target HTTPS proxy can hold up
+# to ~15 certs; SNI picks the right one per hostname.
 resource "google_compute_target_https_proxy" "api_lb" {
   count = var.api_hostname == null ? 0 : 1
 
@@ -1521,7 +1538,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
   ssl_certificates = distinct(concat(
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
-    var.web_ssl_certificate_ids,
+    var.landing_page_ssl_certificate_ids,
     local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],
   ))
 }

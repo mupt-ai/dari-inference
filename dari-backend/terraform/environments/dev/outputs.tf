@@ -143,3 +143,23 @@ output "web_frontend_base_url" {
 output "web_frontend_url_map_name" {
   value = module.agent_host_stack.web_url_map_name
 }
+
+output "landing_page_bucket_name" {
+  value = module.landing_page.bucket_name
+}
+
+output "landing_page_hostnames" {
+  value = module.landing_page.hostnames
+}
+
+output "landing_page_base_url" {
+  value = module.landing_page.base_url
+}
+
+output "landing_page_load_balancer_ip_address" {
+  value = module.agent_host_stack.landing_page_load_balancer_ip_address
+}
+
+output "landing_page_url_map_name" {
+  value = module.agent_host_stack.landing_page_url_map_name
+}

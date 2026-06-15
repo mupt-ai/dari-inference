@@ -691,11 +691,13 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           set -euo pipefail
-          BUCKET=$(terraform output -raw web_frontend_bucket_name)
+          WEB_BUCKET=$(terraform output -raw web_frontend_bucket_name)
+          LANDING_BUCKET=$(terraform output -raw landing_page_bucket_name)
           API_BASE_URL=$(terraform output -raw api_base_url)
           ROUTING_BASE_URL=$(terraform output -raw routing_base_url)
           URL_MAP=$(terraform output -raw web_frontend_url_map_name)
-          echo "bucket=${BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "web_bucket=${WEB_BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "landing_bucket=${LANDING_BUCKET}" >> "$GITHUB_OUTPUT"
           echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "routing_base_url=${ROUTING_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
@@ -716,12 +718,35 @@ jobs:
       # safe to mark immutable. `index.html` and any non-fingerprinted root
       # asset must NOT be cached aggressively or browsers will keep loading
       # references to deleted asset hashes after a deploy.
-      - name: Sync build output to GCS bucket
+      - name: Sync web build output to GCS bucket
         env:
-          BUCKET: ${{ steps.targets.outputs.bucket }}
+          BUCKET: ${{ steps.targets.outputs.web_bucket }}
         run: |
           set -euo pipefail
           gcloud storage rsync dari-frontend/dist "gs://${BUCKET}" \
+            --recursive \
+            --delete-unmatched-destination-objects
+
+          gcloud storage objects update "gs://${BUCKET}/assets/**" \
+            --cache-control="public, max-age=31536000, immutable"
+
+          gcloud storage objects update "gs://${BUCKET}/index.html" \
+            --cache-control="no-cache, must-revalidate"
+
+      - name: Install landing page dependencies
+        working-directory: dari-landing-page
+        run: bun install --frozen-lockfile
+
+      - name: Build landing page bundle
+        working-directory: dari-landing-page
+        run: bun run build
+
+      - name: Sync landing page build output to GCS bucket
+        env:
+          BUCKET: ${{ steps.targets.outputs.landing_bucket }}
+        run: |
+          set -euo pipefail
+          gcloud storage rsync dari-landing-page/dist "gs://${BUCKET}" \
             --recursive \
             --delete-unmatched-destination-objects
 

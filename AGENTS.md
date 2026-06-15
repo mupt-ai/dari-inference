@@ -7,7 +7,8 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
 - `dari-backend/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
-- `dari-frontend/` — Vite/React frontend for the Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
+- `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
+- `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
@@ -48,6 +49,9 @@ Run commands from the relevant subproject unless shown otherwise.
 
 # Web frontend
 (cd dari-frontend && bun install && bun run build)
+
+# Landing page
+(cd dari-landing-page && bun install && bun run build)
 
 # Routing backend
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)

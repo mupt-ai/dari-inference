@@ -199,8 +199,22 @@ services:
       - web-node-modules:/app/node_modules
     restart: unless-stopped
 
+  landing:
+    build:
+      context: ./dari-landing-page
+      dockerfile: Dockerfile.dev
+    environment:
+      VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-}
+    ports:
+      - "127.0.0.1:${LANDING_HOST_PORT:-}:5173"
+    volumes:
+      - ./dari-landing-page:/app
+      - landing-node-modules:/app/node_modules
+    restart: unless-stopped
+
 volumes:
   agent-host-postgres-data:
   agent-host-object-store:
   web-node-modules:
+  landing-node-modules:
   routing-backend-node-modules:

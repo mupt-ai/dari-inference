@@ -17,6 +17,7 @@ on:
       - "dari-backend/.dockerignore"
       - "dari-routing-backend/**"
       - "dari-frontend/**"
+      - "dari-landing-page/**"
       - ".github/workflows/**"
 
 permissions:

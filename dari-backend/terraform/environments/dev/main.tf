@@ -25,10 +25,11 @@ module "agent_host_stack" {
 
   api_hostname                       = var.api_hostname
   web_hostname                       = var.web_hostname
-  additional_web_hostnames           = var.additional_web_hostnames
   web_backend_bucket_id              = module.web_frontend.backend_bucket_id
   web_ssl_certificate_id             = module.web_frontend.ssl_certificate_id
-  web_ssl_certificate_ids            = module.web_frontend.ssl_certificate_ids
+  landing_page_hostnames             = var.landing_page_hostnames
+  landing_page_backend_bucket_id     = module.landing_page.backend_bucket_id
+  landing_page_ssl_certificate_ids   = module.landing_page.ssl_certificate_ids
   db_migration_image                 = var.db_migration_image
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
@@ -100,9 +101,17 @@ module "temporal_cloud_namespace" {
 module "web_frontend" {
   source = "../../modules/web_frontend_stack"
 
-  project_id               = var.project_id
-  region                   = var.region
-  environment              = var.environment
-  web_hostname             = var.web_hostname
-  additional_web_hostnames = var.additional_web_hostnames
+  project_id   = var.project_id
+  region       = var.region
+  environment  = var.environment
+  web_hostname = var.web_hostname
+}
+
+module "landing_page" {
+  source = "../../modules/landing_page_stack"
+
+  project_id  = var.project_id
+  region      = var.region
+  environment = var.environment
+  hostnames   = var.landing_page_hostnames
 }

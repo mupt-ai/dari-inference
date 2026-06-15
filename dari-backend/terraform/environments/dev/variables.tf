@@ -109,13 +109,13 @@ variable "routing_hostname" {
 }
 
 variable "web_hostname" {
-  description = "Primary public hostname for the dev web frontend load balancer. Set to null to skip provisioning the load balancer + managed SSL cert."
+  description = "Public hostname for the dev authenticated app frontend. Set to null to skip provisioning the app frontend backend bucket + managed SSL cert."
   type        = string
   default     = "dev-app.dari.dev"
 }
 
-variable "additional_web_hostnames" {
-  description = "Additional dev web frontend hostnames served from the same static GCS bucket."
+variable "landing_page_hostnames" {
+  description = "Public dev hostnames served by the standalone landing page bucket."
   type        = list(string)
   default     = []
 }

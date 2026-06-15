@@ -108,6 +108,28 @@ jobs:
       - name: build
         run: bun run build
 
+  landing-page:
+    name: landing-page
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: dari-landing-page
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: bun install
+        run: bun install --frozen-lockfile
+
+      - name: typecheck
+        run: bun run typecheck
+
+      - name: build
+        run: bun run build
+
   routing:
     name: dari-routing-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404

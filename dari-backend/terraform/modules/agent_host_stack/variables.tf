@@ -255,23 +255,16 @@ variable "routing_hostname" {
 }
 
 # ------------------------------------------------------------------------
-# Shared front-door inputs: the API and static web frontend share one global
-# HTTPS load balancer with host-based routing. These inputs wire a backend
-# bucket + managed SSL cert owned by `web_frontend_stack` into this stack's
-# URL map + HTTPS proxy. All three must be set together (or all null to skip
-# the web host rule).
+# Shared front-door inputs: the API, authenticated app frontend, and
+# standalone landing page share one global HTTPS load balancer with host-based
+# routing. These inputs wire backend buckets + managed SSL certs into this
+# stack's URL map + HTTPS proxy.
 # ------------------------------------------------------------------------
 
 variable "web_hostname" {
-  description = "Optional primary public hostname for the static web frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
+  description = "Optional public hostname for the authenticated static app frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
   type        = string
   default     = null
-}
-
-variable "additional_web_hostnames" {
-  description = "Additional public hostnames that should serve the same static web frontend bucket through the shared LB."
-  type        = list(string)
-  default     = []
 }
 
 variable "web_backend_bucket_id" {
@@ -286,8 +279,20 @@ variable "web_ssl_certificate_id" {
   default     = null
 }
 
-variable "web_ssl_certificate_ids" {
-  description = "Additional managed SSL certificate resource IDs (from web_frontend_stack) for additional_web_hostnames. Attached alongside the API cert on the shared HTTPS proxy."
+variable "landing_page_hostnames" {
+  description = "Public hostnames for the standalone landing page (e.g. dari.dev and www.dari.dev)."
+  type        = list(string)
+  default     = []
+}
+
+variable "landing_page_backend_bucket_id" {
+  description = "Backend bucket resource ID (from landing_page_stack) to serve traffic for landing_page_hostnames."
+  type        = string
+  default     = null
+}
+
+variable "landing_page_ssl_certificate_ids" {
+  description = "Managed SSL certificate resource IDs (from landing_page_stack) for landing_page_hostnames. Attached alongside the API cert on the shared HTTPS proxy."
   type        = list(string)
   default     = []
 }

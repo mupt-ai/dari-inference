@@ -131,18 +131,3 @@ resource "google_compute_managed_ssl_certificate" "web_lb" {
     create_before_destroy = true
   }
 }
-
-resource "google_compute_managed_ssl_certificate" "additional_web_lb" {
-  for_each = var.web_hostname == null ? toset([]) : toset(var.additional_web_hostnames)
-
-  name    = "${local.lb_prefix}-${replace(each.value, ".", "-")}-cert"
-  project = var.project_id
-
-  managed {
-    domains = [each.value]
-  }
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}

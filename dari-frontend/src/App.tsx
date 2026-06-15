@@ -18,7 +18,6 @@ import Credentials from "@/routes/Credentials";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
-import Landing from "@/routes/Landing";
 import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
@@ -47,9 +46,6 @@ export default function App() {
   }
 
   if (auth.status === "error") {
-    if (location.pathname === "/") {
-      return <Landing />;
-    }
     if (location.pathname === "/login") {
       return <Login />;
     }
@@ -81,10 +77,7 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/login" element={<Login />} />
       {auth.status === "signed_out" ? (
-        <>
-          <Route index element={<Landing />} />
-          <Route path="*" element={<RedirectToLogin />} />
-        </>
+        <Route path="*" element={<RedirectToLogin />} />
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/routers" replace />} />
