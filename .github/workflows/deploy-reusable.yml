@@ -322,9 +322,24 @@ jobs:
           # Google Compute SSL certificates cannot be deleted while still attached
           # to a target HTTPS proxy. Apply this small dependency boundary first so
           # the full apply can safely remove certificates that were dropped from
-          # Terraform configuration.
+          # Terraform configuration. If a release moves certificate resources
+          # between modules, Terraform can reject this targeted boundary because
+          # moved instances are outside the target set. In that case, skip the
+          # boundary and let the full apply below plan the move and proxy update
+          # together.
+          set +e
           terraform apply -refresh=false -auto-approve \
-            -target=module.agent_host_stack.google_compute_target_https_proxy.api_lb
+            -target=module.agent_host_stack.google_compute_target_https_proxy.api_lb \
+            2>&1 | tee /tmp/detach-stale-https-proxy-certificates.log
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "${status}" -ne 0 ]; then
+            if grep -q "Moved resource instances excluded by targeting" /tmp/detach-stale-https-proxy-certificates.log; then
+              echo "Skipping targeted certificate detach because this release moves certificate resources; full Terraform apply will handle it."
+            else
+              exit "${status}"
+            fi
+          fi
 
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
