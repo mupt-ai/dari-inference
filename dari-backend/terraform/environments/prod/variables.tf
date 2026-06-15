@@ -109,9 +109,15 @@ variable "routing_hostname" {
 }
 
 variable "web_hostname" {
-  description = "Public hostname for the prod web frontend load balancer. Set to null to skip provisioning the load balancer + managed SSL cert."
+  description = "Primary public hostname for the prod web frontend load balancer. Set to null to skip provisioning the load balancer + managed SSL cert."
   type        = string
   default     = "deploy.dari.dev"
+}
+
+variable "additional_web_hostnames" {
+  description = "Additional prod web frontend hostnames served from the same static GCS bucket."
+  type        = list(string)
+  default     = ["dari.dev", "www.dari.dev"]
 }
 
 variable "web_ssl_certificate_name" {

@@ -263,9 +263,15 @@ variable "routing_hostname" {
 # ------------------------------------------------------------------------
 
 variable "web_hostname" {
-  description = "Optional public hostname for the static web frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
+  description = "Optional primary public hostname for the static web frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
   type        = string
   default     = null
+}
+
+variable "additional_web_hostnames" {
+  description = "Additional public hostnames that should serve the same static web frontend bucket through the shared LB."
+  type        = list(string)
+  default     = []
 }
 
 variable "web_backend_bucket_id" {
@@ -278,6 +284,12 @@ variable "web_ssl_certificate_id" {
   description = "Managed SSL certificate resource ID (from web_frontend_stack) for var.web_hostname. Attached alongside the API cert on the shared HTTPS proxy."
   type        = string
   default     = null
+}
+
+variable "web_ssl_certificate_ids" {
+  description = "Additional managed SSL certificate resource IDs (from web_frontend_stack) for additional_web_hostnames. Attached alongside the API cert on the shared HTTPS proxy."
+  type        = list(string)
+  default     = []
 }
 
 variable "additional_cors_allow_origins" {

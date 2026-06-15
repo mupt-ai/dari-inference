@@ -66,7 +66,19 @@ body {
   color: hsl(var(--background));
 }
 
+@keyframes landing-caret {
+  50% {
+    opacity: 0;
+  }
+}
 
+.animate-landing-caret {
+  animation: landing-caret 1s step-end infinite;
+}
+
+.landing-faq-summary::-webkit-details-marker {
+  display: none;
+}
 
 :root,
 .dark {

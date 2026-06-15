@@ -18,6 +18,7 @@ import Credentials from "@/routes/Credentials";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
+import Landing from "@/routes/Landing";
 import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
@@ -26,6 +27,7 @@ import Settings from "@/routes/Settings";
 import Usage from "@/routes/Usage";
 
 export default function App() {
+  const location = useLocation();
   const auth = useAuthState();
 
   useEffect(() => {
@@ -45,6 +47,16 @@ export default function App() {
   }
 
   if (auth.status === "error") {
+    if (location.pathname === "/") {
+      return <Landing />;
+    }
+    if (location.pathname === "/login") {
+      return <Login />;
+    }
+    if (location.pathname === "/auth/callback") {
+      return <AuthCallback />;
+    }
+
     return (
       <div className="flex h-screen items-center justify-center bg-background px-6">
         <div className="max-w-md border border-border bg-card p-6 text-sm">
@@ -69,7 +81,10 @@ export default function App() {
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/login" element={<Login />} />
       {auth.status === "signed_out" ? (
-        <Route path="*" element={<RedirectToLogin />} />
+        <>
+          <Route index element={<Landing />} />
+          <Route path="*" element={<RedirectToLogin />} />
+        </>
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/routers" replace />} />

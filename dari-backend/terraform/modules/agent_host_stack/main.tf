@@ -66,8 +66,10 @@ locals {
   public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
   public_routing_base_url          = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
   web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
+  web_hostnames                    = var.web_hostname == null ? [] : distinct(concat([var.web_hostname], var.additional_web_hostnames))
+  web_origins                      = [for hostname in local.web_hostnames : "https://${hostname}"]
   effective_cors_allow_origins = distinct(concat(
-    local.web_origin == null ? [] : [local.web_origin],
+    local.web_origins,
     var.additional_cors_allow_origins,
   ))
   supabase_configured                = var.supabase_url != null && var.supabase_publishable_key != null
@@ -1463,7 +1465,7 @@ resource "google_compute_url_map" "api_lb" {
   dynamic "host_rule" {
     for_each = var.web_backend_bucket_id == null ? [] : [1]
     content {
-      hosts        = [var.web_hostname]
+      hosts        = local.web_hostnames
       path_matcher = "web"
     }
   }
@@ -1516,11 +1518,12 @@ resource "google_compute_target_https_proxy" "api_lb" {
   name    = local.api_lb_https_proxy_name
   project = var.project_id
   url_map = google_compute_url_map.api_lb[0].id
-  ssl_certificates = concat(
+  ssl_certificates = distinct(concat(
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
+    var.web_ssl_certificate_ids,
     local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],
-  )
+  ))
 }
 
 resource "google_compute_target_http_proxy" "api_lb_http_redirect" {
