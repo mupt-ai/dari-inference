@@ -265,18 +265,23 @@ test("rejects invalid selector JSON instead of guessing", async () => {
   ).rejects.toThrow("Selector returned invalid JSON.");
 });
 
-test("rejects incomplete or thrown selector responses", async () => {
+test("synthesizes a safe reason when selector omits one", async () => {
   selectorMessage = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini" }) }],
   };
-  await expect(
-    selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
-    }),
-  ).rejects.toThrow("Selector response missing reason.");
+  const run = await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidateModels: ["openai/gpt-4.1-mini"],
+  });
 
+  expect(run.decision).toEqual({
+    selectedModel: "openai/gpt-4.1-mini",
+    reason: "Selector selected openai/gpt-4.1-mini; no reason was provided.",
+  });
+});
+
+test("rejects thrown selector responses", async () => {
   selectorError = new Error("sk-selector leaked");
   await expect(
     selectModel({

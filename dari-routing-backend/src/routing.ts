@@ -436,12 +436,10 @@ function parseDecision(text: string): RoutingDecision {
   if (typeof record.selected_model !== "string" || record.selected_model === "") {
     throw new HttpError(502, "Selector response missing selected_model.", "selector_invalid_response");
   }
-  if (typeof record.reason !== "string") {
-    throw new HttpError(502, "Selector response missing reason.", "selector_invalid_response");
-  }
+  const reason = typeof record.reason === "string" ? record.reason.trim() : "";
   return {
     selectedModel: record.selected_model,
-    reason: record.reason,
+    reason: reason || `Selector selected ${record.selected_model}; no reason was provided.`,
   };
 }
 

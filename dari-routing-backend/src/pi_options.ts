@@ -35,8 +35,12 @@ export function buildOptions(
   }
   if (request.stop !== undefined) options.stop = request.stop;
   if (request.tool_choice !== undefined) options.toolChoice = request.tool_choice;
-  if (request.response_format !== undefined) {
-    options.responseFormat = responseFormat(request.response_format);
+  const requestedResponseFormat = request.response_format;
+  if (requestedResponseFormat !== undefined) {
+    options.responseFormat = responseFormat(requestedResponseFormat);
+    // pi-ai 0.79 keeps responseFormat in options but does not serialize it in
+    // simple OpenAI adapters, so patch the provider payload at the boundary.
+    options.onPayload = (payload: unknown) => payloadWithResponseFormat(payload, requestedResponseFormat, model);
   }
 
   const explicitReasoning = normalizeRequestedReasoning(request);
@@ -59,6 +63,41 @@ function responseFormat(format: ResponseFormat): Record<string, unknown> {
     type: "json_schema",
     jsonSchema: format.json_schema,
   };
+}
+
+function payloadWithResponseFormat(
+  payload: unknown,
+  format: ResponseFormat,
+  model: Record<string, unknown>
+): unknown {
+  if (!isRecord(payload)) return undefined;
+  const providerFormat = providerResponseFormat(format, model);
+  if (providerFormat === null) return undefined;
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
+    return {
+      ...payload,
+      text: {
+        ...(isRecord(payload.text) ? payload.text : {}),
+        format: providerFormat,
+      },
+    };
+  }
+  if (model.api === "openai-completions") {
+    return { ...payload, response_format: providerFormat };
+  }
+  return undefined;
+}
+
+function providerResponseFormat(
+  format: ResponseFormat,
+  model: Record<string, unknown>
+): Record<string, unknown> | null {
+  if (format.type === "text") return null;
+  if (format.type === "json_object") return format;
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
+    return { ...format.json_schema, type: "json_schema" };
+  }
+  return format;
 }
 
 function needsDefaultReasoning(model: Record<string, unknown>): boolean {

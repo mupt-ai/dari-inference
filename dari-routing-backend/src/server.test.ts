@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 const originalFetch = globalThis.fetch;
 let providerCalls: Array<{ model: string; apiKey: string; sessionId?: string }>;
 let selectorRequests: Array<Record<string, unknown>>;
+let selectorResponse: Record<string, unknown>;
 let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
 let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
@@ -28,10 +29,7 @@ mock.module("./pi", () => ({
     if (args.apiKey === "sk-selector") {
       selectorRequests.push(args.request);
       if (selectorDelayMs > 0) await sleep(selectorDelayMs);
-      return {
-        stopReason: "stop",
-        content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
-      };
+      return selectorResponse;
     }
     return {
       stopReason: "stop",
@@ -110,6 +108,10 @@ function postChat(body: Record<string, unknown>, headers?: Record<string, string
 beforeEach(() => {
   providerCalls = [];
   selectorRequests = [];
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
+  };
   selectorDelayMs = 0;
   streamGapMsByModel = {};
   ingestPayloads = [];
@@ -158,6 +160,24 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(body.choices[0].message.content).toBe("hello");
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("chat completions continue when selector omits reason", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini" }) }],
+  };
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.dari_routing).toMatchObject({
+    selected_model: "openai/gpt-4.1-mini",
+    reason: "Selector selected openai/gpt-4.1-mini; no reason was provided.",
+  });
+  expect(providerCalls).toHaveLength(2);
   expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
 });
 

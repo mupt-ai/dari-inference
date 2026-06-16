@@ -200,6 +200,75 @@ test("explicit off suppresses model defaults", async () => {
   expect(options.reasoning).toBeUndefined();
 });
 
+test("injects response_format into OpenAI-compatible payloads", async () => {
+  const format = {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "routing_decision",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { selected_model: { type: "string" }, reason: { type: "string" } },
+        required: ["selected_model", "reason"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const options = buildModelOptions("openrouter/google/gemini-3.5-flash", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    response_format: format,
+  });
+
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "google/gemini-3.5-flash",
+    messages: [],
+    stream: true,
+  });
+
+  expect(payload).toMatchObject({ response_format: format });
+});
+
+test("injects text.format into OpenAI Responses payloads", async () => {
+  const format = {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "routing_decision",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { selected_model: { type: "string" }, reason: { type: "string" } },
+        required: ["selected_model", "reason"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const options = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    response_format: format,
+  });
+
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "gpt-4.1-mini",
+    input: [],
+    stream: true,
+    text: { verbosity: "low" },
+  });
+
+  expect(payload).toMatchObject({
+    text: {
+      verbosity: "low",
+      format: {
+        name: "routing_decision",
+        strict: true,
+        type: "json_schema",
+        schema: format.json_schema.schema,
+      },
+    },
+  });
+});
+
 test("Claude Fable 5 is available in the Pi model registry", () => {
   const anthropic = getModel("anthropic", "claude-fable-5");
   const openrouter = getModel("openrouter", "anthropic/claude-fable-5");
@@ -215,6 +284,13 @@ test("Claude Fable 5 is available in the Pi model registry", () => {
 });
 
 function buildReasoningOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildModelOptions(selectedModel, request);
+}
+
+function buildModelOptions(
   selectedModel: string,
   request: ChatCompletionRequest
 ): Record<string, unknown> {
