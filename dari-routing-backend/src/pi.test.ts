@@ -24,6 +24,14 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     reasoning: true,
     supportedThinkingLevels: ["off", "low", "medium", "high"],
   },
+  "baseten/zai-org/GLM-5.2": {
+    id: "zai-org/GLM-5.2",
+    provider: "baseten",
+    api: "openai-completions",
+    baseUrl: "https://inference.baseten.co/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
   "openai/gpt-5.5-pro": {
     id: "gpt-5.5-pro",
     provider: "openai",
@@ -186,6 +194,29 @@ test("explicit off suppresses model defaults", async () => {
   );
 
   expect(options.reasoning).toBeUndefined();
+});
+
+test("rejects undersized Baseten high reasoning completion budgets", () => {
+  expect(() =>
+    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
+      ...requestWithReasoning({ reasoning_effort: "high" }),
+      max_completion_tokens: 128,
+    })
+  ).toThrow("requires max_completion_tokens >= 192");
+
+  expect(() =>
+    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
+      ...requestWithReasoning({ reasoning_effort: "high" }),
+      max_tokens: 128,
+    })
+  ).toThrow("requires max_tokens >= 192");
+
+  expect(
+    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
+      ...requestWithReasoning({ reasoning_effort: "high" }),
+      max_completion_tokens: 192,
+    }).reasoning
+  ).toBe("high");
 });
 
 test("injects response_format into OpenAI-compatible payloads", async () => {
