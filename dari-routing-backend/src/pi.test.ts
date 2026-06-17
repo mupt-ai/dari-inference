@@ -1,27 +1,28 @@
 import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
+import { modelContextWindow, modelPricingLookup } from "./pi";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
 import type { ChatCompletionRequest } from "./types";
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
-  "openrouter/google/gemini-3.5-flash": {
-    id: "google/gemini-3.5-flash",
-    provider: "openrouter",
+  "baseten/deepseek-ai/DeepSeek-V4-Pro": {
+    id: "deepseek-ai/DeepSeek-V4-Pro",
+    provider: "baseten",
     api: "openai-completions",
-    baseUrl: "https://openrouter.ai/api/v1",
+    baseUrl: "https://inference.baseten.co/v1",
     reasoning: true,
-    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    thinkingLevelMap: { low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
   },
-  "openrouter/deepseek/deepseek-v4-pro": {
-    id: "deepseek/deepseek-v4-pro",
-    provider: "openrouter",
+  "baseten/moonshotai/Kimi-K2.6": {
+    id: "moonshotai/Kimi-K2.6",
+    provider: "baseten",
     api: "openai-completions",
-    baseUrl: "https://openrouter.ai/api/v1",
+    baseUrl: "https://inference.baseten.co/v1",
     reasoning: true,
-    thinkingLevelMap: { minimal: null, low: null, medium: null, high: "high", xhigh: "xhigh" },
-    supportedThinkingLevels: ["off", "high", "xhigh"],
+    supportedThinkingLevels: ["off", "low", "medium", "high"],
   },
   "openai/gpt-5.5-pro": {
     id: "gpt-5.5-pro",
@@ -48,14 +49,6 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     reasoning: true,
     thinkingLevelMap: { xhigh: "xhigh" },
     supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
-  },
-  "openrouter/anthropic/claude-fable-5": {
-    id: "anthropic/claude-fable-5",
-    provider: "openrouter",
-    api: "openai-completions",
-    baseUrl: "https://openrouter.ai/api/v1",
-    reasoning: true,
-    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
   },
 };
 
@@ -133,15 +126,15 @@ test("maps tool results back to the original function name", () => {
   ]);
 });
 
-test("maps reasoning_effort and OpenRouter reasoning object to Pi reasoning", async () => {
+test("maps reasoning_effort and Baseten reasoning object to Pi reasoning", async () => {
   const lowOptions = buildReasoningOptions(
-    "openrouter/google/gemini-3.5-flash",
+    "baseten/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({ reasoning_effort: "low" })
   );
   expect(lowOptions.reasoning).toBe("low");
 
   const highOptions = buildReasoningOptions(
-    "openrouter/google/gemini-3.5-flash",
+    "baseten/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({ reasoning: { effort: "high" } })
   );
   expect(highOptions.reasoning).toBe("high");
@@ -149,21 +142,16 @@ test("maps reasoning_effort and OpenRouter reasoning object to Pi reasoning", as
 
 test("defaults reasoning-required models to medium", async () => {
   const options = buildReasoningOptions(
-    "openrouter/google/gemini-3.5-flash",
+    "baseten/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({})
   );
 
   expect(options.reasoning).toBe("medium");
 });
 
-test("defaults Claude Fable 5 to reasoning because providers require it", async () => {
+test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
   expect(buildReasoningOptions(
     "anthropic/claude-fable-5",
-    requestWithReasoning({})
-  ).reasoning).toBe("medium");
-
-  expect(buildReasoningOptions(
-    "openrouter/anthropic/claude-fable-5",
     requestWithReasoning({})
   ).reasoning).toBe("medium");
 });
@@ -171,17 +159,17 @@ test("defaults Claude Fable 5 to reasoning because providers require it", async 
 test("rejects unsupported or forced-off reasoning before provider execution", async () => {
   expect(() =>
     buildReasoningOptions(
-      "openrouter/google/gemini-3.5-flash",
+      "baseten/deepseek-ai/DeepSeek-V4-Pro",
       requestWithReasoning({ reasoning_effort: "off" })
     )
   ).toThrow("because the model requires reasoning");
 
   expect(() =>
     buildReasoningOptions(
-      "openrouter/deepseek/deepseek-v4-pro",
-      requestWithReasoning({ reasoning_effort: "low" })
+      "baseten/moonshotai/Kimi-K2.6",
+      requestWithReasoning({ reasoning_effort: "xhigh" })
     )
-  ).toThrow("Supported values: off, high, xhigh");
+  ).toThrow("Supported values: off, low, medium, high");
 
   expect(() =>
     buildReasoningOptions(
@@ -214,14 +202,14 @@ test("injects response_format into OpenAI-compatible payloads", async () => {
       },
     },
   };
-  const options = buildModelOptions("openrouter/google/gemini-3.5-flash", {
+  const options = buildModelOptions("baseten/deepseek-ai/DeepSeek-V4-Pro", {
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],
     response_format: format,
   });
 
   const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
-    model: "google/gemini-3.5-flash",
+    model: "deepseek-ai/DeepSeek-V4-Pro",
     messages: [],
     stream: true,
   });
@@ -271,15 +259,25 @@ test("injects text.format into OpenAI Responses payloads", async () => {
 
 test("Claude Fable 5 is available in the Pi model registry", () => {
   const anthropic = getModel("anthropic", "claude-fable-5");
-  const openrouter = getModel("openrouter", "anthropic/claude-fable-5");
 
   expect(anthropic?.contextWindow).toBe(1_000_000);
-  expect(openrouter?.contextWindow).toBe(1_000_000);
   expect(anthropic?.cost).toEqual({
     input: 10,
     output: 50,
     cacheRead: 1,
     cacheWrite: 12.5,
+  });
+});
+
+test("Baseten metadata overrides missing or stale Pi registry entries", async () => {
+  expect(await modelContextWindow("baseten/moonshotai/Kimi-K2.7-Code")).toBe(262000);
+
+  const pricing = await modelPricingLookup();
+  expect(pricing("baseten/moonshotai/Kimi-K2.7-Code")).toEqual({
+    input: 0.95,
+    output: 4,
+    cacheRead: 0.16,
+    cacheWrite: 0,
   });
 });
 

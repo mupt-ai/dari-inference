@@ -64,7 +64,7 @@ async def test_translation_wraps_credential_error() -> None:
     interceptor = UserErrorTranslationInterceptor(
         _RaisingInterceptor(
             OrganizationCredentialNotFoundError(
-                "Missing credentials for this organization: OPENROUTER_API_KEY"
+                "Missing credentials for this organization: BASETEN_API_KEY"
             )
         )
     )

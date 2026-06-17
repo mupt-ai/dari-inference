@@ -4,7 +4,7 @@ import type { Provider } from "./types";
 export function providerForModel(model: string): Provider {
   if (model.startsWith("openai/")) return "openai";
   if (model.startsWith("anthropic/")) return "anthropic";
-  if (model.startsWith("openrouter/")) return "openrouter";
+  if (model.startsWith("baseten/")) return "baseten";
   throw new HttpError(400, `Unsupported model provider for ${model}`, "unsupported_model", "model");
 }
 

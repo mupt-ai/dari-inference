@@ -4,13 +4,54 @@ import { buildOptions } from "./pi_options";
 import type { ModelPricing, PricingLookup } from "./cost";
 import type { ChatCompletionRequest } from "./types";
 
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const BASETEN_BASE_URL = "https://inference.baseten.co/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   "anthropic/claude-fable-5": 1_000_000,
-  "openrouter/anthropic/claude-fable-5": 1_000_000,
 };
+
+const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
+  "deepseek-ai/DeepSeek-V4-Pro": basetenModel("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", 1.74, 3.48, 0.145, 131_000, ["text"]),
+  "zai-org/GLM-5.2": basetenModel("zai-org/GLM-5.2", "GLM 5.2", 1.5, 4.5, 0.3, 131_000, ["text"]),
+  "zai-org/GLM-5.1": basetenModel("zai-org/GLM-5.1", "GLM 5.1", 1.3, 4.3, 0.26, 202_000, ["text"]),
+  "moonshotai/Kimi-K2.7-Code": basetenModel("moonshotai/Kimi-K2.7-Code", "Kimi K2.7 Code", 0.95, 4, 0.16, 262_000, ["text"]),
+  "moonshotai/Kimi-K2.6": basetenModel("moonshotai/Kimi-K2.6", "Kimi K2.6", 0.95, 4, 0.16, 262_000, ["text", "image"]),
+  "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": basetenModel(
+    "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
+    "Nemotron Ultra",
+    0.6,
+    2.4,
+    0.12,
+    202_000,
+    ["text"]
+  ),
+  "nvidia/Nemotron-120B-A12B": basetenModel("nvidia/Nemotron-120B-A12B", "Nemotron Super", 0.3, 0.75, 0.06, 202_000, ["text"]),
+  "openai/gpt-oss-120b": basetenModel("openai/gpt-oss-120b", "OpenAI GPT OSS 120B", 0.1, 0.5, 0, 128_000, ["text"]),
+};
+
+function basetenModel(
+  id: string,
+  name: string,
+  inputCost: number,
+  outputCost: number,
+  cacheReadCost: number,
+  contextWindow: number,
+  input: string[]
+): Record<string, unknown> {
+  return {
+    id,
+    name,
+    provider: "baseten",
+    api: "openai-completions",
+    baseUrl: BASETEN_BASE_URL,
+    reasoning: true,
+    input,
+    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
+    contextWindow,
+    maxTokens: contextWindow,
+  };
+}
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -30,10 +71,11 @@ export async function completeModel(args: {
   model: string;
   request: ChatCompletionRequest;
   apiKey: string;
+  pricing?: ModelPricing | null;
   sessionId?: string;
 }): Promise<Record<string, unknown>> {
   const pi = await piAi();
-  const model = buildModel(pi, args.model);
+  const model = buildModel(pi, args.model, args.pricing);
   return await pi.completeSimple(
     model,
     buildContext(args.request),
@@ -45,10 +87,11 @@ export async function streamModel(args: {
   model: string;
   request: ChatCompletionRequest;
   apiKey: string;
+  pricing?: ModelPricing | null;
   sessionId?: string;
 }): Promise<AsyncIterable<Record<string, unknown>>> {
   const pi = await piAi();
-  const model = buildModel(pi, args.model);
+  const model = buildModel(pi, args.model, args.pricing);
   return pi.streamSimple(
     model,
     buildContext(args.request),
@@ -60,18 +103,18 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   const pi = await piAi();
   const provider = providerForModel(modelId);
   const nativeId = nativeModelId(modelId);
-  const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   return contextWindowForModel(modelId, registered);
 }
 
-// Registry-only pricing: a model missing from the registry yields null
-// (unknown), never the zero-cost fallback buildModel uses for execution.
+// Registry or verified Baseten metadata pricing: unknown models yield null,
+// never the zero-cost fallback buildModel uses for execution.
 export async function modelPricingLookup(): Promise<PricingLookup> {
   const pi = await piAi();
   return (modelId: string): ModelPricing | null => {
     const provider = providerForModel(modelId);
     const nativeId = nativeModelId(modelId);
-    const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+    const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
     const cost = registered?.cost as Partial<ModelPricing> | undefined;
     if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
     return {
@@ -83,11 +126,12 @@ export async function modelPricingLookup(): Promise<PricingLookup> {
   };
 }
 
-function buildModel(pi: PiAi, modelId: string): Record<string, unknown> {
+function buildModel(pi: PiAi, modelId: string, pricing?: ModelPricing | null): Record<string, unknown> {
   const provider = providerForModel(modelId);
   const nativeId = nativeModelId(modelId);
-  const registered = pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
+  const price = pricing ?? null;
   return {
     ...(registered ?? {}),
     id,
@@ -97,10 +141,24 @@ function buildModel(pi: PiAi, modelId: string): Record<string, unknown> {
     baseUrl: registered?.baseUrl ?? defaultBaseUrl(provider),
     reasoning: registered?.reasoning ?? false,
     input: registered?.input ?? ["text"],
-    cost: registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    cost: registered?.cost ?? price ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: contextWindowForModel(modelId, registered) ?? 128000,
     maxTokens: registered?.maxTokens ?? 16384,
   };
+}
+
+function resolveModelMetadata(
+  pi: PiAi,
+  provider: string,
+  modelId: string,
+  nativeId: string
+): Record<string, unknown> | undefined {
+  return basetenModelMetadata(provider, nativeId) ?? pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+}
+
+function basetenModelMetadata(provider: string, nativeId: string): Record<string, unknown> | undefined {
+  if (provider !== "baseten") return undefined;
+  return BASETEN_MODEL_METADATA[nativeId];
 }
 
 function contextWindowForModel(modelId: string, registered: Record<string, unknown> | undefined): number | null {
@@ -119,5 +177,5 @@ function defaultApi(provider: string): string {
 function defaultBaseUrl(provider: string): string {
   if (provider === "openai") return OPENAI_BASE_URL;
   if (provider === "anthropic") return ANTHROPIC_BASE_URL;
-  return OPENROUTER_BASE_URL;
+  return BASETEN_BASE_URL;
 }

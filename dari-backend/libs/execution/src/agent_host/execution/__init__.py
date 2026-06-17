@@ -65,18 +65,14 @@ from .managed_keys import (
     MANAGED_E2B_CREDENTIAL_NAME,
     MANAGED_MODAL_CREDENTIAL_NAME,
     MANAGED_OPENAI_CREDENTIAL_NAME,
-    MANAGED_OPENROUTER_CREDENTIAL_NAME,
+    MANAGED_BASETEN_CREDENTIAL_NAME,
     ManagedCredentialResolver,
     ManagedKeyConfig,
     ResolvedCredential,
     managed_sandbox_credential_name,
     missing_managed_sandbox_credential_message,
 )
-from .llm import (
-    LlmProviderExecutor,
-    OpenRouterCostBreakdown,
-    extract_openrouter_cost,
-)
+from .llm import LlmProviderExecutor
 from .pi import (
     ObjectStorePiWorkflowSnapshotStore,
     PiRuntimeRpcExecutor,
@@ -156,7 +152,7 @@ __all__ = [
     "MANAGED_MODAL_CREDENTIAL_NAME",
     "MODAL_TOKEN_CREDENTIAL_NAME",
     "MANAGED_OPENAI_CREDENTIAL_NAME",
-    "MANAGED_OPENROUTER_CREDENTIAL_NAME",
+    "MANAGED_BASETEN_CREDENTIAL_NAME",
     "MANAGED_EXTENSIONS_ROOT",
     "MANAGED_SOURCE_BUNDLE_ROOT",
     "E2BRuntimeSandboxProvider",
@@ -186,7 +182,6 @@ __all__ = [
     "ModalSessionSandboxBackend",
     "ObjectStore",
     "ObjectStorePiWorkflowSnapshotStore",
-    "OpenRouterCostBreakdown",
     "LlmProviderExecutor",
     "PiRuntimeRpcExecutor",
     "SandboxToolExecutor",
@@ -212,7 +207,6 @@ __all__ = [
     "StoredObjectMetadata",
     "compute_e2b_sandbox_cost",
     "compute_modal_sandbox_cost",
-    "extract_openrouter_cost",
     "E2BPreparedRuntimeBuilder",
     "InMemoryPreparedRuntimeBuilder",
     "PreparedRuntimeBuildFailure",

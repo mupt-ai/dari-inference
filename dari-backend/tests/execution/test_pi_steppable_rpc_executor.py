@@ -27,7 +27,7 @@ class _FakeEnvironmentResolver:
 
     async def build_sandbox_environment(self, session_id: str) -> dict[str, str]:
         self.session_ids.append(session_id)
-        return {"OPENROUTER_API_KEY": "secret"}
+        return {"BASETEN_API_KEY": "secret"}
 
 
 class _FakeSandboxManager:
@@ -153,6 +153,7 @@ def _executor(
     *,
     runtime: _FakeRuntime | None = None,
     snapshot_store: _FakeSnapshotStore | None = None,
+    pi_ai_import: str | None = None,
 ):
     env = _FakeEnvironmentResolver()
     manager = _FakeSandboxManager()
@@ -162,6 +163,7 @@ def _executor(
         runtime_environment_resolver=env,  # type: ignore[arg-type]
         snapshot_store=store,  # type: ignore[arg-type]
         timeout_seconds=5,
+        pi_ai_import=pi_ai_import,
     )
     fake_runtime = _FakeRuntime() if runtime is None else runtime
     executor._runtime = fake_runtime  # type: ignore[assignment]
@@ -203,9 +205,9 @@ async def test_advance_restores_snapshot_and_stores_next_action_refs(
     )
 
     assert env.session_ids == ["sess_123"]
-    assert manager.calls[0][1] == {"OPENROUTER_API_KEY": "secret"}
+    assert manager.calls[0][1] == {"BASETEN_API_KEY": "secret"}
     assert runtime.installs == [manager.sandbox]
-    assert runtime.starts[0][1] == {"OPENROUTER_API_KEY": "secret"}
+    assert runtime.starts[0][1] == {"BASETEN_API_KEY": "secret"}
     assert runtime.requests[0][1] == {"type": "restore", "snapshot": {"restored": True}}
     assert runtime.requests[1][1] == {
         "type": "advance",
@@ -225,6 +227,18 @@ async def test_advance_restores_snapshot_and_stores_next_action_refs(
     assert result.events[0].event_type == "pi.agent_end"
     assert result.events[0].data == {"message": "done"}
     assert result.next_action_json["providerPayloadRef"] == "provider-ref"
+
+
+@pytest.mark.asyncio
+async def test_advance_passes_pi_ai_import_to_runtime() -> None:
+    executor, _, manager, _, runtime = _executor(
+        pi_ai_import="/opt/e2e/fixtures/fake-pi-ai"
+    )
+
+    await executor.advance(prepared=_prepared(), request=_advance_request())
+
+    assert manager.calls[0][1]["DARI_PI_AI_IMPORT"] == "/opt/e2e/fixtures/fake-pi-ai"
+    assert runtime.starts[0][1]["DARI_PI_AI_IMPORT"] == "/opt/e2e/fixtures/fake-pi-ai"
 
 
 @pytest.mark.asyncio

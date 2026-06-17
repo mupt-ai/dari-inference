@@ -41,9 +41,9 @@ def test_runtime_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
         harness_protocol="dari-runtime-v1",
         message_parts=[{"type": "text", "text": "hello"}],
         llm_config_json={
-            "model": "openai/gpt-5.5",
-            "base_url": "https://openrouter.ai/api/v1",
-            "api_key_secret": "OPENROUTER_API_KEY",
+            "model": "deepseek-ai/DeepSeek-V4-Pro",
+            "base_url": "https://inference.baseten.co/v1",
+            "api_key_secret": "BASETEN_API_KEY",
             "retry_policy": {
                 "maximum_attempts": 5,
                 "initial_interval_seconds": 2,
@@ -69,8 +69,8 @@ def test_runtime_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
     runtime_turn_prepared = prepared.as_runtime_turn_prepared()
 
     assert runtime_turn_prepared.llm_config_json == {
-        "model": "openai/gpt-5.5",
-        "base_url": "https://openrouter.ai/api/v1",
+        "model": "deepseek-ai/DeepSeek-V4-Pro",
+        "base_url": "https://inference.baseten.co/v1",
     }
     assert runtime_turn_prepared.llm_retry_policy_json == {
         "maximum_attempts": 5,

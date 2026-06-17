@@ -45,16 +45,14 @@ export function deriveChainHits(
 }
 
 // Explicit cache_control breakpoints (and their write premium) apply to
-// Anthropic models whether direct or behind OpenRouter.
+// direct Anthropic models.
 export function isAnthropicFamily(model: string): boolean {
-  const provider = providerForModel(model);
-  if (provider === "anthropic") return true;
-  return provider === "openrouter" && nativeModelId(model).startsWith("anthropic/");
+  return providerForModel(model) === "anthropic";
 }
 
 function tokenizerFamily(model: string): string {
   const provider = providerForModel(model);
-  if (provider === "openrouter") {
+  if (provider === "baseten") {
     const native = nativeModelId(model);
     const slash = native.indexOf("/");
     return slash === -1 ? native : native.slice(0, slash);

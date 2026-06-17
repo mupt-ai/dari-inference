@@ -42,7 +42,7 @@ from .routing_model_catalog import (
     router_model_ids,
 )
 
-ROUTING_KEY_PROVIDERS = frozenset({"openai", "anthropic", "openrouter"})
+ROUTING_KEY_PROVIDERS = frozenset({"openai", "anthropic", "baseten"})
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
 
@@ -1151,9 +1151,7 @@ def _normalize_name(value: str) -> str:
     return normalized
 
 
-async def _enabled_models_for(
-    session: AsyncSession, router_id: str
-) -> tuple[str, ...]:
+async def _enabled_models_for(session: AsyncSession, router_id: str) -> tuple[str, ...]:
     result = await session.scalars(
         select(ModelRouterEnabledModel.model_id)
         .where(ModelRouterEnabledModel.router_id == router_id)
@@ -1486,6 +1484,6 @@ def _provider_for_prefixed_model(model: str) -> str:
         return "openai"
     if model.startswith("anthropic/"):
         return "anthropic"
-    if model.startswith("openrouter/"):
-        return "openrouter"
+    if model.startswith("baseten/"):
+        return "baseten"
     raise ValueError(f"Unsupported routing model {model!r}.")

@@ -38,7 +38,7 @@ class RouterModelCatalogGroup:
 KNOWN_PROVIDER_LABELS: dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
-    "openrouter": "OpenRouter",
+    "baseten": "Baseten",
 }
 
 
@@ -85,16 +85,19 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
         ),
     ),
     RouterModelCatalogGroup(
-        provider="openrouter",
-        provider_label="OpenRouter",
+        provider="baseten",
+        provider_label="Baseten",
         models=(
-            _model("openrouter", "openrouter/google/gemini-3.1-pro-preview", 2, 12),
-            _model("openrouter", "openrouter/google/gemini-3.5-flash", 1.5, 9),
-            _model("openrouter", "openrouter/google/gemini-2.5-pro", 1.25, 10),
-            _model("openrouter", "openrouter/x-ai/grok-4.3", 1.25, 2.5),
-            _model("openrouter", "openrouter/qwen/qwen3.7-max", 1.25, 3.75),
-            _model("openrouter", "openrouter/deepseek/deepseek-v4-pro", 0.435, 0.87),
-            _model("openrouter", "openrouter/moonshotai/kimi-k2.6", 0.684, 3.42),
+            _model("baseten", "baseten/deepseek-ai/DeepSeek-V4-Pro", 1.74, 3.48),
+            _model("baseten", "baseten/zai-org/GLM-5.2", 1.5, 4.5),
+            _model("baseten", "baseten/zai-org/GLM-5.1", 1.3, 4.3),
+            _model("baseten", "baseten/moonshotai/Kimi-K2.7-Code", 0.95, 4),
+            _model("baseten", "baseten/moonshotai/Kimi-K2.6", 0.95, 4),
+            _model(
+                "baseten", "baseten/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B", 0.6, 2.4
+            ),
+            _model("baseten", "baseten/nvidia/Nemotron-120B-A12B", 0.3, 0.75),
+            _model("baseten", "baseten/openai/gpt-oss-120b", 0.1, 0.5),
         ),
     ),
 )
@@ -112,8 +115,8 @@ def provider_for_model(model: str) -> str:
         return "openai"
     if normalized.startswith("anthropic/"):
         return "anthropic"
-    if normalized.startswith("openrouter/"):
-        return "openrouter"
+    if normalized.startswith("baseten/"):
+        return "baseten"
     raise ValueError(f"Unsupported routing model {model!r}.")
 
 
@@ -269,7 +272,7 @@ def _normalize_catalog_entries(
             provider_for_model(model_id)
         except ValueError as exc:
             raise ValueError(
-                f"models[{index}].id must start with one of: openai/, anthropic/, openrouter/."
+                f"models[{index}].id must start with one of: openai/, anthropic/, baseten/."
             ) from exc
         if model_id in seen:
             raise ValueError(f"Duplicate router model {model_id!r}.")

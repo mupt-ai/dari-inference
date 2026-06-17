@@ -1094,7 +1094,7 @@ async def test_prepare_session_execution_overrides_llm_for_router_backend(
 
     assert prepared.llm_config_json == {
         "model": "dari/routing",
-        "provider": "openrouter",
+        "provider": "baseten",
         "base_url": "https://routing.example/rtr_123",
         "headers": {"X-Dari-Organization-Id": "org_123"},
     }
@@ -1897,7 +1897,7 @@ async def test_record_provider_cost_delegates_to_cost_tracker(
         str(seeded["session_id"]),
         "msg_1",
         RuntimeLlmCost(
-            provider="openrouter",
+            provider="baseten",
             provider_request_id="or_req_123",
             model="anthropic/claude-sonnet-4.6",
             input_tokens=10,
@@ -1935,7 +1935,7 @@ async def test_record_provider_cost_noops_when_message_attribution_is_missing(
         "sess_missing",
         "msg_1",
         RuntimeLlmCost(
-            provider="openrouter",
+            provider="baseten",
             model="anthropic/claude-sonnet-4.6",
             input_tokens=10,
             cached_input_tokens=2,
@@ -1962,7 +1962,7 @@ async def test_record_provider_cost_preserves_byok_cost_provenance(
         str(seeded["session_id"]),
         "msg_1",
         RuntimeLlmCost(
-            provider="openrouter",
+            provider="baseten",
             model="anthropic/claude-sonnet-4.6",
             input_tokens=10,
             cached_input_tokens=2,
@@ -1990,7 +1990,7 @@ async def test_record_provider_cost_rejects_invalid_timestamps(
             str(seeded["session_id"]),
             "msg_1",
             RuntimeLlmCost(
-                provider="openrouter",
+                provider="baseten",
                 model="anthropic/claude-sonnet-4.6",
                 input_tokens=10,
                 cached_input_tokens=2,

@@ -5,6 +5,40 @@ const readline = require('node:readline');
 
 const BAKED_PI_SDK_IMPORT = '/opt/dari-pi-sdk/node_modules/@mupt-ai/pi-coding-agent';
 const BAKED_PI_AI_IMPORT = '/opt/dari-pi-sdk/node_modules/@earendil-works/pi-ai';
+const BASETEN_BASE_URL = 'https://inference.baseten.co/v1';
+const BASETEN_MODEL_METADATA = {
+  'deepseek-ai/DeepSeek-V4-Pro': basetenModel('deepseek-ai/DeepSeek-V4-Pro', 'DeepSeek V4 Pro', 1.74, 3.48, 0.145, 131000, ['text']),
+  'zai-org/GLM-5.2': basetenModel('zai-org/GLM-5.2', 'GLM 5.2', 1.5, 4.5, 0.3, 131000, ['text']),
+  'zai-org/GLM-5.1': basetenModel('zai-org/GLM-5.1', 'GLM 5.1', 1.3, 4.3, 0.26, 202000, ['text']),
+  'moonshotai/Kimi-K2.7-Code': basetenModel('moonshotai/Kimi-K2.7-Code', 'Kimi K2.7 Code', 0.95, 4, 0.16, 262000, ['text']),
+  'moonshotai/Kimi-K2.6': basetenModel('moonshotai/Kimi-K2.6', 'Kimi K2.6', 0.95, 4, 0.16, 262000, ['text', 'image']),
+  'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B': basetenModel(
+    'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B',
+    'Nemotron Ultra',
+    0.6,
+    2.4,
+    0.12,
+    202000,
+    ['text'],
+  ),
+  'nvidia/Nemotron-120B-A12B': basetenModel('nvidia/Nemotron-120B-A12B', 'Nemotron Super', 0.3, 0.75, 0.06, 202000, ['text']),
+  'openai/gpt-oss-120b': basetenModel('openai/gpt-oss-120b', 'OpenAI GPT OSS 120B', 0.1, 0.5, 0, 128000, ['text']),
+};
+
+function basetenModel(id, name, inputCost, outputCost, cacheReadCost, contextWindow, input) {
+  return {
+    id,
+    name,
+    provider: 'baseten',
+    api: 'openai-completions',
+    baseUrl: BASETEN_BASE_URL,
+    reasoning: true,
+    input,
+    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
+    contextWindow,
+    maxTokens: contextWindow,
+  };
+}
 
 async function importModule(packageRoot) {
   const modulePath = fs.existsSync(path.join(packageRoot, 'dist', 'index.js'))
@@ -93,15 +127,15 @@ function stringRecord(value) {
 }
 
 function inferProvider(modelId, baseUrl) {
-  if (baseUrl) return 'openrouter';
+  if (baseUrl) return 'baseten';
   if (modelId.startsWith('openai/')) return 'openai';
   if (modelId.startsWith('anthropic/')) return 'anthropic';
-  return 'openrouter';
+  return 'baseten';
 }
 
 function nativeModelId(provider, modelId) {
   const prefix = `${provider}/`;
-  return isDirectProvider(provider) && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+  return modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
 }
 
 function normalizeNativeModelId(provider, modelId) {
@@ -109,13 +143,19 @@ function normalizeNativeModelId(provider, modelId) {
   return modelId.replace(/(?<=\d)\.(?=\d)/g, '-');
 }
 
+function basetenModelMetadata(provider, nativeId) {
+  if (provider !== 'baseten') return undefined;
+  return BASETEN_MODEL_METADATA[nativeId];
+}
+
 function resolveRegisteredModel(piAi, provider, modelId, nativeId, normalizedNativeId) {
-  return (
+  const registered = (
     piAi.getModel?.(provider, nativeId)
     || (normalizedNativeId === nativeId ? undefined : piAi.getModel?.(provider, normalizedNativeId))
     || piAi.getModel?.(provider, modelId)
-    || (isDirectProvider(provider) ? undefined : piAi.getModel?.('openrouter', modelId))
+    || (isDirectProvider(provider) ? undefined : piAi.getModel?.('baseten', modelId))
   );
+  return basetenModelMetadata(provider, normalizedNativeId) || registered;
 }
 
 function isDirectProvider(provider) {
@@ -222,6 +262,20 @@ function createDariSteppableSession(session) {
   };
 }
 
+function streamFromAssistantMessage(message) {
+  return {
+    async *[Symbol.asyncIterator]() {
+      yield { type: 'done', message };
+    },
+    result: async () => message,
+  };
+}
+
+function importedPiAiStreamFn(piAi) {
+  if (typeof piAi.complete !== 'function') return undefined;
+  return async (model, context, options) => streamFromAssistantMessage(await piAi.complete(model, context, options));
+}
+
 async function advanceWithDariCompaction(session, input) {
   // Agent Host owns the durable driver, so manual_compact is an adapter-only
   // command that maps to the public AgentSession.compact() API.
@@ -277,7 +331,7 @@ async function main() {
   const model = resolveModel(piAi, config);
   const settingsManager = pi.SettingsManager.inMemory();
   const authStorage = pi.AuthStorage.create();
-  authStorage.setRuntimeApiKey(model.provider || 'openrouter', 'agent-host-external-provider');
+  authStorage.setRuntimeApiKey(model.provider || 'baseten', 'agent-host-external-provider');
   const extensionPaths = [config.extensionDirectory]
     .filter((candidate) => typeof candidate === 'string' && candidate.length > 0)
     .filter((candidate) => fs.existsSync(candidate));
@@ -302,6 +356,10 @@ async function main() {
   });
   const session = runtime.session;
   session.agent.providerExecution = 'external';
+  if (process.env.DARI_PI_AI_IMPORT) {
+    const streamFn = importedPiAiStreamFn(piAi);
+    if (streamFn) session.agent.streamFn = streamFn;
+  }
   if (!resourceLoader) {
     session.agent.state.systemPrompt = [config.systemPrompt, config.agentsMd].filter(Boolean).join('\n\n');
   }

@@ -432,7 +432,7 @@ class RecordRoutingUsagePayload(BaseModel):
 
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
-    provider: Literal["openrouter", "openai", "anthropic"]
+    provider: Literal["baseten", "openai", "anthropic"]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)
     input_tokens: int = Field(ge=0)

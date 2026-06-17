@@ -100,20 +100,21 @@ Most agents do not need stored credentials. Only add provider credential fields 
 - `llm.api_key_secret` belongs only when using a BYOK LLM provider key, usually with `llm.base_url`.
 - `sandbox.provider_api_key_secret` belongs only when using a BYOK E2B key.
 
-Do not add placeholder `OPENROUTER_API_KEY` or `E2B_API_KEY` requirements by default. If the user does need BYOK, store the key as an org credential and reference the credential name in `dari.yml`:
+Do not add placeholder `BASETEN_API_KEY` or `E2B_API_KEY` requirements by default. If the user does need BYOK, store the key as an org credential and reference the credential name in `dari.yml`:
 
 ```bash
 dari credentials list
-dari credentials add OPENROUTER_API_KEY
+dari credentials add BASETEN_API_KEY
 dari credentials add E2B_API_KEY
-dari credentials remove OPENROUTER_API_KEY
+dari credentials remove BASETEN_API_KEY
 ```
 
 ```yaml
 llm:
-  model: anthropic/claude-sonnet-4.6
-  base_url: https://openrouter.ai/api/v1
-  api_key_secret: OPENROUTER_API_KEY
+  provider: baseten
+  model: deepseek-ai/DeepSeek-V4-Pro
+  base_url: https://inference.baseten.co/v1
+  api_key_secret: BASETEN_API_KEY
 
 sandbox:
   provider: e2b
@@ -347,7 +348,7 @@ Create with per-session controls:
 dari session create --agent <agent_id-or-name> \
   --name "prod smoke test" \
   --secret-env INTERNAL_API_TOKEN \
-  --llm-api-key-env OPENROUTER_API_KEY \
+  --llm-api-key-env BASETEN_API_KEY \
   --internet-access
 ```
 

@@ -195,8 +195,8 @@ variable "modal_token" {
   sensitive   = true
 }
 
-variable "openrouter_api_key" {
-  description = "OpenRouter API key for prod managed OpenRouter fallback."
+variable "baseten_api_key" {
+  description = "Baseten API key for prod managed Baseten fallback."
   type        = string
   default     = null
   sensitive   = true

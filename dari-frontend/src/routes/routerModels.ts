@@ -3,7 +3,7 @@ import type { RouterModel } from "@/lib/auth";
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
-  openrouter: "OpenRouter",
+  baseten: "Baseten",
 };
 
 export function providersForModels(models: readonly string[]): string[] {
@@ -13,7 +13,7 @@ export function providersForModels(models: readonly string[]): string[] {
 function providerForModel(model: string): string {
   if (model.startsWith("openai/")) return "openai";
   if (model.startsWith("anthropic/")) return "anthropic";
-  return "openrouter";
+  return "baseten";
 }
 
 export function providerLabel(provider: string): string {

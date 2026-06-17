@@ -6,7 +6,7 @@ icon: "user-lock"
 
 Dari resources belong to an organization. An organization owns routers, agents, API keys, stored credentials, and billing usage.
 
-Dari uses three credential types. **CLI login** is for interactive development with the `dari` CLI. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for agents, sessions, files, webhooks, organizations, API keys, and credentials. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or OpenRouter keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
+Dari uses three credential types. **CLI login** is for interactive development with the `dari` CLI. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for agents, sessions, files, webhooks, organizations, API keys, and credentials. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Baseten keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
 
 ## CLI Login
 
@@ -62,6 +62,6 @@ A key can include both **Platform** and **Routing** scopes when one service need
 
 ## Provider Keys
 
-Provider keys are not sent by your application on each request. When you create or edit a router, choose **Dari-managed** or **BYOK** for each OpenAI, Anthropic, or OpenRouter provider represented by the enabled models. Dari stores BYOK keys encrypted and uses the configured key source for the provider that owns the selected model.
+Provider keys are not sent by your application on each request. When you create or edit a router, choose **Dari-managed** or **BYOK** for each OpenAI, Anthropic, or Baseten provider represented by the enabled models. Dari stores BYOK keys encrypted and uses the configured key source for the provider that owns the selected model.
 
 See [API Keys](/api-keys) for the scope model and [Configure Provider Keys](/router/configure-provider-keys) for router-specific setup.

@@ -18,7 +18,7 @@ from agent_host.db import (
 class CostEventProvider(StrEnum):
     """Upstream service we attribute the cost to."""
 
-    OPENROUTER = "openrouter"
+    BASETEN = "baseten"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     E2B = "e2b"

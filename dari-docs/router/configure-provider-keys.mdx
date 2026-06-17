@@ -4,7 +4,7 @@ description: "Choose managed or user-supplied provider keys for router traffic."
 icon: "shield-halved"
 ---
 
-A router needs one provider key source for each provider represented by its enabled models. For each provider, you can use a Managed key or bring your own OpenAI, Anthropic, or OpenRouter key. BYOK provider keys are stored encrypted and are never shown again after you save them.
+A router needs one provider key source for each provider represented by its enabled models. For each provider, you can use a Managed key or bring your own OpenAI, Anthropic, or Baseten key. BYOK provider keys are stored encrypted and are never shown again after you save them.
 
 ## Required Providers
 
@@ -14,17 +14,17 @@ If the router enables these models:
 [
   "openai/gpt-5.5",
   "anthropic/claude-sonnet-4-6",
-  "openrouter/google/gemini-3.1-pro-preview"
+  "baseten/deepseek-ai/DeepSeek-V4-Pro"
 ]
 ```
 
-then it needs a key source for OpenAI, Anthropic, and OpenRouter. You can mix sources; for example, use Managed OpenAI and Anthropic keys while bringing your own OpenRouter key. In the dashboard, that means:
+then it needs a key source for OpenAI, Anthropic, and Baseten. You can mix sources; for example, use Managed OpenAI and Anthropic keys while bringing your own Baseten key. In the dashboard, that means:
 
 | Provider | Key source |
 | --- | --- |
 | OpenAI | Managed |
 | Anthropic | Managed |
-| OpenRouter | BYOK |
+| Baseten | BYOK |
 
 ## Choose Key Sources In The Dashboard
 

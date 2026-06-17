@@ -147,10 +147,10 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             session.add(benchmark)
             session.add(
                 EvalScore(
-                    id="evr_router_benchmark_openrouter",
+                    id="evr_router_benchmark_baseten",
                     eval_id=benchmark.id,
                     row_index=0,
-                    model_id="openrouter/google/gemini-2.5-pro",
+                    model_id="baseten/deepseek-ai/DeepSeek-V4-Pro",
                     score=92.0,
                     notes="best on internal QA",
                     metadata_json={},
@@ -182,8 +182,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 router.id,
                 user_id=bootstrapped.user_id,
                 name="Updated Router",
-                enabled_models=["openrouter/google/gemini-2.5-pro"],
-                provider_keys={"openrouter": "sk-openrouter", "openai": ""},
+                enabled_models=["baseten/deepseek-ai/DeepSeek-V4-Pro"],
+                provider_keys={"baseten": "sk-baseten", "openai": ""},
                 eval_ids=[benchmark.id],
             )
             preserved_imports = await router_service.update_router(
@@ -192,8 +192,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 router.id,
                 user_id=bootstrapped.user_id,
                 name="Updated Router Preserved",
-                enabled_models=["openrouter/google/gemini-2.5-pro"],
-                provider_keys={"openrouter": ""},
+                enabled_models=["baseten/deepseek-ai/DeepSeek-V4-Pro"],
+                provider_keys={"baseten": ""},
             )
             resolved = await router_service.resolve_router(
                 session, router_id=router.id, plaintext_api_key=routing_key.api_key
@@ -247,16 +247,16 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
     assert [item.id for item in listed] == [router.id]
     assert found.id == router.id
-    assert updated.enabled_models == ("openrouter/google/gemini-2.5-pro",)
-    assert updated.providers == ("openrouter",)
+    assert updated.enabled_models == ("baseten/deepseek-ai/DeepSeek-V4-Pro",)
+    assert updated.providers == ("baseten",)
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
-    assert resolved.enabled_models == ("openrouter/google/gemini-2.5-pro",)
-    assert resolved.provider_keys == {"openrouter": "sk-openrouter"}
+    assert resolved.enabled_models == ("baseten/deepseek-ai/DeepSeek-V4-Pro",)
+    assert resolved.provider_keys == {"baseten": "sk-baseten"}
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
-    assert resolved.evals[0].scores[0].model_id == "openrouter/google/gemini-2.5-pro"
+    assert resolved.evals[0].scores[0].model_id == "baseten/deepseek-ai/DeepSeek-V4-Pro"
     assert resolved.evals[0].scores[0].score == 92.0
     assert platform_resolved is None
     assert other_org_resolved is None
@@ -264,7 +264,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert other_key_record.last_used_at is None
     assert missing_resolved is None
     assert org_resolved is not None
-    assert org_resolved.provider_keys == {"openrouter": "sk-openrouter"}
+    assert org_resolved.provider_keys == {"baseten": "sk-baseten"}
     assert wrong_org_resolved is None
     assert missing_org_resolved is None
     assert deleted.deleted_at is not None
@@ -370,7 +370,7 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
     organization_service, router_service = _services(
         {
             "OPENAI_API_KEY": " managed-openai ",
-            "OPENROUTER_API_KEY": "managed-openrouter",
+            "BASETEN_API_KEY": "managed-baseten",
         }
     )
     try:
@@ -412,12 +412,12 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 name="Mixed Router",
                 enabled_models=[
                     "openai/gpt-4.1-mini",
-                    "openrouter/google/gemini-2.5-pro",
+                    "baseten/deepseek-ai/DeepSeek-V4-Pro",
                 ],
-                provider_keys={"openrouter": "sk-user-openrouter"},
+                provider_keys={"baseten": "sk-user-baseten"},
                 provider_key_sources={
                     "openai": "managed",
-                    "openrouter": "user",
+                    "baseten": "user",
                 },
             )
             mixed_resolved = await router_service.resolve_router(
@@ -433,19 +433,19 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
     assert resolved is not None
     assert resolved.provider_keys == {"openai": "managed-openai"}
     assert resolved.provider_key_sources == {"openai": "managed"}
-    assert updated.providers == ("openai", "openrouter")
+    assert updated.providers == ("baseten", "openai")
     assert updated.provider_key_sources == {
         "openai": "managed",
-        "openrouter": "user",
+        "baseten": "user",
     }
     assert mixed_resolved is not None
     assert mixed_resolved.provider_keys == {
         "openai": "managed-openai",
-        "openrouter": "sk-user-openrouter",
+        "baseten": "sk-user-baseten",
     }
     assert mixed_resolved.provider_key_sources == {
         "openai": "managed",
-        "openrouter": "user",
+        "baseten": "user",
     }
 
 
@@ -921,7 +921,7 @@ async def test_model_router_service_validation_edges() -> None:
 def test_provider_for_model() -> None:
     assert provider_for_model("openai/gpt-4.1-mini") == "openai"
     assert provider_for_model("anthropic/claude-sonnet-4-6") == "anthropic"
-    assert provider_for_model("openrouter/google/gemini-2.5-pro") == "openrouter"
+    assert provider_for_model("baseten/deepseek-ai/DeepSeek-V4-Pro") == "baseten"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")
 

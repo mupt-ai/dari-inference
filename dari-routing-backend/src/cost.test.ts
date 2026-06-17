@@ -15,8 +15,7 @@ const FORMAT_FP = "r".repeat(64);
 const PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
-  "openrouter/anthropic/claude-sonnet-4.6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  "openrouter/deepseek/deepseek-chat-v3.1": { input: 0.21, output: 0.79, cacheRead: 0.13, cacheWrite: 0 },
+  "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
 };
 
 const pricing: PricingLookup = (model) => PRICING[model] ?? null;
@@ -60,10 +59,9 @@ function estimates(args: {
   });
 }
 
-test("classifies anthropic family across direct and openrouter", () => {
+test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);
-  expect(isAnthropicFamily("openrouter/anthropic/claude-sonnet-4.6")).toBe(true);
-  expect(isAnthropicFamily("openrouter/deepseek/deepseek-chat-v3.1")).toBe(false);
+  expect(isAnthropicFamily("baseten/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
 });
 

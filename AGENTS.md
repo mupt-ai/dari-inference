@@ -29,7 +29,7 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 - Treat benchmark rows that differ only by inference setting as the same model family, then choose the strongest setting row. For example, if the router model is `opus-4.6` and the source lists `opus-4.6 (max)` and `opus-4.6 (high)`, map to the strongest available setting. This is different from model variants like `gpt-5.4-mini` and `gpt-5.4-nano`, which must stay distinct.
 - When the source lists dated rows for the same model family, choose the latest release. If the source lists both dated rows and a dateless official-release row for the same model, prefer the dateless official-release row.
 - When extracting benchmark scores, explicitly verify whether higher or lower is better and which raw field is the score. Check source labels/docs when available, then encode the benchmark's `higher_is_better`, metric, units, and score field accordingly in tests and config.
-- Treat `openrouter/<provider>/<model>` as the same model performance as the underlying provider/model when the upstream label clearly names that same model. For current router slugs, `openrouter/google/gemini-3.1-pro-preview` may map to upstream `gemini-3.1-pro` rows because OpenRouter exposes the model with a `preview` suffix even when the benchmark source omits it.
+- Treat `baseten/<model-slug>` as the same model performance as the underlying Baseten Model API when the upstream label clearly names that same model. For current router slugs, `baseten/moonshotai/Kimi-K2.7-Code` may map to upstream `kimi-k2.7-code` rows and `baseten/moonshotai/Kimi-K2.6` may map to upstream `kimi-k2.6` rows when the benchmark source omits provider prefixes.
 
 ## Public mirror caveat
 
@@ -100,11 +100,11 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
    (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
    ```
 
-4. Store required runtime credentials for the current org. Examples normally need both E2B and OpenRouter:
+4. Store required runtime credentials for the current org. Examples normally need both E2B and Baseten:
 
    ```bash
    (cd dari-cli && go run ./cmd/dari credentials add E2B_API_KEY --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari credentials add OPENROUTER_API_KEY --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari credentials add BASETEN_API_KEY --api-url "$DARI_API_URL")
    ```
 
 5. Deploy an example and then run it via sessions:

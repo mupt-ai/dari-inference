@@ -76,7 +76,7 @@ def build_worker_dependencies(
         cipher=credential_cipher,
     )
     managed_keys = ManagedKeyConfig(
-        openrouter_api_key=settings.openrouter_api_key,
+        baseten_api_key=settings.baseten_api_key,
         openai_api_key=settings.openai_api_key,
         anthropic_api_key=settings.anthropic_api_key,
         e2b_api_key=settings.e2b_api_key,
@@ -171,6 +171,7 @@ def build_worker_dependencies(
         runtime_environment_resolver=runtime_environment_resolver,
         snapshot_store=pi_snapshot_store,
         timeout_seconds=settings.pi_runner_timeout_seconds,
+        pi_ai_import=settings.pi_ai_import,
     )
     llm_provider_executor = LlmProviderExecutor(
         runner_path=settings.llm_provider_runner_path,

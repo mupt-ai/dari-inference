@@ -181,7 +181,7 @@ class PublicBenchmarkEvalService:
             timeout_seconds=config.timeout_seconds,
         )
         scores = config.extractor(source_text)
-        if not scores:
+        if not scores and not config.allow_empty_scores:
             message = f"Public benchmark {config.id!r} produced no mapped score rows."
             raise BenchmarkSyncError(message)
         return _BenchmarkSyncPlan(config=config, scores=scores)

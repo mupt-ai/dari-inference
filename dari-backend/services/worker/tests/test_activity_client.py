@@ -26,7 +26,7 @@ async def test_activity_client_records_webhook_failure_and_provider_cost() -> No
         calls.append((name, kwargs))
 
     cost = RuntimeLlmCost(
-        provider="openrouter",
+        provider="baseten",
         model="openai/gpt-5.5",
         input_tokens=10,
         cached_input_tokens=2,

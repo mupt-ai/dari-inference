@@ -182,8 +182,8 @@ variable "modal_token" {
   sensitive   = true
 }
 
-variable "openrouter_api_key" {
-  description = "OpenRouter API key exposed to the app as the Dari-managed OpenRouter fallback key."
+variable "baseten_api_key" {
+  description = "Baseten API key exposed to the app as the Dari-managed Baseten fallback key."
   type        = string
   default     = null
   sensitive   = true

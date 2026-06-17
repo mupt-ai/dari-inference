@@ -630,19 +630,13 @@ def test_swe_bench_pro_public_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["anthropic/claude-sonnet-4-5"].score == 43.6
     assert by_model["anthropic/claude-sonnet-4-5"].row_name == "claude-4-5-Sonnet"
     assert by_model["anthropic/claude-haiku-4-5"].score == 39.45
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 46.1
     assert "openai/gpt-5.4-mini" not in by_model
 
 
 def test_swe_bench_pro_private_extractor_uses_only_reviewed_aliases() -> None:
     results = extract_private_results(SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT)
 
-    by_model = {result.model_id: result for result in results}
-    assert set(by_model) == {"openrouter/google/gemini-3.1-pro-preview"}
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 32.2
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].date == "2026-04-08"
-    assert "openai/gpt-5.4-mini" not in by_model
-    assert "anthropic/claude-sonnet-4-5" not in by_model
+    assert results == ()
 
 
 def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
@@ -652,7 +646,6 @@ def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-5.5"].score == 44.79
     assert by_model["anthropic/claude-opus-4-8"].score == 46.67
     assert by_model["anthropic/claude-sonnet-4-6"].score == 32.21
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 33.81
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -663,7 +656,6 @@ def test_swe_atlas_tw_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-5.5"].score == 42.59
     assert by_model["anthropic/claude-opus-4-8"].score == 45.56
     assert by_model["anthropic/claude-sonnet-4-6"].score == 31.76
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 29.84
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -674,7 +666,6 @@ def test_swe_atlas_qna_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-5.5"].score == 45.43
     assert by_model["anthropic/claude-opus-4-8"].score == 48.79
     assert by_model["anthropic/claude-sonnet-4-6"].score == 31.2
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 13.5
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -684,9 +675,7 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 29.1
     assert by_model["anthropic/claude-opus-4-8"].score == 22.33
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 20.33
-    assert by_model["openrouter/google/gemini-3.5-flash"].score == 14.33
-    assert by_model["openrouter/moonshotai/kimi-k2.6"].score == 14.67
+    assert by_model["baseten/moonshotai/Kimi-K2.6"].score == 14.67
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -700,8 +689,6 @@ def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["anthropic/claude-sonnet-4-6"].score == 69.5
     assert by_model["anthropic/claude-sonnet-4-5"].score == 59.5
     assert by_model["anthropic/claude-haiku-4-5"].score == 40.2
-    assert by_model["openrouter/google/gemini-3.1-pro-preview"].score == 78.2
-    assert by_model["openrouter/google/gemini-3.5-flash"].score == 83.6
     assert "openai/o3" not in by_model
 
 
@@ -713,11 +700,6 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-4.1-mini"].score == 42.0
     assert by_model["openai/o4-mini"].score == 55.0
     assert by_model["anthropic/claude-haiku-4-5"].score == 44.5
-    assert by_model["openrouter/google/gemini-2.5-pro"].score == 67.0
-    assert by_model["openrouter/google/gemini-2.5-pro"].row_name == (
-        "google/gemini-2.5-pro"
-    )
-    assert by_model["openrouter/google/gemini-2.5-pro"].date == "2026-06-09"
     assert "openai/gpt-5.5-pro" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
 
@@ -825,20 +807,20 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         await engine.dispose()
 
     by_result = {result.eval_id: result for result in results}
-    assert by_result[HIL_EVAL_ID].score_count == 5
-    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 8
-    assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 1
-    assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 3
-    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 4
-    assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 4
-    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 4
+    assert by_result[HIL_EVAL_ID].score_count == 3
+    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 6
+    assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 0
+    assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 2
+    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 3
+    assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 3
+    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 3
     assert by_result[AA_CRITPT_EVAL_ID].score_count == 4
     assert by_result[AA_GDPVAL_EVAL_ID].score_count == 4
     assert by_result[AA_INTELLIGENCE_INDEX_EVAL_ID].score_count == 2
     assert by_result[AA_ITBENCH_EVAL_ID].score_count == 1
     assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 3
     for eval_id in VALS_EVAL_IDS:
-        assert by_result[eval_id].score_count == 5
+        assert by_result[eval_id].score_count == 4
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,
@@ -878,16 +860,12 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert [score.model_id for score in by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID]] == [
         "anthropic/claude-haiku-4-5",
         "anthropic/claude-sonnet-4-5",
-        "openrouter/google/gemini-3.1-pro-preview",
     ]
-    assert [score.model_id for score in by_eval[SWE_BENCH_PRO_PRIVATE_EVAL_ID]] == [
-        "openrouter/google/gemini-3.1-pro-preview"
-    ]
+    assert by_eval[SWE_BENCH_PRO_PRIVATE_EVAL_ID] == []
     assert [score.model_id for score in by_eval[SWE_ATLAS_REFACTORING_EVAL_ID]] == [
         "anthropic/claude-opus-4-8",
         "anthropic/claude-sonnet-4-6",
         "openai/gpt-5.5",
-        "openrouter/google/gemini-3.1-pro-preview",
     ]
     assert [score.model_id for score in by_eval[MCP_ATLAS_EVAL_ID]] == [
         "anthropic/claude-haiku-4-5",
@@ -896,15 +874,12 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "anthropic/claude-sonnet-4-6",
         "openai/gpt-5.4-mini",
         "openai/gpt-5.5",
-        "openrouter/google/gemini-3.1-pro-preview",
-        "openrouter/google/gemini-3.5-flash",
     ]
     assert [score.model_id for score in by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID]] == [
         "anthropic/claude-haiku-4-5",
         "openai/gpt-4.1-mini",
         "openai/gpt-5.5",
         "openai/o4-mini",
-        "openrouter/google/gemini-2.5-pro",
     ]
     assert [score.model_id for score in by_eval[AA_CRITPT_EVAL_ID]] == [
         "openai/gpt-4.1-mini",
@@ -915,10 +890,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert (
         by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][1].notes
         == "claude-4-5-Sonnet, 2025-09-19"
-    )
-    assert (
-        by_eval[SWE_BENCH_PRO_PRIVATE_EVAL_ID][0].notes
-        == "gemini-3.1-pro (thinking)*, 2026-04-08"
     )
     assert (
         by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json["public_benchmark"]
@@ -961,7 +932,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
         await engine.dispose()
 
     by_model = {score.model_id: score for score in scores}
-    assert results[0].inactive_score_count == 2
+    assert results[0].inactive_score_count == 1
     assert (
         by_model["anthropic/claude-sonnet-4-5"].metadata_json["sync_status"] == "active"
     )

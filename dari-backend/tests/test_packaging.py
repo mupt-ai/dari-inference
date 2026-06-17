@@ -30,7 +30,6 @@ def test_packaged_import_smoke_for_runtime_subpackages() -> None:
         "agent_host.execution.storage.object_integrity",
         "agent_host.execution.storage.upload_tokens",
         "agent_host.execution.llm",
-        "agent_host.execution.llm.openrouter",
         "agent_host.execution.tools",
     ):
         importlib.import_module(module_name)

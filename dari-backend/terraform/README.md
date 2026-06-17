@@ -163,7 +163,7 @@ GitHub Actions should be configured with:
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`
   - `E2B_API_KEY`
-  - `OPENROUTER_API_KEY`
+  - `BASETEN_API_KEY`
   - `OPENAI_API_KEY`
   - `ANTHROPIC_API_KEY`
   - `RESEND_API_KEY` (for organization invitation emails)

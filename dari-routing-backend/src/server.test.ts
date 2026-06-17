@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 const originalFetch = globalThis.fetch;
-let providerCalls: Array<{ model: string; apiKey: string; sessionId?: string }>;
+let providerCalls: Array<{
+  model: string;
+  apiKey: string;
+  pricing?: Record<string, unknown> | null;
+  sessionId?: string;
+}>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorResponse: Record<string, unknown>;
 let selectorDelayMs = 0;
@@ -15,10 +20,16 @@ mock.module("./pi", () => ({
   completeModel: async (args: {
     model: string;
     apiKey: string;
+    pricing?: Record<string, unknown> | null;
     request: Record<string, unknown>;
     sessionId?: string;
   }) => {
-    providerCalls.push({ model: args.model, apiKey: args.apiKey, sessionId: args.sessionId });
+    providerCalls.push({
+      model: args.model,
+      apiKey: args.apiKey,
+      pricing: args.pricing,
+      sessionId: args.sessionId,
+    });
     if (args.apiKey === "sk-fail") {
       return {
         stopReason: "error",
@@ -39,8 +50,18 @@ mock.module("./pi", () => ({
       content: [{ type: "text", text: "hello" }],
     };
   },
-  streamModel: async (args: { model: string; apiKey: string; sessionId?: string }) => {
-    providerCalls.push({ model: args.model, apiKey: args.apiKey, sessionId: args.sessionId });
+  streamModel: async (args: {
+    model: string;
+    apiKey: string;
+    pricing?: Record<string, unknown> | null;
+    sessionId?: string;
+  }) => {
+    providerCalls.push({
+      model: args.model,
+      apiKey: args.apiKey,
+      pricing: args.pricing,
+      sessionId: args.sessionId,
+    });
     if (streamEvents) return streamEvents();
     const gapMs = streamGapMsByModel[args.model] ?? 0;
     return {
@@ -55,8 +76,9 @@ mock.module("./pi", () => ({
       },
     };
   },
-  modelContextWindow: async () => 128000,
-  modelPricingLookup: async () => () => null,
+  modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelPricingLookup: async () => (modelId: string) =>
+    modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -283,6 +305,66 @@ test("heuristic routers select deterministically without calling the selector", 
   expect(ingest.decision_details).toEqual({ strategy: "heuristic" });
   expect(ingest.selector).toBeNull();
   expect(ingest.prefix_entry).not.toBeNull();
+});
+
+test("catalog-only pricing uses input rates for cache buckets", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const model = "baseten/acme/custom-model";
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reason: "catalog model" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [model],
+      provider_keys: { baseten: "sk-baseten" },
+      provider_key_sources: { baseten: "managed" },
+      model_prices: { [model]: { input: 2, output: 8 } },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-catalog",
+          model,
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 2000,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior catalog turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls[1]).toMatchObject({
+    model,
+    apiKey: "sk-baseten",
+    pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
+  });
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
+  const tailOnlyCost = ((estimate.est_prompt_tokens - estimate.warm_tokens) * 2) / 1_000_000;
+  expect(estimate.est_input_cost_usd).toBeGreaterThan(tailOnlyCost);
 });
 
 test("heuristic routers without a config fail explicitly", async () => {

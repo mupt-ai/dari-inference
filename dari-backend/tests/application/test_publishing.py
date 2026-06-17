@@ -84,8 +84,8 @@ from agent_host.execution import (
 DEFAULT_ORG_ID = "org_principal_123"
 E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 E2B_CREDENTIAL_VALUE = "e2b-secret"
-OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
-OPENROUTER_CREDENTIAL_VALUE = "openrouter-secret"
+BASETEN_CREDENTIAL_NAME = "BASETEN_API_KEY"
+BASETEN_CREDENTIAL_VALUE = "baseten-secret"
 MODAL_CREDENTIAL_NAME = "MODAL_TOKEN"
 MODAL_CREDENTIAL_VALUE = "ak-token:as-secret"
 
@@ -110,8 +110,8 @@ async def build_session() -> tuple[
     )
     await _seed_credential(
         session,
-        name=OPENROUTER_CREDENTIAL_NAME,
-        value=OPENROUTER_CREDENTIAL_VALUE,
+        name=BASETEN_CREDENTIAL_NAME,
+        value=BASETEN_CREDENTIAL_VALUE,
     )
     await _seed_credential(
         session,
@@ -238,8 +238,9 @@ def _manifest_yaml(**overrides: Any) -> bytes:
         "harness": "pi",
         "instructions": {"system": "prompts/system.md"},
         "llm": {
-            "model": "openai/gpt-5.5",
-            "api_key_secret": OPENROUTER_CREDENTIAL_NAME,
+            "provider": "baseten",
+            "model": "deepseek-ai/DeepSeek-V4-Pro",
+            "api_key_secret": BASETEN_CREDENTIAL_NAME,
         },
         "sandbox": {
             "provider": "e2b",
@@ -300,7 +301,10 @@ def _build_manifest() -> AgentManifest:
             "name": "support-agent",
             "harness": "pi",
             "instructions": {"system": "prompts/system.md"},
-            "llm": {"model": "openai/gpt-5.5"},
+            "llm": {
+                "provider": "baseten",
+                "model": "deepseek-ai/DeepSeek-V4-Pro",
+            },
             "sandbox": {
                 "provider": "e2b",
                 "provider_api_key_secret": "E2B_API_KEY",
@@ -447,8 +451,8 @@ def test_model_backend_response_direct_model_body() -> None:
     body = _direct_model_body(_build_manifest().to_dict())
 
     assert body is not None
-    assert body.provider is None
-    assert body.model == "openai/gpt-5.5"
+    assert body.provider == "baseten"
+    assert body.model == "deepseek-ai/DeepSeek-V4-Pro"
     assert body.llm_id == "default"
 
 
@@ -1382,8 +1386,8 @@ async def test_create_agent_allows_same_name_in_different_organizations() -> Non
         await _seed_credential(
             session,
             organization_id=other_org_id,
-            name=OPENROUTER_CREDENTIAL_NAME,
-            value=OPENROUTER_CREDENTIAL_VALUE,
+            name=BASETEN_CREDENTIAL_NAME,
+            value=BASETEN_CREDENTIAL_VALUE,
         )
         archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
         first_snapshot = await _ingest_snapshot(

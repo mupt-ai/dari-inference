@@ -89,7 +89,7 @@ locals {
   )
   e2b_runtime_uses_api_key               = var.e2b_api_key != null && var.e2b_api_key != ""
   modal_runtime_uses_token               = var.modal_token != null && var.modal_token != ""
-  openrouter_runtime_uses_api_key        = var.openrouter_api_key != null && var.openrouter_api_key != ""
+  baseten_runtime_uses_api_key           = var.baseten_api_key != null && var.baseten_api_key != ""
   openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
   routing_selector_uses_openai_secret    = contains(var.secret_names, "OPENAI_API_KEY")
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
@@ -523,11 +523,11 @@ resource "google_secret_manager_secret_version" "modal_token" {
   secret_data = var.modal_token
 }
 
-resource "google_secret_manager_secret_version" "openrouter_api_key" {
-  count = var.manage_runtime_secret_versions && local.openrouter_runtime_uses_api_key ? 1 : 0
+resource "google_secret_manager_secret_version" "baseten_api_key" {
+  count = var.manage_runtime_secret_versions && local.baseten_runtime_uses_api_key ? 1 : 0
 
-  secret      = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].id
-  secret_data = var.openrouter_api_key
+  secret      = google_secret_manager_secret.runtime["BASETEN_API_KEY"].id
+  secret_data = var.baseten_api_key
 }
 
 resource "google_secret_manager_secret_version" "openai_api_key" {
@@ -813,14 +813,14 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openrouter_api_key[0].version : "latest"] : []
+        for_each = local.baseten_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.baseten_api_key[0].version : "latest"] : []
 
         content {
-          name = "OPENROUTER_API_KEY"
+          name = "BASETEN_API_KEY"
 
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+              secret  = google_secret_manager_secret.runtime["BASETEN_API_KEY"].secret_id
               version = env.value
             }
           }
@@ -1158,14 +1158,14 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       dynamic "env" {
-        for_each = local.openrouter_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openrouter_api_key[0].version : "latest"] : []
+        for_each = local.baseten_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.baseten_api_key[0].version : "latest"] : []
 
         content {
-          name = "OPENROUTER_API_KEY"
+          name = "BASETEN_API_KEY"
 
           value_source {
             secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["OPENROUTER_API_KEY"].secret_id
+              secret  = google_secret_manager_secret.runtime["BASETEN_API_KEY"].secret_id
               version = env.value
             }
           }

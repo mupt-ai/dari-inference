@@ -1,6 +1,5 @@
 """Harness-agnostic LLM provider helpers."""
 
-from .openrouter import OpenRouterCostBreakdown, extract_openrouter_cost
 from .provider_executor import (
     LlmProviderExecutor,
     default_provider_runner_path,
@@ -15,10 +14,8 @@ from .provider_request_refs import (
 
 __all__ = [
     "LlmProviderExecutor",
-    "OpenRouterCostBreakdown",
     "ProviderRequestStore",
     "default_provider_runner_path",
-    "extract_openrouter_cost",
     "parse_provider_cost",
     "provider_failure_from_assistant_message",
     "resolve_provider_call_request",

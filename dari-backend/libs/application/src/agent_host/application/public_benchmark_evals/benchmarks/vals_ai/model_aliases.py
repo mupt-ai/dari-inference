@@ -27,28 +27,8 @@ VALS_AI_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
         "anthropic/claude-haiku-4-5-20251001",
         "anthropic/claude-haiku-4-5-20251001-thinking",
     ),
-    "openrouter/google/gemini-3.1-pro-preview": (
-        "google/gemini-3.1-pro-preview",
-        "google/gemini-3.1-pro-preview-02-26",
-        "google/gemini-3.1-pro-preview-2026-02-26",
-    ),
-    "openrouter/google/gemini-3.5-flash": ("google/gemini-3.5-flash",),
-    "openrouter/google/gemini-2.5-pro": (
-        "google/gemini-2.5-pro",
-        "google/gemini-2.5-pro-exp-03-25",
-        "google/gemini-2.5-pro-preview-03-25",
-    ),
-    "openrouter/x-ai/grok-4.3": (
-        "grok/grok-4.3",
-        "x-ai/grok-4.3",
-        "xai/grok-4.3",
-    ),
-    "openrouter/qwen/qwen3.7-max": (
-        "alibaba/qwen3.7-max",
-        "qwen/qwen3.7-max",
-    ),
-    "openrouter/deepseek/deepseek-v4-pro": ("deepseek/deepseek-v4-pro",),
-    "openrouter/moonshotai/kimi-k2.6": (
+    "baseten/deepseek-ai/DeepSeek-V4-Pro": ("deepseek/deepseek-v4-pro",),
+    "baseten/moonshotai/Kimi-K2.6": (
         "kimi/kimi-k2.6",
         "kimi/kimi-k2.6-thinking",
         "moonshotai/kimi-k2.6",

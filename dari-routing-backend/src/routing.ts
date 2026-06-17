@@ -446,6 +446,6 @@ function parseDecision(text: string): RoutingDecision {
 function providerLabel(provider: string): string {
   if (provider === "openai") return "OpenAI";
   if (provider === "anthropic") return "Anthropic";
-  if (provider === "openrouter") return "OpenRouter";
+  if (provider === "baseten") return "Baseten";
   return provider;
 }

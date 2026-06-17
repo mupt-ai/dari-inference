@@ -15,11 +15,11 @@ llm:
   model: openai/gpt-5.5
 ```
 
-When you use Dari-managed OpenRouter, OpenAI, or Anthropic credentials, do not
+When you use Dari-managed Baseten, OpenAI, or Anthropic credentials, do not
 set `llm.base_url` or `llm.api_key_secret`. Models starting with `openai/`, such
 as `model: openai/gpt-4.1-mini`, use Dari-managed OpenAI by default. Models
 starting with `anthropic/`, such as `model: anthropic/claude-sonnet-4.6`, use
-Dari-managed Anthropic by default. Everything else uses Dari-managed OpenRouter.
+Dari-managed Anthropic by default. Everything else uses Dari-managed Baseten.
 Set `llm.api_key_secret` when you want to bring your own provider key, and set
 `llm.base_url` only for a custom OpenAI-compatible endpoint.
 
@@ -72,9 +72,9 @@ You can declare one default model:
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `provider` | no | `openrouter`, `openai`, or `anthropic`. If omitted, Dari infers OpenAI/Anthropic from `model` prefixes and otherwise uses OpenRouter. |
-| `model` | yes | Model identifier. Models starting with `openai/` use managed OpenAI by default. Models starting with `anthropic/` use managed Anthropic by default. Everything else uses managed OpenRouter. |
-| `base_url` | no | Custom OpenAI-compatible provider base URL. Omit this for Dari-managed OpenAI, Anthropic, and OpenRouter. |
+| `provider` | no | `baseten`, `openai`, or `anthropic`. If omitted, Dari infers OpenAI/Anthropic from `model` prefixes and otherwise uses Baseten. |
+| `model` | yes | Model identifier. Models starting with `openai/` use managed OpenAI by default. Models starting with `anthropic/` use managed Anthropic by default. Everything else uses managed Baseten. |
+| `base_url` | no | Custom OpenAI-compatible provider base URL. Omit this for Dari-managed OpenAI, Anthropic, and Baseten. |
 | `api_key_secret` | no | Stored org credential name. Omit this to use Dari-managed provider credentials. For a custom `base_url`, omit this only if every session supplies `llm_api_key` (CLI: `--llm-api-key` or `--llm-api-key-env`). |
 | `retry_policy` | no | Retry policy object. |
 
@@ -85,8 +85,8 @@ llm:
   default: fast
   options:
     fast:
-      provider: openrouter
-      model: openai/gpt-5.5
+      provider: baseten
+      model: deepseek-ai/DeepSeek-V4-Pro
     claude:
       provider: anthropic
       model: claude-sonnet-4-5

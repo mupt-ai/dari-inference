@@ -206,7 +206,7 @@ async def _seed_admin_org(session: AsyncSession) -> None:
                 session_id=session_record.id,
                 message_id=message.id,
                 event_kind=COST_EVENT_KIND_LLM_CALL,
-                provider="openrouter",
+                provider="baseten",
                 managed=True,
                 total_cost_usd=Decimal("1.50"),
                 input_tokens=10,

@@ -104,7 +104,7 @@ async def test_repository_persists_all_granular_columns(
             session_id=session_id,
         ),
         kind=CostEventKind.LLM_CALL,
-        provider=CostEventProvider.OPENROUTER,
+        provider=CostEventProvider.BASETEN,
         managed=True,
         provider_request_id="gen-123",
         model="anthropic/claude-sonnet-4.6",
@@ -130,7 +130,7 @@ async def test_repository_persists_all_granular_columns(
     assert row.agent_id == agent_id
     assert row.version_id == version_id
     assert row.session_id == session_id
-    assert row.provider == "openrouter"
+    assert row.provider == "baseten"
     assert row.event_kind == "llm_call"
     assert row.provider_request_id == "gen-123"
     assert row.model == "anthropic/claude-sonnet-4.6"
@@ -160,7 +160,7 @@ async def test_tracker_deduplicates_provider_request_id(
         session_id=session_id,
     )
     cost = RuntimeLlmCost(
-        provider="openrouter",
+        provider="baseten",
         provider_request_id="gen-duplicate",
         model="anthropic/claude-sonnet-4.6",
         input_tokens=100,
@@ -343,7 +343,7 @@ async def test_tracker_swallows_repository_failures() -> None:
         await tracker.record_llm_call(
             attribution=attribution,
             cost=RuntimeLlmCost(
-                provider="openrouter",
+                provider="baseten",
                 provider_request_id="gen-fail",
                 model="openai/gpt-5.5",
                 input_tokens=10,

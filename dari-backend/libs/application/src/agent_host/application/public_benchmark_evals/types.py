@@ -31,6 +31,7 @@ class PublicBenchmarkEvalConfig:
     max_response_bytes: int
     timeout_seconds: float
     enabled: bool = True
+    allow_empty_scores: bool = False
 
 
 @dataclass(frozen=True, slots=True)

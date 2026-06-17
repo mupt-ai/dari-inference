@@ -199,10 +199,10 @@ def parse_provider_cost(value: object) -> RuntimeLlmCost | None:
     if not isinstance(value, dict):
         raise RuntimeError("Expected provider runner cost_json to be an object.")
     provider = require_string(value, "provider", label="provider cost field")
-    if provider not in {"openrouter", "openai", "anthropic"}:
+    if provider not in {"baseten", "openai", "anthropic"}:
         raise RuntimeError(f"Unsupported provider cost provider {provider!r}.")
     return RuntimeLlmCost(
-        provider=cast(Literal["openrouter", "openai", "anthropic"], provider),
+        provider=cast(Literal["baseten", "openai", "anthropic"], provider),
         model=require_string(value, "model", label="provider cost field"),
         input_tokens=require_int(value, "input_tokens", label="provider cost field"),
         cached_input_tokens=require_int(

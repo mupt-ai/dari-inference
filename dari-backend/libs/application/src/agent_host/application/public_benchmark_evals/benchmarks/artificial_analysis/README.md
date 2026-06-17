@@ -63,8 +63,8 @@ Caveats:
 - Settings rows such as `xhigh`, `high`, `medium`, `max`, `adaptive`,
   `reasoning`, and `non-reasoning` are mapped only after review. Alias order
   chooses the strongest reviewed setting first.
-- `openrouter/google/gemini-3.1-pro-preview` maps to Artificial Analysis
-  `gemini-3-1-pro-preview`.
+- `baseten/moonshotai/Kimi-K2.6` maps to Artificial Analysis
+  `kimi-k2-6`.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded
   model metadata payload. The JSON-LD block alone is not enough for the router
   catalog coverage because it only lists the current leaderboard rows.

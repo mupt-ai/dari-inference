@@ -17,8 +17,9 @@ mock.module("./pi", () => ({
   streamModel: async () => {
     throw new Error("streamModel should not be called in routing tests");
   },
-  modelContextWindow: async () => 128000,
-  modelPricingLookup: async () => () => null,
+  modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelPricingLookup: async () => (modelId: string) =>
+    modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
@@ -338,15 +339,15 @@ test("masks backend resolve errors before returning them to clients", async () =
 test("requires a stored provider key for the selected model", () => {
   expect(
     providerKeyForSelectedModel({
-      selectedModel: "openrouter/google/gemini-2.5-pro",
+      selectedModel: "baseten/deepseek-ai/DeepSeek-V4-Pro",
       credentials: {
         organization_id: "org_1",
-        enabled_models: ["openrouter/google/gemini-2.5-pro"],
-        provider_keys: { openrouter: " sk-openrouter " },
-        provider_key_sources: { openrouter: "managed" },
+        enabled_models: ["baseten/deepseek-ai/DeepSeek-V4-Pro"],
+        provider_keys: { baseten: " sk-baseten " },
+        provider_key_sources: { baseten: "managed" },
       },
     }),
-  ).toBe("sk-openrouter");
+  ).toBe("sk-baseten");
 
   expect(() =>
     providerKeyForSelectedModel({

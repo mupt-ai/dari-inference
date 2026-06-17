@@ -31,13 +31,13 @@ export function getModel(provider, id) {
       maxTokens: 16384,
     };
   }
-  if (provider === 'openrouter' && id === 'x-ai/grok-code-fast-1') {
+  if (provider === 'baseten' && id === 'deepseek-ai/DeepSeek-V4-Pro') {
     return {
       id,
       name: id,
-      provider: 'openrouter',
+      provider: 'baseten',
       api: 'openai-completions',
-      baseUrl: 'https://openrouter.ai/api/v1',
+      baseUrl: 'https://inference.baseten.co/v1',
       input: ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 128000,
@@ -186,33 +186,99 @@ def test_byok_provider_key_mismatch_still_uses_supplied_secret(tmp_path: Path) -
                 "llm_api_key_managed": False,
             }
         ),
-        env={"OPENROUTER_API_KEY": "managed-openrouter-key"},
+        env={"BASETEN_API_KEY": "managed-baseten-key"},
     )
 
     assert _assistant_payload(result)["apiKey"] == "user-supplied-compatible-key"
 
 
-def test_other_provider_prefixed_model_uses_openrouter(tmp_path: Path) -> None:
+def test_baseten_prefixed_model_uses_baseten(tmp_path: Path) -> None:
     fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
 
     result = _run_provider_runner(
         fake_pi_ai,
         _payload(
             {
-                "llm_api_key": "managed-openrouter-key",
-                "llm_api_key_name": "OPENROUTER_API_KEY",
+                "llm_api_key": "managed-baseten-key",
+                "llm_api_key_name": "BASETEN_API_KEY",
                 "llm_api_key_managed": True,
             },
-            model_id="x-ai/grok-code-fast-1",
-            provider="openrouter",
+            model_id="baseten/deepseek-ai/DeepSeek-V4-Pro",
+            provider=None,
         ),
-        env={"OPENROUTER_API_KEY": "managed-openrouter-key"},
+        env={"BASETEN_API_KEY": "managed-baseten-key"},
     )
 
     assistant_payload = _assistant_payload(result)
     assert assistant_payload == {
-        "apiKey": "managed-openrouter-key",
-        "provider": "openrouter",
+        "apiKey": "managed-baseten-key",
+        "provider": "baseten",
+        "api": "openai-completions",
+    }
+
+
+def test_baseten_direct_cost_uses_model_rates_when_pi_omits_cost(
+    tmp_path: Path,
+) -> None:
+    fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
+
+    result = _run_provider_runner(
+        fake_pi_ai,
+        _payload(
+            {
+                "llm_api_key": "managed-baseten-key",
+                "llm_api_key_name": "BASETEN_API_KEY",
+                "llm_api_key_managed": True,
+            },
+            model_id="baseten/moonshotai/Kimi-K2.7-Code",
+            provider=None,
+        ),
+        env={"BASETEN_API_KEY": "managed-baseten-key"},
+    )
+
+    assert result["cost_json"] == {
+        "provider": "baseten",
+        "model": "baseten/moonshotai/Kimi-K2.7-Code",
+        "input_tokens": 10,
+        "cached_input_tokens": 2,
+        "reasoning_tokens": 0,
+        "output_tokens": 3,
+        "total_cost_usd": "0.00002182",
+        "started_at": result["cost_json"]["started_at"],
+        "ended_at": result["cost_json"]["ended_at"],
+        "provider_request_id": None,
+        "input_cost_usd": "0.0000095",
+        "cached_input_cost_usd": "3.2e-7",
+        "reasoning_cost_usd": "0",
+        "output_cost_usd": "0.000012",
+        "metadata_json": {"provider": "baseten"},
+        "managed": True,
+    }
+
+
+def test_baseten_model_missing_from_pi_registry_uses_baked_metadata(
+    tmp_path: Path,
+) -> None:
+    fake_pi_ai = _write_fake_pi_ai(tmp_path / "fake-pi-ai")
+
+    result = _run_provider_runner(
+        fake_pi_ai,
+        _payload(
+            {
+                "llm_api_key": "managed-baseten-key",
+                "llm_api_key_name": "BASETEN_API_KEY",
+                "llm_api_key_managed": True,
+            },
+            model_id="baseten/moonshotai/Kimi-K2.7-Code",
+            provider=None,
+        ),
+        env={"BASETEN_API_KEY": "managed-baseten-key"},
+    )
+
+    assistant_payload = _assistant_payload(result)
+    assert assistant_payload == {
+        "apiKey": "managed-baseten-key",
+        "provider": "baseten",
         "api": "openai-completions",
     }
 
@@ -246,7 +312,7 @@ def test_dari_routing_model_accepts_internal_token_name(tmp_path: Path) -> None:
 
     assert _assistant_payload(result) == {
         "apiKey": "internal-routing-token",
-        "provider": "openrouter",
+        "provider": "baseten",
         "api": "openai-completions",
         "headers": {"X-Dari-Organization-Id": "org_123"},
         "baseUrl": "https://routing.example/rtr_123",
@@ -267,7 +333,7 @@ def test_dari_routing_model_accepts_internal_token_name(tmp_path: Path) -> None:
         "reasoning_cost_usd": "0",
         "output_cost_usd": "0.000024",
         "metadata_json": {
-            "provider": "openrouter",
+            "provider": "baseten",
             "requested_model": "dari/routing",
             "selected_model": "openai/gpt-4.1-mini",
         },
@@ -299,7 +365,7 @@ def test_dari_routing_cost_metadata_accepts_fetch_headers(tmp_path: Path) -> Non
     )
 
     assert result["cost_json"]["metadata_json"] == {
-        "provider": "openrouter",
+        "provider": "baseten",
         "requested_model": "dari/routing",
         "selected_model": "openai/gpt-4.1-mini",
     }

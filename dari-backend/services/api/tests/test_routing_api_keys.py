@@ -892,7 +892,7 @@ def _seed_managed_llm_cost(app, *, organization_id: str, total: Decimal) -> None
                     id=f"cost_seed_{organization_id}",
                     organization_id=organization_id,
                     event_kind="llm_call",
-                    provider="openrouter",
+                    provider="baseten",
                     managed=True,
                     total_cost_usd=total,
                 )

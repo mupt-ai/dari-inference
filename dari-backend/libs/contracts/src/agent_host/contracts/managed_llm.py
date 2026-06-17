@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-MANAGED_OPENROUTER_CREDENTIAL_NAME = "OPENROUTER_API_KEY"
+MANAGED_BASETEN_CREDENTIAL_NAME = "BASETEN_API_KEY"
 MANAGED_OPENAI_CREDENTIAL_NAME = "OPENAI_API_KEY"
 MANAGED_ANTHROPIC_CREDENTIAL_NAME = "ANTHROPIC_API_KEY"
 
@@ -32,7 +32,7 @@ def managed_llm_credential_for(
         normalized_provider is None and normalized_model.startswith("anthropic/")
     ):
         return ManagedLlmCredential(MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic")
-    return ManagedLlmCredential(MANAGED_OPENROUTER_CREDENTIAL_NAME, "OpenRouter")
+    return ManagedLlmCredential(MANAGED_BASETEN_CREDENTIAL_NAME, "Baseten")
 
 
 def managed_llm_credential_for_model(model: str) -> ManagedLlmCredential:

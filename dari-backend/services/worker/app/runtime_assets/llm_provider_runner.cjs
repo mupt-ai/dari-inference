@@ -3,16 +3,49 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const BASETEN_BASE_URL = 'https://inference.baseten.co/v1';
 const OPENAI_BASE_URL = 'https://api.openai.com/v1';
 const ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
-const DEFAULT_PROVIDER = 'openrouter';
+const DEFAULT_PROVIDER = 'baseten';
 const DEFAULT_API = 'openai-completions';
 const PROVIDER_KEY_ENV = {
-  openrouter: 'OPENROUTER_API_KEY',
+  baseten: 'BASETEN_API_KEY',
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
 };
+const BASETEN_MODEL_METADATA = {
+  'deepseek-ai/DeepSeek-V4-Pro': basetenModel('deepseek-ai/DeepSeek-V4-Pro', 'DeepSeek V4 Pro', 1.74, 3.48, 0.145, 131000, ['text']),
+  'zai-org/GLM-5.2': basetenModel('zai-org/GLM-5.2', 'GLM 5.2', 1.5, 4.5, 0.3, 131000, ['text']),
+  'zai-org/GLM-5.1': basetenModel('zai-org/GLM-5.1', 'GLM 5.1', 1.3, 4.3, 0.26, 202000, ['text']),
+  'moonshotai/Kimi-K2.7-Code': basetenModel('moonshotai/Kimi-K2.7-Code', 'Kimi K2.7 Code', 0.95, 4, 0.16, 262000, ['text']),
+  'moonshotai/Kimi-K2.6': basetenModel('moonshotai/Kimi-K2.6', 'Kimi K2.6', 0.95, 4, 0.16, 262000, ['text', 'image']),
+  'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B': basetenModel(
+    'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B',
+    'Nemotron Ultra',
+    0.6,
+    2.4,
+    0.12,
+    202000,
+    ['text'],
+  ),
+  'nvidia/Nemotron-120B-A12B': basetenModel('nvidia/Nemotron-120B-A12B', 'Nemotron Super', 0.3, 0.75, 0.06, 202000, ['text']),
+  'openai/gpt-oss-120b': basetenModel('openai/gpt-oss-120b', 'OpenAI GPT OSS 120B', 0.1, 0.5, 0, 128000, ['text']),
+};
+
+function basetenModel(id, name, inputCost, outputCost, cacheReadCost, contextWindow, input) {
+  return {
+    id,
+    name,
+    provider: 'baseten',
+    api: 'openai-completions',
+    baseUrl: BASETEN_BASE_URL,
+    reasoning: true,
+    input,
+    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
+    contextWindow,
+    maxTokens: contextWindow,
+  };
+}
 const ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME = 'DARI_ROUTING_INTERNAL_TOKEN';
 const ROUTER_ORGANIZATION_HEADER = 'X-Dari-Organization-Id';
 
@@ -96,13 +129,7 @@ function buildOptions(optionsJson, settings, model, routingMetadata) {
 }
 
 function prepareProviderPayload(payload, model) {
-  return withOpenRouterUsageInclude(removeUnstoredOpenAIResponseItems(payload, model), model);
-}
-
-function withOpenRouterUsageInclude(payload, model) {
-  if (model.provider !== DEFAULT_PROVIDER && !String(model.baseUrl || '').includes('openrouter.ai')) return payload;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
-  return { ...payload, usage: { ...((payload.usage && typeof payload.usage === 'object') ? payload.usage : {}), include: true } };
+  return removeUnstoredOpenAIResponseItems(payload, model);
 }
 
 function removeUnstoredOpenAIResponseItems(payload, model) {
@@ -162,7 +189,9 @@ function buildProviderCost(message, model, startedAt, endedAt, settings, piAi, r
   const routedModelId = isDariRoutingModel(model)
     ? optionalString(routingMetadata.selectedModel) || optionalString(message.responseModel)
     : undefined;
-  const cost = routedModelId ? routedUsageCost(piAi, routedModelId, usage) : usage.cost;
+  const cost = routedModelId
+    ? routedUsageCost(piAi, routedModelId, usage)
+    : directUsageCost(model, usage);
   if (!cost || typeof cost.total !== 'number') return null;
   const provider = normalizeCostProvider(routedModelId ? inferProvider(routedModelId) : model.provider);
   const recordedModel = routedModelId || optionalString(model.dariRequestModelId) || optionalString(message.model) || model.id;
@@ -211,22 +240,35 @@ function headerValue(headers, name) {
   return undefined;
 }
 
+function directUsageCost(model, usage) {
+  if (usage.cost && typeof usage.cost.total === 'number') return usage.cost;
+  return usageCostFromRates(model.cost, usage);
+}
+
 function routedUsageCost(piAi, selectedModelId, usage) {
   const provider = inferProvider(selectedModelId);
   const nativeId = costLookupNativeModelId(provider, selectedModelId);
   const normalizedNativeId = normalizeNativeModelId(provider, nativeId);
   const registered = resolveRegisteredModel(piAi, provider, selectedModelId, nativeId, normalizedNativeId);
-  const rates = registered?.cost;
-  if (!rates || typeof rates !== 'object') return usage.cost;
+  return usageCostFromRates(registered?.cost, usage) || usage.cost;
+}
+
+function usageCostFromRates(rates, usage) {
+  if (!rates || typeof rates !== 'object') return null;
+  const inputRate = optionalNumber(rates.input) || 0;
+  const outputRate = optionalNumber(rates.output) || 0;
+  const cacheReadRate = optionalNumber(rates.cacheRead) || 0;
+  const cacheWriteRate = optionalNumber(rates.cacheWrite) || 0;
+  if (inputRate === 0 && outputRate === 0 && cacheReadRate === 0 && cacheWriteRate === 0) return null;
   const input = optionalInteger(usage.input) || 0;
   const output = optionalInteger(usage.output) || 0;
   const cacheRead = optionalInteger(usage.cacheRead) || 0;
   const cacheWrite = optionalInteger(usage.cacheWrite) || 0;
   const cost = {
-    input: pricedTokens(rates.input, input),
-    output: pricedTokens(rates.output, output),
-    cacheRead: pricedTokens(rates.cacheRead, cacheRead),
-    cacheWrite: pricedTokens(rates.cacheWrite, cacheWrite),
+    input: pricedTokens(inputRate, input),
+    output: pricedTokens(outputRate, output),
+    cacheRead: pricedTokens(cacheReadRate, cacheRead),
+    cacheWrite: pricedTokens(cacheWriteRate, cacheWrite),
   };
   return { ...cost, total: roundedCost(cost.input + cost.output + cost.cacheRead + cost.cacheWrite) };
 }
@@ -240,7 +282,7 @@ function roundedCost(value) {
 }
 
 function costLookupNativeModelId(provider, modelId) {
-  if (provider === 'openrouter' && modelId.startsWith('openrouter/')) return modelId.slice('openrouter/'.length);
+  if (provider === 'baseten' && modelId.startsWith('baseten/')) return modelId.slice('baseten/'.length);
   return nativeModelId(provider, modelId);
 }
 
@@ -253,7 +295,7 @@ function inferProvider(modelId, explicitBaseUrl) {
 
 function nativeModelId(provider, modelId) {
   const prefix = `${provider}/`;
-  return isDirectProvider(provider) && modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
+  return modelId.startsWith(prefix) ? modelId.slice(prefix.length) : modelId;
 }
 
 function normalizeNativeModelId(provider, modelId) {
@@ -261,14 +303,21 @@ function normalizeNativeModelId(provider, modelId) {
   return modelId.replace(/(?<=\d)\.(?=\d)/g, '-');
 }
 
+function basetenModelMetadata(provider, nativeId) {
+  if (provider !== DEFAULT_PROVIDER) return undefined;
+  return BASETEN_MODEL_METADATA[nativeId];
+}
+
 function resolveRegisteredModel(piAi, provider, rawId, nativeId, normalizedNativeId) {
-  if (!piAi.getModel) return undefined;
-  return (
-    piAi.getModel(provider, nativeId)
-    || (normalizedNativeId === nativeId ? undefined : piAi.getModel(provider, normalizedNativeId))
-    || piAi.getModel(provider, rawId)
-    || (isDirectProvider(provider) ? undefined : piAi.getModel(DEFAULT_PROVIDER, rawId))
-  );
+  const registered = piAi.getModel
+    ? (
+      piAi.getModel(provider, nativeId)
+      || (normalizedNativeId === nativeId ? undefined : piAi.getModel(provider, normalizedNativeId))
+      || piAi.getModel(provider, rawId)
+      || (isDirectProvider(provider) ? undefined : piAi.getModel(DEFAULT_PROVIDER, rawId))
+    )
+    : undefined;
+  return basetenModelMetadata(provider, normalizedNativeId) || registered;
 }
 
 function isDirectProvider(provider) {
@@ -284,12 +333,12 @@ function defaultApi(provider) {
 function defaultBaseUrl(provider) {
   if (provider === 'openai') return OPENAI_BASE_URL;
   if (provider === 'anthropic') return ANTHROPIC_BASE_URL;
-  return OPENROUTER_BASE_URL;
+  return BASETEN_BASE_URL;
 }
 
 function resolveApiKey(settings, model) {
   const provider = model.provider;
-  const keyEnv = PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.openrouter;
+  const keyEnv = PROVIDER_KEY_ENV[provider] || PROVIDER_KEY_ENV.baseten;
   const suppliedApiKey = stripOrNone(settings.llm_api_key);
   const suppliedName = normalizeCredentialName(settings.llm_api_key_name);
   const managed = settings.llm_api_key_managed !== false;
@@ -355,11 +404,11 @@ function isDariRoutingModel(model) {
 }
 
 function normalizeCostProvider(provider) {
-  return provider === 'openai' || provider === 'anthropic' ? provider : 'openrouter';
+  return provider === 'openai' || provider === 'anthropic' ? provider : 'baseten';
 }
 
 function qualifyModelId(provider, modelId) {
-  if ((provider === 'openai' || provider === 'anthropic') && !modelId.startsWith(`${provider}/`)) return `${provider}/${modelId}`;
+  if ((provider === 'openai' || provider === 'anthropic' || provider === 'baseten') && !modelId.startsWith(`${provider}/`)) return `${provider}/${modelId}`;
   return modelId;
 }
 

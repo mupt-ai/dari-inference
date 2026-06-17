@@ -111,10 +111,10 @@ def _manifest(*, storage_binding: str | None = "workspace") -> dict[str, object]
                     "model": "openai/gpt-5.5",
                     "base_url": "https://llm.example.test/v1",
                 },
-                "openrouter": {
-                    "model": "openrouter/auto",
-                    "provider": "openrouter",
-                    "api_key_secret": "OPENROUTER_API_KEY",
+                "baseten": {
+                    "model": "deepseek-ai/DeepSeek-V4-Pro",
+                    "provider": "baseten",
+                    "api_key_secret": "BASETEN_API_KEY",
                 },
             },
         },

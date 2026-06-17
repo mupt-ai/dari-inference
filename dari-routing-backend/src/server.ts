@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 
-import { deriveChainHits, estimateCandidateCosts, type PricingLookup } from "./cost";
+import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
 import {
   conversationBlockCount,
@@ -92,7 +92,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
           reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
         };
       }
-      pricing = await modelPricingLookup();
+      pricing = pricingLookupWithRouterCatalog(await modelPricingLookup(), credentials);
       const conversation = conversationMessages(payload);
       // Cold starts (no hit) deliberately include system messages in the
       // tail: the provider charges for them, and warm estimates only omit
@@ -179,6 +179,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         model: decision.selectedModel,
         request: payload,
         apiKey: selectedApiKey,
+        pricing: modelPricingOverride(credentials, decision.selectedModel),
         sessionId: conversationId,
       });
       return new Response(
@@ -224,6 +225,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       model: decision.selectedModel,
       request: payload,
       apiKey: selectedApiKey,
+      pricing: modelPricingOverride(credentials, decision.selectedModel),
       sessionId: conversationId,
     });
     const providerLatencyMs = Date.now() - providerStartedMs;
@@ -282,6 +284,19 @@ async function routeDecision(args: {
     sessionId: args.conversationId,
   });
   return { decision: run.decision, run };
+}
+
+function pricingLookupWithRouterCatalog(registryLookup: PricingLookup, credentials: ResolvedRouter): PricingLookup {
+  return (model: string): ModelPricing | null => registryLookup(model) ?? modelPricingOverride(credentials, model);
+}
+
+function modelPricingOverride(credentials: ResolvedRouter, model: string): ModelPricing | null {
+  const price = credentials.model_prices?.[model];
+  if (!price || typeof price.input !== "number" || typeof price.output !== "number") return null;
+  // The persisted router catalog only stores input/output rates. If the pi-ai
+  // registry does not know this model, treat cached prompt buckets as normal
+  // input tokens instead of accidentally making cache reads/writes free.
+  return { input: price.input, output: price.output, cacheRead: price.input, cacheWrite: price.input };
 }
 
 function resolveArgs(args: { routerId: string; apiKey: string; headers: Headers }): {

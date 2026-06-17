@@ -78,7 +78,6 @@ packages = [
   "agent_host.execution.adapters",
   "agent_host.execution.cost_tracking",
   "agent_host.execution.llm",
-  "agent_host.execution.llm.openrouter",
   "agent_host.execution.pi",
   "agent_host.execution.pi.runtime_assets",
   "agent_host.execution.runtime",
@@ -107,7 +106,6 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
 "agent_host.execution.cost_tracking" = "libs/execution/src/agent_host/execution/cost_tracking"
 "agent_host.execution.llm" = "libs/execution/src/agent_host/execution/llm"
-"agent_host.execution.llm.openrouter" = "libs/execution/src/agent_host/execution/llm/openrouter"
 "agent_host.execution.pi" = "libs/execution/src/agent_host/execution/pi"
 "agent_host.execution.pi.runtime_assets" = "libs/execution/src/agent_host/execution/pi/runtime_assets"
 "agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"

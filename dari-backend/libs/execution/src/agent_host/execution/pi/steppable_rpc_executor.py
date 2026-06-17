@@ -43,10 +43,12 @@ class PiRuntimeRpcExecutor:
         runtime_environment_resolver: SessionRuntimeEnvironmentResolver,
         snapshot_store: ObjectStorePiWorkflowSnapshotStore,
         timeout_seconds: int = 1800,
+        pi_ai_import: str | None = None,
     ) -> None:
         self._session_sandbox_manager = session_sandbox_manager
         self._runtime_environment_resolver = runtime_environment_resolver
         self._snapshot_store = snapshot_store
+        self._pi_ai_import = pi_ai_import
         self._runtime = PiSandboxRpcRuntime(timeout_seconds=timeout_seconds)
 
     async def advance(
@@ -60,6 +62,11 @@ class PiRuntimeRpcExecutor:
                 prepared.session_id
             )
         )
+        if self._pi_ai_import:
+            runtime_environment = {
+                **runtime_environment,
+                "DARI_PI_AI_IMPORT": self._pi_ai_import,
+            }
         acquisition = await self._acquire_and_start(
             prepared=prepared,
             runtime_environment=runtime_environment,

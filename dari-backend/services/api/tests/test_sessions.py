@@ -608,8 +608,9 @@ def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
         sandbox=_MANIFEST_SANDBOX,
         env={"APP_ENV": "test"},
         llm={
-            "model": "openai/gpt-5.5",
-            "api_key_secret": "OPENROUTER_API_KEY",
+            "provider": "baseten",
+            "model": "deepseek-ai/DeepSeek-V4-Pro",
+            "api_key_secret": "BASETEN_API_KEY",
         },
     )
 
@@ -617,7 +618,7 @@ def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
         ensure_test_manifest_sandbox_credential(client.app)
         ensure_test_organization_credential(
             client.app,
-            name="OPENROUTER_API_KEY",
+            name="BASETEN_API_KEY",
             value="org-llm-key",
         )
         source_snapshot_id = create_ready_source_snapshot(
@@ -639,7 +640,7 @@ def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
             json={
                 "secrets": {
                     "EXTERNAL_API_TOKEN": "token-123",
-                    "OPENROUTER_API_KEY": "runtime-llm-key",
+                    "BASETEN_API_KEY": "runtime-llm-key",
                 }
             },
         )
@@ -663,17 +664,18 @@ def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
 
     assert environment["APP_ENV"] == "test"
     assert environment["EXTERNAL_API_TOKEN"] == "token-123"
-    assert "OPENROUTER_API_KEY" not in environment
+    assert "BASETEN_API_KEY" not in environment
     assert llm_api_key == "runtime-llm-key"
 
 
 def test_runtime_environment_never_exports_declared_llm_secret() -> None:
     archive_bytes = build_archive_bytes(
         sandbox=_MANIFEST_SANDBOX,
-        secrets=["OPENROUTER_API_KEY"],
+        secrets=["BASETEN_API_KEY"],
         llm={
-            "model": "openai/gpt-5.5",
-            "api_key_secret": "OPENROUTER_API_KEY",
+            "provider": "baseten",
+            "model": "deepseek-ai/DeepSeek-V4-Pro",
+            "api_key_secret": "BASETEN_API_KEY",
         },
     )
 
@@ -681,7 +683,7 @@ def test_runtime_environment_never_exports_declared_llm_secret() -> None:
         ensure_test_manifest_sandbox_credential(client.app)
         ensure_test_organization_credential(
             client.app,
-            name="OPENROUTER_API_KEY",
+            name="BASETEN_API_KEY",
             value="org-llm-key",
         )
         source_snapshot_id = create_ready_source_snapshot(
@@ -700,7 +702,7 @@ def test_runtime_environment_never_exports_declared_llm_secret() -> None:
         session_created = client.post(
             f"/v1/agents/{created.json()['id']}/sessions",
             headers={"Authorization": "Bearer test-api-key"},
-            json={"secrets": {"OPENROUTER_API_KEY": "runtime-llm-key"}},
+            json={"secrets": {"BASETEN_API_KEY": "runtime-llm-key"}},
         )
         assert session_created.status_code == 201
         cipher = InsecureTestCredentialCipher()
@@ -720,17 +722,18 @@ def test_runtime_environment_never_exports_declared_llm_secret() -> None:
         )
         llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
 
-    assert "OPENROUTER_API_KEY" not in environment
+    assert "BASETEN_API_KEY" not in environment
     assert llm_api_key == "runtime-llm-key"
 
 
 def test_runtime_environment_excludes_org_llm_secret_when_sandbox_declares_it() -> None:
     archive_bytes = build_archive_bytes(
         sandbox=_MANIFEST_SANDBOX,
-        secrets=["OPENROUTER_API_KEY"],
+        secrets=["BASETEN_API_KEY"],
         llm={
-            "model": "openai/gpt-5.5",
-            "api_key_secret": "OPENROUTER_API_KEY",
+            "provider": "baseten",
+            "model": "deepseek-ai/DeepSeek-V4-Pro",
+            "api_key_secret": "BASETEN_API_KEY",
         },
     )
 
@@ -738,7 +741,7 @@ def test_runtime_environment_excludes_org_llm_secret_when_sandbox_declares_it() 
         ensure_test_manifest_sandbox_credential(client.app)
         ensure_test_organization_credential(
             client.app,
-            name="OPENROUTER_API_KEY",
+            name="BASETEN_API_KEY",
             value="org-llm-key",
         )
         source_snapshot_id = create_ready_source_snapshot(
@@ -776,7 +779,7 @@ def test_runtime_environment_excludes_org_llm_secret_when_sandbox_declares_it() 
         )
         llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
 
-    assert "OPENROUTER_API_KEY" not in environment
+    assert "BASETEN_API_KEY" not in environment
     assert llm_api_key == "org-llm-key"
 
 
@@ -839,7 +842,7 @@ def test_create_session_selects_manifest_llm_option() -> None:
         llm={
             "default": "fast",
             "options": {
-                "fast": {"provider": "openrouter", "model": "openai/gpt-5.5"},
+                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
                 "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
             },
         },
@@ -897,7 +900,7 @@ def test_create_session_rejects_unknown_llm_option() -> None:
         llm={
             "default": "fast",
             "options": {
-                "fast": {"provider": "openrouter", "model": "openai/gpt-5.5"},
+                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
             },
         },
     )

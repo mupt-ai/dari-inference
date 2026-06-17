@@ -416,9 +416,12 @@ def _build_batch_archive() -> bytes:
         llm={
             "default": "medium-claude",
             "options": {
-                "fast": {"provider": "openrouter", "model": "openai/gpt-5.5"},
-                "medium": {"provider": "openrouter", "model": "openai/gpt-5.5"},
-                "slow": {"provider": "openrouter", "model": "openai/gpt-5.5"},
+                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
+                "medium": {
+                    "provider": "baseten",
+                    "model": "deepseek-ai/DeepSeek-V4-Pro",
+                },
+                "slow": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
                 "medium-claude": {
                     "provider": "anthropic",
                     "model": "claude-sonnet-4-5",

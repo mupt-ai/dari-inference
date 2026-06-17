@@ -41,29 +41,12 @@ ARTIFICIAL_ANALYSIS_MODEL_ALIASES: Mapping[str, tuple[str, ...]] = {
         "claude-4-5-haiku-reasoning",
         "claude-4-5-haiku",
     ),
-    "openrouter/google/gemini-3.1-pro-preview": ("gemini-3-1-pro-preview",),
-    "openrouter/google/gemini-3.5-flash": (
-        "gemini-3-5-flash",
-        "gemini-3-5-flash-medium",
-    ),
-    "openrouter/google/gemini-2.5-pro": (
-        "gemini-2-5-pro",
-        "gemini-2-5-pro-exp-03-25",
-    ),
-    "openrouter/x-ai/grok-4.3": (
-        "grok-4-3-high",
-        "grok-4-3",
-        "grok-4-3-medium",
-        "grok-4-3-low",
-        "grok-4-3-non-reasoning",
-    ),
-    "openrouter/qwen/qwen3.7-max": ("qwen3-7-max",),
-    "openrouter/deepseek/deepseek-v4-pro": (
+    "baseten/deepseek-ai/DeepSeek-V4-Pro": (
         "deepseek-v4-pro",
         "deepseek-v4-pro-high",
         "deepseek-v4-pro-non-reasoning",
     ),
-    "openrouter/moonshotai/kimi-k2.6": (
+    "baseten/moonshotai/Kimi-K2.6": (
         "kimi-k2-6",
         "kimi-k2-6-non-reasoning",
     ),

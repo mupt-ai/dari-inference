@@ -221,9 +221,9 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
-    openrouter_api_key: str | None = Field(
+    baseten_api_key: str | None = Field(
         default=None,
-        validation_alias="OPENROUTER_API_KEY",
+        validation_alias="BASETEN_API_KEY",
     )
     openai_api_key: str | None = Field(
         default=None,

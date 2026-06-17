@@ -87,7 +87,7 @@ def _org_route_auth() -> OrganizationRouteAuthContext:
 def _credential() -> OrganizationCredentialSummary:
     return OrganizationCredentialSummary(
         id="cred_123",
-        name="OPENROUTER_API_KEY",
+        name="BASETEN_API_KEY",
         created_by_user_id="user_123",
         updated_by_user_id="user_123",
         created_at=NOW,
@@ -155,7 +155,7 @@ def _message() -> MessageResponse:
         (
             "upsert_credential",
             (
-                "OPENROUTER_API_KEY",
+                "BASETEN_API_KEY",
                 UpsertOrganizationCredentialPayload(value="secret"),
                 Response(),
             ),
@@ -169,7 +169,7 @@ def _message() -> MessageResponse:
         ),
         (
             "delete_credential",
-            ("OPENROUTER_API_KEY",),
+            ("BASETEN_API_KEY",),
             _credential(),
             [
                 (OrganizationCredentialNotFoundError("missing cred"), 404),

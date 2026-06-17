@@ -2,7 +2,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export type Provider = "openai" | "anthropic" | "openrouter";
+export type Provider = "openai" | "anthropic" | "baseten";
 export type ProviderKeySource = "user" | "managed";
 
 export type ChatMessage = {

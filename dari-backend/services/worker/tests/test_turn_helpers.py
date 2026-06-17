@@ -591,7 +591,7 @@ async def test_runtime_turn_runner_maps_prepare_failure_and_logs_suspend_failure
 @pytest.mark.asyncio
 async def test_runtime_turn_runner_provider_call_edges() -> None:
     cost = {
-        "provider": "openrouter",
+        "provider": "baseten",
         "model": "openai/gpt-5.5",
         "total_cost_usd": "0.01",
     }

@@ -11,7 +11,7 @@ services:
       DARI_WEB_APP_URL: http://web:5173
       RESEND_API_KEY: ""
       E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-e2e-openrouter-key}
+      BASETEN_API_KEY: ${BASETEN_API_KEY:-e2e-baseten-key}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
     volumes:
@@ -29,7 +29,7 @@ services:
       CREDENTIALS_CIPHER_BACKEND: insecure
       PI_AI_IMPORT: /opt/e2e/fixtures/fake-pi-ai
       E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-e2e-openrouter-key}
+      BASETEN_API_KEY: ${BASETEN_API_KEY:-e2e-baseten-key}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
     volumes:

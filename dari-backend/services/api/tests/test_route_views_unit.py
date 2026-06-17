@@ -142,7 +142,7 @@ def _cost_summary() -> CostSummary:
             total_cost_usd=Decimal("0.23"),
             duration_ms=500,
         ),
-        cost_by_provider={"openrouter": Decimal("1.00")},
+        cost_by_provider={"baseten": Decimal("1.00")},
         credit_remaining_usd=Decimal("5.00"),
         billing_plan="free",
     )

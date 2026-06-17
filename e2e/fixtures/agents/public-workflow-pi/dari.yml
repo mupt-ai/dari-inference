@@ -14,8 +14,8 @@ llm:
   default: default
   options:
     default:
-      provider: openrouter
-      model: openrouter/e2e-default
+      provider: baseten
+      model: deepseek-ai/DeepSeek-V4-Pro
     alt:
       provider: openai
       model: openai/e2e-alt
