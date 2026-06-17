@@ -60,6 +60,9 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "fk_router_enabled_models_model_id_catalog" in sql
     assert "jsonb_array_elements_text" in sql
     assert "ALTER TABLE model_routers DROP COLUMN enabled_models" in sql
+    assert "UPDATE model_routers AS router" in sql
+    assert "jsonb_array_elements_text(router.provider_names)" in sql
+    assert "WHERE provider.name NOT IN ('openai', 'anthropic', 'baseten')" in sql
     assert "CREATE TABLE organization_billing_subscriptions" in sql
     assert "uq_organization_billing_subscriptions_provider_subscription_id" in sql
     assert "CREATE TABLE organization_invitations" in sql
