@@ -17,12 +17,12 @@ from agent_host.domain import ArchiveFormat, generate_prefixed_id
 from .publishing import AgentPublishingService
 from .source_snapshots import SourceSnapshotService
 
-STARTER_AGENT_NAME = "hello-pi"
+STARTER_AGENT_NAME = "hello-flue"
 STARTER_AGENT_PUBLISH_STATUS_PUBLISHING = "publishing"
 STARTER_AGENT_PUBLISH_STATUS_READY = "ready"
 STARTER_AGENT_PUBLISH_STATUS_FAILED = "failed"
 _TEMPLATE_ROOT = Path(__file__).with_name("starter_agent_templates")
-_HELLO_PI_TEMPLATE_ROOT = _TEMPLATE_ROOT / STARTER_AGENT_NAME
+_STARTER_TEMPLATE_ROOT = _TEMPLATE_ROOT / STARTER_AGENT_NAME
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class StarterAgentNotFoundError(RuntimeError):
     """Raised when a starter publish is requested for a non-starter agent."""
 
 
-async def ensure_hello_pi_starter_agent(
+async def ensure_hello_flue_starter_agent(
     session: AsyncSession,
     *,
     organization_id: str,
@@ -95,7 +95,7 @@ async def ensure_hello_pi_starter_agent(
     )
 
 
-async def publish_hello_pi_starter_agent(
+async def publish_hello_flue_starter_agent(
     session: AsyncSession,
     *,
     agent_id: str,
@@ -136,7 +136,7 @@ async def publish_hello_pi_starter_agent(
             publish_failure_reason=None,
         )
 
-    archive_bytes = _build_hello_pi_archive_bytes()
+    archive_bytes = _build_hello_flue_archive_bytes()
     snapshot = await source_snapshot_service.ingest_source_snapshot(
         session,
         CreateSourceSnapshotRequest(
@@ -157,7 +157,6 @@ async def publish_hello_pi_starter_agent(
         PublishAgentVersionRequest(
             agent_id=agent_id,
             source_snapshot_id=snapshot.source_snapshot_id,
-            runtime_metadata={"agent_host": {"starter_agent": True}},
         ),
         principal_id=organization_id,
         user_id=user_id,
@@ -176,7 +175,7 @@ async def publish_hello_pi_starter_agent(
     )
 
 
-async def mark_hello_pi_starter_agent_publish_failed(
+async def mark_hello_flue_starter_agent_publish_failed(
     session: AsyncSession,
     *,
     agent_id: str,
@@ -205,16 +204,16 @@ def _truncate_failure_reason(value: str) -> str:
     return f"{normalized[:997]}..."
 
 
-def _build_hello_pi_archive_bytes() -> bytes:
+def _build_hello_flue_archive_bytes() -> bytes:
     """Return a bundled source archive for the dashboard starter agent."""
     buffer = io.BytesIO()
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
         for source_path in sorted(
-            path for path in _HELLO_PI_TEMPLATE_ROOT.rglob("*") if path.is_file()
+            path for path in _STARTER_TEMPLATE_ROOT.rglob("*") if path.is_file()
         ):
-            relative_path = source_path.relative_to(_HELLO_PI_TEMPLATE_ROOT).as_posix()
+            relative_path = source_path.relative_to(_STARTER_TEMPLATE_ROOT).as_posix()
             payload = source_path.read_bytes()
             member = tarfile.TarInfo(relative_path)
             member.size = len(payload)

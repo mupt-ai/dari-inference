@@ -59,7 +59,7 @@ variable "routing_cloud_run_image" {
 }
 
 variable "session_worker_pool_image" {
-  description = "Container image for the Cloud Run session worker pool."
+  description = "Container image for the Cloud Run TypeScript Flue worker pool."
   type        = string
 }
 
@@ -110,20 +110,6 @@ variable "resend_api_key" {
 variable "worker_pool_manual_instance_count" {
   description = "Manual instance count for the Cloud Run session worker pool."
   type        = number
-}
-
-variable "worker_max_concurrent_activities" {
-  description = "Maximum concurrent Temporal activities per session worker process."
-  type        = number
-  default     = 4
-
-  validation {
-    condition = (
-      var.worker_max_concurrent_activities > 0
-      && floor(var.worker_max_concurrent_activities) == var.worker_max_concurrent_activities
-    )
-    error_message = "worker_max_concurrent_activities must be a positive whole number."
-  }
 }
 
 variable "worker_memory_limit" {

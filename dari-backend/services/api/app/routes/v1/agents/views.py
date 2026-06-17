@@ -13,8 +13,6 @@ from agent_host.application import (
     AgentWebhookService,
     MessageService,
     ManifestValidationError,
-    PreparedRuntimeBuildError,
-    PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -55,21 +53,13 @@ from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
     get_api_key_id,
-    get_app_settings,
     get_api_key_user_id,
     get_db_session,
     get_message_service,
     get_principal_id,
     get_session_service,
-    get_temporal_client,
 )
-from app.routes.v1.sessions.views import append_session_event_and_wake_workflow
-from app.settings import Settings
-from app.temporal import (
-    TemporalClientLike,
-    TemporalNotConfiguredError,
-    require_temporal_client,
-)
+from app.routes.v1.sessions.views import append_session_event
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -129,7 +119,6 @@ async def create_agent(
             CreateAgentRequest(
                 name=payload.name,
                 source_snapshot_id=payload.source_snapshot_id,
-                runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -145,10 +134,6 @@ async def create_agent(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except PreparedRuntimeBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PreparedRuntimeBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except AgentNameAmbiguousError as exc:
@@ -192,7 +177,6 @@ async def publish_agent_version(
             PublishAgentVersionRequest(
                 agent_id=agent_id,
                 source_snapshot_id=payload.source_snapshot_id,
-                runtime_metadata=payload.runtime_metadata,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -208,10 +192,6 @@ async def publish_agent_version(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except SourceSnapshotNotReadyError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except PreparedRuntimeBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PreparedRuntimeBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -321,10 +301,6 @@ async def put_agent_model_backend(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except PreparedRuntimeBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PreparedRuntimeBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get(
@@ -556,15 +532,8 @@ async def create_session_and_send_message(
     session: AsyncSession = Depends(get_db_session),
     session_service: SessionService = Depends(get_session_service),
     message_service: MessageService = Depends(get_message_service),
-    temporal_client: TemporalClientLike = Depends(get_temporal_client),
-    settings: Settings = Depends(get_app_settings),
 ) -> SendSessionEventResponseBody:
     """Create a new session for an agent and submit its first user message."""
-    try:
-        require_temporal_client(temporal_client)
-    except TemporalNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
     created = await _create_agent_session(
         agent_id=agent_id,
         payload=payload.session,
@@ -578,15 +547,13 @@ async def create_session_and_send_message(
         content=payload.content,
         metadata=payload.metadata,
     )
-    return await append_session_event_and_wake_workflow(
+    return await append_session_event(
         session_id=created.id,
         payload=event_payload,
         principal_id=principal_id,
         session=session,
         message_service=message_service,
         session_service=session_service,
-        temporal_client=temporal_client,
-        settings=settings,
     )
 
 

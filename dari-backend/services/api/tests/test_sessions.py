@@ -10,8 +10,6 @@ from agent_host.db import Session as SessionRecord
 from agent_host.db import SessionSecret
 from agent_host.execution import (
     InsecureTestCredentialCipher,
-    ManagedCredentialResolver,
-    ManagedKeyConfig,
     OrganizationCredentialResolver,
     SessionRuntimeEnvironmentResolver,
 )
@@ -21,11 +19,10 @@ from tests.helpers import (
     build_test_client,
     create_ready_source_snapshot,
     ensure_test_manifest_sandbox_credential,
-    ensure_test_organization_credential,
     install_test_supabase_user,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def test_get_session_returns_the_stored_session_record() -> None:
@@ -64,14 +61,8 @@ def test_get_session_returns_the_stored_session_record() -> None:
     assert response.json() == session_payload
 
 
-def test_create_session_uses_manifest_default_and_accepts_internet_override() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox={
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-            "internet_access": True,
-        }
-    )
+def test_create_session_uses_default_and_accepts_internet_override() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
         ensure_test_manifest_sandbox_credential(client.app)
@@ -101,7 +92,7 @@ def test_create_session_uses_manifest_default_and_accepts_internet_override() ->
         )
 
     assert default_session.status_code == 201
-    assert default_session.json()["internet_access"] is True
+    assert default_session.json()["internet_access"] is False
     assert override_session.status_code == 201
     assert override_session.json()["internet_access"] is False
 
@@ -342,7 +333,7 @@ def test_get_organization_agent_session_detail_returns_prompt_and_events() -> No
     payload = response.json()
     assert payload["agent"]["id"] == agent_id
     assert payload["session"]["id"] == session_created["id"]
-    assert payload["system_prompt"] == "You are a managed API test bundle.\n"
+    assert payload["system_prompt"] is None
     items = payload["timeline"]["items"]
     user_item = next(item for item in items if item["type"] == "user_message")
     assert user_item["content"] == [{"type": "text", "text": "Hello detail view."}]
@@ -418,7 +409,7 @@ def test_stream_organization_agent_session_events_uses_user_auth() -> None:
     assert isinstance(event_data, dict)
     assert event_data["content"] == [{"type": "text", "text": "Hello stream view."}]
     assert event_data["message_id"] == events[0][2]["message_id"]
-    assert "assistant.message_completed" in [event_type for _, event_type, _ in events]
+    assert "message.status_changed" in [event_type for _, event_type, _ in events]
 
 
 def test_get_session_transcript_returns_timeline_for_api_key() -> None:
@@ -603,380 +594,6 @@ def test_runtime_environment_includes_session_secrets() -> None:
     assert environment["EXTERNAL_API_TOKEN"] == "token-123"
 
 
-def test_runtime_environment_excludes_session_llm_secret_by_default() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        env={"APP_ENV": "test"},
-        llm={
-            "provider": "baseten",
-            "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "api_key_secret": "BASETEN_API_KEY",
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        ensure_test_organization_credential(
-            client.app,
-            name="BASETEN_API_KEY",
-            value="org-llm-key",
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "secrets": {
-                    "EXTERNAL_API_TOKEN": "token-123",
-                    "BASETEN_API_KEY": "runtime-llm-key",
-                }
-            },
-        )
-        assert session_created.status_code == 201
-        cipher = InsecureTestCredentialCipher()
-        credential_resolver = OrganizationCredentialResolver(
-            client.app.state.db_session_factory,
-            cipher=cipher,
-        )
-        runtime_resolver = SessionRuntimeEnvironmentResolver(
-            client.app.state.db_session_factory,
-            credential_resolver=credential_resolver,
-            credential_cipher=cipher,
-        )
-
-        session_id = session_created.json()["id"]
-        environment = asyncio.run(
-            runtime_resolver.build_sandbox_environment(session_id)
-        )
-        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
-
-    assert environment["APP_ENV"] == "test"
-    assert environment["EXTERNAL_API_TOKEN"] == "token-123"
-    assert "BASETEN_API_KEY" not in environment
-    assert llm_api_key == "runtime-llm-key"
-
-
-def test_runtime_environment_never_exports_declared_llm_secret() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        secrets=["BASETEN_API_KEY"],
-        llm={
-            "provider": "baseten",
-            "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "api_key_secret": "BASETEN_API_KEY",
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        ensure_test_organization_credential(
-            client.app,
-            name="BASETEN_API_KEY",
-            value="org-llm-key",
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"secrets": {"BASETEN_API_KEY": "runtime-llm-key"}},
-        )
-        assert session_created.status_code == 201
-        cipher = InsecureTestCredentialCipher()
-        credential_resolver = OrganizationCredentialResolver(
-            client.app.state.db_session_factory,
-            cipher=cipher,
-        )
-        runtime_resolver = SessionRuntimeEnvironmentResolver(
-            client.app.state.db_session_factory,
-            credential_resolver=credential_resolver,
-            credential_cipher=cipher,
-        )
-
-        session_id = session_created.json()["id"]
-        environment = asyncio.run(
-            runtime_resolver.build_sandbox_environment(session_id)
-        )
-        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
-
-    assert "BASETEN_API_KEY" not in environment
-    assert llm_api_key == "runtime-llm-key"
-
-
-def test_runtime_environment_excludes_org_llm_secret_when_sandbox_declares_it() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        secrets=["BASETEN_API_KEY"],
-        llm={
-            "provider": "baseten",
-            "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "api_key_secret": "BASETEN_API_KEY",
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        ensure_test_organization_credential(
-            client.app,
-            name="BASETEN_API_KEY",
-            value="org-llm-key",
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-        assert session_created.status_code == 201
-        cipher = InsecureTestCredentialCipher()
-        credential_resolver = OrganizationCredentialResolver(
-            client.app.state.db_session_factory,
-            cipher=cipher,
-        )
-        runtime_resolver = SessionRuntimeEnvironmentResolver(
-            client.app.state.db_session_factory,
-            credential_resolver=credential_resolver,
-            credential_cipher=cipher,
-        )
-
-        session_id = session_created.json()["id"]
-        environment = asyncio.run(
-            runtime_resolver.build_sandbox_environment(session_id)
-        )
-        llm_api_key = asyncio.run(runtime_resolver.resolve_llm_api_key(session_id))
-
-    assert "BASETEN_API_KEY" not in environment
-    assert llm_api_key == "org-llm-key"
-
-
-def test_runtime_environment_uses_runtime_llm_api_key_override() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        env={"APP_ENV": "test"},
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"llm_api_key": "runtime-forced-llm-key"},
-        )
-        assert session_created.status_code == 201
-        cipher = InsecureTestCredentialCipher()
-        credential_resolver = OrganizationCredentialResolver(
-            client.app.state.db_session_factory,
-            cipher=cipher,
-        )
-        runtime_resolver = SessionRuntimeEnvironmentResolver(
-            client.app.state.db_session_factory,
-            credential_resolver=credential_resolver,
-            credential_cipher=cipher,
-        )
-
-        session_id = session_created.json()["id"]
-        environment = asyncio.run(
-            runtime_resolver.build_sandbox_environment(session_id)
-        )
-        llm_credential = asyncio.run(
-            runtime_resolver.resolve_llm_credential(session_id)
-        )
-
-    assert "llm_api_key" not in session_created.json()
-    assert environment["APP_ENV"] == "test"
-    assert SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME not in environment
-    assert llm_credential.value == "runtime-forced-llm-key"
-    assert llm_credential.managed is False
-
-
-def test_create_session_selects_manifest_llm_option() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        llm={
-            "default": "fast",
-            "options": {
-                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
-                "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
-            },
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"llm_id": "claude"},
-        )
-        assert session_created.status_code == 201
-        cipher = InsecureTestCredentialCipher()
-        organization_resolver = OrganizationCredentialResolver(
-            client.app.state.db_session_factory,
-            cipher=cipher,
-        )
-        credential_resolver = ManagedCredentialResolver(
-            organization_resolver,
-            ManagedKeyConfig(anthropic_api_key="test-managed-anthropic-key"),
-        )
-        runtime_resolver = SessionRuntimeEnvironmentResolver(
-            client.app.state.db_session_factory,
-            credential_resolver=credential_resolver,
-            credential_cipher=cipher,
-        )
-
-        llm_credential = asyncio.run(
-            runtime_resolver.resolve_llm_credential(session_created.json()["id"])
-        )
-
-    assert session_created.json()["llm_id"] == "claude"
-    assert llm_credential.name == "ANTHROPIC_API_KEY"
-    assert llm_credential.value == "test-managed-anthropic-key"
-    assert llm_credential.managed is True
-
-
-def test_create_session_rejects_unknown_llm_option() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        llm={
-            "default": "fast",
-            "options": {
-                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
-            },
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        session_created = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"llm_id": "missing"},
-        )
-
-    assert session_created.status_code == 400
-    assert "Unknown llm_id" in session_created.json()["detail"]
-
-
-def test_create_session_requires_runtime_key_for_custom_llm_endpoint_without_secret() -> (
-    None
-):
-    archive_bytes = build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        llm={
-            "default": "compatible",
-            "options": {
-                "compatible": {
-                    "model": "custom-model",
-                    "base_url": "https://llm.example.com/v1",
-                },
-            },
-        },
-    )
-
-    with build_test_client() as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        created = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-        assert created.status_code == 201
-        missing_key = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-        with_key = client.post(
-            f"/v1/agents/{created.json()['id']}/sessions",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={"llm_api_key": "runtime-compatible-key"},
-        )
-
-    assert missing_key.status_code == 400
-    assert "requires llm_api_key" in missing_key.json()["detail"]
-    assert with_key.status_code == 201
-    assert with_key.json()["llm_id"] == "compatible"
-
-
 def test_create_session_rejects_runtime_secret_reserved_for_llm_override() -> None:
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
@@ -1106,13 +723,8 @@ def test_create_session_accepts_storage_binding_id() -> None:
     assert fetched.json()["storage_binding_id"] == binding.json()["id"]
 
 
-def test_create_session_uses_manifest_storage_binding_name_by_default() -> None:
-    archive_bytes = build_archive_bytes(
-        sandbox={
-            **_MANIFEST_SANDBOX,
-            "storage_binding": "workspace",
-        }
-    )
+def test_create_session_without_storage_binding_request_has_no_default() -> None:
+    archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
     with build_test_client() as client:
         user_token = install_test_supabase_user(
@@ -1170,7 +782,7 @@ def test_create_session_uses_manifest_storage_binding_name_by_default() -> None:
         )
 
     assert session_created.status_code == 201
-    assert session_created.json()["storage_binding_id"] == binding.json()["id"]
+    assert session_created.json()["storage_binding_id"] is None
 
 
 def test_create_session_rejects_storage_binding_with_invalidated_credential() -> None:

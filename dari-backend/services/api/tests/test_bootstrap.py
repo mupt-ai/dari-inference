@@ -97,9 +97,7 @@ def test_build_billing_service_requires_webhook_and_builds_stripe_client(
     assert captured == {"secret_key": "sk_test", "webhook_secret": "whsec_test"}
 
 
-def test_build_credential_cipher_kms_and_prepared_runtime_e2b_branches(
-    monkeypatch,
-) -> None:
+def test_build_credential_cipher_kms_branch(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
     class FakeKmsClient:
@@ -110,16 +108,8 @@ def test_build_credential_cipher_kms_and_prepared_runtime_e2b_branches(
             captured["key_name"] = key_name
             captured["client"] = client
 
-    class FakeE2BPreparedRuntimeBuilder:
-        pass
-
     monkeypatch.setattr(bootstrap.kms, "KeyManagementServiceClient", FakeKmsClient)
     monkeypatch.setattr(bootstrap, "GoogleKmsCredentialCipher", FakeCipher)
-    monkeypatch.setattr(
-        bootstrap,
-        "E2BPreparedRuntimeBuilder",
-        FakeE2BPreparedRuntimeBuilder,
-    )
 
     cipher = bootstrap.build_credential_cipher(
         build_settings(
@@ -127,11 +117,6 @@ def test_build_credential_cipher_kms_and_prepared_runtime_e2b_branches(
             credentials_kms_key_name="projects/p/locations/l/keyRings/r/cryptoKeys/k",
         )
     )
-    builder = bootstrap.build_prepared_runtime_builder(
-        build_settings(prepared_runtime_builder_backend="e2b")
-    )
-
     assert cipher.__class__ is FakeCipher
     assert captured["key_name"] == "projects/p/locations/l/keyRings/r/cryptoKeys/k"
     assert isinstance(captured["client"], FakeKmsClient)
-    assert isinstance(builder, FakeE2BPreparedRuntimeBuilder)

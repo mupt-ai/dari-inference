@@ -11,8 +11,6 @@ from agent_host.application import (
     AgentNameAmbiguousError,
     AgentNotFoundError,
     ManifestValidationError,
-    PreparedRuntimeBuildError,
-    PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotNotFoundError,
     SourceSnapshotNotReadyError,
@@ -27,9 +25,7 @@ from agent_host.contracts import (
     CreateAgentPayload,
     CreateSessionPayload,
     PublishAgentVersionPayload,
-    SendAgentMessagePayload,
 )
-from app.temporal import TemporalNotConfiguredError
 from app.routes.v1.agents import views
 
 
@@ -193,8 +189,6 @@ async def test_create_agent_translates_expected_errors(
         (SourceSnapshotNotFoundError("missing snapshot"), 404),
         (SourceSnapshotAccessError("denied snapshot"), 403),
         (SourceSnapshotNotReadyError("not ready"), 400),
-        (PreparedRuntimeBuildError("bad runtime"), 422),
-        (PreparedRuntimeBuildPlatformError("platform down"), 503),
         (ManifestValidationError("bad manifest"), 400),
     ],
 )
@@ -292,12 +286,6 @@ async def test_agent_metadata_views_translate_errors(
         (views.put_agent_model_backend, AgentNotFoundError("missing"), 404),
         (views.put_agent_model_backend, AgentAccessError("denied"), 403),
         (views.put_agent_model_backend, ManifestValidationError("bad backend"), 400),
-        (views.put_agent_model_backend, PreparedRuntimeBuildError("bad runtime"), 422),
-        (
-            views.put_agent_model_backend,
-            PreparedRuntimeBuildPlatformError("platform down"),
-            503,
-        ),
     ],
 )
 async def test_agent_model_backend_views_translate_errors(
@@ -449,34 +437,3 @@ async def test_create_agent_session_translates_errors(
         )
 
     assert exc_info.value.status_code == status_code
-
-
-@pytest.mark.asyncio
-async def test_create_session_and_send_message_rejects_disabled_temporal(
-    monkeypatch,
-) -> None:
-    monkeypatch.setattr(
-        views,
-        "require_temporal_client",
-        lambda temporal_client: (_ for _ in ()).throw(
-            TemporalNotConfiguredError("temporal disabled")
-        ),
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        await views.create_session_and_send_message(
-            "agt_123",
-            SendAgentMessagePayload(
-                type="user.message",
-                content=[{"type": "text", "text": "hi"}],
-            ),
-            principal_id="org_123",
-            user_id="usr_123",
-            session=object(),
-            session_service=FakeSessionService(),
-            message_service=object(),
-            temporal_client=object(),
-            settings=object(),
-        )
-
-    assert exc_info.value.status_code == 503

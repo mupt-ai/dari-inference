@@ -5,7 +5,7 @@ class ExpectedUserError(Exception):
     """Marker for errors caused by user input or configuration.
 
     Why: the worker activity interceptor translates any subclass into a
-    non-retryable Temporal ApplicationError and suppresses Sentry paging,
+    non-retryable worker failure and suppresses Sentry paging,
     so the failure surfaces as a user-visible failed turn instead of
     burning retries and on-call noise.
     """
@@ -131,14 +131,6 @@ class StorageBindingValidationError(UserInputError):
 
 class RuntimeEnvironmentResolutionError(RuntimeError, ExpectedUserError):
     """Raised when runtime environment preparation cannot complete."""
-
-
-class PreparedRuntimeBuildError(RuntimeError):
-    """Raised when provider runtime preparation fails for user-actionable reasons."""
-
-
-class PreparedRuntimeBuildPlatformError(RuntimeError):
-    """Raised when the platform cannot complete prepared runtime creation."""
 
 
 class ManifestValidationError(ValueError, ExpectedUserError):

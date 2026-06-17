@@ -1,35 +1,33 @@
 ---
 title: "Overview"
-description: "Choose Dari Router or Dari Agent for your production AI system."
+description: "Deploy Flue agents and route model calls in production."
 icon: "house"
 ---
 
-Dari provides two production AI products: **Dari Router** for OpenAI-compatible model routing, and **Dari Agent** for deploying hosted agents with durable sessions, tools, sandboxes, files, and versioning.
-
-Use Router when your application already calls language models and you want one stable endpoint that can choose between configured models for each request. Use Agent when you have an agent project that should run as a hosted API with persistent conversations and isolated execution.
+Dari hosts **Flue agents** and provides **Dari Router** for model routing. You write ordinary Flue code, deploy it with `dari deploy`, and Dari stores versions, sessions, messages, events, files, secrets, and durable Flue state in Postgres and GCS.
 
 ## Products
 
 <CardGroup cols={2}>
+  <Card title="Dari Agent" icon="robot" href="/agent/overview">
+    Deploy a TypeScript Flue project as a hosted, versioned agent API.
+  </Card>
   <Card title="Dari Router" icon="route" href="/router/overview">
     Route OpenAI-compatible chat completion requests across OpenAI, Anthropic, and Baseten models from one endpoint.
-  </Card>
-  <Card title="Dari Agent" icon="robot" href="/agent/overview">
-    Deploy stateful agents with sessions, messages, tools, sandboxes, files, webhooks, and versioned releases.
   </Card>
 </CardGroup>
 
 ## Start Here
 
 <CardGroup cols={3}>
+  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
+    Deploy a Flue agent and send a message.
+  </Card>
   <Card title="Router Quickstart" icon="bolt" href="/router/quickstart">
     Create a router and send your first routed chat completion.
   </Card>
-  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
-    Publish your first agent and send it a message.
-  </Card>
   <Card title="Authentication" icon="user-lock" href="/authentication">
-    Understand CLI login, platform API keys, routing API keys, and provider keys.
+    Understand CLI login, platform API keys, routing keys, and provider keys.
   </Card>
 </CardGroup>
 
@@ -37,11 +35,5 @@ Use Router when your application already calls language models and you want one 
 
 | Product | Base URL | Used For |
 | --- | --- | --- |
+| Dari Agent And Platform API | `https://api.dari.dev/v1` | Agent deploys, sessions, files, credentials, organizations, and router management. |
 | Dari Router | `https://routing.dari.dev` | OpenAI-compatible chat completions through a router endpoint. |
-| Dari Agent And Platform API | `https://api.dari.dev/v1` | Agent sessions, files, webhooks, router management, organizations, and API keys. |
-
-## Which Product Should I Use?
-
-Choose **Dari Router** if you are integrating model calls into an application and want request-time model selection without changing your chat completions client.
-
-Choose **Dari Agent** if you are deploying an agent that needs conversation state, tool execution, workspace files, sandboxed commands, custom runtimes, or durable session history.

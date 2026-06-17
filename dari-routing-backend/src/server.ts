@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
@@ -62,9 +62,9 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       console.error("prefix fingerprinting failed", error);
     }
 
-    const resolveRequest = resolveArgs({ routerId, apiKey, headers: request.headers });
+    const resolveRequest = resolveArgs({ routerId, apiKey });
     const credentials = await resolveRouter({ ...resolveRequest, prefixHashes: chain });
-    // Agent-session traffic authenticates with the internal token and is
+    // Agent-session traffic authenticates with a scoped runtime token and is
     // billed by the session worker; only direct API-key calls on a
     // Dari-managed provider key bill org credits here.
     const billable = resolveRequest.organizationId === undefined;
@@ -299,17 +299,48 @@ function modelPricingOverride(credentials: ResolvedRouter, model: string): Model
   return { input: price.input, output: price.output, cacheRead: price.input, cacheWrite: price.input };
 }
 
-function resolveArgs(args: { routerId: string; apiKey: string; headers: Headers }): {
+function resolveArgs(args: { routerId: string; apiKey: string }): {
   routerId: string;
   apiKey?: string;
   organizationId?: string;
 } {
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
-  const organizationId = args.headers.get("x-dari-organization-id")?.trim();
-  if (internalToken && constantTimeEquals(args.apiKey, internalToken) && organizationId) {
-    return { routerId: args.routerId, organizationId };
+  const runtimeToken = internalToken ? verifyRuntimeRoutingToken(args.apiKey, internalToken, args.routerId) : null;
+  if (runtimeToken) {
+    return { routerId: args.routerId, organizationId: runtimeToken.organizationId };
+  }
+  if (internalToken && constantTimeEquals(args.apiKey, internalToken)) {
+    throw new HttpError(401, "Agent routing requires a scoped runtime token.", "authentication_error");
   }
   return { routerId: args.routerId, apiKey: args.apiKey };
+}
+
+function verifyRuntimeRoutingToken(token: string, secret: string, routerId: string): { organizationId: string } | null {
+  const prefix = "dari_runtime_";
+  if (!token.startsWith(prefix)) return null;
+  const body = token.slice(prefix.length);
+  const separator = body.lastIndexOf(".");
+  if (separator <= 0) return null;
+  const payloadText = body.slice(0, separator);
+  const signature = body.slice(separator + 1);
+  const expected = base64url(createHmac("sha256", secret).update(payloadText).digest());
+  if (!constantTimeEquals(signature, expected)) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(Buffer.from(payloadText, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== "object") return null;
+  const data = payload as Record<string, unknown>;
+  if (data.router_id !== routerId) return null;
+  if (typeof data.organization_id !== "string" || !data.organization_id.trim()) return null;
+  if (typeof data.exp !== "number" || data.exp < Math.floor(Date.now() / 1000)) return null;
+  return { organizationId: data.organization_id.trim() };
+}
+
+function base64url(bytes: Buffer): string {
+  return bytes.toString("base64url");
 }
 
 function constantTimeEquals(candidate: string, expected: string): boolean {

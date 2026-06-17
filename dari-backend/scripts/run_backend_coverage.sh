@@ -22,13 +22,6 @@ uv run --frozen coverage run --parallel-mode --source=agent_host -m pytest tests
     uv run --frozen coverage run --parallel-mode --source=app,agent_host -m pytest -q
 )
 
-(
-  cd services/worker
-  COVERAGE_FILE="${COVERAGE_FILE_PATH}" \
-  COVERAGE_RCFILE="${COVERAGE_RCFILE_PATH}" \
-    uv run --frozen coverage run --parallel-mode --source=app,agent_host -m pytest -q
-)
-
 uv run --frozen coverage combine
 
 set +e

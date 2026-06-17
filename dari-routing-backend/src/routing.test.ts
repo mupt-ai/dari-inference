@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import type { ChatCompletionRequest } from "./types";
 
@@ -41,6 +41,10 @@ afterEach(() => {
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   globalThis.fetch = originalFetch;
+});
+
+afterAll(() => {
+  mock.restore();
 });
 
 test("validates requests against saved router models", () => {

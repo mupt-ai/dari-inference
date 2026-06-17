@@ -43,7 +43,7 @@ Model score visibility is controlled by extractor output for enabled benchmarks:
 2. Add the fixed public eval ID, display metadata, metric, unit, score range,
    `higher_is_better`, source URL, and extractor wiring in `registry.py`.
 3. Keep slug mappings in code, not in the database. Map only upstream model
-   labels that clearly correspond to exposed Dari/Pi model slugs.
+   labels that clearly correspond to exposed Dari model slugs.
 4. Before adding each alias, verify whether similarly named models are true
    model variants or only harness/setting variants. For example, `gpt-5.4-mini`
    is a model variant, while `GPT-5.4 (Mini-SWE)` names a harness.

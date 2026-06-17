@@ -128,7 +128,7 @@ service.
 Important behavior:
 
 - defaults are production-safe
-- runtime behavior is driven by explicit settings like `RELOAD`, `DATABASE_BACKEND`, and `TEMPORAL_CLIENT_BACKEND`
+- runtime behavior is driven by explicit settings like `RELOAD`, `DATABASE_BACKEND`, and `SESSION_SANDBOX_BACKEND`
 - docs and OpenAPI stay off unless `DOCS_ENABLED=true` and `OPENAPI_ENABLED=true`
 - `PORT`, `HOST`, `LOG_LEVEL`, `CORS_ALLOW_ORIGINS`, and `REQUEST_ID_HEADER` are all configurable
 - settings are cached process-wide via `get_settings()`
@@ -364,7 +364,7 @@ Use [`tests/helpers.py`](./tests/helpers.py) for app construction in tests. It
 defaults to:
 
 - `DATABASE_BACKEND="sqlite_memory"`
-- `TEMPORAL_CLIENT_BACKEND="in_memory"`
+- `SESSION_SANDBOX_BACKEND="local"`
 - docs disabled
 - OpenAPI disabled
 

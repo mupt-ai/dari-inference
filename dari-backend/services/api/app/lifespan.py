@@ -17,7 +17,6 @@ from app.bootstrap import (
 )
 from app.constants import PUBLIC_API_PREFIX
 from app.settings import Settings
-from app.temporal import DisabledTemporalClient
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +28,6 @@ def create_lifespan(settings: Settings):
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         dependencies = await build_api_dependencies(settings)
         await initialize_database_if_needed(settings, engine=dependencies.engine)
-        temporal_client = dependencies.temporal_client
-        if isinstance(temporal_client, DisabledTemporalClient):
-            logger.warning(
-                "service.temporal_disabled",
-                extra={"temporal_client_backend": settings.temporal_client_backend},
-            )
-
         apply_app_state(app, settings=settings, dependencies=dependencies)
         logger.info(
             "service.startup",
@@ -49,16 +41,10 @@ def create_lifespan(settings: Settings):
                 "file_bucket": settings.file_bucket,
                 "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "reload": settings.reload,
-                "prepared_runtime_builder_backend": (
-                    settings.prepared_runtime_builder_backend
-                ),
                 "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
                 "source_snapshot_store_backend": settings.source_snapshot_store_backend,
                 "source_snapshot_bucket": settings.source_snapshot_bucket,
                 "supabase_configured": settings.supabase_configured,
-                "temporal_client_backend": settings.temporal_client_backend,
-                "temporal_configured": settings.temporal_configured,
-                "temporal_task_queue": settings.temporal_task_queue,
             },
         )
         yield
@@ -66,10 +52,7 @@ def create_lifespan(settings: Settings):
         await dependencies.engine.dispose()
         logger.info(
             "service.shutdown",
-            extra={
-                "database_backend": settings.database_backend,
-                "temporal_client_backend": settings.temporal_client_backend,
-            },
+            extra={"database_backend": settings.database_backend},
         )
 
     return lifespan

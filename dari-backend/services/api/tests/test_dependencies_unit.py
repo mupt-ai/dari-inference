@@ -15,6 +15,15 @@ def _request(**state_values: object) -> object:
     return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(**state_values)))
 
 
+def test_get_app_settings_falls_back_when_state_is_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = object()
+    monkeypatch.setattr(dependencies, "get_settings", lambda: settings)
+
+    assert dependencies.get_app_settings(_request()) is settings
+
+
 def test_bearer_token_helpers_accept_and_reject_tokens() -> None:
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="tok")
 
@@ -52,16 +61,19 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
         dependencies.get_source_snapshot_service,
         dependencies.get_organization_service,
         dependencies.get_organization_credential_service,
+        dependencies.get_model_router_service,
+        dependencies.get_eval_service,
         dependencies.get_storage_binding_service,
         dependencies.get_file_service,
         dependencies.get_agent_publishing_service,
         dependencies.get_agent_webhook_service,
         dependencies.get_session_service,
+        dependencies.get_session_batch_service,
         dependencies.get_message_service,
         dependencies.get_cost_event_service,
+        dependencies.get_routing_usage_recorder,
         dependencies.get_billing_service,
         dependencies.get_workspace_archive_service,
-        dependencies.get_temporal_client,
     ):
         with pytest.raises(RuntimeError, match="not configured"):
             getter(_request())
@@ -92,6 +104,18 @@ def test_dependency_getters_return_attached_services() -> None:
         is service
     )
     assert (
+        dependencies.get_model_router_service(_request(model_router_service=service))
+        is service
+    )
+    assert dependencies.get_routing_request_log_service(_request()) is None
+    assert (
+        dependencies.get_routing_request_log_service(
+            _request(routing_request_log_service=service)
+        )
+        is service
+    )
+    assert dependencies.get_eval_service(_request(eval_service=service)) is service
+    assert (
         dependencies.get_storage_binding_service(
             _request(storage_binding_service=service)
         )
@@ -112,10 +136,20 @@ def test_dependency_getters_return_attached_services() -> None:
         dependencies.get_session_service(_request(session_service=service)) is service
     )
     assert (
+        dependencies.get_session_batch_service(_request(session_batch_service=service))
+        is service
+    )
+    assert (
         dependencies.get_message_service(_request(message_service=service)) is service
     )
     assert (
         dependencies.get_cost_event_service(_request(cost_event_service=service))
+        is service
+    )
+    assert (
+        dependencies.get_routing_usage_recorder(
+            _request(routing_usage_recorder=service)
+        )
         is service
     )
     assert (
@@ -126,9 +160,6 @@ def test_dependency_getters_return_attached_services() -> None:
             _request(workspace_archive_service=service)
         )
         is service
-    )
-    assert (
-        dependencies.get_temporal_client(_request(temporal_client=service)) is service
     )
 
 
@@ -226,3 +257,58 @@ async def test_user_id_dependencies_translate_permission_errors() -> None:
 
     assert admin_exc.value.status_code == 403
     assert user_exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("organization_id", "token", "expected_detail"),
+    [
+        ("current", None, "Missing or invalid API key"),
+        ("org_123", None, "Missing or invalid user session"),
+        ("org_123", "not-a-jwt", "Missing or invalid user session"),
+    ],
+)
+async def test_organization_route_auth_rejects_missing_or_wrong_token_shape(
+    organization_id: str,
+    token: str | None,
+    expected_detail: str,
+) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await dependencies.get_organization_route_auth_context(
+            organization_id,
+            _request(),
+            session=object(),
+            token=token,
+            organization_service=_OrganizationService(),
+        )
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == expected_detail
+
+
+@pytest.mark.asyncio
+async def test_organization_route_auth_translates_jwt_verifier_errors() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await dependencies.get_organization_route_auth_context(
+            "org_123",
+            _request(supabase_jwt_verifier=_Verifier(jwt.InvalidTokenError())),
+            session=object(),
+            token="a.b.c",
+            organization_service=_OrganizationService(),
+        )
+
+    assert exc_info.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_organization_route_auth_translates_user_permission_errors() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await dependencies.get_organization_route_auth_context(
+            "org_123",
+            _request(supabase_jwt_verifier=_Verifier()),
+            session=object(),
+            token="a.b.c",
+            organization_service=_OrganizationService(PermissionError("denied")),
+        )
+
+    assert exc_info.value.status_code == 403

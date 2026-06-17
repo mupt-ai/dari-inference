@@ -205,8 +205,8 @@ class SourceSnapshotService:
         source_snapshot_id: str,
         *,
         principal_id: str,
-    ) -> tuple[dict[str, Any], str]:
-        """Parse the uploaded bundle and return its normalized manifest + prompt."""
+    ) -> tuple[dict[str, Any], str | None]:
+        """Parse the uploaded bundle and return its public manifest shape."""
         snapshot = await self.get_source_snapshot(
             session,
             source_snapshot_id,
@@ -228,7 +228,10 @@ class SourceSnapshotService:
                 f"Snapshot {source_snapshot_id!r} failed integrity verification."
             ) from exc
         bundle = load_bundle_details_from_archive_bytes(archive_bytes)
-        return bundle.manifest.to_dict(), bundle.system_prompt
+        system_prompt = None
+        if bundle.manifest.harness is None or bundle.manifest.harness.kind != "flue":
+            system_prompt = bundle.system_prompt
+        return bundle.manifest.to_public_dict(), system_prompt
 
     async def delete_source_snapshot(
         self,

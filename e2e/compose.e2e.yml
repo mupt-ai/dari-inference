@@ -5,58 +5,9 @@ services:
       DARI_ENV: local
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       CREDENTIALS_CIPHER_BACKEND: insecure
-      SESSION_SANDBOX_BACKEND: ${E2E_SESSION_SANDBOX_BACKEND:-local}
-      LOCAL_RUNTIME_SANDBOX_ROOT: /tmp/dari-local-sandboxes
-      PREPARED_RUNTIME_BUILDER_BACKEND: ${E2E_PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       DARI_WEB_APP_URL: http://web:5173
       RESEND_API_KEY: ""
       E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
       BASETEN_API_KEY: ${BASETEN_API_KEY:-e2e-baseten-key}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
-    volumes:
-      - e2e-local-sandboxes:/tmp/dari-local-sandboxes
-
-  session-worker:
-    environment:
-      ALLOW_TEST_API_KEYS: "true"
-      DARI_ENV: local
-      PUBLIC_API_BASE_URL: http://api:8080
-      SESSION_SANDBOX_BACKEND: ${E2E_SESSION_SANDBOX_BACKEND:-local}
-      LOCAL_RUNTIME_SANDBOX_ROOT: /tmp/dari-local-sandboxes
-      PREPARED_RUNTIME_BUILDER_BACKEND: ${E2E_PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
-      SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
-      CREDENTIALS_CIPHER_BACKEND: insecure
-      PI_AI_IMPORT: /opt/e2e/fixtures/fake-pi-ai
-      E2B_API_KEY: ${E2B_API_KEY:-e2e-e2b-key}
-      BASETEN_API_KEY: ${BASETEN_API_KEY:-e2e-baseten-key}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
-    volumes:
-      - ./e2e/fixtures/fake-pi-ai:/opt/e2e/fixtures/fake-pi-ai:ro
-      - e2e-local-sandboxes:/tmp/dari-local-sandboxes
-
-  webhook-receiver:
-    image: golang:1.25-alpine
-    working_dir: /e2e
-    command: ["go", "run", "./fixtures/webhook-receiver"]
-    environment:
-      PORT: "8090"
-      DARI_API_KEY: ${DARI_API_KEY:-dari_e2e_default_key}
-    ports:
-      - target: 8090
-        published: "0"
-        host_ip: 127.0.0.1
-    volumes:
-      - ./e2e:/e2e:ro
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
-      interval: 2s
-      timeout: 2s
-      retries: 30
-    depends_on:
-      api:
-        condition: service_started
-
-volumes:
-  e2e-local-sandboxes:

@@ -84,37 +84,11 @@
             ]
           },
           {
-            "group": "Runtime Modes",
+            "group": "Runtime",
             "pages": [
               "agent/runtime-modes",
-              "agent/managed-pi-runtime",
-              "agent/custom-runtime-server"
-            ]
-          },
-          {
-            "group": "Tools",
-            "pages": [
-              "agent/built-in-tools",
-              "agent/custom-tools",
-              "agent/dari-executed-tools",
-              "agent/external-tools"
-            ]
-          },
-          {
-            "group": "Integrations",
-            "pages": [
-              "agent/skills",
-              "agent/extensions",
+              "agent/flue-runtime",
               "agent/webhooks"
-            ]
-          },
-          {
-            "group": "Sandboxes And Storage",
-            "pages": [
-              "agent/sandboxes",
-              "agent/e2b-sandboxes",
-              "agent/modal-sandboxes",
-              "agent/storage"
             ]
           },
           {
@@ -122,13 +96,6 @@
             "pages": [
               "agent/ci-publishing",
               "agent/source-bundles"
-            ]
-          },
-          {
-            "group": "Examples",
-            "pages": [
-              "agent/pi-harness-example",
-              "agent/claude-agent-sdk-example"
             ]
           }
         ]
@@ -213,56 +180,8 @@
       "destination": "/agent/manifest-reference"
     },
     {
-      "source": "/harnesses",
-      "destination": "/agent/runtime-modes"
-    },
-    {
-      "source": "/harnesses-managed",
-      "destination": "/agent/managed-pi-runtime"
-    },
-    {
-      "source": "/harnesses-custom",
-      "destination": "/agent/custom-runtime-server"
-    },
-    {
-      "source": "/tools/built-in",
-      "destination": "/agent/built-in-tools"
-    },
-    {
-      "source": "/tools/custom",
-      "destination": "/agent/custom-tools"
-    },
-    {
-      "source": "/tools/dari-executed",
-      "destination": "/agent/dari-executed-tools"
-    },
-    {
-      "source": "/tools/external",
-      "destination": "/agent/external-tools"
-    },
-    {
-      "source": "/skills/overview",
-      "destination": "/agent/skills"
-    },
-    {
-      "source": "/extensions",
-      "destination": "/agent/extensions"
-    },
-    {
-      "source": "/sandbox/introduction",
-      "destination": "/agent/sandboxes"
-    },
-    {
-      "source": "/sandbox/e2b",
-      "destination": "/agent/e2b-sandboxes"
-    },
-    {
-      "source": "/sandbox/modal",
-      "destination": "/agent/modal-sandboxes"
-    },
-    {
       "source": "/connect-storage",
-      "destination": "/agent/storage"
+      "destination": "/agent/files-and-workspaces"
     },
     {
       "source": "/webhooks",
@@ -277,12 +196,8 @@
       "destination": "/agent/source-bundles"
     },
     {
-      "source": "/examples/pi-harness",
-      "destination": "/agent/pi-harness-example"
-    },
-    {
-      "source": "/examples/claude-agent-sdk",
-      "destination": "/agent/claude-agent-sdk-example"
+      "source": "/examples/flue-project",
+      "destination": "/agent/quickstart"
     }
   ]
 }

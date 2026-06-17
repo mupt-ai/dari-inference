@@ -250,7 +250,7 @@ class FileSystemObjectStore:
     async def accept_upload_token(self, token: str, payload: bytes) -> None:
         target = self._uploads.pop(token, actual_size_bytes=len(payload))
         path = self._path(bucket=target.bucket, object_key=target.object_key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_shared_directory(path.parent)
         await asyncio.to_thread(_write_bytes_exclusive, path, payload)
 
     async def accept_upload_token_file(
@@ -262,7 +262,7 @@ class FileSystemObjectStore:
     ) -> None:
         target = self._uploads.pop(token, actual_size_bytes=size_bytes)
         path = self._path(bucket=target.bucket, object_key=target.object_key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_shared_directory(path.parent)
         fileobj.seek(0)
         copied_size = await asyncio.to_thread(_copy_file_exclusive, fileobj, path)
         if copied_size != size_bytes:
@@ -295,7 +295,7 @@ class FileSystemObjectStore:
     ) -> None:
         del content_type
         path = self._path(bucket=bucket, object_key=object_key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_shared_directory(path.parent)
         await asyncio.to_thread(path.write_bytes, payload)
 
     async def write_object_file(
@@ -308,7 +308,7 @@ class FileSystemObjectStore:
     ) -> None:
         del content_type
         path = self._path(bucket=bucket, object_key=object_key)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._ensure_shared_directory(path.parent)
         fileobj.seek(0)
         await asyncio.to_thread(_copy_file, fileobj, path)
 
@@ -329,6 +329,16 @@ class FileSystemObjectStore:
                 "Object store paths must be relative and stay within root."
             )
         return self._root / relative
+
+    def _ensure_shared_directory(self, path: Path) -> None:
+        path.mkdir(parents=True, exist_ok=True)
+        current = self._root
+        with suppress(FileNotFoundError, PermissionError):
+            current.chmod(0o777)
+        for part in path.relative_to(self._root).parts:
+            current = current / part
+            with suppress(FileNotFoundError, PermissionError):
+                current.chmod(0o777)
 
 
 class GcsObjectStore:

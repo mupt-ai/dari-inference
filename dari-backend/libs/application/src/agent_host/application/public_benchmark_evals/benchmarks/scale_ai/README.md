@@ -24,7 +24,7 @@ Extraction:
 
 1. Fetch the Scale Labs leaderboard HTML.
 2. Decode the embedded Next.js `entries` payload.
-3. Match Dari/Pi model slugs through explicit aliases in `model_aliases.py`.
+3. Match Dari model slugs through explicit aliases in `model_aliases.py`.
 4. Use `score` as the 0-100 score.
 5. Ignore confidence intervals for now.
 6. Use `createdAt` as the source row date.

@@ -1,4 +1,4 @@
-"""Bound runtime-emitted event payloads so they cross Temporal safely."""
+"""Bound runtime-emitted event payloads so they cross worker boundaries safely."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ _MAX_EVENT_LIST_ITEMS = 100
 
 
 def bound_event_data(data: dict[str, Any]) -> dict[str, Any]:
-    """Keep one runtime-emitted event small enough to cross Temporal safely."""
+    """Keep one runtime-emitted event small enough to cross worker boundaries safely."""
     serialized = minified_json_dumps(data)
     original_bytes = utf8_size(serialized)
     if original_bytes <= _MAX_EVENT_PAYLOAD_BYTES:
@@ -49,7 +49,7 @@ def _truncate_event_value(value: Any) -> Any:
         return (
             prefix
             + "\n\n[Event field truncated by Dari: "
-            + f"{omitted} bytes omitted to keep Temporal payloads small.]"
+            + f"{omitted} bytes omitted to keep worker payloads small.]"
         )
     if isinstance(value, list):
         truncated_items = [

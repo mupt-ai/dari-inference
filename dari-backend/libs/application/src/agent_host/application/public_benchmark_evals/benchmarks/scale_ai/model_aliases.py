@@ -1,4 +1,4 @@
-"""Pi/Dari model slug aliases for Scale AI benchmark rows."""
+"""Dari model slug aliases for Scale AI benchmark rows."""
 
 from __future__ import annotations
 

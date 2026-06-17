@@ -35,7 +35,7 @@ variable "routing_cloud_run_image" {
 }
 
 variable "session_worker_pool_image" {
-  description = "Cloud Run session worker pool image for dev."
+  description = "Cloud Run TypeScript Flue worker pool image for dev."
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
 }
@@ -91,7 +91,7 @@ variable "resend_api_key" {
 }
 
 variable "worker_pool_manual_instance_count" {
-  description = "Manual Cloud Run worker pool instance count in dev."
+  description = "Manual Cloud Run Flue worker pool instance count in dev."
   type        = number
   default     = 1
 }

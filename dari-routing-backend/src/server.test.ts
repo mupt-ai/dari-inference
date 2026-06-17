@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { createHmac } from "node:crypto";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 const originalFetch = globalThis.fetch;
 let providerCalls: Array<{
@@ -127,6 +128,25 @@ function postChat(body: Record<string, unknown>, headers?: Record<string, string
   );
 }
 
+function runtimeRoutingToken(args: {
+  organizationId: string;
+  routerId?: string;
+  secret?: string;
+  exp?: number;
+}): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      organization_id: args.organizationId,
+      router_id: args.routerId ?? "rtr_managed",
+      exp: args.exp ?? Math.floor(Date.now() / 1000) + 60,
+    }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", args.secret ?? "internal-token")
+    .update(payload)
+    .digest("base64url");
+  return `dari_runtime_${payload}.${signature}`;
+}
+
 beforeEach(() => {
   providerCalls = [];
   selectorRequests = [];
@@ -161,6 +181,10 @@ afterEach(() => {
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   globalThis.fetch = originalFetch;
+});
+
+afterAll(() => {
+  mock.restore();
 });
 
 function chatRequest(body: Record<string, unknown>, headers: Record<string, string> = {}): Request {
@@ -453,7 +477,7 @@ test(
   45_000,
 );
 
-test("agent-internal requests resolve routers by organization header and skip usage billing", async () => {
+test("agent-internal requests resolve routers with scoped runtime tokens and skip usage billing", async () => {
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.organization_id).toBe("org_agent");
@@ -470,13 +494,28 @@ test("agent-internal requests resolve routers by organization header and skip us
 
   const response = await postChat(
     { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    { Authorization: "Bearer internal-token", "X-Dari-Organization-Id": "org_agent" },
+    { Authorization: `Bearer ${runtimeRoutingToken({ organizationId: "org_agent" })}` },
   );
 
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0].apiKey).toBe("sk-selector");
   expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
+  expect(usageCalls).toHaveLength(0);
+});
+
+test("raw internal tokens do not impersonate agent organizations", async () => {
+  globalThis.fetch = (async () => {
+    throw new Error("raw internal tokens should be rejected before backend resolution");
+  }) as unknown as typeof fetch;
+
+  const response = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    { Authorization: "Bearer internal-token", "X-Dari-Organization-Id": "org_agent" },
+  );
+
+  expect(response.status).toBe(401);
+  expect(providerCalls).toHaveLength(0);
   expect(usageCalls).toHaveLength(0);
 });
 

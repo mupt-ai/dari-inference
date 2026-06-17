@@ -14,7 +14,7 @@ from tests.helpers import (
     ensure_test_manifest_sandbox_credential,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def test_session_metadata_persists_and_filters_sessions() -> None:
@@ -411,24 +411,7 @@ class CapturingWebhookDispatcher:
 
 
 def _build_batch_archive() -> bytes:
-    return build_archive_bytes(
-        sandbox=_MANIFEST_SANDBOX,
-        llm={
-            "default": "medium-claude",
-            "options": {
-                "fast": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
-                "medium": {
-                    "provider": "baseten",
-                    "model": "deepseek-ai/DeepSeek-V4-Pro",
-                },
-                "slow": {"provider": "baseten", "model": "deepseek-ai/DeepSeek-V4-Pro"},
-                "medium-claude": {
-                    "provider": "anthropic",
-                    "model": "claude-sonnet-4-5",
-                },
-            },
-        },
-    )
+    return build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
 
 def _batch_item(

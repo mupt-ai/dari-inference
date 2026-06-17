@@ -2,19 +2,13 @@
 
 Dari is a control plane for durable agent APIs.
 
-Today, the primary shipped path is a managed deployment flow for long-running
-Pi agents: you point the `dari` CLI at an agent project, publish it once, and
-get:
+Today, the shipped path is hosted Flue deployment: you point the `dari` CLI at a Flue project, publish it once, and get:
 
 - A stable control-plane agent URL for creating and resuming sessions
 - Durable session state for long-running conversations and tasks
-- Managed publishing, auth, logs, and retries around harness-driven execution
+- Managed publishing, auth, logs, credentials, and retries around Flue execution
 
-The Pi harness is part of the control plane. When the harness needs actual
-runtime execution, it uses a sandbox behind the scenes.
-
-Agent projects currently use `harness: pi`. TypeScript custom tools are
-code-first modules at `tools/<name>/tool.ts`.
+Flue owns the agent loop: models, prompts, tools, connectors, and memory live in the project code. Dari owns deployment, sessions, message/event history, credentials, and durable state.
 
 Full docs live at `https://docs.dari.dev`.
 The public CLI source lives in [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli).
@@ -26,11 +20,11 @@ current supported publish flow.
 
 1. Add `dari.yml` at the repo root.
 2. Run `dari deploy` from a local checkout or CI workspace.
-3. The CLI uploads a source snapshot and normalized manifest payload.
+3. The CLI uploads a source snapshot and normalized Flue manifest payload.
 4. The control plane publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
-7. The control-plane harness coordinates the run and uses a sandbox when execution is needed.
+7. The TypeScript Flue worker checks out the pinned source bundle and runs the named Flue agent.
 8. Outputs, logs, and status are attached to the session and its messages.
 
 ## Core resources
@@ -46,7 +40,7 @@ Sessions use the agent version that was active when the session was created. Pub
 
 ## Quickstart
 
-Create `dari.yml` plus a `Dockerfile` at the repo root. See [`dari-docs/manifest.mdx`](../dari-docs/manifest.mdx) for the full schema, including how tools and skills are declared and discovered.
+Create `dari.yml` and a Flue project at the repo root. See [`dari-docs/agent/manifest-reference.mdx`](../dari-docs/agent/manifest-reference.mdx) for the supported manifest fields.
 
 Log in from the CLI:
 
@@ -68,7 +62,7 @@ dari credentials add BASETEN_API_KEY
 dari credentials list
 ```
 
-The credential name should match `llm.api_key_secret` from `dari.yml`.
+Declare runtime credential names under `sandbox.secrets` in `dari.yml` when your Flue code reads them from the environment.
 
 Create or switch orgs from the CLI when you need a different ownership
 boundary:
@@ -185,14 +179,8 @@ Dari manages runtime concerns that normally require extra infrastructure:
 
 - Secrets are stored in the platform and injected at execution time
 - Logs are attached to session activity for inspection and debugging
-- The harness executes against a session workspace in the sandbox environment
-- Files written by the runtime can remain attached to the session lifecycle over time
-- Optional bucket-backed workspace mounts can expose a customer-approved GCS session prefix inside the session workspace today. S3 is not available yet.
-- Custom tool retry policy is declared in `dari.yml` and applied by the platform
-
-For GCS on E2B, Dari stores a customer-managed GCP service account JSON key as
-an org credential, references it from a storage binding, and mounts the derived
-session prefix with `gcsfuse`.
+- The Flue worker executes the pinned project for each turn
+- Files and durable state remain attached to the session lifecycle over time
 
 Declare secret names in `dari.yml` and upload their values separately through
 the CLI or management API. The manifest never carries secret values.
@@ -201,7 +189,7 @@ the CLI or management API. The manifest never carries secret values.
 
 This repository is the planning and implementation home for the Dari platform.
 It contains the control-plane and worker service code (`services/api` and
-`services/worker`), shared libraries under `libs/`, and the Terraform
+`services/flue-worker`), shared libraries under `libs/`, and the Terraform
 configuration under
 [`terraform/`](terraform/). The public `dari` CLI is maintained separately in
 [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli). Planning and

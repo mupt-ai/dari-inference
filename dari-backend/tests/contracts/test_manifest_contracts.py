@@ -19,7 +19,7 @@ def test_agent_manifest_allows_omitted_sandbox_dockerfile() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -35,12 +35,35 @@ def test_agent_manifest_allows_omitted_sandbox_dockerfile() -> None:
     assert manifest.sandbox.dockerfile is None
 
 
+def test_flue_public_manifest_omits_harness_protocol_and_empty_pi_fields() -> None:
+    manifest = AgentManifest.from_mapping(
+        {
+            "name": "support-agent",
+            "harness": "flue",
+            "built_in_tools": [],
+            "custom_tools": [],
+            "sandbox": {
+                "env": {"APP_ENV": "test"},
+                "secrets": ["OPENROUTER_API_KEY"],
+            },
+        }
+    )
+
+    assert manifest.to_public_dict() == {
+        "name": "support-agent",
+        "sandbox": {
+            "env": {"APP_ENV": "test"},
+            "secrets": ["OPENROUTER_API_KEY"],
+        },
+    }
+
+
 def test_agent_manifest_rejects_custom_tool_name_reserved_for_builtin() -> None:
     with pytest.raises(ValueError) as excinfo:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -64,7 +87,7 @@ def test_agent_manifest_normalizes_default_llm_retry_policy() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -82,7 +105,7 @@ def test_agent_manifest_merges_llm_retry_policy_with_defaults() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {
                 "model": "openai/gpt-5.5",
@@ -107,7 +130,7 @@ def test_agent_manifest_accepts_selectable_llm_options() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {
                 "default": "fast",
@@ -142,7 +165,7 @@ def test_agent_manifest_allows_custom_llm_endpoint_without_key_secret() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {
                 "default": "compatible",
@@ -191,7 +214,7 @@ def test_agent_manifest_validates_llm_retry_policy(
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {
                     "model": "openai/gpt-5.5",
@@ -207,7 +230,7 @@ def test_agent_manifest_merges_custom_tool_retry_policy_with_defaults() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -245,7 +268,7 @@ def test_agent_manifest_rejects_custom_tool_retries_and_retry_policy_together() 
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -271,7 +294,7 @@ def test_agent_manifest_round_trips_sandbox_fields() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -311,7 +334,7 @@ def test_agent_manifest_rejects_unsupported_storage_mount_path() -> None:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -328,7 +351,7 @@ def test_agent_manifest_round_trips_normalized_skill_fields() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -375,7 +398,7 @@ def test_agent_manifest_rejects_removed_speculative_skill_fields(
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -422,7 +445,7 @@ def test_agent_manifest_rejects_removed_top_level_fields(
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 field: value,
@@ -444,7 +467,7 @@ def test_agent_manifest_rejects_unknown_resources_field() -> None:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -466,7 +489,7 @@ def test_agent_manifest_rejects_non_positive_resource_cpu() -> None:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -484,7 +507,7 @@ def test_agent_manifest_accepts_non_default_sandbox_dockerfile_path() -> None:
     manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -509,7 +532,7 @@ def test_agent_manifest_rejects_sandbox_dockerfile_escaping_bundle() -> None:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -531,7 +554,7 @@ def test_agent_manifest_rejects_absolute_sandbox_dockerfile_path() -> None:
         AgentManifest.from_mapping(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "built_in_tools": [],
@@ -553,7 +576,7 @@ def test_from_stored_object_rejects_legacy_top_level_runtime() -> None:
         AgentManifest.from_stored_object(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "llm": {"model": "openai/gpt-5.5"},
                 "runtime": {"dockerfile": "Dockerfile"},
@@ -891,7 +914,7 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
     router_manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "model_backend": {"router_id": " rtr_123 "},
             "built_in_tools": [],
@@ -905,35 +928,6 @@ def test_manifest_skill_extension_and_duplicate_branches() -> None:
         "router_id": "rtr_123",
     }
 
-    with pytest.raises(ValueError, match="llm block is required"):
-        AgentManifest.from_mapping(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-            }
-        )
-    custom_runtime_manifest = AgentManifest.from_mapping(
-        {
-            "name": "support-agent",
-            "harness": {
-                "kind": "customRuntimeServer",
-                "protocol": "dari-runtime-v1",
-                "customRuntimeServer": {
-                    "command": "python3 custom_runtime_server.py",
-                    "port": 8787,
-                    "health_path": "/health",
-                    "advance_path": "/runtime/advance",
-                },
-            },
-            "instructions": {"system": "prompts/system.md"},
-            "built_in_tools": [],
-            "custom_tools": [],
-        }
-    )
-    assert custom_runtime_manifest.llm is None
     with pytest.raises(ValueError, match="built_in_tools is required"):
         manifest_contracts._parse_built_in_tools(None)
     with pytest.raises(ValueError, match="built_in_tools must be a list"):

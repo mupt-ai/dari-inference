@@ -194,9 +194,12 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
     assert "attempt >= 1" in constraints["ck_messages_attempt_positive"]
     assert "completed" in constraints["ck_messages_status_valid"]
     assert "sequence_number >= 1" in constraints["ck_messages_sequence_number_positive"]
-    assert {index.name for index in table.indexes} == {
-        "ix_messages_session_id_created_at"
+    indexes = {index.name: index for index in table.indexes}
+    assert set(indexes) == {
+        "ix_messages_session_id_created_at",
+        "ux_messages_one_running_per_session",
     }
+    assert indexes["ux_messages_one_running_per_session"].unique is True
     assert {
         constraint.name
         for constraint in table.constraints

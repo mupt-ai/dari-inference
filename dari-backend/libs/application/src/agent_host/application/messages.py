@@ -237,7 +237,7 @@ class MessageService:
     ) -> tuple[list[SessionEventRecord], bool]:
         """Append one validated external tool result event.
 
-        Returns persisted events and whether the caller should signal Temporal.
+        Returns persisted events and whether the caller should wake the worker.
         Identical duplicate submissions are accepted without appending; duplicates
         for a still-waiting message should signal again.
         """

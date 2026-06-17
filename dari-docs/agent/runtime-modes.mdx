@@ -1,87 +1,15 @@
 ---
-title: "Runtime Modes"
-description: "Choose whether Dari or your code owns the agent loop."
-icon: "gears"
+title: "Runtime"
+description: "Dari runs Flue projects."
+icon: "server"
 ---
 
-A runtime mode is the contract for a Dari agent. It answers one important question: **who owns the agent loop?**
+Dari has one agent runtime: **Flue**.
 
-If Dari owns the loop, use the managed Pi runtime. If your code owns the loop, use a custom runtime server. This is the main design choice for every agent bundle.
-
-## Choose A Runtime Mode
-
-<CardGroup cols={2}>
-  <Card title="Managed Pi Runtime" icon="cloud" href="/agent/managed-pi-runtime">
-    Use this when you want Dari to call the model, run tools, save checkpoints, and manage the standard coding-agent loop. Today this is `harness: pi`.
-  </Card>
-  <Card title="Custom Runtime Server" icon="server" href="/agent/custom-runtime-server">
-    Use this when your runtime code calls the model or SDK and decides what happens on each turn. Today this is `kind: customRuntimeServer`.
-  </Card>
-</CardGroup>
-
-## The Difference
-
-| Question | Managed Pi Runtime | Custom Runtime Server |
-| --- | --- | --- |
-| Who calls the model? | Dari | Your runtime code |
-| Is `llm` required? | Yes | No, unless your runtime wants to use it as configuration |
-| Who decides when to use tools? | Dari's managed runtime | Your runtime code or SDK |
-| Who emits assistant output? | Dari's managed runtime | Your runtime response |
-| Best for | Standard coding agents | Existing SDKs, custom planners, provider-specific loops |
-| Current manifest kind | `pi` | `customRuntimeServer` |
-
-The managed Pi runtime is configuration-first. You provide prompts, a model, tools, skills, extensions, and sandbox setup. Dari advances the runtime for each session message.
-
-A custom runtime server is code-first. Dari provides the session input and previous state. Your runtime runs whatever loop it needs and returns text, state, or explicit events.
-
-## Managed Pi Runtime Example
+You provide a TypeScript Flue project. Dari deploys it, invokes the Flue agent named by `dari.yml` for each queued session message, and persists session state after each turn.
 
 ```yaml title="dari.yml"
-name: my-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-llm:
-  model: openai/gpt-5.5
-built_in_tools:
-  - read
-  - bash
-  - edit
-  - write
+name: chat
 ```
 
-Use this path when you want a Dari coding agent and do not need to write your own runtime process. See [Managed Pi Runtime](/agent/managed-pi-runtime) or the [Pi Harness Example](/agent/pi-harness-example).
-
-## Custom Runtime Server Example
-
-```yaml title="dari.yml"
-name: claude-sdk-runtime
-harness:
-  kind: customRuntimeServer
-  protocol: dari-runtime-v1
-  customRuntimeServer:
-    command: sh -c 'uvicorn custom_runtime_server:app --host 0.0.0.0 --port "${PORT:-8787}"'
-    port: 8787
-instructions:
-  system: prompts/system.md
-sandbox:
-  provider: e2b
-  internet_access: true
-  secrets:
-    - ANTHROPIC_API_KEY
-```
-
-Use this path when your agent needs to bring its own SDK or loop. For the common case, the runtime returns assistant text and state. Omit `state` to keep the previous state unchanged; return `"state": null` to clear it.
-
-```json
-{
-  "text": "Done — I inspected the project.",
-  "state": {"thread_id": "abc123"}
-}
-```
-
-See [Custom Runtime Server](/agent/custom-runtime-server) or the [Claude Agent SDK Example](/agent/claude-agent-sdk-example).
-
-## Rule Of Thumb
-
-Start with the managed Pi runtime. Move to a custom runtime server only when the managed loop is the wrong abstraction: for example, when you need Claude Agent SDK, a provider-specific memory model, a custom planner, or an existing agent framework.
+Prompts, models, tools, and sandbox connectors live in your Flue code. The Dari manifest only names the agent and, when needed, declares runtime env vars or secret names.

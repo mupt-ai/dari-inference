@@ -1,47 +1,34 @@
 ---
 title: "Agent Overview"
-description: "Deploy stateful agents with sessions, tools, sandboxes, files, and versioning."
+description: "Deploy TypeScript Flue agents as hosted APIs."
 icon: "robot"
 ---
 
-Dari Agent takes an agent project and runs it as a hosted API. Describe the agent in `dari.yml`, run `dari deploy`, and you get durable sessions, sandboxed execution, replayable history, webhooks, and versioned releases.
+Dari Agent deploys a normal **Flue** project and runs it as a hosted, versioned API. Flue owns the agent loop: models, prompts, tools, sandbox connectors, memory, and code. Dari owns deployment, sessions, message/event history, credentials, and durable state storage.
 
-A Dari agent can use the managed Pi runtime for a standard coding-agent loop, or a custom runtime server when your own code owns the loop. In both cases, Dari hosts the session lifecycle, records events, manages files, and keeps existing sessions pinned to the version they started on.
+```txt
+Flue code + dari.yml
+  -> dari deploy
+  -> hosted agent version
+  -> sessions and messages via CLI or HTTP
+```
 
-## How It Works
+Dari stores canonical state in Postgres and GCS. Worker processes are disposable: they claim queued messages, run the Flue agent with durable Flue persistence, save events/output, and move on.
 
-1. **Describe Your Agent** in `dari.yml`: the runtime mode, model configuration, sandbox, tools, skills, and extensions.
-2. **Deploy A Version** with `dari deploy`. New versions go behind the same stable agent URL.
-3. **Create A Session** for each conversation or task. A session is pinned to the active version when it starts.
-4. **Send Messages** over the CLI or HTTP API. The agent runs in an isolated sandbox and streams events back as work happens.
+## What You Provide
 
-## Core Resources
+- A TypeScript Flue project with `agents/<name>.ts`.
+- A small `dari.yml` with the deployed agent name.
+- Optional env vars and declared runtime secrets.
 
-<CardGroup cols={2}>
-  <Card title="Agents" href="/agent/agents-and-versions">
-    Stable resources with a version history. Publishing creates new versions.
-  </Card>
-  <Card title="Sessions" href="/agent/sessions-and-messages">
-    Durable conversations pinned to the agent version active at creation time.
-  </Card>
-  <Card title="Messages" href="/agent/sessions-and-messages">
-    Per-turn user input and assistant output within a session.
-  </Card>
-  <Card title="Files And Workspaces" href="/agent/files-and-workspaces">
-    Uploaded files and sandbox workspace outputs associated with sessions.
-  </Card>
-</CardGroup>
+## What Dari Provides
 
-## Start Here
+- Source bundle upload and versioned deploys.
+- Stable agent/session/message APIs.
+- Durable Flue session persistence backed by GCS.
+- Session event history and transcripts.
+- Runtime secrets from stored credentials or session-scoped values.
 
-<CardGroup cols={3}>
-  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
-    Publish your first agent and send a message.
-  </Card>
-  <Card title="Manifest Reference" icon="file-code" href="/agent/manifest-reference">
-    Learn the full `dari.yml` contract.
-  </Card>
-  <Card title="Runtime Modes" icon="gears" href="/agent/runtime-modes">
-    Choose between the managed Pi runtime and a custom runtime server.
-  </Card>
-</CardGroup>
+## What Flue Owns
+
+Flue code owns models, prompts, tools, sandbox connectors, and agent behavior. Configure those in your Flue project, not in Dari-specific manifest fields.

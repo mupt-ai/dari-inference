@@ -18,17 +18,18 @@ from agent_host.application import (
     AgentNotFoundError,
     AgentPublishingService,
     ManifestValidationError,
-    PreparedRuntimeBuildError,
-    PreparedRuntimeBuildPlatformError,
     AgentWebhookService,
     MessageService,
-    ensure_hello_pi_starter_agent,
+    SourceSnapshotService,
+    ensure_hello_flue_starter_agent,
+    mark_hello_flue_starter_agent_publish_failed,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationService,
     SessionAccessError,
     SessionNotFoundError,
     SessionService,
+    publish_hello_flue_starter_agent,
 )
 from agent_host.contracts import (
     AgentModelBackendPayload,
@@ -50,14 +51,13 @@ from app.auth import VerifiedSupabaseUser
 from app.dependencies import (
     get_agent_publishing_service,
     get_agent_webhook_service,
-    get_app_settings,
     get_current_user_id,
     get_db_session,
     get_db_session_factory,
     get_message_service,
     get_organization_service,
+    get_source_snapshot_service,
     get_session_service,
-    get_temporal_client,
     get_verified_user,
 )
 from app.routes.v1.agents.views import (
@@ -66,13 +66,6 @@ from app.routes.v1.agents.views import (
     list_agents_for_principal,
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
-from app.settings import Settings
-from app.temporal import (
-    TemporalClientLike,
-    TemporalNotConfiguredError,
-    require_temporal_client,
-    start_starter_agent_workflow,
-)
 
 router = APIRouter(prefix="/organizations", tags=["agents"])
 
@@ -110,8 +103,9 @@ async def ensure_starter_agent(
     user_id: str = Depends(get_current_user_id),
     organization_service: OrganizationService = Depends(get_organization_service),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
-    temporal_client: TemporalClientLike = Depends(get_temporal_client),
-    settings: Settings = Depends(get_app_settings),
+    source_snapshot_service: SourceSnapshotService = Depends(
+        get_source_snapshot_service
+    ),
 ) -> StarterAgentResponseBody:
     """Create the built-in starter agent shell."""
     await _require_organization_membership(
@@ -120,27 +114,33 @@ async def ensure_starter_agent(
         user_id=user_id,
         organization_service=organization_service,
     )
-    try:
-        require_temporal_client(temporal_client)
-    except TemporalNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    created = await ensure_hello_pi_starter_agent(
+    created = await ensure_hello_flue_starter_agent(
         session,
         organization_id=organization_id,
         publishing_service=publishing_service,
     )
     if created.active_version_id is None:
         try:
-            await start_starter_agent_workflow(
-                temporal_client,
-                settings=settings,
+            created = await publish_hello_flue_starter_agent(
+                session,
                 agent_id=created.agent_id,
                 organization_id=organization_id,
                 user_id=user_id,
+                source_snapshot_service=source_snapshot_service,
+                publishing_service=publishing_service,
             )
-        except TemporalNotConfiguredError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            await session.rollback()
+            await mark_hello_flue_starter_agent_publish_failed(
+                session,
+                agent_id=created.agent_id,
+                organization_id=organization_id,
+                failure_reason=str(exc),
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="Starter agent deployment failed.",
+            ) from exc
     return StarterAgentResponseBody(
         id=created.agent_id,
         agent_id=created.agent_id,
@@ -398,10 +398,6 @@ async def put_organization_agent_model_backend(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ManifestValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except PreparedRuntimeBuildError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except PreparedRuntimeBuildPlatformError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get(

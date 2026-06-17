@@ -72,20 +72,16 @@ def build_settings(**overrides: Any) -> Settings:
         "cors_allow_origins": [],
         "request_id_header": "X-Request-Id",
         "database_backend": "sqlite_memory",
-        "temporal_client_backend": "in_memory",
         "allow_test_api_keys": True,
         "supabase_url": "https://supabase.test",
         "supabase_publishable_key": "sb_publishable_test",
         "source_snapshot_store_backend": "memory",
         "source_snapshot_bucket": "test-source-snapshots",
         "credentials_cipher_backend": "insecure",
-        "prepared_runtime_builder_backend": "memory",
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "source_snapshot_max_size_bytes": 100 * 1024 * 1024,
-        "temporal_address": "temporal.example:7233",
-        "temporal_namespace": "test",
-        "temporal_task_queue": "dari-sessions-test",
+        "openrouter_api_key": "test-managed-openrouter-key",
         "baseten_api_key": "test-managed-baseten-key",
         "openai_api_key": "test-managed-openai-key",
         "anthropic_api_key": "test-managed-anthropic-key",
@@ -128,99 +124,49 @@ def install_recording_invitation_email_sender(
 def build_archive_bytes(
     *,
     name: str = "support-agent",
-    harness: str | dict[str, Any] = "pi",
+    harness: str | dict[str, Any] | None = None,
     sandbox: dict[str, Any] | None = None,
     env: dict[str, str] | None = None,
     secrets: list[str] | None = None,
     llm: dict[str, Any] | None = None,
     suffix: bytes = b"",
 ) -> bytes:
-    """Create a small deterministic managed-bundle tar.gz source snapshot."""
+    """Create a small deterministic Flue tar.gz source snapshot."""
     buffer = io.BytesIO()
-    harness_block: dict[str, Any]
-    if isinstance(harness, str):
-        harness_block = {"kind": harness, "protocol": "dari-runtime-v1"}
-    else:
-        harness_block = harness
-    manifest: dict[str, Any] = {
-        "name": name,
-        "harness": harness_block,
-        "instructions": {"system": "prompts/system.md"},
-    }
+    manifest: dict[str, Any] = {"name": name}
+    if harness is not None:
+        if isinstance(harness, str):
+            manifest["harness"] = harness
+        else:
+            manifest["harness"] = harness
     if sandbox:
-        sandbox_block: dict[str, Any] = {
-            "provider": sandbox["provider"],
-            "dockerfile": "Dockerfile",
-        }
-        if "provider_api_key_secret" in sandbox:
-            sandbox_block["provider_api_key_secret"] = sandbox[
-                "provider_api_key_secret"
-            ]
-        if "storage_binding" in sandbox:
-            sandbox_block["storage_binding"] = sandbox["storage_binding"]
-        if "internet_access" in sandbox:
-            sandbox_block["internet_access"] = sandbox["internet_access"]
+        sandbox_block: dict[str, Any] = {}
+        for field in (
+            "provider",
+            "provider_api_key_secret",
+            "storage_binding",
+            "internet_access",
+        ):
+            if field in sandbox:
+                sandbox_block[field] = sandbox[field]
+        if "env" in sandbox:
+            sandbox_block["env"] = dict(sandbox["env"])
+        if "secrets" in sandbox:
+            sandbox_block["secrets"] = list(sandbox["secrets"])
         if env:
             sandbox_block["env"] = dict(env)
         if secrets:
             sandbox_block["secrets"] = list(secrets)
         manifest["sandbox"] = sandbox_block
-    llm_config = llm or {"model": "openai/gpt-5.5"}
-    if "options" in llm_config or "default" in llm_config:
-        manifest["llm"] = deepcopy(llm_config)
-    else:
-        manifest["llm"] = {"model": llm_config["model"]}
-        if "provider" in llm_config:
-            manifest["llm"]["provider"] = llm_config["provider"]
-        if "base_url" in llm_config:
-            manifest["llm"]["base_url"] = llm_config["base_url"]
-        if "api_key_secret" in llm_config:
-            manifest["llm"]["api_key_secret"] = llm_config["api_key_secret"]
-        if "retry_policy" in llm_config:
-            manifest["llm"]["retry_policy"] = llm_config["retry_policy"]
-    manifest["built_in_tools"] = ["read", "bash", "edit", "write"]
-    manifest["custom_tools"] = [
-        {"name": "repo_search", "path": "tools/repo_search", "kind": "main"},
-    ]
-    manifest["skills"] = [{"name": "review", "path": "skills/review"}]
+    if llm is not None:
+        manifest["llm"] = deepcopy(llm)
     with tarfile.open(
         fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
     ) as archive:
         files = {
             "dari.yml": yaml.safe_dump(manifest, sort_keys=False).encode("utf-8"),
-            "Dockerfile": b"FROM node:20-bookworm\nWORKDIR /workspace\nCOPY . /workspace\n",
-            "prompts/system.md": b"You are a managed API test bundle.\n",
-            "skills/review/SKILL.md": (
-                "\n".join(
-                    [
-                        "---",
-                        "name: review",
-                        "description: Review code changes.",
-                        "---",
-                        "",
-                        "Review the current code changes.",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
-            "tools/repo_search/tool.yml": (
-                "\n".join(
-                    [
-                        "name: repo_search",
-                        "description: Search the repository for matching content.",
-                        "input_schema: input.schema.json",
-                        "runtime: typescript",
-                        "handler: handler.ts:main",
-                    ]
-                )
-                + "\n"
-            ).encode("utf-8"),
-            "tools/repo_search/handler.ts": (
-                b"export async function main() { return { matches: [] }; }\n" + suffix
-            ),
-            "tools/repo_search/input.schema.json": (
-                b'{"type":"object","properties":{"query":{"type":"string"}}}'
-            ),
+            "package.json": b'{"type":"module","dependencies":{}}\n',
+            f"agents/{name}.ts": b"export default {};\n" + suffix,
         }
         for relative_path, payload in files.items():
             member = tarfile.TarInfo(relative_path)
@@ -232,69 +178,36 @@ def build_archive_bytes(
 
 
 def build_manifest_payload(**overrides: Any) -> dict[str, object]:
-    """Build the normalized managed-bundle payload sent to publish routes."""
+    """Build the normalized Flue manifest payload sent to publish routes."""
     payload: dict[str, object] = {
         "name": "support-agent",
-        "harness": {"kind": "pi", "protocol": "dari-runtime-v1"},
-        "instructions": {"system": "prompts/system.md"},
-        "llm": {
-            "model": "openai/gpt-5.5",
-            "retry_policy": {
-                "maximum_attempts": 3,
-                "initial_interval_seconds": 1,
-                "backoff_coefficient": 2.0,
-                "maximum_interval_seconds": 30,
-            },
-        },
-        "built_in_tools": [
-            {"name": "read", "execution_mode": "main"},
-            {"name": "bash", "execution_mode": "main"},
-            {"name": "edit", "execution_mode": "main"},
-            {"name": "write", "execution_mode": "main"},
-        ],
-        "custom_tools": [
-            {
-                "name": "repo_search",
-                "source_name": "repo_search",
-                "source_path": "tools/repo_search",
-                "description": "Search the repository for matching content.",
-                "input_schema": "tools/repo_search/input.schema.json",
-                "runtime": "typescript",
-                "handler": "tools/repo_search/handler.ts:main",
-                "execution_mode": "main",
-            }
-        ],
-        "skills": [
-            {
-                "name": "review",
-                "source_path": "skills/review",
-                "skill_file": "skills/review/SKILL.md",
-                "description": "Review code changes.",
-            }
-        ],
+        "harness": {"kind": "flue", "protocol": "dari-runtime-v1"},
+        "instructions": None,
+        "built_in_tools": [],
+        "custom_tools": [],
+        "skills": [],
     }
     payload.update(overrides)
-    sandbox_block = payload.get("sandbox")
-    if isinstance(sandbox_block, dict) and "dockerfile" not in sandbox_block:
-        sandbox_block = dict(sandbox_block)
-        sandbox_block["dockerfile"] = "Dockerfile"
-        payload["sandbox"] = sandbox_block
     return payload
 
 
 def build_expected_runtime_metadata(
     runtime_metadata: dict[str, object] | None = None,
     *,
-    system_prompt: str = "You are a managed API test bundle.\n",
+    system_prompt: str = "",
+    agent_name: str = "support-agent",
 ) -> dict[str, object]:
-    """Return the runtime metadata persisted after publish-time prompt injection."""
-    expected = {} if runtime_metadata is None else deepcopy(runtime_metadata)
-    agent_host = expected.setdefault("agent_host", {})
-    assert isinstance(agent_host, dict)
-    managed_resources = agent_host.setdefault("managed_resources", {})
-    assert isinstance(managed_resources, dict)
-    managed_resources["system_prompt"] = system_prompt
-    return expected
+    """Return the runtime metadata persisted for a Flue publish."""
+    del system_prompt
+    payload: dict[str, object] = (
+        {} if runtime_metadata is None else deepcopy(runtime_metadata)
+    )
+    agent_host = payload.get("agent_host")
+    if not isinstance(agent_host, dict):
+        agent_host = {}
+        payload["agent_host"] = agent_host
+    agent_host["flue_runtime"] = {"agent": agent_name}
+    return payload
 
 
 def build_upload_payload(archive_bytes: bytes) -> dict[str, object]:

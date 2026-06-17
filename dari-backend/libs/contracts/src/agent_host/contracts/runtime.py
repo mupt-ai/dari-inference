@@ -16,7 +16,7 @@ class RuntimeStateRef:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeCustomServerConfig:
-    """Sandbox-local custom runtime HTTP server endpoint for one harness."""
+    """Sandbox-local runtime HTTP server endpoint kept for stored metadata compatibility."""
 
     command: str
     port: int
@@ -196,7 +196,7 @@ class SessionTurnResult:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeAdvanceState:
-    """Minimal Temporal-owned handle for one in-flight runtime turn."""
+    """Minimal worker-owned handle for one in-flight runtime turn."""
 
     session_id: str
     message_id: str

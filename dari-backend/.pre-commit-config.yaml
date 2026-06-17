@@ -37,18 +37,6 @@ repos:
         args:
           - --check
           - --config=services/api/pyproject.toml
-      - id: ruff
-        name: ruff (worker)
-        files: ^services/worker/(app|tests)/.*\.py$
-        args:
-          - --config=services/worker/pyproject.toml
-      - id: ruff-format
-        name: ruff-format (worker)
-        files: ^services/worker/(app|tests)/.*\.py$
-        args:
-          - --check
-          - --config=services/worker/pyproject.toml
-
   - repo: local
     hooks:
       - id: api-deploy-lint

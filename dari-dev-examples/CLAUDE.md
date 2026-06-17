@@ -6,9 +6,6 @@ Runnable example bundles for [Dari](https://dari.dev). Each subdirectory is a
 minimal, self-contained agent project you can dry-run and publish with the
 public `dari` CLI. End-user docs: https://docs.dari.dev.
 
-The `docs-*` examples are mirrored from the Dari Docs agents at
-https://github.com/mupt-ai/dari-docs/tree/main/agents.
-
 **This directory is public.** It is force-pushed to
 `mupt-ai/dari-dev-examples` via a subtree split on every push to `main`. Keep
 everything here shippable to external users — no secrets, no internal URLs,
@@ -16,19 +13,18 @@ no references to backend internals.
 
 ## Bundle shape
 
-Every example must follow the same layout so the `dari` CLI can package it:
+New Dari Agent examples should be normal Flue projects:
 
 ```
 <example>/
-├── dari.yml                 # manifest (name, harness, instructions, sandbox, llm)
-├── Dockerfile               # only needed when dari.yml sets `sandbox.dockerfile`
-├── prompts/                 # files referenced by instructions.* in dari.yml
-├── tools/<name>/tool.ts     # optional code-first custom tools
-└── skills/<name>/SKILL.md   # optional Pi skills referenced from dari.yml
+├── dari.yml                 # name plus optional sandbox.env/secrets
+├── package.json
+└── agents/<name>.ts
 ```
 
-Canonical manifest schema: https://docs.dari.dev/manifest. Supported `harness`
-values today: `pi`.
+Canonical Flue manifest schema: https://docs.dari.dev/agent/manifest-reference.
+Use `sandbox.secrets` only for secret names that the example README tells the
+user to store with `dari credentials add`; never commit secret values.
 
 ## Validating a change
 
@@ -40,16 +36,12 @@ dari deploy <example>                # real publish (requires dari auth login)
 ```
 
 Always run at least `dari deploy <example> --dry-run` after editing any
-`dari.yml`, prompt file, or tool handler. These examples are what new users
-copy from, so a broken bundle here means broken onboarding.
+`dari.yml`, agent file, prompt file, or tool handler. These examples are what
+new users copy from, so a broken bundle here means broken onboarding.
 
 ## Adding a new example
 
-- Keep it minimal — one capability per example, smallest useful prompt, one
-  custom tool at most unless the example is specifically about multi-tool
-  composition.
+- Keep it minimal — one capability per example.
 - Add the example to the list in `README.md` with a one-line description.
-- Use managed defaults by omitting `llm.api_key_secret` and
-  `sandbox.provider_api_key_secret` unless an example specifically demonstrates
-  BYOK. Any explicit credential references in `dari.yml` must be documented in
-  that example's `README.md`.
+- Keep Flue behavior in `agents/<name>.ts`; keep `dari.yml` to `name` plus optional `sandbox.env`/`sandbox.secrets`.
+- Document every declared secret in the example README and never include real values.

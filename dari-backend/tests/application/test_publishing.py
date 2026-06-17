@@ -26,8 +26,6 @@ from agent_host.application import (
     AgentPublishingService,
     InlineAgentPublishingService,
     ManifestValidationError,
-    PreparedRuntimeBuildError,
-    PreparedRuntimeBuildPlatformError as ApplicationPreparedRuntimeBuildPlatformError,
     SourceSnapshotInUseError,
     SourceSnapshotService,
     SourceSnapshotAccessError,
@@ -36,15 +34,11 @@ from agent_host.application import (
 )
 from agent_host.application.publishing import (
     PUBLISH_LEASE_DURATION,
-    _build_prepared_runtime_request,
     _direct_model_body,
-    _merge_manifest_agents_md,
-    _merge_manifest_tool_profile,
     _validate_model_backend,
 )
 from agent_host.contracts import (
     AgentManifest,
-    BuiltInTool,
     CreateAgentRequest,
     direct_model_backend,
     CreateInlineAgentRequest,
@@ -64,20 +58,13 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     ArchiveFormat,
-    ExecutionBackendProvider,
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
 from agent_host.execution import (
     InMemorySourceSnapshotObjectStore,
     InsecureTestCredentialCipher,
-    InMemoryPreparedRuntimeBuilder,
     OrganizationCredentialResolver,
-    PreparedRuntimeBuildFailure,
-    PreparedRuntimeBuildRequest,
-    PreparedRuntimeBuildResult,
-    PreparedRuntimeBuildPlatformError,
-    PreparedRuntimeBuilder,
 )
 
 
@@ -235,17 +222,8 @@ def _manifest_yaml(**overrides: Any) -> bytes:
     """
     payload: dict[str, Any] = {
         "name": "support-agent",
-        "harness": "pi",
-        "instructions": {"system": "prompts/system.md"},
-        "llm": {
-            "provider": "baseten",
-            "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "api_key_secret": BASETEN_CREDENTIAL_NAME,
-        },
         "sandbox": {
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-            "dockerfile": "Dockerfile",
+            "secrets": [E2B_CREDENTIAL_NAME, BASETEN_CREDENTIAL_NAME],
         },
     }
     payload.update(overrides)
@@ -299,7 +277,7 @@ def _build_manifest() -> AgentManifest:
     return AgentManifest.from_object(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {
                 "provider": "baseten",
@@ -319,8 +297,6 @@ def _build_manifest() -> AgentManifest:
 def _build_publishing_service(
     session: AsyncSession,
     object_store: InMemorySourceSnapshotObjectStore,
-    *,
-    prepared_runtime_builder: PreparedRuntimeBuilder | None = None,
 ) -> AgentPublishingService:
     resolver = OrganizationCredentialResolver(
         lambda: session,
@@ -329,8 +305,6 @@ def _build_publishing_service(
     return AgentPublishingService(
         object_store=object_store,
         organization_credential_resolver=resolver,
-        prepared_runtime_builder=prepared_runtime_builder
-        or InMemoryPreparedRuntimeBuilder(),
     )
 
 
@@ -373,6 +347,17 @@ def test_manifest_model_backend_metadata_precedence() -> None:
     )
     assert resolved_direct == {
         "agent_host": {"other": True, "model_backend": {"kind": "direct"}}
+    }
+    resolved_flue = publishing_module._resolve_requested_runtime_metadata(
+        None,
+        prior_runtime_metadata=prior,
+        manifest=AgentManifest(
+            name="flue-agent",
+            harness=ManifestHarness(kind="flue", protocol="dari-runtime-v1"),
+        ),
+    )
+    assert resolved_flue == {
+        "agent_host": {"model_backend": {"kind": "router", "router_id": "rtr_ui"}}
     }
 
 
@@ -427,16 +412,16 @@ async def test_publish_agent_version_releases_lease_when_model_backend_invalid()
                 PublishAgentVersionRequest(
                     agent_id=agent.id,
                     source_snapshot_id=snapshot.id,
-                    runtime_metadata={
-                        "agent_host": {
-                            "model_backend": {
-                                "kind": "router",
-                                "router_id": "rtr_missing",
-                            }
-                        }
-                    },
                 ),
                 principal_id=DEFAULT_ORG_ID,
+                runtime_metadata={
+                    "agent_host": {
+                        "model_backend": {
+                            "kind": "router",
+                            "router_id": "rtr_missing",
+                        }
+                    }
+                },
             )
 
         reloaded_snapshot = await session.get(SourceSnapshot, snapshot.id)
@@ -465,18 +450,7 @@ def test_publishing_service_rejects_invalid_local_limits() -> None:
         AgentPublishingService(
             object_store=InMemorySourceSnapshotObjectStore(),
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
             max_source_snapshot_archive_size_bytes=0,
-        )
-
-
-def test_prepared_runtime_request_requires_manifest_harness() -> None:
-    with pytest.raises(RuntimeError, match="Manifest harness is required"):
-        _build_prepared_runtime_request(
-            manifest=AgentManifest(),
-            source_archive_bytes=b"archive",
-            version_id="ver_123",
-            provider_api_key="secret",
         )
 
 
@@ -574,34 +548,21 @@ class _SessionFactoryContext:
         return None
 
 
-class _CapturingPreparedRuntimeBuilder:
-    """In-memory prepared runtime builder that retains the last build request."""
-
-    def __init__(self) -> None:
-        self._delegate = InMemoryPreparedRuntimeBuilder()
-        self.requests: list[PreparedRuntimeBuildRequest] = []
-
-    async def build_prepared_runtime(
-        self,
-        request: PreparedRuntimeBuildRequest,
-    ) -> PreparedRuntimeBuildResult:
-        self.requests.append(request)
-        return await self._delegate.build_prepared_runtime(request)
-
-    async def delete_prepared_runtime(self, request) -> None:  # type: ignore[no-untyped-def]
-        await self._delegate.delete_prepared_runtime(request)
-
-
 @pytest.mark.asyncio
-async def test_create_agent_plumbs_sandbox_resources_into_build_request() -> None:
-    manifest_yaml = _manifest_yaml(
-        sandbox={
-            "provider": "e2b",
-            "provider_api_key_secret": "E2B_API_KEY",
-            "dockerfile": "Dockerfile",
-            "resources": {"cpu": 4, "memory_mb": 8192},
-        }
-    )
+@pytest.mark.parametrize(
+    "sandbox, expected",
+    [
+        ({"provider": "e2b"}, "sandbox.provider: unsupported field"),
+        ({"provider_api_key_secret": "E2B_API_KEY"}, "sandbox.provider_api_key_secret"),
+        ({"dockerfile": "Dockerfile"}, "sandbox.dockerfile: unsupported field"),
+        ({"resources": {"cpu": 4}}, "sandbox.resources: unsupported field"),
+    ],
+)
+async def test_create_agent_rejects_ignored_flue_sandbox_fields(
+    sandbox: dict[str, Any],
+    expected: str,
+) -> None:
+    manifest_yaml = _manifest_yaml(sandbox=sandbox)
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
@@ -610,80 +571,16 @@ async def test_create_agent_plumbs_sandbox_resources_into_build_request() -> Non
         )
         await session.commit()
 
-        resolver = OrganizationCredentialResolver(
-            _SessionFactoryShim(session),
-            cipher=InsecureTestCredentialCipher(),
-        )
-        builder = _CapturingPreparedRuntimeBuilder()
-        service = AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=resolver,
-            prepared_runtime_builder=builder,
-        )
-
-        await service.create_agent(
-            session,
-            CreateAgentRequest(
-                name="support-agent",
-                source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
-            ),
-            principal_id=DEFAULT_ORG_ID,
-        )
-
-        assert len(builder.requests) == 1
-        request = builder.requests[0]
-        assert request.cpu_count == 4
-        assert request.memory_mb == 8192
-        assert request.dockerfile_path == "Dockerfile"
-        assert request.provider is ExecutionBackendProvider.E2B
-    finally:
-        await session.close()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_create_agent_plumbs_modal_sandbox_into_build_request() -> None:
-    manifest_yaml = _manifest_yaml(
-        sandbox={
-            "provider": "modal",
-            "provider_api_key_secret": MODAL_CREDENTIAL_NAME,
-            "dockerfile": "Dockerfile",
-        }
-    )
-    session, engine, object_store = await build_session()
-    try:
-        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
-        snapshot = await _ingest_snapshot(
-            session, object_store=object_store, archive_bytes=archive_bytes
-        )
-        await session.commit()
-
-        resolver = OrganizationCredentialResolver(
-            _SessionFactoryShim(session),
-            cipher=InsecureTestCredentialCipher(),
-        )
-        builder = _CapturingPreparedRuntimeBuilder()
-        service = AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=resolver,
-            prepared_runtime_builder=builder,
-        )
-
-        await service.create_agent(
-            session,
-            CreateAgentRequest(
-                name="support-agent",
-                source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
-            ),
-            principal_id=DEFAULT_ORG_ID,
-        )
-
-        assert len(builder.requests) == 1
-        request = builder.requests[0]
-        assert request.provider is ExecutionBackendProvider.MODAL
-        assert request.provider_api_key == MODAL_CREDENTIAL_VALUE
+        service = _build_publishing_service(session, object_store)
+        with pytest.raises(ManifestValidationError, match=expected):
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
     finally:
         await session.close()
         await engine.dispose()
@@ -720,25 +617,105 @@ async def test_publish_rechecks_ready_snapshot_integrity_before_materializing() 
 
 
 @pytest.mark.asyncio
-async def test_create_agent_uses_manifest_router_backend_without_llm() -> None:
+async def test_create_agent_rejects_manifest_routing() -> None:
     session, engine, object_store = await build_session()
     try:
-        await _seed_model_router(session, router_id="rtr_manifest")
-        manifest_yaml = yaml.safe_dump(
-            {
-                "name": "router-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "model_backend": {"router_id": "rtr_manifest"},
-                "sandbox": {
-                    "provider": "e2b",
-                    "provider_api_key_secret": "E2B_API_KEY",
-                    "dockerfile": "Dockerfile",
-                },
-            },
-            sort_keys=False,
-        ).encode("utf-8")
+        manifest_yaml = _manifest_yaml(
+            name="router-agent", routing={"router_id": "rtr_manifest"}
+        )
         archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await _seed_model_router(session, router_id="rtr_manifest")
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+        with pytest.raises(ManifestValidationError, match="routing: unsupported field"):
+            await service.create_agent(
+                session,
+                CreateAgentRequest(source_snapshot_id=snapshot.id),
+                principal_id=DEFAULT_ORG_ID,
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_flue_republish_preserves_prior_model_backend_metadata() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
+        snapshot = await _ingest_snapshot(
+            session, object_store=object_store, archive_bytes=archive_bytes
+        )
+        await _seed_model_router(session, router_id="rtr_old")
+        await session.commit()
+
+        service = _build_publishing_service(session, object_store)
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(source_snapshot_id=snapshot.id),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        active_version = await session.get(Version, created.version_id)
+        assert active_version is not None
+        active_version.runtime_metadata_json = {
+            "agent_host": {
+                "model_backend": {"kind": "router", "router_id": "rtr_old"},
+                "flue_runtime": {
+                    "agent": "stale-agent",
+                    "routing_router_id": "rtr_stale",
+                },
+            }
+        }
+        await session.commit()
+
+        republish_snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=archive_bytes,
+            snapshot_id="src_router_republish",
+        )
+        await session.commit()
+        republished = await service.publish_agent_version(
+            session,
+            PublishAgentVersionRequest(
+                agent_id=created.agent_id,
+                source_snapshot_id=republish_snapshot.id,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+        republished_version = await session.get(Version, republished.version_id)
+        assert republished_version is not None
+        assert republished_version.runtime_metadata_json == {
+            "agent_host": {
+                "model_backend": {"kind": "router", "router_id": "rtr_old"},
+                "flue_runtime": {
+                    "agent": "support-agent",
+                    "routing_router_id": "rtr_old",
+                },
+            }
+        }
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_create_agent_publishes_flue_with_private_runtime_metadata() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        manifest_yaml = yaml.safe_dump({"name": "flue-agent"}).encode("utf-8")
+        archive_bytes = _build_bundle_archive_bytes(
+            manifest_yaml,
+            b"FROM alpine\n",
+            extra_files={
+                "package.json": b'{"type":"module","dependencies":{"@flue/runtime":"0.10.1","@flue/cli":"0.10.1"}}\n',
+                "agents/flue-agent.ts": b"export default {};\n",
+            },
+        )
         snapshot = await _ingest_snapshot(
             session, object_store=object_store, archive_bytes=archive_bytes
         )
@@ -754,78 +731,21 @@ async def test_create_agent_uses_manifest_router_backend_without_llm() -> None:
         version = await session.get(Version, result.version_id)
         assert version is not None
         assert "llm" not in version.manifest_json
-        assert version.manifest_json["model_backend"] == {
-            "kind": "router",
-            "router_id": "rtr_manifest",
+        assert version.manifest_json["harness"] == {
+            "kind": "flue",
+            "protocol": "dari-runtime-v1",
         }
-        assert version.runtime_metadata_json["agent_host"]["model_backend"] == {
-            "kind": "router",
-            "router_id": "rtr_manifest",
+        assert version.manifest_json["built_in_tools"] == []
+        assert version.runtime_metadata_json == {
+            "agent_host": {"flue_runtime": {"agent": "flue-agent"}}
         }
-    finally:
-        await session.close()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_update_model_backend_overrides_manifest_router_to_direct() -> None:
-    session, engine, object_store = await build_session()
-    try:
-        await _seed_model_router(session, router_id="rtr_manifest")
-        manifest_yaml = _manifest_yaml(
-            model_backend={"router_id": "rtr_manifest"},
-        )
-        archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
-        snapshot = await _ingest_snapshot(
-            session, object_store=object_store, archive_bytes=archive_bytes
-        )
-        await session.commit()
-
-        service = _build_publishing_service(session, object_store)
-        created = await service.create_agent(
+        detail = await service.get_agent_version(
             session,
-            CreateAgentRequest(source_snapshot_id=snapshot.id),
+            agent_id=result.agent_id,
+            version_id=result.version_id,
             principal_id=DEFAULT_ORG_ID,
         )
-
-        updated = await service.update_agent_model_backend(
-            session,
-            agent_id=created.agent_id,
-            principal_id=DEFAULT_ORG_ID,
-            backend=direct_model_backend(),
-        )
-
-        version = await session.get(Version, updated.active_version_id)
-        assert version is not None
-        assert updated.backend.kind == "direct"
-        assert version.manifest_json["model_backend"] == {
-            "kind": "router",
-            "router_id": "rtr_manifest",
-        }
-        assert version.runtime_metadata_json["agent_host"]["model_backend"] == {
-            "kind": "direct"
-        }
-
-        republish_snapshot = await _ingest_snapshot(
-            session,
-            object_store=object_store,
-            archive_bytes=archive_bytes,
-            snapshot_id="src_direct_republish",
-        )
-        await session.commit()
-        republished = await service.publish_agent_version(
-            session,
-            PublishAgentVersionRequest(
-                agent_id=created.agent_id,
-                source_snapshot_id=republish_snapshot.id,
-            ),
-            principal_id=DEFAULT_ORG_ID,
-        )
-        republished_version = await session.get(Version, republished.version_id)
-        assert republished_version is not None
-        assert republished_version.runtime_metadata_json["agent_host"][
-            "model_backend"
-        ] == {"kind": "direct"}
+        assert detail.manifest == {"name": "flue-agent"}
     finally:
         await session.close()
         await engine.dispose()
@@ -845,11 +765,9 @@ async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
             _SessionFactoryShim(session),
             cipher=InsecureTestCredentialCipher(),
         )
-        builder = InMemoryPreparedRuntimeBuilder()
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=builder,
         )
 
         result = await service.create_agent(
@@ -857,7 +775,6 @@ async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -866,19 +783,9 @@ async def test_create_agent_publishes_version_with_manifest_sandbox() -> None:
         assert version is not None
         assert version.agent.organization_id == DEFAULT_ORG_ID
         assert version.agent.active_version_id == result.version_id
-        prepared = version.runtime_metadata_json.get("agent_host", {}).get(
-            "manifest_sandbox_prepared_runtime"
-        )
-        assert (
-            prepared
-            == {
-                "provider": "e2b",
-                "template_id": "tpl_ver_manifest-e2b".replace(
-                    "ver_", f"{result.version_id}_"
-                ),
-            }
-            or prepared["provider"] == "e2b"
-        )
+        assert version.runtime_metadata_json == {
+            "agent_host": {"flue_runtime": {"agent": "support-agent"}}
+        }
     finally:
         await session.close()
         await engine.dispose()
@@ -913,7 +820,6 @@ async def test_create_agent_attributes_events_to_user_and_org(
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
 
         await service.create_agent(
@@ -921,7 +827,6 @@ async def test_create_agent_attributes_events_to_user_and_org(
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
             user_id="usr_publisher",
@@ -972,7 +877,6 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
 
         await service.create_agent(
@@ -980,7 +884,6 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -994,20 +897,6 @@ async def test_create_agent_falls_back_to_principal_without_user_id(
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_agent_manifest_rejects_missing_llm() -> None:
-    with pytest.raises(ValueError):
-        AgentManifest.from_object(
-            {
-                "name": "support-agent",
-                "harness": "pi",
-                "instructions": {"system": "prompts/system.md"},
-                "built_in_tools": [],
-                "custom_tools": [],
-            }
-        )
-
-
 _MANIFEST_WITH_LLM_YAML = _manifest_yaml(
     llm={
         "model": "gpt-4o",
@@ -1019,16 +908,13 @@ _MANIFEST_WITH_LLM_YAML = _manifest_yaml(
 
 _MANIFEST_WITH_SECRETS_YAML = _manifest_yaml(
     sandbox={
-        "provider": "e2b",
-        "provider_api_key_secret": "E2B_API_KEY",
-        "dockerfile": "Dockerfile",
         "secrets": ["CUSTOM_TOOL_TOKEN"],
     },
 )
 
 
 @pytest.mark.asyncio
-async def test_create_agent_rejects_missing_llm_api_key_secret() -> None:
+async def test_create_agent_rejects_manifest_llm_block() -> None:
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(
@@ -1050,14 +936,14 @@ async def test_create_agent_rejects_missing_llm_api_key_secret() -> None:
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
-        assert "OPENAI_API_KEY" in str(excinfo.value)
+        assert "llm: unsupported field" in str(excinfo.value)
     finally:
         await session.close()
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_create_agent_rejects_missing_sandbox_provider_api_key_secret() -> None:
+async def test_create_agent_rejects_sandbox_provider_api_key_secret() -> None:
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(
@@ -1086,14 +972,16 @@ async def test_create_agent_rejects_missing_sandbox_provider_api_key_secret() ->
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
-        assert "MISSING_E2B_API_KEY" in str(excinfo.value)
+        assert "sandbox.provider_api_key_secret: unsupported field" in str(
+            excinfo.value
+        )
     finally:
         await session.close()
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_create_agent_rejects_missing_manifest_secret() -> None:
+async def test_create_agent_rejects_unresolved_flue_runtime_secret_at_publish() -> None:
     session, engine, object_store = await build_session()
     try:
         archive_bytes = _build_bundle_archive_bytes(
@@ -1106,7 +994,7 @@ async def test_create_agent_rejects_missing_manifest_secret() -> None:
 
         service = _build_publishing_service(session, object_store)
 
-        with pytest.raises(ManifestValidationError) as excinfo:
+        with pytest.raises(ManifestValidationError, match="CUSTOM_TOOL_TOKEN"):
             await service.create_agent(
                 session,
                 CreateAgentRequest(
@@ -1115,7 +1003,6 @@ async def test_create_agent_rejects_missing_manifest_secret() -> None:
                 ),
                 principal_id=DEFAULT_ORG_ID,
             )
-        assert "CUSTOM_TOOL_TOKEN" in str(excinfo.value)
     finally:
         await session.close()
         await engine.dispose()
@@ -1127,21 +1014,12 @@ async def test_create_agent_accepts_manifest_when_llm_and_secrets_are_declared()
 ):
     session, engine, object_store = await build_session()
     try:
-        await _seed_credential(session, name="OPENAI_API_KEY", value="sk-test")
         await _seed_credential(session, name="CUSTOM_TOOL_TOKEN", value="ct-test")
         await session.commit()
 
         manifest_yaml = _manifest_yaml(
             sandbox={
-                "provider": "e2b",
-                "provider_api_key_secret": "E2B_API_KEY",
-                "dockerfile": "Dockerfile",
                 "secrets": ["CUSTOM_TOOL_TOKEN"],
-            },
-            llm={
-                "model": "gpt-4o",
-                "base_url": "https://api.openai.com/v1",
-                "api_key_secret": "OPENAI_API_KEY",
             },
         )
         archive_bytes = _build_bundle_archive_bytes(manifest_yaml, b"FROM alpine\n")
@@ -1183,7 +1061,6 @@ async def test_publish_agent_version_with_manifest_sandbox() -> None:
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
         created = await service.create_agent(
             session,
@@ -1216,38 +1093,6 @@ async def test_publish_agent_version_with_manifest_sandbox() -> None:
     finally:
         await session.close()
         await engine.dispose()
-
-
-class _FailingPreparedRuntimeBuilder:
-    async def build_prepared_runtime(self, request):  # noqa: ANN001
-        raise PreparedRuntimeBuildFailure("bad template")
-
-    async def delete_prepared_runtime(self, request):  # noqa: ANN001
-        return None
-
-
-class _FailingPlatformBuilder:
-    async def build_prepared_runtime(self, request):  # noqa: ANN001
-        raise PreparedRuntimeBuildPlatformError("platform unavailable")
-
-    async def delete_prepared_runtime(self, request):  # noqa: ANN001
-        return None
-
-
-class _CapturingPreparedRuntimeBuilder:
-    def __init__(self) -> None:
-        self.requests = []
-
-    async def build_prepared_runtime(self, request):  # noqa: ANN001
-        self.requests.append(request)
-        return PreparedRuntimeBuildResult(
-            provider=request.provider,
-            prepared_ref=f"prepared-{request.version_id}",
-            metadata_json={"template_id": f"tpl_{request.version_id}"},
-        )
-
-    async def delete_prepared_runtime(self, request):  # noqa: ANN001
-        return None
 
 
 @pytest.mark.asyncio
@@ -1462,75 +1307,7 @@ async def test_create_agent_rejects_ambiguous_existing_name() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_agent_surfaces_prepared_runtime_failure() -> None:
-    session, engine, object_store = await build_session()
-    try:
-        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
-        snapshot = await _ingest_snapshot(
-            session, object_store=object_store, archive_bytes=archive_bytes
-        )
-        await session.commit()
-
-        resolver = OrganizationCredentialResolver(
-            _SessionFactoryShim(session),
-            cipher=InsecureTestCredentialCipher(),
-        )
-        service = AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=resolver,
-            prepared_runtime_builder=_FailingPreparedRuntimeBuilder(),
-        )
-
-        with pytest.raises(PreparedRuntimeBuildError):
-            await service.create_agent(
-                session,
-                CreateAgentRequest(
-                    name="support-agent",
-                    source_snapshot_id=snapshot.id,
-                ),
-                principal_id=DEFAULT_ORG_ID,
-            )
-    finally:
-        await session.close()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_create_agent_surfaces_prepared_runtime_platform_failure() -> None:
-    session, engine, object_store = await build_session()
-    try:
-        archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
-        snapshot = await _ingest_snapshot(
-            session, object_store=object_store, archive_bytes=archive_bytes
-        )
-        await session.commit()
-
-        resolver = OrganizationCredentialResolver(
-            _SessionFactoryShim(session),
-            cipher=InsecureTestCredentialCipher(),
-        )
-        service = AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=resolver,
-            prepared_runtime_builder=_FailingPlatformBuilder(),
-        )
-
-        with pytest.raises(ApplicationPreparedRuntimeBuildPlatformError):
-            await service.create_agent(
-                session,
-                CreateAgentRequest(
-                    name="support-agent",
-                    source_snapshot_id=snapshot.id,
-                ),
-                principal_id=DEFAULT_ORG_ID,
-            )
-    finally:
-        await session.close()
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_create_agent_only_requests_host_tool_runtimes_for_main_tools() -> None:
+async def test_create_agent_rejects_dari_custom_tools() -> None:
     session, engine, object_store = await build_session()
     try:
         manifest_yaml = _manifest_yaml(
@@ -1602,27 +1379,18 @@ async def test_create_agent_only_requests_host_tool_runtimes_for_main_tools() ->
         )
         await session.commit()
 
-        resolver = OrganizationCredentialResolver(
-            _SessionFactoryShim(session),
-            cipher=InsecureTestCredentialCipher(),
-        )
-        builder = _CapturingPreparedRuntimeBuilder()
-        service = AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=resolver,
-            prepared_runtime_builder=builder,
-        )
-        await service.create_agent(
-            session,
-            CreateAgentRequest(
-                name="support-agent",
-                source_snapshot_id=snapshot.id,
-            ),
-            principal_id=DEFAULT_ORG_ID,
-        )
-
-        assert len(builder.requests) == 1
-        assert builder.requests[0].host_tool_runtimes == ("python", "typescript")
+        service = _build_publishing_service(session, object_store)
+        with pytest.raises(
+            ManifestValidationError, match="custom_tools: unsupported field"
+        ):
+            await service.create_agent(
+                session,
+                CreateAgentRequest(
+                    name="support-agent",
+                    source_snapshot_id=snapshot.id,
+                ),
+                principal_id=DEFAULT_ORG_ID,
+            )
     finally:
         await session.close()
         await engine.dispose()
@@ -1647,7 +1415,6 @@ async def test_create_agent_rejects_name_override_that_conflicts_with_manifest()
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
 
         with pytest.raises(ManifestValidationError):
@@ -1676,7 +1443,6 @@ async def test_inline_publishing_creates_agent_from_manifest_sandbox_bundle() ->
         publishing_service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
         snapshot_service = SourceSnapshotService(
             bucket="source-bucket", object_store=object_store
@@ -1716,113 +1482,6 @@ async def test_inline_publishing_creates_agent_from_manifest_sandbox_bundle() ->
     finally:
         await session.close()
         await engine.dispose()
-
-
-def _manifest_with_built_in_tools(
-    entries: list[dict[str, str]],
-) -> AgentManifest:
-    return AgentManifest.from_object(
-        {
-            "name": "support-agent",
-            "harness": "pi",
-            "instructions": {"system": "prompts/system.md"},
-            "llm": {"model": "openai/gpt-5.5"},
-            "sandbox": {
-                "provider": "e2b",
-                "provider_api_key_secret": "E2B_API_KEY",
-                "dockerfile": "Dockerfile",
-            },
-            "built_in_tools": entries,
-            "custom_tools": [],
-        }
-    )
-
-
-def test_merge_tool_profile_writes_selected_builtins() -> None:
-    manifest = _manifest_with_built_in_tools(
-        [
-            {"name": "grep", "execution_mode": "main"},
-            {"name": "ls", "execution_mode": "main"},
-        ]
-    )
-
-    merged = _merge_manifest_tool_profile(None, manifest=manifest)
-
-    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
-        "builtin_tools": ["grep", "ls"]
-    }
-
-
-def test_merge_tool_profile_writes_empty_builtins_when_empty() -> None:
-    manifest = _manifest_with_built_in_tools([])
-
-    merged = _merge_manifest_tool_profile(None, manifest=manifest)
-
-    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
-        "builtin_tools": []
-    }
-
-
-def test_merge_tool_profile_rejects_unknown_name() -> None:
-    manifest = _manifest_with_built_in_tools(
-        [{"name": "banana", "execution_mode": "main"}]
-    )
-
-    with pytest.raises(ManifestValidationError) as excinfo:
-        _merge_manifest_tool_profile(None, manifest=manifest)
-
-    message = str(excinfo.value)
-    assert "banana" in message
-    assert "built_in_tools[0]" in message
-    assert "bash" in message and "read" in message
-
-
-def test_merge_agents_md_writes_into_managed_resources() -> None:
-    merged = _merge_manifest_agents_md(None, agents_md="# Conventions\n")
-
-    assert merged["agent_host"]["managed_resources"]["agents_md"] == ("# Conventions\n")
-
-
-def test_merge_agents_md_preserves_existing_managed_resources() -> None:
-    existing = {
-        "agent_host": {
-            "managed_resources": {
-                "system_prompt": "hi",
-                "tool_profile": {"builtin_tools": ["read"]},
-            }
-        }
-    }
-
-    merged = _merge_manifest_agents_md(existing, agents_md="# Conventions\n")
-
-    managed = merged["agent_host"]["managed_resources"]
-    assert managed["system_prompt"] == "hi"
-    assert managed["tool_profile"] == {"builtin_tools": ["read"]}
-    assert managed["agents_md"] == "# Conventions\n"
-
-
-def test_merge_tool_profile_preserves_existing_metadata() -> None:
-    manifest = _manifest_with_built_in_tools(
-        [{"name": "grep", "execution_mode": "main"}]
-    )
-    existing = {
-        "agent_host": {
-            "managed_resources": {
-                "system_prompt": "hi",
-                "agents_md": "# Conventions\n",
-            },
-            "other": {"untouched": True},
-        }
-    }
-
-    merged = _merge_manifest_tool_profile(existing, manifest=manifest)
-
-    managed = merged["agent_host"]["managed_resources"]
-    assert managed["system_prompt"] == "hi"
-    assert managed["agents_md"] == "# Conventions\n"
-    assert managed["tool_profile"] == {"builtin_tools": ["grep"]}
-    assert merged["agent_host"]["other"] == {"untouched": True}
-    assert existing["agent_host"]["managed_resources"].get("tool_profile") is None
 
 
 @pytest.mark.asyncio
@@ -1886,11 +1545,10 @@ async def test_create_agent_converts_fk_violation_into_source_snapshot_in_use(
         service = AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=resolver,
-            prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
         )
 
-        # Simulate a delete committing between _build_prepared_runtime and flush:
-        # the flush observes the missing parent row and raises IntegrityError.
+        # Simulate a snapshot delete committing before version flush: the flush
+        # observes the missing parent row and raises IntegrityError.
         original_flush = session.flush
         raised = {"done": False}
 
@@ -2063,7 +1721,6 @@ async def test_version_and_bundle_views_round_trip_for_published_agent() -> None
             CreateAgentRequest(
                 name="support-agent",
                 source_snapshot_id=snapshot.id,
-                runtime_metadata=None,
             ),
             principal_id=DEFAULT_ORG_ID,
         )
@@ -2130,7 +1787,6 @@ async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> N
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
         organization_credential_resolver=SimpleNamespace(),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
     )
     version = SimpleNamespace(id="ver_123")
 
@@ -2264,117 +1920,6 @@ class _FakeCredentialResolver:
 
 
 @pytest.mark.asyncio
-async def test_manifest_sandbox_api_key_resolution_error_branches() -> None:
-    manifest = _build_manifest()
-
-    value_error_service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
-        organization_credential_resolver=_FakeCredentialResolver(
-            explicit_error=ValueError("missing credential")
-        ),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
-    )
-    with pytest.raises(PreparedRuntimeBuildError, match="missing credential"):
-        await value_error_service._resolve_manifest_sandbox_api_key(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=manifest,
-            touch_last_used=False,
-        )
-
-    platform_error_service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
-        organization_credential_resolver=_FakeCredentialResolver(
-            explicit_error=RuntimeError("resolver down")
-        ),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
-    )
-    with pytest.raises(
-        ApplicationPreparedRuntimeBuildPlatformError,
-        match="Failed to resolve",
-    ):
-        await platform_error_service._resolve_manifest_sandbox_api_key(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=manifest,
-            touch_last_used=False,
-        )
-
-    blank_service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
-        organization_credential_resolver=_FakeCredentialResolver(value=" "),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
-    )
-    with pytest.raises(
-        ApplicationPreparedRuntimeBuildPlatformError,
-        match="usable value",
-    ):
-        await blank_service._resolve_manifest_sandbox_api_key(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=manifest,
-            touch_last_used=False,
-        )
-
-
-@pytest.mark.asyncio
-async def test_prepared_runtime_cleanup_success_failure_and_none_paths(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    class CleanupBuilder:
-        def __init__(self, *, fail: bool = False) -> None:
-            self.fail = fail
-            self.requests: list[object] = []
-
-        async def build_prepared_runtime(self, request):  # noqa: ANN001
-            raise AssertionError("not used")
-
-        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
-            self.requests.append(request)
-            if self.fail:
-                raise RuntimeError("cleanup failed")
-
-    manifest = _build_manifest()
-    prepared_runtime = PreparedRuntimeBuildResult(
-        provider=ExecutionBackendProvider.E2B,
-        prepared_ref="tpl_123",
-        metadata_json={"template_id": "tpl_123"},
-    )
-    builder = CleanupBuilder()
-    service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
-        organization_credential_resolver=_FakeCredentialResolver(),
-        prepared_runtime_builder=builder,
-    )
-
-    await service._cleanup_failed_prepared_runtime(
-        principal_id=DEFAULT_ORG_ID,
-        version_id="ver_none",
-        manifest=manifest,
-        prepared_runtime=None,
-    )
-    await service._cleanup_failed_prepared_runtime(
-        principal_id=DEFAULT_ORG_ID,
-        version_id="ver_123",
-        manifest=manifest,
-        prepared_runtime=prepared_runtime,
-    )
-
-    assert len(builder.requests) == 1
-    assert builder.requests[0].prepared_ref == "tpl_123"
-
-    failing_service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
-        organization_credential_resolver=_FakeCredentialResolver(),
-        prepared_runtime_builder=CleanupBuilder(fail=True),
-    )
-    await failing_service._cleanup_failed_prepared_runtime(
-        principal_id=DEFAULT_ORG_ID,
-        version_id="ver_fail",
-        manifest=manifest,
-        prepared_runtime=prepared_runtime,
-    )
-    assert "publish.prepared_runtime_cleanup_failed" in caplog.text
-
-
-@pytest.mark.asyncio
 async def test_publish_lease_helpers_cover_missing_and_rollback_paths() -> None:
     class MissingLeaseSession:
         async def execute(self, *args, **kwargs):  # noqa: ANN002, ANN003
@@ -2450,7 +1995,6 @@ async def test_read_version_archive_and_active_version_missing_paths() -> None:
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
         organization_credential_resolver=SimpleNamespace(),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
     )
 
     with pytest.raises(RuntimeError, match="missing a source snapshot"):
@@ -2533,42 +2077,25 @@ async def test_resolver_fallbacks_and_metadata_helpers() -> None:
     assert resolver.one_calls == [(DEFAULT_ORG_ID, "SECRET", False)]
     assert resolver.many_calls == [(DEFAULT_ORG_ID, ("A", "B"), True)]
 
-    manifest = _build_manifest()
+    flue_manifest = AgentManifest(
+        name="support-agent",
+        harness=ManifestHarness(kind="flue", protocol="dari-runtime-v1"),
+    )
     properties = publishing_module._manifest_properties(
-        manifest=manifest,
+        manifest=flue_manifest,
         is_new_agent=False,
         agent_id="agt_123",
     )
     assert properties["agent_id"] == "agt_123"
-    assert properties["custom_tool_count"] == 0
-    assert publishing_module._sandbox_runtimes(None) is None
-    assert (
-        publishing_module._sandbox_runtimes(
-            SimpleNamespace(runtimes=SimpleNamespace(to_dict=lambda: {}))
-        )
-        is None
-    )
-    assert publishing_module._sandbox_runtimes(
-        SimpleNamespace(runtimes=SimpleNamespace(to_dict=lambda: {"python": "3.12"}))
-    ) == {"python": "3.12"}
-    assert (
-        publishing_module._merge_manifest_extensions(
-            None,
-            manifest=SimpleNamespace(extensions=[]),
-        )
-        == {}
-    )
-    assert publishing_module._merge_manifest_extensions(
+    assert properties["harness"] == "flue"
+    assert publishing_module._finalize_runtime_metadata(
         None,
-        manifest=SimpleNamespace(extensions=[SimpleNamespace(name="review")]),
-    )["agent_host"]["managed_resources"]["extensions"] == ["review"]
-    with pytest.raises(RuntimeError, match="prepared runtime"):
+        manifest=flue_manifest,
+    )["agent_host"]["flue_runtime"] == {"agent": "support-agent"}
+    with pytest.raises(ManifestValidationError, match="Only Flue"):
         publishing_module._finalize_runtime_metadata(
             None,
-            manifest=manifest,
-            system_prompt="hi",
-            agents_md=None,
-            prepared_runtime=None,
+            manifest=AgentManifest(),
         )
 
 
@@ -2579,7 +2106,6 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
     )
 
     class PostgresSession:
@@ -2650,80 +2176,27 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
             principal_id=DEFAULT_ORG_ID,
         )
 
-    missing_llm_manifest = SimpleNamespace(llm=None, sandbox=None)
-    with pytest.raises(ManifestValidationError, match="manifest.llm"):
+    with pytest.raises(ManifestValidationError, match="Only Flue"):
         await service._validate_manifest_credentials(
             principal_id=DEFAULT_ORG_ID,
-            manifest=missing_llm_manifest,  # type: ignore[arg-type]
+            manifest=AgentManifest(),
         )
 
-    no_explicit_names_manifest = SimpleNamespace(
-        llm=SimpleNamespace(
-            options={
-                "default": SimpleNamespace(
-                    api_key_secret=None,
-                    base_url="https://llm.example.test/v1",
-                    provider="openai",
-                    model="gpt-5.5",
-                )
-            }
-        ),
-        sandbox=None,
+    flue_manifest = AgentManifest(
+        name="support-agent",
+        harness=ManifestHarness(kind="flue", protocol="dari-runtime-v1"),
     )
     await service._validate_manifest_credentials(
         principal_id=DEFAULT_ORG_ID,
-        manifest=no_explicit_names_manifest,  # type: ignore[arg-type]
-    )
-
-    direct_llm_without_credentials = SimpleNamespace(
-        llm=SimpleNamespace(
-            options={
-                "default": SimpleNamespace(
-                    api_key_secret=None,
-                    base_url=None,
-                    provider="openai",
-                    model="gpt-5.5",
-                )
-            }
-        ),
-        sandbox=SimpleNamespace(
-            provider=ExecutionBackendProvider.E2B,
-            provider_api_key_secret=E2B_CREDENTIAL_NAME,
-            secrets=(),
-        ),
-    )
-    with pytest.raises(ManifestValidationError, match="managed OpenAI"):
-        await service._validate_manifest_credentials(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=direct_llm_without_credentials,  # type: ignore[arg-type]
-        )
-    await service._validate_manifest_credentials(
-        principal_id=DEFAULT_ORG_ID,
-        manifest=direct_llm_without_credentials,  # type: ignore[arg-type]
-        model_backend=router_model_backend("rtr_123"),
+        manifest=flue_manifest,
     )
 
     no_managed_key_service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(managed_value=None),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
     )
     with pytest.raises(ManifestValidationError, match="missing managed"):
         no_managed_key_service._require_managed_key("E2B_API_KEY", "missing managed")
-    with pytest.raises(PreparedRuntimeBuildError, match="managed E2B"):
-        await no_managed_key_service._resolve_manifest_sandbox_api_key(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=SimpleNamespace(sandbox=None),  # type: ignore[arg-type]
-            touch_last_used=False,
-        )
-    assert (
-        await service._resolve_manifest_sandbox_api_key(
-            principal_id=DEFAULT_ORG_ID,
-            manifest=SimpleNamespace(sandbox=None),  # type: ignore[arg-type]
-            touch_last_used=False,
-        )
-        == "managed-e2b"
-    )
 
 
 @pytest.mark.asyncio
@@ -2767,7 +2240,6 @@ async def test_agent_access_version_and_metadata_edge_branches(
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(),
-        prepared_runtime_builder=InMemoryPreparedRuntimeBuilder(),
     )
     with pytest.raises(AgentNotFoundError, match="Unknown version"):
         await service._require_accessible_agent_version(
@@ -2782,34 +2254,3 @@ async def test_agent_access_version_and_metadata_edge_branches(
             None,
             SimpleNamespace(name=" "),  # type: ignore[arg-type]
         )
-
-
-def test_manifest_metadata_helpers_cover_duplicate_and_agents_md_paths() -> None:
-    manifest = AgentManifest(
-        name="support-agent",
-        harness=ManifestHarness(kind="pi", protocol="dari-runtime-v1"),
-        built_in_tools=(
-            BuiltInTool(name="read", execution_mode="main"),
-            BuiltInTool(name="read", execution_mode="main"),
-        ),
-    )
-    merged = _merge_manifest_tool_profile(None, manifest=manifest)
-    assert merged["agent_host"]["managed_resources"]["tool_profile"] == {
-        "builtin_tools": ["read"]
-    }
-
-    prepared_runtime = PreparedRuntimeBuildResult(
-        provider=ExecutionBackendProvider.E2B,
-        prepared_ref="tpl_123",
-        metadata_json={"template_id": "tpl_123"},
-    )
-    finalized = publishing_module._finalize_runtime_metadata(
-        None,
-        manifest=_build_manifest(),
-        system_prompt="System",
-        agents_md="# Agents\n",
-        prepared_runtime=prepared_runtime,
-    )
-    managed = finalized["agent_host"]["managed_resources"]
-    assert managed["agents_md"] == "# Agents\n"
-    assert managed["system_prompt"] == "System"

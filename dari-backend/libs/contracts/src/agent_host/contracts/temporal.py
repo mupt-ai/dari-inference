@@ -1,4 +1,4 @@
-"""Temporal workflow and session-bootstrap contracts."""
+"""Worker/session-bootstrap contracts."""
 
 from dataclasses import dataclass, replace
 
@@ -150,7 +150,7 @@ def _runtime_turn_llm_config(llm_config: dict | None) -> dict | None:
 
 
 def _runtime_turn_llm_retry_policy(llm_config: dict | None) -> dict | None:
-    """Return host-only LLM retry settings for Temporal provider activities."""
+    """Return host-only LLM retry settings for provider calls."""
     if not isinstance(llm_config, dict):
         return None
     retry_policy = llm_config.get("retry_policy")

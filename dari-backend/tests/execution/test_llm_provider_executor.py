@@ -10,7 +10,6 @@ from agent_host.contracts import RuntimeLlmCallRequest
 from agent_host.execution.llm import provider_executor as module
 from agent_host.execution.llm.provider_executor import (
     LlmProviderExecutor,
-    default_provider_runner_path,
     parse_provider_cost,
     provider_failure_from_assistant_message,
 )
@@ -434,6 +433,3 @@ def test_provider_failure_and_cost_helpers_cover_edge_cases() -> None:
     assert parsed is not None
     assert parsed.provider_request_id == "req_123"
     assert parsed.metadata_json == {"cache": "hit"}
-    assert default_provider_runner_path().endswith(
-        "services/worker/app/runtime_assets/llm_provider_runner.cjs"
-    )

@@ -4,7 +4,7 @@ Local database development uses a local Postgres 16 container, not the shared
 Cloud SQL instance.
 
 Alembic migrations live under `libs/db/alembic`. Keep schema history here so
-`services/api`, `services/worker`, and CI all use one canonical migration
+`services/api`, `services/flue-worker`, and CI all use one canonical migration
 chain.
 
 ## Local Postgres

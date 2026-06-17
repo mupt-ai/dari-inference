@@ -16,7 +16,7 @@ def build_managed_skills(
     source_archive_bytes: bytes,
     manifest: AgentManifest,
 ) -> tuple[RuntimeManagedSkill, ...]:
-    """Return the Pi bootstrap payload for manifest-declared managed skills."""
+    """Return bootstrap payloads for manifest-declared skills."""
     if not manifest.skills:
         return ()
 

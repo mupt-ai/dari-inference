@@ -2,7 +2,6 @@
 
 from .provider_executor import (
     LlmProviderExecutor,
-    default_provider_runner_path,
     parse_provider_cost,
     provider_failure_from_assistant_message,
 )
@@ -15,7 +14,6 @@ from .provider_request_refs import (
 __all__ = [
     "LlmProviderExecutor",
     "ProviderRequestStore",
-    "default_provider_runner_path",
     "parse_provider_cost",
     "provider_failure_from_assistant_message",
     "resolve_provider_call_request",

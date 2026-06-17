@@ -117,6 +117,7 @@ async def finalize_source_snapshot(
 @router.get(
     "/{source_snapshot_id}/manifest",
     response_model=SourceSnapshotManifestResponseBody,
+    response_model_exclude_none=True,
 )
 async def get_source_snapshot_manifest(
     source_snapshot_id: str,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import tarfile
 from types import SimpleNamespace
 
 import pytest
@@ -10,11 +12,11 @@ from agent_host.application.starter_agents import (
     STARTER_AGENT_PUBLISH_STATUS_PUBLISHING,
     STARTER_AGENT_PUBLISH_STATUS_READY,
     StarterAgentNotFoundError,
-    _build_hello_pi_archive_bytes,
+    _build_hello_flue_archive_bytes,
     _truncate_failure_reason,
-    ensure_hello_pi_starter_agent,
-    mark_hello_pi_starter_agent_publish_failed,
-    publish_hello_pi_starter_agent,
+    ensure_hello_flue_starter_agent,
+    mark_hello_flue_starter_agent_publish_failed,
+    publish_hello_flue_starter_agent,
 )
 
 
@@ -55,6 +57,28 @@ class FakePublishingService:
         return self.created
 
 
+def test_hello_flue_starter_archive_declares_openrouter_secret() -> None:
+    archive_bytes = io.BytesIO(_build_hello_flue_archive_bytes())
+    members: dict[str, str] = {}
+    with tarfile.open(fileobj=archive_bytes, mode="r:gz") as archive:
+        for member in archive:
+            if not member.isfile():
+                continue
+            extracted = archive.extractfile(member)
+            assert extracted is not None
+            members[member.name] = extracted.read().decode("utf-8")
+
+    expected_manifest = (
+        "name: hello-flue\nsandbox:\n  secrets:\n    - OPENROUTER_API_KEY\n"
+    )
+    assert members["dari.yml"] == expected_manifest
+    assert "harness:" not in members["dari.yml"]
+    assert "flue:" not in members["dari.yml"]
+    assert "routing:" not in members["dari.yml"]
+    assert "package.json" in members
+    assert "agents/hello-flue.ts" in members
+
+
 class FakeSnapshotService:
     def __init__(self) -> None:
         self.ingest_requests: list[object] = []
@@ -81,7 +105,7 @@ async def test_ensure_starter_agent_returns_existing_ready_agent() -> None:
     )
     session = FakeSession()
 
-    publication = await ensure_hello_pi_starter_agent(
+    publication = await ensure_hello_flue_starter_agent(
         session,
         organization_id="org_123",
         publishing_service=FakePublishingService([agent]),
@@ -109,7 +133,7 @@ async def test_ensure_starter_agent_marks_unpublished_existing_agent_publishing(
     )
     session = FakeSession(record=record)
 
-    publication = await ensure_hello_pi_starter_agent(
+    publication = await ensure_hello_flue_starter_agent(
         session,
         organization_id="org_123",
         publishing_service=FakePublishingService([listed]),
@@ -126,7 +150,7 @@ async def test_ensure_starter_agent_marks_unpublished_existing_agent_publishing(
 async def test_ensure_starter_agent_creates_shell_when_missing() -> None:
     session = FakeSession()
 
-    publication = await ensure_hello_pi_starter_agent(
+    publication = await ensure_hello_flue_starter_agent(
         session,
         organization_id="org_123",
         publishing_service=FakePublishingService(
@@ -144,7 +168,7 @@ async def test_ensure_starter_agent_creates_shell_when_missing() -> None:
 @pytest.mark.asyncio
 async def test_publish_starter_agent_rejects_unknown_agent() -> None:
     with pytest.raises(StarterAgentNotFoundError, match="Unknown starter agent"):
-        await publish_hello_pi_starter_agent(
+        await publish_hello_flue_starter_agent(
             FakeSession(),
             agent_id="agt_missing",
             organization_id="org_123",
@@ -167,7 +191,7 @@ async def test_publish_starter_agent_returns_existing_active_version() -> None:
     )
     session = FakeSession(record=record)
 
-    publication = await publish_hello_pi_starter_agent(
+    publication = await publish_hello_flue_starter_agent(
         session,
         agent_id="agt_existing",
         organization_id="org_123",
@@ -195,7 +219,7 @@ async def test_publish_starter_agent_ingests_archive_and_publishes_version() -> 
         created=SimpleNamespace(agent_id="agt_existing", version_id="ver_new"),
     )
 
-    publication = await publish_hello_pi_starter_agent(
+    publication = await publish_hello_flue_starter_agent(
         session,
         agent_id="agt_existing",
         organization_id="org_123",
@@ -210,10 +234,9 @@ async def test_publish_starter_agent_ingests_archive_and_publishes_version() -> 
     )
     assert publication.version_id == "ver_new"
     assert snapshot_request.metadata["example"] == STARTER_AGENT_NAME
-    assert archive_bytes == _build_hello_pi_archive_bytes()
+    assert archive_bytes == _build_hello_flue_archive_bytes()
     assert principal_id == "org_123"
     assert publish_request.source_snapshot_id == "snap_123"
-    assert publish_request.runtime_metadata == {"agent_host": {"starter_agent": True}}
     assert (publish_principal_id, publish_user_id) == ("org_123", "usr_123")
     assert record.publish_status == STARTER_AGENT_PUBLISH_STATUS_READY
     assert record.publish_failure_reason is None
@@ -223,7 +246,7 @@ async def test_publish_starter_agent_ingests_archive_and_publishes_version() -> 
 @pytest.mark.asyncio
 async def test_mark_starter_agent_publish_failed_handles_terminal_states() -> None:
     missing_session = FakeSession(record=None)
-    await mark_hello_pi_starter_agent_publish_failed(
+    await mark_hello_flue_starter_agent_publish_failed(
         missing_session,
         agent_id="agt_missing",
         organization_id="org_123",
@@ -233,7 +256,7 @@ async def test_mark_starter_agent_publish_failed_handles_terminal_states() -> No
 
     other_org = SimpleNamespace(organization_id="other", active_version_id=None)
     other_session = FakeSession(record=other_org)
-    await mark_hello_pi_starter_agent_publish_failed(
+    await mark_hello_flue_starter_agent_publish_failed(
         other_session,
         agent_id="agt_123",
         organization_id="org_123",
@@ -248,7 +271,7 @@ async def test_mark_starter_agent_publish_failed_handles_terminal_states() -> No
         publish_failure_reason="old",
     )
     active_session = FakeSession(record=active)
-    await mark_hello_pi_starter_agent_publish_failed(
+    await mark_hello_flue_starter_agent_publish_failed(
         active_session,
         agent_id="agt_123",
         organization_id="org_123",
@@ -264,7 +287,7 @@ async def test_mark_starter_agent_publish_failed_handles_terminal_states() -> No
         publish_failure_reason=None,
     )
     inactive_session = FakeSession(record=inactive)
-    await mark_hello_pi_starter_agent_publish_failed(
+    await mark_hello_flue_starter_agent_publish_failed(
         inactive_session,
         agent_id="agt_123",
         organization_id="org_123",

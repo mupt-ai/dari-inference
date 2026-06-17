@@ -13,7 +13,7 @@ from tests.helpers import (
     ensure_test_manifest_sandbox_credential,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def _build_reserve_payload(archive_bytes: bytes) -> dict[str, object]:
@@ -198,12 +198,11 @@ def test_get_source_snapshot_manifest_returns_parsed_manifest() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["source_snapshot_id"] == created_payload["source_snapshot_id"]
-    assert payload["manifest"]["name"] == "support-agent"
-    assert payload["manifest"]["harness"] == {
-        "kind": "pi",
-        "protocol": "dari-runtime-v1",
+    assert payload["manifest"] == {
+        "name": "support-agent",
+        "sandbox": {"secrets": ["E2B_API_KEY"]},
     }
-    assert payload["system_prompt"] == "You are a managed API test bundle.\n"
+    assert "system_prompt" not in payload
 
 
 def test_get_source_snapshot_manifest_rechecks_snapshot_integrity() -> None:

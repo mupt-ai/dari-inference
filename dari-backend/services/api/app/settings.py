@@ -143,44 +143,6 @@ class Settings(BaseSettings):
         default=DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
         validation_alias="SOURCE_SNAPSHOT_MAX_SIZE_BYTES",
     )
-    prepared_runtime_builder_backend: Literal["auto", "e2b", "modal", "memory"] = Field(
-        default="auto",
-        validation_alias="PREPARED_RUNTIME_BUILDER_BACKEND",
-    )
-    temporal_address: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_ADDRESS",
-            "DARI_TEMPORAL_ADDRESS",
-        ),
-    )
-    temporal_namespace: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_NAMESPACE",
-            "DARI_TEMPORAL_NAMESPACE",
-        ),
-    )
-    temporal_api_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_API_KEY",
-            "DARI_TEMPORAL_API_KEY",
-        ),
-    )
-    temporal_task_queue: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "TEMPORAL_TASK_QUEUE",
-            "DARI_TEMPORAL_TASK_QUEUE",
-        ),
-    )
-    temporal_client_backend: Literal["temporal", "in_memory", "disabled"] | None = (
-        Field(
-            default=None,
-            validation_alias="TEMPORAL_CLIENT_BACKEND",
-        )
-    )
     database_backend: Literal["postgres", "sqlite_memory"] = Field(
         default="postgres",
         validation_alias="DATABASE_BACKEND",
@@ -204,14 +166,6 @@ class Settings(BaseSettings):
     local_runtime_sandbox_root: str | None = Field(
         default=None,
         validation_alias="LOCAL_RUNTIME_SANDBOX_ROOT",
-    )
-    session_workflow_continue_as_new_after_messages: int = Field(
-        default=100,
-        validation_alias="SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES",
-    )
-    session_workflow_run_timeout_seconds: int = Field(
-        default=90_000,
-        validation_alias="SESSION_WORKFLOW_RUN_TIMEOUT_SECONDS",
     )
     posthog_api_key: str | None = Field(
         default=None,
@@ -398,31 +352,6 @@ class Settings(BaseSettings):
             raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
         if self.source_snapshot_max_size_bytes <= 0:
             raise ValueError("SOURCE_SNAPSHOT_MAX_SIZE_BYTES must be positive")
-        if self.temporal_task_queue is None:
-            self.temporal_task_queue = "dari-sessions"
-        if self.temporal_client_backend is None:
-            self.temporal_client_backend = (
-                "temporal" if self.temporal_configured else "disabled"
-            )
-        if self.session_workflow_continue_as_new_after_messages <= 0:
-            raise ValueError(
-                "SESSION_WORKFLOW_CONTINUE_AS_NEW_AFTER_MESSAGES must be positive"
-            )
-        if (
-            self.session_workflow_run_timeout_seconds
-            <= self.session_idle_timeout_seconds
-        ):
-            raise ValueError(
-                "session_workflow_run_timeout_seconds must exceed "
-                "session_idle_timeout_seconds"
-            )
-        if (self.temporal_address is None) != (self.temporal_namespace is None):
-            msg = "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE must be set together"
-            raise ValueError(msg)
-        if self.temporal_client_backend == "temporal" and not self.temporal_configured:
-            raise ValueError(
-                "TEMPORAL_ADDRESS and TEMPORAL_NAMESPACE are required for TEMPORAL_CLIENT_BACKEND=temporal."
-            )
         if (self.supabase_url is None) != (self.supabase_publishable_key is None):
             msg = "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set together"
             raise ValueError(msg)
@@ -448,10 +377,6 @@ class Settings(BaseSettings):
             unsafe.append("SOURCE_SNAPSHOT_STORE_BACKEND must be gcs")
         if self.session_sandbox_backend == "local":
             unsafe.append("SESSION_SANDBOX_BACKEND must not be local")
-        if self.prepared_runtime_builder_backend == "memory":
-            unsafe.append("PREPARED_RUNTIME_BUILDER_BACKEND must not be memory")
-        if self.temporal_client_backend != "temporal":
-            unsafe.append("TEMPORAL_CLIENT_BACKEND must be temporal")
         if self.database_backend != "postgres":
             unsafe.append("DATABASE_BACKEND must be postgres")
         if unsafe:
@@ -464,13 +389,8 @@ class Settings(BaseSettings):
 
     @property
     def session_idle_timeout_seconds(self) -> int:
-        """Return the fixed Temporal session workflow idle timeout."""
+        """Return the fixed session worker idle timeout."""
         return DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
-
-    @property
-    def temporal_configured(self) -> bool:
-        """Return whether the service has enough config to use Temporal."""
-        return self.temporal_address is not None and self.temporal_namespace is not None
 
     @property
     def is_prod(self) -> bool:

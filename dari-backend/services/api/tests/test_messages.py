@@ -4,10 +4,6 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
-import logging
-from unittest.mock import AsyncMock
-
-from app.temporal import DisabledTemporalClient
 from agent_host.db import CostEvent, Message, Session as SessionRecord, SessionEvent
 from agent_host.domain import MessageStatus, SessionStatus
 from tests.helpers import (
@@ -18,7 +14,7 @@ from tests.helpers import (
     install_test_supabase_user,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, str, dict[str, object]]]:
@@ -44,7 +40,7 @@ def _create_session(
     client,
     *,
     api_key: str = "test-api-key",
-    harness: str = "pi",
+    harness: str | None = None,
 ) -> dict[str, object]:
     ensure_test_manifest_sandbox_credential(client.app, api_key=api_key)
     source_snapshot_id = create_ready_source_snapshot(
@@ -239,15 +235,7 @@ def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
     asyncio.run(seed())
 
 
-def test_send_agent_message_creates_session_and_queues_first_message(
-    monkeypatch,
-) -> None:
-    start_or_signal = AsyncMock()
-    monkeypatch.setattr(
-        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
-        start_or_signal,
-    )
-
+def test_send_agent_message_creates_session_and_queues_first_message() -> None:
     with build_test_client() as client:
         ensure_test_manifest_sandbox_credential(client.app)
         source_snapshot_id = create_ready_source_snapshot(
@@ -303,18 +291,11 @@ def test_send_agent_message_creates_session_and_queues_first_message(
     assert listed_sessions[0]["name"] == "first run"
     assert listed_sessions[0]["message_count"] == 1
     assert listed_sessions[0]["last_message_created_at"] is not None
-    start_or_signal.assert_awaited_once()
 
 
-def test_send_session_events_creates_user_message_event_and_updates_session_summary(
-    monkeypatch,
-) -> None:
-    start_or_signal = AsyncMock()
-    monkeypatch.setattr(
-        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
-        start_or_signal,
-    )
-
+def test_send_session_events_creates_user_message_event_and_updates_session_summary() -> (
+    None
+):
     with build_test_client() as client:
         session = _create_session(client)
 
@@ -351,7 +332,6 @@ def test_send_session_events_creates_user_message_event_and_updates_session_summ
     assert messages_response.json()["messages"][0]["metadata"] == {
         "ticket_id": "T-1042"
     }
-    start_or_signal.assert_awaited_once()
 
 
 def test_send_session_events_returns_403_for_non_owner() -> None:
@@ -386,15 +366,7 @@ def test_send_session_events_returns_409_after_agent_deleted() -> None:
     assert "deleted" in response.json()["detail"]
 
 
-def test_send_session_events_returns_402_when_org_credits_exhausted(
-    monkeypatch,
-) -> None:
-    start_or_signal = AsyncMock()
-    monkeypatch.setattr(
-        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
-        start_or_signal,
-    )
-
+def test_send_session_events_returns_402_when_org_credits_exhausted() -> None:
     with build_test_client() as client:
         session = _create_session(client, api_key="owner-exhausted-credits")
         _seed_session_credit_usage(
@@ -411,7 +383,6 @@ def test_send_session_events_returns_402_when_org_credits_exhausted(
 
     assert response.status_code == 402
     assert "credits are exhausted" in response.json()["detail"]
-    start_or_signal.assert_not_awaited()
 
 
 def test_delete_organization_agent_via_jwt_route() -> None:
@@ -623,132 +594,6 @@ def test_send_session_events_validates_file_ownership() -> None:
     assert response.status_code == 403
 
 
-def test_send_session_events_returns_202_when_temporal_wakeup_fails_after_append(
-    monkeypatch,
-    caplog,
-) -> None:
-    async def fail_start_or_signal(*args, **kwargs):  # noqa: ANN002, ANN003
-        raise RuntimeError("temporal unauthorized")
-
-    monkeypatch.setattr(
-        "app.routes.v1.sessions.views.start_or_signal_session_workflow",
-        fail_start_or_signal,
-    )
-    caplog.set_level(logging.ERROR)
-
-    with build_test_client() as client:
-        session = _create_session(client)
-
-        response = _send_user_message_event(client, session_id=session["id"])
-        session_response = client.get(
-            f"/v1/sessions/{session['id']}",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-        messages_response = client.get(
-            f"/v1/sessions/{session['id']}/messages",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-
-    assert response.status_code == 202
-    assert session_response.json()["status"] == "running"
-    assert session_response.json()["last_message_status"] == "queued"
-    assert len(messages_response.json()["messages"]) == 1
-    assert messages_response.json()["messages"][0]["status"] == "queued"
-    error_logs = [
-        record
-        for record in caplog.records
-        if record.name == "dari.api.sessions"
-        and record.message == "session.events_workflow_wakeup_failed"
-    ]
-    assert error_logs
-    assert getattr(error_logs[-1], "session_id", None) == session["id"]
-    assert getattr(error_logs[-1], "event_count", None) == 1
-
-
-def test_send_tool_result_signal_failure_returns_503_and_retry_resignals(
-    monkeypatch,
-) -> None:
-    signal_should_fail = True
-    signals: list[object] = []
-
-    async def flaky_signal(_client, *, session_id, signal):  # noqa: ANN001
-        del session_id
-        signals.append(signal)
-        if signal_should_fail:
-            raise RuntimeError("temporal unavailable")
-
-    monkeypatch.setattr(
-        "app.routes.v1.sessions.views.signal_external_tool_result",
-        flaky_signal,
-    )
-
-    with build_test_client() as client:
-        session = _create_session(client)
-        message_id = _seed_waiting_tool_call(client.app, session_id=session["id"])
-
-        failed = _send_tool_result_event(
-            client,
-            session_id=session["id"],
-            message_id=message_id,
-            result={"matches": ["docs/tools/custom.mdx"]},
-        )
-        signal_should_fail = False
-        retry = _send_tool_result_event(
-            client,
-            session_id=session["id"],
-            message_id=message_id,
-            result={"matches": ["docs/tools/custom.mdx"]},
-        )
-        events_response = client.get(
-            f"/v1/sessions/{session['id']}/events",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-
-    assert failed.status_code == 503
-    assert failed.json()["detail"] == (
-        "Failed to signal session workflow with tool result."
-    )
-    assert retry.status_code == 202
-    assert len(signals) == 2
-    assert [
-        event["type"]
-        for event in events_response.json()["events"]
-        if event["type"] == "tool.result_submitted"
-    ] == ["tool.result_submitted"]
-
-
-def test_send_session_events_returns_503_when_temporal_is_not_configured(
-    monkeypatch,
-) -> None:
-    async def fake_create_temporal_client(settings, **kwargs):  # noqa: ANN001
-        del settings, kwargs
-        return DisabledTemporalClient()
-
-    monkeypatch.setattr(
-        "app.bootstrap.create_temporal_client",
-        fake_create_temporal_client,
-    )
-    with build_test_client() as client:
-        session = _create_session(client)
-
-        response = _send_user_message_event(client, session_id=session["id"])
-        session_response = client.get(
-            f"/v1/sessions/{session['id']}",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-        messages_response = client.get(
-            f"/v1/sessions/{session['id']}/messages",
-            headers={"Authorization": "Bearer test-api-key"},
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Temporal session execution is not configured."
-    assert session_response.json()["status"] == "idle"
-    assert session_response.json()["last_message_id"] is None
-    assert session_response.json()["last_message_status"] is None
-    assert messages_response.json()["messages"] == []
-
-
 def test_get_message_returns_the_completed_message_record() -> None:
     with build_test_client() as client:
         session = _create_session(client)
@@ -770,10 +615,10 @@ def test_get_message_returns_the_completed_message_record() -> None:
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["status"] == "completed"
-    assert payload["output"]["parts"][0]["text"] == "Pi response: stream me"
-    assert session_response.json()["status"] == "idle"
-    assert session_response.json()["last_message_status"] == "completed"
+    assert payload["status"] == "queued"
+    assert payload["output"] is None
+    assert session_response.json()["status"] == "running"
+    assert session_response.json()["last_message_status"] == "queued"
 
 
 def test_get_message_returns_404_for_unknown_message() -> None:
@@ -808,10 +653,6 @@ def test_list_session_events_returns_full_history() -> None:
         "user.message",
         "session.status_changed",
         "message.status_changed",
-        "message.status_changed",
-        "assistant.message_completed",
-        "message.status_changed",
-        "session.status_changed",
     ]
     assert payload["events"][0]["message_id"] == message_id
     assert payload["events"][0]["data"]["message_id"] == message_id
@@ -842,24 +683,16 @@ def test_stream_session_events_replays_completed_history() -> None:
         f"{session['id']}:evt_1",
         f"{session['id']}:evt_2",
         f"{session['id']}:evt_3",
-        f"{session['id']}:evt_4",
-        f"{session['id']}:evt_5",
-        f"{session['id']}:evt_6",
-        f"{session['id']}:evt_7",
     ]
     assert [event_type for _, event_type, _ in events] == [
         "user.message",
         "session.status_changed",
         "message.status_changed",
-        "message.status_changed",
-        "assistant.message_completed",
-        "message.status_changed",
-        "session.status_changed",
     ]
     assert events[0][2]["message_id"] == message_id
     assert events[0][2]["data"]["content"] == [{"type": "text", "text": "stream me"}]
     assert events[1][2]["data"] == {"from": "idle", "to": "running"}
-    assert events[-1][2]["data"] == {"from": "running", "to": "idle"}
+    assert events[-1][2]["data"]["to"] == "queued"
 
 
 def test_stream_session_events_resumes_after_last_event_id() -> None:
@@ -876,21 +709,13 @@ def test_stream_session_events_resumes_after_last_event_id() -> None:
             headers={
                 "Authorization": "Bearer test-api-key",
                 "Accept": "text/event-stream",
-                "Last-Event-ID": f"{session['id']}:evt_4",
+                "Last-Event-ID": f"{session['id']}:evt_2",
             },
         )
 
     events = _parse_sse_events(response.text)
-    assert [event_id for event_id, _, _ in events] == [
-        f"{session['id']}:evt_5",
-        f"{session['id']}:evt_6",
-        f"{session['id']}:evt_7",
-    ]
-    assert [event_type for _, event_type, _ in events] == [
-        "assistant.message_completed",
-        "message.status_changed",
-        "session.status_changed",
-    ]
+    assert [event_id for event_id, _, _ in events] == [f"{session['id']}:evt_3"]
+    assert [event_type for _, event_type, _ in events] == ["message.status_changed"]
 
 
 def test_stream_message_events_replays_completed_history() -> None:

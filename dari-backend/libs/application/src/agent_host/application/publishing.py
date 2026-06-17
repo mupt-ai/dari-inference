@@ -54,29 +54,11 @@ from agent_host.domain import (
     DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ExecutionBackendProvider,
     SourceSnapshotStatus,
-    StorageBindingProvider,
     generate_prefixed_id,
-)
-from agent_host.execution.managed_keys import (
-    managed_sandbox_credential_name,
-    missing_managed_sandbox_credential_message,
-)
-from agent_host.execution.runtime.managed import SUPPORTED_MANAGED_BUILTIN_TOOLS
-from agent_host.execution.runtime.prepared import (
-    PreparedRuntimeBuildFailure as ExecutionPreparedRuntimeBuildFailure,
-    PreparedRuntimeBuildPlatformError as ExecutionPreparedRuntimeBuildPlatformError,
-    PreparedRuntimeBuildRequest,
-    PreparedRuntimeBuildResult,
-    PreparedRuntimeBuilder,
-    PreparedRuntimeCleanupRequest,
-    build_runtime_install_plan,
-    merge_manifest_sandbox_prepared_runtime_metadata,
 )
 from agent_host.execution.storage.object_store import (
     SourceSnapshotObjectStore,
 )
-from agent_host.contracts.harnesses import get_harness_definition
-from agent_host.contracts.managed_llm import managed_llm_credential_for
 from agent_host.observability import capture_async as capture_event
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
@@ -91,8 +73,6 @@ from .errors import (
     AgentNotFoundError,
     ManifestValidationError,
     OrganizationCredentialNotFoundError,
-    PreparedRuntimeBuildError,
-    PreparedRuntimeBuildPlatformError,
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
     SourceSnapshotNotFoundError,
@@ -102,9 +82,8 @@ from .errors import (
 logger = logging.getLogger(__name__)
 
 # Leased window during which a snapshot is protected from concurrent deletes
-# while a publish is building its prepared runtime. Sized well above the
-# typical E2B template build (~1 min) so transient slowdowns don't expose the
-# DELETE race; self-heals if a publish process dies.
+# while a publish validates and commits a version; self-heals if a publish
+# process dies.
 PUBLISH_LEASE_DURATION = timedelta(minutes=15)
 MAX_BUNDLE_FILE_VIEW_BYTES = 1024 * 1024
 
@@ -162,14 +141,12 @@ class AgentPublishingService:
         *,
         object_store: SourceSnapshotObjectStore,
         organization_credential_resolver: _OrganizationCredentialResolver,
-        prepared_runtime_builder: PreparedRuntimeBuilder,
         max_source_snapshot_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ) -> None:
         if max_source_snapshot_archive_size_bytes <= 0:
             raise ValueError("max_source_snapshot_archive_size_bytes must be positive.")
         self._object_store = object_store
         self._organization_credential_resolver = organization_credential_resolver
-        self._prepared_runtime_builder = prepared_runtime_builder
         self._max_source_snapshot_archive_size_bytes = (
             max_source_snapshot_archive_size_bytes
         )
@@ -223,7 +200,7 @@ class AgentPublishingService:
         try:
             await self._acquire_publish_lease(session, snapshot.id)
             requested_runtime_metadata = _resolve_requested_runtime_metadata(
-                request.runtime_metadata,
+                None,
                 prior_runtime_metadata=None,
                 manifest=manifest,
             )
@@ -237,18 +214,10 @@ class AgentPublishingService:
                 manifest=manifest,
                 model_backend=model_backend,
             )
-            # Resolve/touch credentials before taking the name lock. Some resolver
-            # implementations commit the touch, which would otherwise release the
-            # transaction-scoped advisory lock before the new agent is persisted.
-            provider_api_key = await self._resolve_manifest_sandbox_api_key(
-                principal_id=principal_id,
-                manifest=manifest,
-                touch_last_used=True,
-            )
             # _acquire_publish_lease commits so the lease is visible to concurrent
             # snapshot deletes. That commit releases transaction-scoped advisory
             # locks, so reacquire the org/name lock for the rest of the create
-            # decision and re-check before we build/persist a new agent.
+            # decision and re-check before we persist a new agent.
             matching_agents = await self._locked_agents_by_name(
                 session,
                 organization_id=principal_id,
@@ -311,7 +280,6 @@ class AgentPublishingService:
             source_metadata=self._build_source_metadata(snapshot),
             validated_bundle=validated_bundle,
             requested_runtime_metadata=requested_runtime_metadata,
-            provider_api_key=provider_api_key,
         )
         return CreateAgentResponse(
             agent_id=agent_id,
@@ -335,7 +303,6 @@ class AgentPublishingService:
             PublishAgentVersionRequest(
                 agent_id=agent_id,
                 source_snapshot_id=request.source_snapshot_id,
-                runtime_metadata=request.runtime_metadata,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
@@ -355,6 +322,7 @@ class AgentPublishingService:
         principal_id: str,
         api_key_id: str | None = None,
         user_id: str | None = None,
+        runtime_metadata: dict[str, Any] | None = None,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
         event_user_id = user_id or principal_id
@@ -389,7 +357,7 @@ class AgentPublishingService:
                     session, agent
                 )
             requested_runtime_metadata = _resolve_requested_runtime_metadata(
-                request.runtime_metadata,
+                runtime_metadata,
                 prior_runtime_metadata=prior_runtime_metadata,
                 manifest=manifest,
             )
@@ -442,7 +410,6 @@ class AgentPublishingService:
             source_metadata=self._build_source_metadata(snapshot),
             validated_bundle=validated_bundle,
             requested_runtime_metadata=requested_runtime_metadata,
-            provider_api_key=None,
         )
         return PublishAgentVersionResponse(
             agent_id=agent_id,
@@ -464,41 +431,22 @@ class AgentPublishingService:
         source_metadata: dict[str, Any],
         validated_bundle: _ValidatedSnapshotBundle,
         requested_runtime_metadata: dict[str, Any] | None,
-        provider_api_key: str | None,
     ) -> str:
-        """Build the prepared runtime and persist the new version.
+        """Persist a new Flue version and make it active.
 
         Shared tail of ``create_agent`` and ``publish_agent_version``. When
         ``new_agent_name`` is set a new agent row is created alongside the
-        version. On failure this rolls back, releases the publish lease,
-        cleans up the prepared runtime, and emits ``publish.failed``.
+        version. On failure this rolls back, releases the publish lease, and
+        emits ``publish.failed``.
         """
         bundle = validated_bundle.bundle
         manifest = bundle.manifest
         is_new_agent = new_agent_name is not None
         event_agent_id = None if is_new_agent else agent_id
-        prepared_runtime: PreparedRuntimeBuildResult | None = None
         try:
-            if provider_api_key is None:
-                provider_api_key = await self._resolve_manifest_sandbox_api_key(
-                    principal_id=principal_id,
-                    manifest=manifest,
-                    touch_last_used=True,
-                )
-            prepared_runtime = await self._build_prepared_runtime(
-                _build_prepared_runtime_request(
-                    version_id=version_id,
-                    source_archive_bytes=validated_bundle.archive_bytes,
-                    manifest=manifest,
-                    provider_api_key=provider_api_key,
-                )
-            )
             runtime_metadata = _finalize_runtime_metadata(
                 requested_runtime_metadata,
                 manifest=manifest,
-                system_prompt=bundle.system_prompt,
-                agents_md=bundle.agents_md,
-                prepared_runtime=prepared_runtime,
             )
             finalized_properties: dict[str, Any] = {
                 "is_new_agent": is_new_agent,
@@ -550,16 +498,8 @@ class AgentPublishingService:
         except Exception as exc:
             await session.rollback()
             await self._release_publish_lease(session, snapshot_id)
-            await self._cleanup_failed_prepared_runtime(
-                principal_id=principal_id,
-                version_id=version_id,
-                manifest=manifest,
-                prepared_runtime=prepared_runtime,
-            )
             failed_properties: dict[str, Any] = {
-                "stage": (
-                    "prepared_runtime_build" if prepared_runtime is None else "commit"
-                ),
+                "stage": "commit",
                 "is_new_agent": is_new_agent,
                 "error_type": type(exc).__name__,
             }
@@ -690,7 +630,7 @@ class AgentPublishingService:
         return AgentVersionDetailResponseBody(
             agent=_build_agent_response_body(agent),
             version=_build_version_response_body(agent, version),
-            manifest=deepcopy(version.manifest_json),
+            manifest=_public_manifest_payload(version.manifest_json),
             source_metadata=deepcopy(version.source_metadata),
         )
 
@@ -733,21 +673,17 @@ class AgentPublishingService:
             raise ManifestValidationError(
                 "Active agent version does not have a source snapshot to republish."
             )
-        runtime_metadata = write_model_backend(
-            active_version.runtime_metadata_json,
-            backend,
-            include_direct=True,
-        )
+        runtime_metadata = write_model_backend(None, backend, include_direct=True)
         published = await self.publish_agent_version(
             session,
             PublishAgentVersionRequest(
                 agent_id=agent.id,
                 source_snapshot_id=active_version.source_snapshot_id,
-                runtime_metadata=runtime_metadata,
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
             user_id=user_id,
+            runtime_metadata=runtime_metadata,
         )
         version = await get_version(session, version_id=published.version_id)
         if version is None:
@@ -934,39 +870,16 @@ class AgentPublishingService:
         model_backend: AgentModelBackend | None = None,
     ) -> None:
         """Verify explicit BYOK credentials and managed defaults before publish."""
-        names: list[str] = []
         harness = getattr(manifest, "harness", None)
-        definition = None if harness is None else get_harness_definition(harness.kind)
-        router_backed = model_backend is not None and model_backend.kind == "router"
-        if manifest.llm is None:
-            if not router_backed and (definition is None or definition.requires_llm):
-                raise ManifestValidationError("manifest.llm is required.")
-        elif not router_backed:
-            for option_id, llm_option in manifest.llm.options.items():
-                if llm_option.api_key_secret is None:
-                    if llm_option.base_url is not None:
-                        continue
-                    managed_credential = managed_llm_credential_for(
-                        llm_option.provider,
-                        llm_option.model,
-                    )
-                    self._require_managed_key(
-                        managed_credential.name,
-                        f"manifest llm option {option_id!r} omits api_key_secret, but managed "
-                        f"{managed_credential.provider_label} credentials are not configured.",
-                    )
-                else:
-                    names.append(llm_option.api_key_secret)
-
-        sandbox_provider = _manifest_sandbox_provider(manifest)
-        if manifest.sandbox is None or manifest.sandbox.provider_api_key_secret is None:
-            self._require_managed_key(
-                managed_sandbox_credential_name(sandbox_provider),
-                missing_managed_sandbox_credential_message(sandbox_provider),
+        if harness is None or harness.kind != "flue":
+            raise ManifestValidationError(
+                "Only Flue project manifests can be published."
             )
-        else:
-            names.append(manifest.sandbox.provider_api_key_secret)
+
+        names: list[str] = []
         if manifest.sandbox is not None:
+            if manifest.sandbox.provider_api_key_secret is not None:
+                names.append(manifest.sandbox.provider_api_key_secret)
             names.extend(manifest.sandbox.secrets)
         if not names:
             return
@@ -1039,104 +952,6 @@ class AgentPublishingService:
             bundle=bundle,
             archive_bytes=archive_bytes_value,
         )
-
-    async def _build_prepared_runtime(
-        self,
-        request: PreparedRuntimeBuildRequest,
-    ) -> PreparedRuntimeBuildResult:
-        try:
-            return await self._prepared_runtime_builder.build_prepared_runtime(request)
-        except ExecutionPreparedRuntimeBuildFailure as exc:
-            raise PreparedRuntimeBuildError(str(exc)) from exc
-        except ExecutionPreparedRuntimeBuildPlatformError as exc:
-            raise PreparedRuntimeBuildPlatformError(str(exc)) from exc
-
-    async def _delete_prepared_runtime(
-        self,
-        *,
-        principal_id: str,
-        manifest: AgentManifest,
-        prepared_runtime: PreparedRuntimeBuildResult,
-    ) -> None:
-        provider_api_key = await self._resolve_manifest_sandbox_api_key(
-            principal_id=principal_id,
-            manifest=manifest,
-            touch_last_used=False,
-        )
-        await self._prepared_runtime_builder.delete_prepared_runtime(
-            PreparedRuntimeCleanupRequest(
-                provider=prepared_runtime.provider,
-                prepared_ref=prepared_runtime.prepared_ref,
-                provider_api_key=provider_api_key,
-                metadata_json=prepared_runtime.metadata_json,
-            )
-        )
-
-    async def _cleanup_failed_prepared_runtime(
-        self,
-        *,
-        principal_id: str,
-        version_id: str,
-        manifest: AgentManifest,
-        prepared_runtime: PreparedRuntimeBuildResult | None,
-    ) -> None:
-        if prepared_runtime is None:
-            return
-        try:
-            await self._delete_prepared_runtime(
-                principal_id=principal_id,
-                manifest=manifest,
-                prepared_runtime=prepared_runtime,
-            )
-        except Exception:
-            logger.warning(
-                "publish.prepared_runtime_cleanup_failed",
-                extra={
-                    "version_id": version_id,
-                    "prepared_ref": prepared_runtime.prepared_ref,
-                },
-                exc_info=True,
-            )
-
-    async def _resolve_manifest_sandbox_api_key(
-        self,
-        *,
-        principal_id: str,
-        manifest: AgentManifest,
-        touch_last_used: bool,
-    ) -> str:
-        try:
-            credential_name = (
-                None
-                if manifest.sandbox is None
-                else manifest.sandbox.provider_api_key_secret
-            )
-            if credential_name is None:
-                sandbox_provider = _manifest_sandbox_provider(manifest)
-                return self._require_managed_key(
-                    managed_sandbox_credential_name(sandbox_provider),
-                    missing_managed_sandbox_credential_message(sandbox_provider),
-                )
-            credential = await _resolve_explicit_one(
-                self._organization_credential_resolver,
-                principal_id,
-                credential_name,
-                touch_last_used=touch_last_used,
-            )
-        except ManifestValidationError as exc:
-            raise PreparedRuntimeBuildError(str(exc)) from exc
-        except (OrganizationCredentialNotFoundError, ValueError) as exc:
-            raise PreparedRuntimeBuildError(str(exc)) from exc
-        except Exception as exc:
-            raise PreparedRuntimeBuildPlatformError(
-                "Failed to resolve the referenced sandbox provider credential."
-            ) from exc
-        value = getattr(credential, "value", None)
-        if not isinstance(value, str) or not value.strip():
-            raise PreparedRuntimeBuildPlatformError(
-                "Resolved sandbox provider credential did not contain a usable value."
-            )
-        return value
 
     @staticmethod
     async def _require_publishable_agent(
@@ -1291,6 +1106,14 @@ def _build_model_backend_response(
     )
 
 
+def _public_manifest_payload(manifest_json: dict[str, Any]) -> dict[str, Any]:
+    try:
+        manifest = AgentManifest.from_stored_object(manifest_json)
+    except ValueError:
+        return deepcopy(manifest_json)
+    return manifest.to_public_dict()
+
+
 def _direct_model_body(manifest_json: object) -> AgentDirectModelBody | None:
     try:
         manifest = AgentManifest.from_stored_object(manifest_json)
@@ -1312,22 +1135,34 @@ def _resolve_requested_runtime_metadata(
     prior_runtime_metadata: dict[str, Any] | None,
     manifest: AgentManifest,
 ) -> dict[str, Any] | None:
-    base_metadata = (
-        request_runtime_metadata
-        if request_runtime_metadata is not None
-        else prior_runtime_metadata
-    )
-    if _metadata_has_model_routing_selection(request_runtime_metadata):
+    if _is_flue_manifest(manifest):
+        base_metadata = request_runtime_metadata
+    else:
+        base_metadata = (
+            request_runtime_metadata
+            if request_runtime_metadata is not None
+            else prior_runtime_metadata
+        )
+    if _metadata_has_model_backend_selection(request_runtime_metadata):
         return request_runtime_metadata
-    if _metadata_selects_manifest_model(prior_runtime_metadata):
+    if _metadata_selects_direct_model(prior_runtime_metadata):
         prior_selection = read_model_backend(prior_runtime_metadata)
         return write_model_backend(base_metadata, prior_selection, include_direct=True)
     if manifest.model_backend is None:
+        if _metadata_has_model_backend_selection(prior_runtime_metadata):
+            prior_selection = read_model_backend(prior_runtime_metadata)
+            return write_model_backend(
+                base_metadata, prior_selection, include_direct=True
+            )
         return base_metadata
     return write_model_backend(base_metadata, manifest.model_backend)
 
 
-def _metadata_has_model_routing_selection(
+def _is_flue_manifest(manifest: AgentManifest) -> bool:
+    return manifest.harness is not None and manifest.harness.kind == "flue"
+
+
+def _metadata_has_model_backend_selection(
     runtime_metadata: dict[str, Any] | None,
 ) -> bool:
     if not isinstance(runtime_metadata, dict):
@@ -1336,7 +1171,7 @@ def _metadata_has_model_routing_selection(
     return isinstance(agent_host, dict) and MODEL_BACKEND_METADATA_KEY in agent_host
 
 
-def _metadata_selects_manifest_model(runtime_metadata: dict[str, Any] | None) -> bool:
+def _metadata_selects_direct_model(runtime_metadata: dict[str, Any] | None) -> bool:
     if not isinstance(runtime_metadata, dict):
         return False
     agent_host = runtime_metadata.get(AGENT_HOST_METADATA_KEY)
@@ -1525,175 +1360,19 @@ def _manifest_sandbox_provider(manifest: AgentManifest) -> ExecutionBackendProvi
     return manifest.sandbox.provider
 
 
-def _build_prepared_runtime_request(
-    *,
-    version_id: str,
-    source_archive_bytes: bytes,
-    manifest: AgentManifest,
-    provider_api_key: str,
-) -> PreparedRuntimeBuildRequest:
-    sandbox = manifest.sandbox
-    resources = None if sandbox is None else sandbox.resources
-    if manifest.harness is None:
-        raise RuntimeError("Manifest harness is required.")
-    install_plan = build_runtime_install_plan(manifest.harness)
-    host_tool_runtimes = tuple(
-        sorted(
-            {
-                *install_plan.host_tool_runtimes,
-                *_collect_host_tool_runtimes(manifest),
-            }
-        )
-    )
-    return PreparedRuntimeBuildRequest(
-        version_id=version_id,
-        source_archive_bytes=source_archive_bytes,
-        dockerfile_path=None if sandbox is None else sandbox.dockerfile,
-        provider=(
-            ExecutionBackendProvider.E2B if sandbox is None else sandbox.provider
-        ),
-        provider_api_key=provider_api_key,
-        host_tool_runtimes=host_tool_runtimes,
-        install_pi_runtime=install_plan.install_pi_runtime,
-        sandbox_runtimes=_sandbox_runtimes(sandbox),
-        apt_packages=()
-        if sandbox is None or sandbox.packages is None
-        else sandbox.packages.apt,
-        setup_script=None
-        if sandbox is None or sandbox.setup is None
-        else sandbox.setup.script,
-        cpu_count=None if resources is None else resources.cpu,
-        memory_mb=None if resources is None else resources.memory_mb,
-        storage_fuse_provider=StorageBindingProvider.GCS
-        if sandbox is not None and sandbox.storage_binding is not None
-        else None,
-    )
-
-
-def _collect_host_tool_runtimes(manifest: AgentManifest) -> tuple[str, ...]:
-    return tuple(
-        sorted(
-            {
-                tool.runtime
-                for tool in manifest.custom_tools
-                if tool.execution_mode == "main" and tool.runtime is not None
-            }
-        )
-    )
-
-
-def _sandbox_runtimes(sandbox: Any) -> dict[str, str] | None:
-    if sandbox is None or sandbox.runtimes is None:
-        return None
-    payload = sandbox.runtimes.to_dict()
-    return payload or None
-
-
-def _merge_manifest_system_prompt(
-    runtime_metadata: dict[str, Any] | None,
-    *,
-    system_prompt: str,
-) -> dict[str, Any]:
-    return _set_managed_resource(
-        runtime_metadata, key="system_prompt", value=system_prompt
-    )
-
-
-def _merge_manifest_agents_md(
-    runtime_metadata: dict[str, Any] | None,
-    *,
-    agents_md: str,
-) -> dict[str, Any]:
-    return _set_managed_resource(runtime_metadata, key="agents_md", value=agents_md)
-
-
-def _merge_manifest_extensions(
-    runtime_metadata: dict[str, Any] | None,
-    *,
-    manifest: AgentManifest,
-) -> dict[str, Any]:
-    extension_names = [extension.name for extension in manifest.extensions]
-    if not extension_names:
-        return runtime_metadata or {}
-    return _set_managed_resource(
-        runtime_metadata, key="extensions", value=extension_names
-    )
-
-
-def _set_managed_resource(
-    runtime_metadata: dict[str, Any] | None,
-    *,
-    key: str,
-    value: Any,
-) -> dict[str, Any]:
-    merged = {} if runtime_metadata is None else deepcopy(runtime_metadata)
-
-    raw_agent_host = merged.get("agent_host")
-    if isinstance(raw_agent_host, dict):
-        agent_host = raw_agent_host
-    else:
-        agent_host = {}
-        merged["agent_host"] = agent_host
-
-    raw_managed_resources = agent_host.get("managed_resources")
-    if isinstance(raw_managed_resources, dict):
-        managed_resources = raw_managed_resources
-    else:
-        managed_resources = {}
-        agent_host["managed_resources"] = managed_resources
-
-    managed_resources[key] = value
-    return merged
-
-
-def _merge_manifest_tool_profile(
-    runtime_metadata: dict[str, Any] | None,
-    *,
-    manifest: AgentManifest,
-) -> dict[str, Any]:
-    selected: list[str] = []
-    seen: set[str] = set()
-    for index, tool in enumerate(manifest.built_in_tools):
-        name = tool.name.strip()
-        if name not in SUPPORTED_MANAGED_BUILTIN_TOOLS:
-            supported = ", ".join(sorted(SUPPORTED_MANAGED_BUILTIN_TOOLS))
-            raise ManifestValidationError(
-                f"built_in_tools[{index}]: unknown built-in tool {tool.name!r}; "
-                f"expected one of {supported}."
-            )
-        if name in seen:
-            continue
-        seen.add(name)
-        selected.append(name)
-
-    return _set_managed_resource(
-        runtime_metadata,
-        key="tool_profile",
-        value={"builtin_tools": selected},
-    )
-
-
 def _finalize_runtime_metadata(
     runtime_metadata: dict[str, Any] | None,
     *,
     manifest: AgentManifest,
-    system_prompt: str,
-    agents_md: str | None,
-    prepared_runtime: PreparedRuntimeBuildResult | None,
 ) -> dict[str, Any]:
-    merged = _merge_manifest_system_prompt(
-        runtime_metadata,
-        system_prompt=system_prompt,
+    if manifest.harness is None or manifest.harness.kind != "flue":
+        raise ManifestValidationError("Only Flue project manifests can be published.")
+
+    from .agent_packaging.flue_project.publishing import (
+        finalize_flue_runtime_metadata,
     )
-    merged = _merge_manifest_tool_profile(merged, manifest=manifest)
-    merged = _merge_manifest_extensions(merged, manifest=manifest)
-    if agents_md is not None:
-        merged = _merge_manifest_agents_md(merged, agents_md=agents_md)
-    if prepared_runtime is None:
-        raise RuntimeError(
-            "Manifest sandbox publish requires a prepared runtime build result."
-        )
-    return merge_manifest_sandbox_prepared_runtime_metadata(
-        merged,
-        prepared_runtime=prepared_runtime,
+
+    return finalize_flue_runtime_metadata(
+        runtime_metadata,
+        manifest=manifest,
     )

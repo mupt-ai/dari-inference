@@ -14,7 +14,7 @@ def manifest_with_custom_tools() -> AgentManifest:
     return AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -175,7 +175,7 @@ def file_record(
 def plain_manifest_json() -> dict[str, object]:
     return {
         "name": "support-agent",
-        "harness": "pi",
+        "harness": "flue",
         "instructions": {"system": "prompts/system.md"},
         "llm": {"model": "openai/gpt-5.5"},
         "built_in_tools": [],

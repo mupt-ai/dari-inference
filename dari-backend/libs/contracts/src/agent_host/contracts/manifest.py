@@ -30,6 +30,7 @@ from .manifest_constants import (
     EXTENSION_FIELDS,
     HARNESS_FIELDS,
     CUSTOM_RUNTIME_SERVER_FIELDS,
+    FLUE_HARNESS_FIELDS,
     INSTRUCTIONS_FIELDS,
     LLM_FIELDS,
     LLM_OPTION_FIELDS,
@@ -88,7 +89,7 @@ class BundleInstructions:
 
 @dataclass(frozen=True, slots=True)
 class ManifestRetryPolicy:
-    """Temporal-compatible retry policy for manifest-defined operations."""
+    """Retry policy for manifest-defined operations."""
 
     maximum_attempts: int = DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS
     initial_interval_seconds: int = DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS
@@ -923,7 +924,7 @@ class BundleSkill:
 
 @dataclass(frozen=True, slots=True)
 class BundleExtension:
-    """One normalized Pi extension bundled with a managed version."""
+    """One normalized extension bundled with a version."""
 
     name: str
     source_path: str
@@ -952,7 +953,7 @@ class BundleExtension:
 
 @dataclass(frozen=True, slots=True)
 class ManifestHarnessCustomRuntimeServer:
-    """Sandbox-local custom runtime HTTP server entrypoint."""
+    """Sandbox-local runtime HTTP server entrypoint."""
 
     command: str
     port: int
@@ -1004,30 +1005,66 @@ class ManifestHarnessCustomRuntimeServer:
 
 
 @dataclass(frozen=True, slots=True)
+class ManifestHarnessFlue:
+    """First-class Flue project entrypoint."""
+
+    agent: str | None = None
+    build_command: str | None = None
+
+    @classmethod
+    def from_object(cls, value: Any, *, label: str) -> ManifestHarnessFlue:
+        if value is None:
+            return cls()
+        if not isinstance(value, Mapping):
+            raise ValueError(f"Manifest {label} must be an object.")
+        _reject_unknown_keys(value, FLUE_HARNESS_FIELDS, context=label)
+        return cls(
+            agent=_optional_non_empty_string(
+                value.get("agent"), label=f"{label}.agent"
+            ),
+            build_command=_optional_non_empty_string(
+                value.get("build_command"), label=f"{label}.build_command"
+            ),
+        )
+
+    def to_dict(self) -> dict[str, str]:
+        payload: dict[str, str] = {}
+        if self.agent is not None:
+            payload["agent"] = self.agent
+        if self.build_command is not None:
+            payload["build_command"] = self.build_command
+        return payload
+
+
+@dataclass(frozen=True, slots=True)
 class ManifestHarness:
     """Runtime harness configuration for the sandbox-local Dari runtime protocol."""
 
     kind: str
     protocol: str
     custom_runtime_server: ManifestHarnessCustomRuntimeServer | None = None
+    flue: ManifestHarnessFlue | None = None
 
     @classmethod
     def from_object(cls, value: Any) -> ManifestHarness:
-        if value == "pi":
-            return cls(kind="pi", protocol=SUPPORTED_HARNESS_PROTOCOLS[0])
+        if value == "flue":
+            return cls(kind="flue", protocol=SUPPORTED_HARNESS_PROTOCOLS[0])
         if isinstance(value, str):
-            raise ValueError("Manifest harness string shorthand only supports 'pi'.")
+            raise ValueError("Manifest harness string shorthand only supports 'flue'.")
         if not isinstance(value, Mapping):
             raise ValueError("Manifest harness must be an object.")
         _reject_unknown_keys(value, HARNESS_FIELDS, context="harness")
         kind = _require_non_empty_string(value.get("kind"), label="harness.kind")
         try:
-            definition = require_harness_definition(kind)
+            require_harness_definition(kind)
         except ValueError as exc:
             raise ValueError("Manifest " + str(exc)) from exc
-        protocol = _require_non_empty_string(
-            value.get("protocol"),
-            label="harness.protocol",
+        protocol = (
+            _optional_non_empty_string(
+                value.get("protocol"),
+                label="harness.protocol",
+            )
+            or SUPPORTED_HARNESS_PROTOCOLS[0]
         )
         if protocol not in SUPPORTED_HARNESS_PROTOCOLS:
             raise ValueError(
@@ -1036,19 +1073,12 @@ class ManifestHarness:
                 + "."
             )
         custom_runtime_server = None
-        if definition.requires_custom_runtime_server:
-            custom_runtime_server = ManifestHarnessCustomRuntimeServer.from_object(
-                value.get("customRuntimeServer"),
-                label="harness.customRuntimeServer",
-            )
-        elif value.get("customRuntimeServer") is not None:
-            raise ValueError(
-                f"Manifest harness.customRuntimeServer is not supported for {kind}."
-            )
+        flue = ManifestHarnessFlue.from_object(value.get("flue"), label="harness.flue")
         return cls(
             kind=kind,
             protocol=protocol,
             custom_runtime_server=custom_runtime_server,
+            flue=flue,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1057,7 +1087,17 @@ class ManifestHarness:
             "protocol": self.protocol,
         }
         if self.custom_runtime_server is not None:
-            payload["customRuntimeServer"] = self.custom_runtime_server.to_dict()
+            definition = require_harness_definition(self.kind)
+            runtime_server_field = definition.runtime_server_field
+            if runtime_server_field is None:
+                raise ValueError(
+                    f"Manifest harness.{self.kind} does not support a runtime server."
+                )
+            payload[runtime_server_field] = self.custom_runtime_server.to_dict()
+        elif self.kind == "flue" and self.flue is not None:
+            flue_payload = self.flue.to_dict()
+            if flue_payload:
+                payload["flue"] = flue_payload
         return payload
 
 
@@ -1087,7 +1127,12 @@ class AgentManifest:
         _reject_unknown_keys(value, ROOT_FIELDS, context="manifest")
         name = _require_non_empty_string(value.get("name"), label="name")
         harness = ManifestHarness.from_object(value.get("harness"))
-        instructions = BundleInstructions.from_object(value.get("instructions"))
+        instructions_value = value.get("instructions")
+        instructions = (
+            None
+            if instructions_value is None
+            else BundleInstructions.from_object(instructions_value)
+        )
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
         model_backend = manifest_model_backend_from_object(value.get("model_backend"))
@@ -1150,6 +1195,26 @@ class AgentManifest:
             payload["llm"] = self.llm.to_dict()
         if self.model_backend is not None:
             payload["model_backend"] = model_backend_to_dict(self.model_backend)
+        return payload
+
+    def to_public_dict(self) -> dict[str, Any]:
+        """Return the public manifest shape for API inspection responses."""
+        if self.harness is None or self.harness.kind != "flue":
+            return self.to_dict()
+
+        payload: dict[str, Any] = {"name": self.name}
+        if self.harness.flue is not None:
+            flue_payload = self.harness.flue.to_dict()
+            if flue_payload:
+                payload["flue"] = flue_payload
+        if self.sandbox is not None:
+            sandbox_payload: dict[str, Any] = {}
+            if self.sandbox.env:
+                sandbox_payload["env"] = dict(self.sandbox.env)
+            if self.sandbox.secrets:
+                sandbox_payload["secrets"] = list(self.sandbox.secrets)
+            if sandbox_payload:
+                payload["sandbox"] = sandbox_payload
         return payload
 
 

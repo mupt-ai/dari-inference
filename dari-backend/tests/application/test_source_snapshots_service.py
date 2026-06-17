@@ -49,13 +49,8 @@ def _bundle_archive_bytes() -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         files = {
-            "dari.yml": (
-                b"name: support-agent\n"
-                b"harness: pi\n"
-                b"instructions:\n  system: prompts/system.md\n"
-                b"llm:\n  model: openai/gpt-5.5\n"
-            ),
-            "prompts/system.md": b"You are a source snapshot unit test.\n",
+            "dari.yml": b"name: support-agent\n",
+            "agents/support-agent.ts": b"export default {};\n",
         }
         for name, contents in files.items():
             info = tarfile.TarInfo(name=name)
@@ -256,8 +251,8 @@ async def test_load_snapshot_manifest_success_and_integrity_errors() -> None:
             ready.source_snapshot_id,
             principal_id="org_123",
         )
-        assert manifest["name"] == "support-agent"
-        assert system_prompt == "You are a source snapshot unit test.\n"
+        assert manifest == {"name": "support-agent"}
+        assert system_prompt is None
 
         pending = await service.create_source_snapshot(
             session,

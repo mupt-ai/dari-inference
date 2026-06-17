@@ -11,7 +11,6 @@ __all__ = [
     "DEFAULT_MODAL_PRICING",
     "MODAL_TOKEN_CREDENTIAL_NAME",
     "ModalPricing",
-    "ModalPreparedRuntimeBuilder",
     "ModalRuntimeSandbox",
     "ModalRuntimeSandboxProvider",
     "ModalSandboxCostBreakdown",
@@ -23,10 +22,6 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
-    if name == "ModalPreparedRuntimeBuilder":
-        from .prepared_runtime import ModalPreparedRuntimeBuilder
-
-        return ModalPreparedRuntimeBuilder
     if name in {"ModalRuntimeSandbox", "ModalRuntimeSandboxProvider"}:
         from .sandbox import ModalRuntimeSandbox, ModalRuntimeSandboxProvider
 

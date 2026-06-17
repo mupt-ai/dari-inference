@@ -37,8 +37,8 @@ class FinalizeSourceSnapshotResponseBody(BaseModel):
 
 
 class SourceSnapshotManifestResponseBody(BaseModel):
-    """Parsed manifest + resolved system prompt for an uploaded snapshot."""
+    """Parsed manifest for an uploaded snapshot."""
 
     source_snapshot_id: str
     manifest: dict[str, Any]
-    system_prompt: str
+    system_prompt: str | None = None

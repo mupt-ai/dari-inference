@@ -4,8 +4,9 @@ from .harnesses import SUPPORTED_HARNESS_KINDS as _SUPPORTED_HARNESS_KINDS
 
 SUPPORTED_HARNESS_KINDS = _SUPPORTED_HARNESS_KINDS
 SUPPORTED_HARNESS_PROTOCOLS = ("dari-runtime-v1",)
-HARNESS_FIELDS = {"kind", "protocol", "customRuntimeServer"}
+HARNESS_FIELDS = {"kind", "protocol", "flue"}
 CUSTOM_RUNTIME_SERVER_FIELDS = {"command", "port", "health_path", "advance_path"}
+FLUE_HARNESS_FIELDS = {"agent", "build_command"}
 SUPPORTED_TOOL_RUNTIMES = ("typescript", "python")
 
 ROOT_FIELDS = {

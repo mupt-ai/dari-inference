@@ -37,7 +37,7 @@ Extraction:
 
 1. Fetch the Artificial Analysis evaluation HTML.
 2. Isolate embedded model metadata objects by `model_url`.
-3. Match Dari/Pi model slugs through explicit aliases in `model_aliases.py`.
+3. Match Dari model slugs through explicit aliases in `model_aliases.py`.
 4. Read the benchmark-specific model-level scalar field.
 5. Fall back to the page's JSON-LD dataset rows when the metadata field is not
    present for that benchmark.

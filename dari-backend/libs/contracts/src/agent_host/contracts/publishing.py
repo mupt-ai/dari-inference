@@ -14,7 +14,6 @@ class CreateAgentRequest:
 
     source_snapshot_id: str
     name: str | None = None
-    runtime_metadata: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +36,6 @@ class CreateInlineAgentRequest:
 
     source: InlineSourceBundle
     name: str | None = None
-    runtime_metadata: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +53,6 @@ class PublishAgentVersionRequest:
 
     agent_id: str
     source_snapshot_id: str
-    runtime_metadata: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +61,6 @@ class PublishInlineAgentVersionRequest:
 
     agent_id: str
     source: InlineSourceBundle
-    runtime_metadata: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)

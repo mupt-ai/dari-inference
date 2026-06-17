@@ -53,7 +53,6 @@ class InlineAgentPublishingService:
             CreateAgentRequest(
                 name=request.name,
                 source_snapshot_id=source_snapshot_id,
-                runtime_metadata=request.runtime_metadata,
             ),
             principal_id=principal_id,
         )
@@ -79,7 +78,6 @@ class InlineAgentPublishingService:
             PublishAgentVersionRequest(
                 agent_id=request.agent_id,
                 source_snapshot_id=source_snapshot_id,
-                runtime_metadata=request.runtime_metadata,
             ),
             principal_id=principal_id,
         )

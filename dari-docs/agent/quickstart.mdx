@@ -1,69 +1,49 @@
 ---
 title: "Agent Quickstart"
-description: "Create, deploy, and message a Dari agent."
+description: "Deploy and run a Flue agent on Dari."
 icon: "rocket"
 ---
 
-Dari runs an agent project as a hosted API. An agent is described by `dari.yml`, published with the CLI, and then used through sessions that accept messages.
-
-## 1. Install
+## 1. Create A Flue Project
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
+mkdir chat && cd chat
+npm init -y
+npm install @flue/runtime @flue/cli
+mkdir agents
 ```
 
-## 2. Log In
+```ts title="agents/chat.ts"
+import { createAgent } from '@flue/runtime';
+
+export default createAgent(() => ({
+  model: 'openrouter/moonshotai/kimi-k2.6',
+}));
+```
+
+## 2. Add `dari.yml`
+
+```yaml title="dari.yml"
+name: chat
+sandbox:
+  secrets:
+    - OPENROUTER_API_KEY
+```
+
+The Dari deploy file names the Flue agent and declares runtime env or secrets your code needs. Prompts, model choices, tools, and other agent behavior stay in your Flue project. If your project does not need runtime secrets, `name: chat` is enough.
+
+## 3. Deploy
 
 ```bash
 dari auth login
-```
-
-This opens a browser and caches credentials for the CLI. In headless environments or CI, set `DARI_API_KEY` instead and skip browser login:
-
-```bash
-export DARI_API_KEY=dari_...
-```
-
-See [Authentication](/authentication) for creating and using API keys.
-
-## 3. Make A First API Call
-
-Raw HTTP requests use an org API key as a bearer token. After setting `DARI_API_KEY`, list your agents with:
-
-```bash
-curl https://api.dari.dev/v1/agents \
-  -H "Authorization: Bearer $DARI_API_KEY"
-```
-
-## 4. Create An Agent
-
-```bash
-dari init my-agent
-cd my-agent
-```
-
-`dari init` writes the starter project: `dari.yml`, `prompts/system.md`, an example `repo_search` tool, an example skill, a `README.md`, and `.gitignore`.
-
-## 5. Deploy
-
-```bash
+dari credentials add OPENROUTER_API_KEY
 dari deploy .
 ```
 
-Copy the `agent_id` from the output.
-
-## 6. Send A Message
+## 4. Send A Message
 
 ```bash
-dari session send --agent <agent_id> 'hello'
+dari session send --agent chat "hello from Dari"
 ```
 
-This creates a session automatically and queues the first message. Copy the `session.id` from the response if you want to inspect events:
-
-```bash
-dari session events <session_id> --limit 20
-```
-
-Edit the generated files, then run `dari deploy .` again to publish a new version.
-
-Prefer raw HTTP or live SSE updates? See the [API Reference](/api-reference/overview).
+Dari queues the message, runs your Flue agent, and stores the response in the session history.

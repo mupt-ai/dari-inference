@@ -1,10 +1,10 @@
 ---
 title: "Files And Workspaces"
-description: "Upload files for messages and download files created in a session workspace."
+description: "Upload files for messages and download files produced by sessions."
 icon: "folder-open"
 ---
 
-Dari Agent supports two file flows: uploaded files that become inputs to messages, and workspace files that an agent creates or modifies while running in its sandbox.
+Dari Agent supports two file flows: uploaded files that become inputs to messages, and workspace files that a session produces while it runs.
 
 ## Upload Input Files
 
@@ -20,7 +20,7 @@ See [Upload File](/api-reference/endpoint/upload-file) for the full request and 
 
 ## Download Session Workspace Files
 
-Every session has a `/workspace` directory inside its sandbox. After the agent runs, download the workspace as a zip file:
+After a session runs, download its workspace as a zip file:
 
 ```bash
 curl https://api.dari.dev/v1/sessions/sess_123/workspace.zip \
@@ -29,7 +29,3 @@ curl https://api.dari.dev/v1/sessions/sess_123/workspace.zip \
 ```
 
 See [Download Session Workspace](/api-reference/endpoint/download-session-workspace) for path filtering and response details.
-
-## Connect Persistent Storage
-
-For approved Google Cloud Storage-backed workspaces, configure a storage binding and reference it from `sandbox.storage_binding`. See [Storage](/agent/storage) for setup.

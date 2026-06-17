@@ -3,5 +3,6 @@
 .pytest_cache
 .terraform
 .venv
+**/node_modules
 terraform/.terraform
 terraform/**/.terraform

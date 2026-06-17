@@ -100,17 +100,16 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
    (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
    ```
 
-4. Store required runtime credentials for the current org. Examples normally need both E2B and Baseten:
+4. Store required runtime credentials for the current org. The Flue example needs OpenRouter:
 
    ```bash
-   (cd dari-cli && go run ./cmd/dari credentials add E2B_API_KEY --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari credentials add BASETEN_API_KEY --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari credentials add OPENROUTER_API_KEY --api-url "$DARI_API_URL")
    ```
 
 5. Deploy an example and then run it via sessions:
 
    ```bash
-   (cd dari-cli && go run ./cmd/dari deploy ../dari-dev-examples/hello-pi --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari deploy ../dari-dev-examples/flue-project --api-url "$DARI_API_URL")
    (cd dari-cli && go run ./cmd/dari session create --agent <agent_id> --api-url "$DARI_API_URL")
    (cd dari-cli && go run ./cmd/dari session send <session_id> 'hello from local e2e' --api-url "$DARI_API_URL")
    (cd dari-cli && go run ./cmd/dari session events <session_id> --api-url "$DARI_API_URL" --limit 50)

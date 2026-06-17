@@ -34,7 +34,7 @@ Use this endpoint as the recovery path for batch clients. Webhooks can be delive
 </ResponseField>
 
 <ResponseField name="sessions" type="array">
-  Per-item session status in the original input order. Each item includes `index`, `session_id`, `status`, `last_message_status`, `agent_id`, `version_id`, `llm_id`, `metadata`, `transcript_url`, and `error`.
+  Per-item session status in the original input order. Each item includes `index`, `session_id`, `status`, `last_message_status`, `agent_id`, `version_id`, `metadata`, `transcript_url`, and `error`.
 </ResponseField>
 
 <RequestExample>
@@ -63,7 +63,6 @@ curl https://api.dari.dev/v1/session-batches/batch_123 \
       "last_message_status": "completed",
       "agent_id": "agt_123",
       "version_id": "ver_9",
-      "llm_id": "medium-claude",
       "metadata": { "managed_run_id": "run_123", "task_index": "1" },
       "transcript_url": "/v1/sessions/sess_123/transcript",
       "error": null

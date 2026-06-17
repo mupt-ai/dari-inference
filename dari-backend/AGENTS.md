@@ -12,34 +12,30 @@ Agent Host is the private control plane and runtime backend for Dari.
   - Owns request auth, routing, validation, response shaping, OpenAPI, and SSE/event streaming.
   - Starts or signals long-running work; it must not run agent execution inline.
   - Route modules should stay thin: parse input, call shared application services, translate errors.
-- `services/worker` — Python Temporal session worker.
-  - Owns durable session/message orchestration and sandbox-backed activities.
-  - Mutates state through shared `libs/application` + `libs/db`, not by calling the API.
+- `services/flue-worker` — TypeScript Flue session worker.
+  - Claims queued messages, checks out the pinned source bundle, runs the Flue project, and persists message/session state.
+  - Mutates state through the database-backed worker APIs, not by calling public HTTP routes.
 
 ### Shared libraries
 
 - `libs/application` — use-case layer called by API and workers: publishing, source snapshots, sessions, organizations, credentials.
-- `libs/contracts` — wire schemas crossing process/API boundaries: manifest, public HTTP request/response bodies, SSE payloads, Temporal activity/workflow payloads.
+- `libs/contracts` — wire schemas crossing process/API boundaries: manifest, public HTTP request/response bodies, SSE payloads, and worker payloads.
 - `libs/domain` — core entities, IDs, state transitions, and business invariants.
 - `libs/db` — SQLAlchemy models, repositories, async engine/session setup, and Alembic migrations. This is the canonical schema.
-- `libs/execution` — provider/runtime integration: E2B, local sandboxing, object stores, credential ciphers, prepared runtimes, and pi sandbox-tool execution.
+- `libs/execution` — provider/runtime integration: object stores, credential ciphers, routing/model helpers, and compatibility helpers for stored versions.
 - `libs/observability` — telemetry helpers that must not log request bodies, auth headers, bearer tokens, or secrets.
 
-### Managed pi execution flow
+### Flue execution flow
 
-1. Agent source contains `dari.yml` with `harness: pi`, instructions, runtime, sandbox, LLM, and tools.
-2. Publishing parses the manifest, captures a source snapshot, prepares runtime metadata, and persists agent/version records.
-3. Runtime metadata stores the merged system prompt, built-in/custom tool profile, credentials references, and prepared-runtime handle.
-4. The Python session worker drives the durable session workflow through Temporal.
-5. The session worker advances upstream Pi via per-session sandbox steppable RPC and receives provider requests, tool-execution requests, or wait/terminal actions.
-6. Python worker activities execute provider calls and sandbox tools. Pi's TypeScript tool definitions provide schemas/descriptions; actual read/bash/edit/write/grep/find/ls behavior in Agent Host lives in `libs/execution/src/agent_host/execution/tools/sandbox_executor.py`.
-
-Keep behavior aligned with upstream Pi's steppable RPC snapshot/advance API.
+1. Agent source is a normal Flue project with a minimal `dari.yml` (`name` plus optional runtime `sandbox.env`/`sandbox.secrets`).
+2. Publishing captures a source snapshot, validates declared credentials, derives server-owned Flue runtime metadata, and persists agent/version records.
+3. The TypeScript Flue worker claims queued messages from the database, checks out the pinned source bundle, installs/builds the project, and invokes the named Flue agent.
+4. The worker injects declared environment variables and resolved secrets, records events, updates message status, and persists durable Flue state for the next turn.
 
 ## Dependency and layering rules
 
-- `services/api` and `services/worker` must call shared code in `libs/`; do not duplicate business logic across services.
-- Workers must not call the HTTP API to mutate internal state.
+- `services/api` and `services/flue-worker` must call shared code or shared contracts where practical; do not duplicate business logic across services.
+- Workers must not call the public HTTP API to mutate internal state.
 - Canonical persistence lives in `libs/db`; services must not redeclare database models.
 - Provider-specific code belongs in `libs/execution`, not API or worker route/activity glue.
 - Reusable public API schemas belong in `libs/contracts`, not inline in `services/api/.../views.py`.
@@ -63,7 +59,7 @@ uv sync --group dev --frozen
 uv run pytest tests
 
 # Single test / filter
-uv run pytest tests/application/test_publishing.py -k built_in_tools -q
+uv run pytest tests/application/test_publishing.py -k flue -q
 
 # Format + lint
 uv run ruff format .
@@ -77,7 +73,7 @@ uv run pre-commit run --all-files --show-diff-on-failure
 
 # Per-service tests
 (cd services/api && uv sync --group dev --frozen && uv run pytest -q)
-(cd services/worker && uv sync --group dev --frozen && uv run pytest -q)
+(cd services/flue-worker && npm ci && npm test)
 
 # Alembic — always autogenerate structural migrations
 uv run alembic -c libs/db/alembic.ini revision --autogenerate -m "..."
@@ -142,5 +138,5 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 - GCP projects: `dari-agent-host-dev`, `dari-agent-host-prod`
 - Environments: `dev`, `prod`
 - Terraform root: `terraform/`
-- Temporal task queue: `dari-sessions`
+- Session worker pool: `agent-host-session-worker`
 - Session idle timeout target: about 30 minutes, aligned with E2B idle windows.

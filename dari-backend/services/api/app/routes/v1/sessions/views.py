@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -42,13 +41,11 @@ from agent_host.contracts import (
 )
 from agent_host.domain import SessionStatus
 from app.dependencies import (
-    get_app_settings,
     get_db_session,
     get_db_session_factory,
     get_message_service,
     get_principal_id,
     get_session_service,
-    get_temporal_client,
     get_workspace_archive_service,
 )
 from app.routes.v1._sse import (
@@ -60,17 +57,8 @@ from app.routes.v1.sessions.translation import (
     build_session_event_response,
     build_session_events_response,
 )
-from app.settings import Settings
-from app.temporal import (
-    TemporalClientLike,
-    TemporalNotConfiguredError,
-    require_temporal_client,
-    signal_external_tool_result,
-    start_or_signal_session_workflow,
-)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
-logger = logging.getLogger("dari.api.sessions")
 STREAM_IDLE_TIMEOUT_SECONDS = 30.0
 
 
@@ -141,25 +129,21 @@ async def send_session_events(
     session: AsyncSession = Depends(get_db_session),
     message_service: MessageService = Depends(get_message_service),
     session_service: SessionService = Depends(get_session_service),
-    temporal_client: TemporalClientLike = Depends(get_temporal_client),
-    settings: Settings = Depends(get_app_settings),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> SendSessionEventResponseBody:
     """Append one user-facing event to a durable session."""
-    return await append_session_event_and_wake_workflow(
+    return await append_session_event(
         session_id=session_id,
         payload=payload,
         principal_id=principal_id,
         session=session,
         message_service=message_service,
         session_service=session_service,
-        temporal_client=temporal_client,
-        settings=settings,
         idempotency_key=idempotency_key,
     )
 
 
-async def append_session_event_and_wake_workflow(
+async def append_session_event(
     *,
     session_id: str,
     payload: SendSessionEventsPayload,
@@ -167,16 +151,13 @@ async def append_session_event_and_wake_workflow(
     session: AsyncSession,
     message_service: MessageService,
     session_service: SessionService,
-    temporal_client: TemporalClientLike,
-    settings: Settings,
     idempotency_key: str | None = None,
 ) -> SendSessionEventResponseBody:
-    """Append one session event and wake the backing Temporal workflow."""
+    """Append one session event for the TypeScript Flue worker to process."""
     event_type = payload.type
     should_signal_tool_result = False
     tool_result_signal: ExternalToolResultSignal | None = None
     try:
-        require_temporal_client(temporal_client)
         if event_type == "user.message":
             created = await message_service.send_session_events(
                 session,
@@ -213,8 +194,6 @@ async def append_session_event_and_wake_workflow(
                 result=submitted.result,
                 is_error=submitted.is_error,
             )
-    except TemporalNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (SessionNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except SessionAccessError as exc:
@@ -244,35 +223,7 @@ async def append_session_event_and_wake_workflow(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    try:
-        if should_signal_tool_result and tool_result_signal is not None:
-            await signal_external_tool_result(
-                temporal_client,
-                session_id=session_id,
-                signal=tool_result_signal,
-            )
-        elif event_type == "user.message":
-            await start_or_signal_session_workflow(
-                temporal_client,
-                settings=settings,
-                session_id=session_id,
-            )
-    except TemporalNotConfiguredError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception(
-            "session.events_workflow_wakeup_failed",
-            extra={
-                "session_id": session_id,
-                "event_count": len(created),
-                "temporal_task_queue": settings.temporal_task_queue,
-            },
-        )
-        if event_type == "tool.result_submitted":
-            raise HTTPException(
-                status_code=503,
-                detail="Failed to signal session workflow with tool result.",
-            ) from exc
+    del should_signal_tool_result, tool_result_signal
 
     response_event = build_session_event_response(created[0])
     session_body = await session_service.get_session(

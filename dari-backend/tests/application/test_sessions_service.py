@@ -102,7 +102,7 @@ def _manifest(*, storage_binding: str | None = "workspace") -> dict[str, object]
         sandbox["storage_binding"] = storage_binding
     return {
         "name": "support-agent",
-        "harness": "pi",
+        "harness": "flue",
         "instructions": {"system": "instructions.md"},
         "llm": {
             "default": "compatible",
@@ -582,7 +582,7 @@ async def test_create_session_and_read_models_success_paths(
                         sequence_number=2,
                         message_id="msg_sessions",
                         event_type="tool.result_submitted",
-                        source="pi",
+                        source="flue",
                         actor_type="tool",
                         actor_id=None,
                         dedup_key=None,
@@ -600,7 +600,7 @@ async def test_create_session_and_read_models_success_paths(
                         sequence_number=3,
                         message_id="msg_sessions",
                         event_type="assistant.message_completed",
-                        source="pi",
+                        source="flue",
                         actor_type="assistant",
                         actor_id=None,
                         dedup_key=None,

@@ -37,37 +37,9 @@
     "status": 200,
     "body": {
       "manifest": {
-        "built_in_tools": [
-          {
-            "execution_mode": "main",
-            "name": "read"
-          },
-          {
-            "execution_mode": "main",
-            "name": "bash"
-          }
-        ],
-        "custom_tools": [],
-        "harness": {"kind": "pi", "protocol": "dari-runtime-v1"},
-        "instructions": {
-          "system": "prompts/system.md"
-        },
-        "llm": {
-          "base_url": "https://llm.example.invalid/v1",
-          "model": "contract-test-model",
-          "provider": "openai",
-          "retry_policy": {
-            "backoff_coefficient": 2,
-            "initial_interval_seconds": 1,
-            "maximum_attempts": 3,
-            "maximum_interval_seconds": 30
-          }
-        },
-        "name": "contract-snapshot-agent",
-        "skills": []
+        "name": "contract-snapshot-agent"
       },
-      "source_snapshot_id": "<source_snapshot_id>",
-      "system_prompt": "You are a deterministic HTTP contract test fixture.\n"
+      "source_snapshot_id": "<source_snapshot_id>"
     }
   },
   {
@@ -120,15 +92,15 @@
       "versions": [
         {
           "agent_id": "<agent_id>",
-          "archive_sha256": "20fa644ced3d58bbe8a41a8ea32c12339c65521603ff0d5e44d8b276a27d0838",
+          "archive_sha256": "db5a502ecb5670159483bfc467090fbcfd83c8df23a0ee1e00a2e289c7f62a0f",
           "created_at": "<timestamp>",
           "created_by_api_key_id": "<api_key_id>",
           "id": "<version_id>",
           "is_active": true,
-          "size_bytes": 347,
+          "size_bytes": 262,
           "source_metadata": {
             "archive_format": "tar.gz",
-            "archive_sha256": "20fa644ced3d58bbe8a41a8ea32c12339c65521603ff0d5e44d8b276a27d0838",
+            "archive_sha256": "db5a502ecb5670159483bfc467090fbcfd83c8df23a0ee1e00a2e289c7f62a0f",
             "bucket": "local-source-snapshots",
             "ci_provider": null,
             "ci_run_id": null,
@@ -141,9 +113,9 @@
               "git_dirty": false,
               "origin": "local_cli"
             },
-            "object_key": "source-snapshots/<source_snapshot_id>/sha256-20fa644ced3d58bbe8a41a8ea32c12339c65521603ff0d5e44d8b276a27d0838.tar.gz",
+            "object_key": "source-snapshots/<source_snapshot_id>/sha256-db5a502ecb5670159483bfc467090fbcfd83c8df23a0ee1e00a2e289c7f62a0f.tar.gz",
             "origin": "local_cli",
-            "size_bytes": 347,
+            "size_bytes": 262,
             "source_snapshot_id": "<source_snapshot_id>",
             "storage_provider": "gcs"
           },

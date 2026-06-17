@@ -1,4 +1,4 @@
-"""Store large LLM provider requests by ref across Temporal boundaries."""
+"""Store large LLM provider requests by ref across worker boundaries."""
 
 from __future__ import annotations
 

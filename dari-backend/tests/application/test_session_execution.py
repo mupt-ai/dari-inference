@@ -201,7 +201,7 @@ async def test_prepare_session_execution_builds_prepared_payload() -> None:
                 SessionRuntimeState,
                 "sess_123",
             ): SimpleNamespace(
-                harness_kind="pi",
+                harness_kind="flue",
                 state_bucket="snapshots",
                 state_object_key="sessions/sess_123.tar.gz",
                 state_schema_version=1,
@@ -351,7 +351,7 @@ async def test_persist_runtime_events_noops_for_empty_and_persists_copies() -> N
     )
     assert message_service.append_calls == []
 
-    event = SessionTurnEvent(event_type="pi.progress", data={"step": {"n": 1}})
+    event = SessionTurnEvent(event_type="runtime.progress", data={"step": {"n": 1}})
     await service.persist_runtime_events(
         session_id="sess_123",
         message_id="msg_123",
@@ -477,7 +477,7 @@ async def test_persist_runtime_progress_creates_updates_and_rejects_invalid_stat
     None
 ):
     snapshot = RuntimeStateRef(bucket="snapshots", object_key="next.tar.gz")
-    event = SessionTurnEvent(event_type="pi.snapshot", data={"version": 1})
+    event = SessionTurnEvent(event_type="runtime.snapshot", data={"version": 1})
     message_service = _FakeMessageService()
     fake_session = _FakeDbSession(
         {
@@ -509,7 +509,7 @@ async def test_persist_runtime_progress_creates_updates_and_rejects_invalid_stat
     assert message_service.append_calls[0]["events"][0].data == {"version": 1}
 
     runtime_state = SimpleNamespace(
-        harness_kind="pi",
+        harness_kind="flue",
         state_bucket="snapshots",
         state_object_key="next.tar.gz",
         state_schema_version=1,
@@ -628,7 +628,7 @@ async def test_complete_processed_message_persists_and_rolls_back_failures(
         rollback_calls.append(state_ref)
 
     monkeypatch.setattr(service, "_rollback_runtime_state", rollback_snapshot)
-    event = SessionTurnEvent(event_type="pi.done", data={"nested": {"n": 1}})
+    event = SessionTurnEvent(event_type="runtime.done", data={"nested": {"n": 1}})
     result = SessionTurnResult(
         status="completed",
         output={"text": "done"},
@@ -683,7 +683,7 @@ async def test_rollback_runtime_state_branches() -> None:
     assert empty_session.commits == 1
 
     runtime_state = SimpleNamespace(
-        harness_kind="pi",
+        harness_kind="flue",
         state_bucket="snapshots",
         state_object_key="current.tar.gz",
         state_schema_version=1,
@@ -755,7 +755,7 @@ async def test_read_source_bundle_and_payload_builders(
     plain_manifest = AgentManifest.from_mapping(
         {
             "name": "support-agent",
-            "harness": "pi",
+            "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {"model": "openai/gpt-5.5"},
             "built_in_tools": [],
@@ -927,7 +927,7 @@ def test_extract_llm_config_handles_invalid_and_selectable_configs() -> None:
         _extract_llm_config_json(
             {
                 "name": "support-agent",
-                "harness": "pi",
+                "harness": "flue",
                 "instructions": {"system": "prompts/system.md"},
                 "built_in_tools": [],
                 "custom_tools": [],

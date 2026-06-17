@@ -1,10 +1,17 @@
 import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
-import { modelContextWindow, modelPricingLookup } from "./pi";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
 import type { ChatCompletionRequest } from "./types";
+
+// routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
+// module mocks process-wide when test files share a worker, so load the real Pi
+// adapter through a cache-busted specifier before asserting registry behavior.
+const piModulePath = "./pi.ts?actual";
+const { modelContextWindow, modelPricingLookup } = (await import(
+  piModulePath
+)) as typeof import("./pi");
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
   "baseten/deepseek-ai/DeepSeek-V4-Pro": {

@@ -301,7 +301,7 @@ class SessionExecutionService:
         message_id: str,
         events: tuple[SessionTurnEvent, ...],
     ) -> None:
-        """Persist Pi events without changing the stored workflow snapshot."""
+        """Persist runtime events without changing stored runtime state."""
         if not events:
             return
         async with self._session_factory() as session:

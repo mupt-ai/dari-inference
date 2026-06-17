@@ -25,7 +25,7 @@ cleanup() {
     echo
     echo "e2e failed; dumping compose state and service logs" >&2
     "${COMPOSE_CMD[@]}" ps >&2 || true
-    "${COMPOSE_CMD[@]}" logs --no-color api session-worker webhook-receiver db-migrate temporal postgres >&2 || true
+    "${COMPOSE_CMD[@]}" logs --no-color api session-worker db-migrate postgres >&2 || true
   fi
 
   "${COMPOSE_CMD[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -98,20 +98,14 @@ export DARI_CLI_BIN="$E2E_TMPDIR/bin/dari"
 
 echo "starting e2e compose project $COMPOSE_PROJECT_NAME"
 "${COMPOSE_CMD[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-"${COMPOSE_CMD[@]}" up -d --build postgres temporal db-migrate api session-worker webhook-receiver
+"${COMPOSE_CMD[@]}" up -d --build postgres db-migrate api routing session-worker
 
 api_port="$(compose_port api 8080)"
-worker_port="$(compose_port session-worker 8080)"
-webhook_port="$(compose_port webhook-receiver 8090)"
 
 export DARI_API_URL="http://127.0.0.1:${api_port}"
-export E2E_WORKER_HEALTH_URL="http://127.0.0.1:${worker_port}/healthz"
-export E2E_WEBHOOK_RECEIVER_URL="http://127.0.0.1:${webhook_port}"
 
 echo "waiting for API on $DARI_API_URL"
 wait_for_http "$DARI_API_URL/healthz" "api" 180
-wait_for_http "$E2E_WORKER_HEALTH_URL" "session worker" 180
-wait_for_http "$E2E_WEBHOOK_RECEIVER_URL/healthz" "webhook receiver" 120
 
 echo "running e2e tests"
 (cd e2e && go test -timeout "${E2E_GO_TEST_TIMEOUT:-60m}" -count=1 -v ./cmd/e2e)

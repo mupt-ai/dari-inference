@@ -456,22 +456,18 @@ jobs:
             --push \
             dari-routing-backend
 
-      - name: Set session worker image name
+      - name: Set Flue worker image name
         id: session-worker-image
         run: |
-          echo "session_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-session-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "session_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-flue-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push session worker image
+      - name: Build and push Flue worker image
         run: |
           set -eu
-          source dari-backend/pi-runtime-packages.env
           docker buildx build \
-            --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
-            --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
-            --cache-from "type=gha,scope=agent-host-session-worker" \
-            --cache-to "type=gha,scope=agent-host-session-worker,mode=max,ignore-error=true" \
-            -f dari-backend/services/worker/Dockerfile \
+            --cache-from "type=gha,scope=agent-host-flue-worker" \
+            --cache-to "type=gha,scope=agent-host-flue-worker,mode=max,ignore-error=true" \
+            -f dari-backend/services/flue-worker/Dockerfile \
             -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
             --push \
             dari-backend

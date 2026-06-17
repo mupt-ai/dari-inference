@@ -39,7 +39,7 @@ Extraction:
 1. Fetch the Vals AI benchmark HTML.
 2. Decode the embedded Astro island `props` payload containing `benchmarkView`.
 3. Read `benchmarkView.default.tasks.overall`.
-4. Match Dari/Pi model slugs through explicit aliases in `model_aliases.py`.
+4. Match Dari model slugs through explicit aliases in `model_aliases.py`.
 5. Use each matched row's `accuracy` field as the score.
 6. Use `metadata.updated` as the source row date when present.
 7. Skip models with no explicit alias, no matching upstream row, or no

@@ -16,7 +16,6 @@ type testEnv struct {
 	apiKey     string
 	cliBin     string
 	configDir  string
-	webhookURL string
 	httpClient *http.Client
 }
 
@@ -49,7 +48,6 @@ func loadTestEnv() (*testEnv, error) {
 		apiKey:     apiKey,
 		cliBin:     cliBin,
 		configDir:  envOr("DARI_CONFIG_DIR", filepath.Join(tempDir, "dari-config")),
-		webhookURL: strings.TrimRight(os.Getenv("E2E_WEBHOOK_RECEIVER_URL"), "/"),
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 	}, nil
 }

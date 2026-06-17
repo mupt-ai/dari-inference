@@ -68,7 +68,7 @@ This is the canonical polling resource for async message execution. The response
 
   <Expandable title="Output On Failed Messages">
     <ResponseField name="error.message" type="string">
-      The real upstream error. For provider failures this is the provider's own message (e.g. `"OpenAI Responses request failed with 402: This request requires more credits, or fewer max_tokens."`). The generic `"Pi session execution failed."` fallback is only used when no upstream error was captured.
+      The real upstream error. For provider failures this is the provider's own message (e.g. `"OpenAI Responses request failed with 402: This request requires more credits, or fewer max_tokens."`). A generic runtime failure is used only when no upstream error was captured.
     </ResponseField>
     <ResponseField name="error.provider" type="string">
       Provider slug, when the failure originated from an LLM call (e.g. `"openai"`, `"anthropic"`).
@@ -86,7 +86,7 @@ This is the canonical polling resource for async message execution. The response
       HTTP status code parsed out of the upstream error message when present (e.g. `402`, `429`, `500`).
     </ResponseField>
     <ResponseField name="error.type" type="string">
-      Present when the failure originated from the session worker itself rather than an upstream LLM call — a Temporal/Python exception class.
+      Present when the failure originated from the session worker itself rather than an upstream LLM call.
     </ResponseField>
     <ResponseField name="parts" type="array">
       Optional. Any partial assistant output (text / tool_call / tool_result parts) produced before the turn failed, using the same shape as the completed output above.

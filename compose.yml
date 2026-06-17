@@ -15,27 +15,6 @@ services:
     volumes:
       - agent-host-postgres-data:/var/lib/postgresql/data
 
-  temporal:
-    image: temporalio/temporal@sha256:9c5b386d86bca59ba08f32ddc4c51287351c8c616b6a8359f03e96a585e137f4
-    command: ["server", "start-dev", "--ip", "0.0.0.0"]
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "temporal",
-          "operator",
-          "cluster",
-          "health",
-          "--address",
-          "127.0.0.1:7233",
-        ]
-      interval: 2s
-      timeout: 5s
-      retries: 30
-    ports:
-      - "127.0.0.1:${TEMPORAL_HOST_PORT:-}:7233"
-      - "127.0.0.1:${TEMPORAL_UI_HOST_PORT:-}:8233"
-
   db-migrate:
     build:
       context: ./dari-backend
@@ -58,8 +37,6 @@ services:
     depends_on:
       db-migrate:
         condition: service_completed_successfully
-      temporal:
-        condition: service_healthy
     environment:
       HOST: 0.0.0.0
       PORT: 8080
@@ -71,9 +48,6 @@ services:
       DATABASE_NAME: agent_host
       DATABASE_USER: agent_host_app
       DATABASE_PASSWORD: agent_host_dev
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: default
-      TEMPORAL_TASK_QUEUE: dari-sessions
       ALLOW_TEST_API_KEYS: "true"
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
@@ -81,7 +55,6 @@ services:
       FILE_BUCKET: local-files
       ROUTING_LOG_BUCKET: local-routing-logs
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
-      PREPARED_RUNTIME_BUILDER_BACKEND: ${PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       CREDENTIALS_CIPHER_BACKEND: insecure
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
@@ -132,47 +105,24 @@ services:
   session-worker:
     build:
       context: ./dari-backend
-      dockerfile: services/worker/Dockerfile.dev
-      additional_contexts:
-        pi_mono: ${PI_MONO_PATH:-./dari-backend}
+      dockerfile: services/flue-worker/Dockerfile
     depends_on:
       db-migrate:
         condition: service_completed_successfully
-      temporal:
-        condition: service_healthy
       routing:
         condition: service_started
     environment:
-      HEALTH_PORT: 8080
       DATABASE_HOST: postgres
       DATABASE_PORT: 5432
       DATABASE_NAME: agent_host
       DATABASE_USER: agent_host_app
       DATABASE_PASSWORD: agent_host_dev
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: default
-      TEMPORAL_TASK_QUEUE: dari-sessions
-      SESSION_SANDBOX_BACKEND: ${SESSION_SANDBOX_BACKEND:-local}
-      PREPARED_RUNTIME_BUILDER_BACKEND: ${PREPARED_RUNTIME_BUILDER_BACKEND:-memory}
       SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
       SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
       SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
-      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
       DARI_ROUTING_URL: http://routing:8080
       DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
-      CREDENTIALS_CIPHER_BACKEND: insecure
-      SENTRY_DSN: ${SENTRY_DSN:-}
-      DARI_ENV: ${DARI_ENV:-local}
-      BASETEN_API_KEY: ${BASETEN_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      E2B_API_KEY: ${E2B_API_KEY:-}
-      MODAL_TOKEN: ${MODAL_TOKEN:-}
-    ports:
-      - "127.0.0.1:${SESSION_WORKER_HEALTH_HOST_PORT:-}:8080"
     volumes:
-      - ./dari-backend/services/worker/app:/app/services/worker/app
-      - ./dari-backend/libs:/app/libs
       - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 

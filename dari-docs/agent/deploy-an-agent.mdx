@@ -1,43 +1,43 @@
 ---
 title: "Deploy An Agent"
-description: "Publish a local agent project as a versioned hosted API."
+description: "Publish a Flue project as a versioned hosted agent."
 icon: "cloud-arrow-up"
 ---
 
-Deploying an agent packages the directory containing `dari.yml`, uploads the selected source files, prepares the runtime, and publishes a new version behind the agent's stable URL.
-
-## Deploy From A Local Checkout
+Deploying packages the directory containing `dari.yml`, uploads the source bundle, and publishes a new immutable version behind the agent name.
 
 ```bash
 dari deploy .
 ```
 
-The CLI reads `dari.yml`, validates the bundle, uploads the source snapshot, and registers the new version. If an agent with the same name already exists, Dari publishes a new version of that agent. Existing sessions continue running on the version they started on.
+If an agent with the same name already exists, Dari publishes a new version. Existing sessions stay pinned to the version they started on.
 
 ## Minimal Manifest
 
 ```yaml title="dari.yml"
-name: my-agent
-harness: pi
-instructions:
-  system: prompts/system.md
-llm:
-  model: openai/gpt-5.5
+name: chat
 ```
 
-See [Manifest Reference](/agent/manifest-reference) for every supported field.
+Dari expects a Flue agent at `agents/chat.ts`.
 
-## Deploy In CI
+## Declared Runtime Secrets
 
-Use a dedicated platform API key stored in your CI secret manager:
+If your Flue code needs a provider key or other secret at runtime, declare the secret name and store it as a Dari credential before deploy:
+
+```yaml title="dari.yml"
+name: chat
+sandbox:
+  secrets:
+    - OPENROUTER_API_KEY
+```
 
 ```bash
-export DARI_API_KEY=dari_...
+dari credentials add OPENROUTER_API_KEY
 dari deploy .
 ```
 
-See [CI Publishing](/agent/ci-publishing) for a complete GitHub Actions workflow.
+Only declared secrets are injected into the Flue process.
 
 ## What Gets Uploaded
 
-The deploy root becomes the source bundle for that version. When the deploy root is inside Git, the CLI includes tracked files and unignored untracked files. See [Source Bundles](/agent/source-bundles) for details.
+The deploy root becomes the source bundle for that version. When the deploy root is inside Git, the CLI includes tracked files and unignored untracked files. See [Source Bundles](/agent/source-bundles).

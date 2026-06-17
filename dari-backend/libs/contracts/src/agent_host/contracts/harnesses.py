@@ -1,54 +1,54 @@
-"""Harness definitions shared across manifest and runtime layers."""
+"""Runtime definitions shared across manifest and worker layers."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-HarnessFamily = Literal["managed", "custom"]
+HarnessFamily = Literal["custom"]
 
 
 @dataclass(frozen=True, slots=True)
 class HarnessDefinition:
-    """Static capabilities for one manifest harness kind."""
+    """Static capabilities for one manifest runtime kind."""
 
     kind: str
     family: HarnessFamily
     requires_llm: bool
-    requires_custom_runtime_server: bool = False
+    runtime_server_field: str | None = None
+    runtime_server_required: bool = False
+    default_builtin_tools: bool = False
+
+    @property
+    def requires_runtime_server(self) -> bool:
+        return self.runtime_server_required
+
+    @property
+    def requires_custom_runtime_server(self) -> bool:
+        return False
 
     @property
     def is_managed(self) -> bool:
-        return self.family == "managed"
+        return False
 
     @property
     def is_custom(self) -> bool:
-        return self.family == "custom"
+        return True
 
 
 HARNESS_DEFINITIONS: tuple[HarnessDefinition, ...] = (
-    HarnessDefinition(
-        kind="customRuntimeServer",
-        family="custom",
-        requires_llm=False,
-        requires_custom_runtime_server=True,
-    ),
-    HarnessDefinition(kind="pi", family="managed", requires_llm=True),
+    HarnessDefinition(kind="flue", family="custom", requires_llm=False),
 )
 
 SUPPORTED_HARNESS_KINDS = tuple(definition.kind for definition in HARNESS_DEFINITIONS)
-MANAGED_HARNESS_KINDS = tuple(
-    definition.kind for definition in HARNESS_DEFINITIONS if definition.is_managed
-)
-CUSTOM_HARNESS_KINDS = tuple(
-    definition.kind for definition in HARNESS_DEFINITIONS if definition.is_custom
-)
+MANAGED_HARNESS_KINDS: tuple[str, ...] = ()
+CUSTOM_HARNESS_KINDS = SUPPORTED_HARNESS_KINDS
 
 _HARNESS_BY_KIND = {definition.kind: definition for definition in HARNESS_DEFINITIONS}
 
 
 def get_harness_definition(kind: str) -> HarnessDefinition | None:
-    """Return the static definition for one manifest harness kind."""
+    """Return the static definition for one manifest runtime kind."""
     return _HARNESS_BY_KIND.get(kind)
 
 

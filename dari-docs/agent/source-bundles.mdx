@@ -1,55 +1,39 @@
 ---
 title: "Source Bundles"
-description: "What gets uploaded at publish time and how agents access it at runtime."
+description: "What gets uploaded when you deploy a Flue project."
 icon: "box-archive"
 ---
 
-A **source bundle** is the set of files uploaded from your agent project: the directory containing `dari.yml` at its root, plus the tracked or unignored files selected from that tree. When you publish, the `dari` CLI archives those files and uploads them. At runtime, agents should access the materialized source through `DARI_SOURCE_BUNDLE_ROOT`, which normally points to `/workspace/.dari/agent-resources/source-bundle`.
+A **source bundle** is the set of files uploaded from your Flue project. The deploy root is the directory containing `dari.yml` at its top level. When you run `dari deploy`, the CLI archives that directory and uploads it as the source for a new agent version.
+
+A minimal bundle looks like this:
+
+```text
+chat/
+  dari.yml
+  package.json
+  agents/
+    chat.ts
+```
+
+`dari.yml` can stay one line:
+
+```yaml
+name: chat
+```
 
 ## What Gets Uploaded
 
-When the deploy root is inside a Git repository, the CLI uses `git ls-files --cached --others --exclude-standard`, so tracked files and unignored untracked files are included, while ignored files are skipped. Outside Git, the CLI walks the directory and skips common local-only paths such as `.git`, `.dari`, `.venv`, `node_modules`, `.pytest_cache`, `__pycache__`, and `.DS_Store`. The manifest validator enforces rules on known paths:
+When the deploy root is inside a Git repository, the CLI uses `git ls-files --cached --others --exclude-standard`, so tracked files and unignored untracked files are included, while ignored files are skipped. Outside Git, the CLI walks the directory and skips common local-only paths such as `.git`, `.dari`, `.venv`, `node_modules`, `.pytest_cache`, `__pycache__`, and `.DS_Store`.
 
-- `dari.yml` at the root
-- Code-first TypeScript tool modules at `tools/<name>/tool.ts`, plus any files under declared custom-tool paths
-- `skills/<name>/SKILL.md` for each declared skill
-- `prompts/system.md` (or whatever `instructions.system` points at)
-- the Dockerfile path named by `sandbox.dockerfile`, if set
-
-Everything else selected by Git or by the fallback directory walk is passed through as-is. There is no `.dariignore`; use `.gitignore` when publishing from a Git checkout.
+Everything selected by Git or by the fallback directory walk is passed through as-is. There is no `.dariignore`; use `.gitignore` when publishing from a Git checkout.
 
 <Warning>
-Anything selected for upload ends up in the source bundle. Be deliberate about tracked files and unignored local files; secrets in the tree get baked into the sandbox template.
+Anything selected for upload ends up in the source bundle. Be deliberate about tracked files and unignored local files, and do not keep secrets in the project tree.
 </Warning>
 
-## Where It Lives In The Sandbox
+## How Dari Uses The Bundle
 
-At session time, Dari materializes a source copy for managed skills, tools, and extensions under the session workspace:
+Dari stores the uploaded bundle with the agent version. When a session message runs, Dari materializes that version, installs dependencies if needed, builds the Flue project, and invokes the selected Flue agent.
 
-```text
-/workspace/.dari/agent-resources/source-bundle
-```
-
-Dari also sets `DARI_SOURCE_BUNDLE_ROOT` to that path for managed tool handlers and recursive agents. Prefer the environment variable in scripts so your agent does not depend on implementation details:
-
-```bash
-SOURCE="${DARI_SOURCE_BUNDLE_ROOT:-/workspace/.dari/agent-resources/source-bundle}"
-test -d "$SOURCE"
-```
-
-The source bundle should be treated as read-only. If an agent needs to generate a modified child agent, copy the source into a new directory under `/workspace`, edit that copy, and deploy the copy:
-
-```bash
-WORK_ROOT="/workspace/.dari-work"
-child_root="$WORK_ROOT/child-agent"
-mkdir -p "$WORK_ROOT"
-cp -a "$SOURCE" "$child_root"
-# Edit $child_root/skills, $child_root/tools, $child_root/extensions, or dari.yml.
-dari deploy "$child_root" --quiet
-```
-
-## How The Agent Sees It
-
-Built-in tools operate in the session workspace, and absolute paths are expected to stay within `/workspace`. Custom tool handlers receive `DARI_SOURCE_BUNDLE_ROOT` when they need to read files shipped with the agent. Skills are loaded from the source bundle and passed to the harness as managed skill content. Extensions are copied from the source bundle into a runtime extension directory under `/workspace/.dari/agent-resources/extensions` before the harness starts them.
-
-Dari does not automatically install dependencies for files outside the known paths. If you ship a `package.json`, `requirements.txt`, or custom CLI installer, add the required runtime/package entries and put install commands in `sandbox.setup.script`. Use a custom `Dockerfile` only when you need full image control.
+The bundle should contain the same files you would need to build and run the Flue project locally: `package.json`, lockfiles when you have them, agent source files, and any local modules imported by those agents.

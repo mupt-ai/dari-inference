@@ -114,6 +114,13 @@ class FakeSessionService:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
 
+    async def list_sessions(
+        self, *args: Any, **kwargs: Any
+    ) -> list[SessionResponseBody]:
+        if self.error is not None:
+            raise self.error
+        return [_session_body()]
+
     async def get_session(self, *args: Any, **kwargs: Any) -> SessionResponseBody:
         if self.error is not None:
             raise self.error
@@ -147,10 +154,16 @@ class AsyncSessionFactory:
 
 
 class FakeRequest:
-    def __init__(self, *, last_event_id: str | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        last_event_id: str | None = None,
+        query_items: list[tuple[str, str]] | None = None,
+    ) -> None:
         self.headers = {}
         if last_event_id is not None:
             self.headers["Last-Event-ID"] = last_event_id
+        self.query_params = SimpleNamespace(multi_items=lambda: query_items or [])
         self.disconnected = False
 
     async def is_disconnected(self) -> bool:
@@ -158,10 +171,72 @@ class FakeRequest:
 
 
 @pytest.mark.asyncio
+async def test_list_sessions_ignores_non_metadata_filters() -> None:
+    response = await session_views.list_sessions(
+        request=FakeRequest(query_items=[("limit", "10")]),
+        principal_id="org_123",
+        session=object(),
+        session_service=FakeSessionService(),
+    )
+
+    assert response.sessions[0].id == "sess_123"
+
+
+@pytest.mark.asyncio
+async def test_list_sessions_rejects_duplicate_metadata_filters() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await session_views.list_sessions(
+            request=FakeRequest(
+                query_items=[("metadata.kind", "a"), ("metadata.kind", "b")]
+            ),
+            principal_id="org_123",
+            session=object(),
+            session_service=FakeSessionService(),
+        )
+
+    assert exc_info.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_list_sessions_translates_metadata_validation_errors() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await session_views.list_sessions(
+            request=FakeRequest(query_items=[("metadata.kind", "test")]),
+            principal_id="org_123",
+            session=object(),
+            session_service=FakeSessionService(ValueError("bad metadata")),
+        )
+
+    assert exc_info.value.status_code == 400
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("error", "status_code"),
     [
-        (session_views.TemporalNotConfiguredError("temporal missing"), 503),
+        (SessionNotFoundError("missing"), 404),
+        (SessionAccessError("denied"), 403),
+    ],
+)
+async def test_get_session_translates_errors(
+    error: Exception,
+    status_code: int,
+) -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await session_views.get_session(
+            "sess_123",
+            principal_id="org_123",
+            session=object(),
+            session_service=FakeSessionService(error),
+        )
+
+    assert exc_info.value.status_code == status_code
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
         (SessionNotFoundError("missing"), 404),
         (OrganizationNotFoundError("missing org"), 404),
         (SessionAccessError("denied"), 403),
@@ -187,7 +262,7 @@ async def test_append_session_event_translates_ingress_errors(
     status_code: int,
 ) -> None:
     with pytest.raises(HTTPException) as exc_info:
-        await session_views.append_session_event_and_wake_workflow(
+        await session_views.append_session_event(
             session_id="sess_123",
             payload=UserMessageEventPayload(
                 type="user.message",
@@ -197,8 +272,6 @@ async def test_append_session_event_translates_ingress_errors(
             session=object(),
             message_service=FakeMessageService(error=error),
             session_service=FakeSessionService(),
-            temporal_client=object(),
-            settings=SimpleNamespace(temporal_task_queue="queue"),
         )
 
     assert exc_info.value.status_code == status_code
@@ -207,44 +280,10 @@ async def test_append_session_event_translates_ingress_errors(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("event_type", "signal_tool_result", "workflow_error", "status_code"),
-    [
-        (
-            "user.message",
-            False,
-            session_views.TemporalNotConfiguredError("temporal missing"),
-            503,
-        ),
-        ("tool.result_submitted", True, RuntimeError("signal failed"), 503),
-        ("user.message", False, RuntimeError("wake failed"), None),
-    ],
-)
-async def test_append_session_event_handles_workflow_wakeup_errors(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("event_type", ["user.message", "tool.result_submitted"])
+async def test_append_session_event_records_events_for_worker(
     event_type: str,
-    signal_tool_result: bool,
-    workflow_error: Exception,
-    status_code: int | None,
 ) -> None:
-    async def fake_start_or_signal_session_workflow(*args: Any, **kwargs: Any) -> None:
-        if event_type == "user.message":
-            raise workflow_error
-
-    async def fake_signal_external_tool_result(*args: Any, **kwargs: Any) -> None:
-        if event_type == "tool.result_submitted":
-            raise workflow_error
-
-    monkeypatch.setattr(
-        session_views,
-        "start_or_signal_session_workflow",
-        fake_start_or_signal_session_workflow,
-    )
-    monkeypatch.setattr(
-        session_views,
-        "signal_external_tool_result",
-        fake_signal_external_tool_result,
-    )
     payload = (
         UserMessageEventPayload(
             type="user.message",
@@ -259,26 +298,19 @@ async def test_append_session_event_handles_workflow_wakeup_errors(
         )
     )
     service = FakeMessageService(
-        tool_result=([_event(event_type="tool.result_submitted")], signal_tool_result)
+        tool_result=([_event(event_type="tool.result_submitted")], True)
     )
 
-    coro = session_views.append_session_event_and_wake_workflow(
+    response = await session_views.append_session_event(
         session_id="sess_123",
         payload=payload,
         principal_id="org_123",
         session=object(),
         message_service=service,
         session_service=FakeSessionService(),
-        temporal_client=object(),
-        settings=SimpleNamespace(temporal_task_queue="queue"),
     )
-    if status_code is None:
-        response = await coro
-        assert response.session.id == "sess_123"
-    else:
-        with pytest.raises(HTTPException) as exc_info:
-            await coro
-        assert exc_info.value.status_code == status_code
+
+    assert response.session.id == "sess_123"
 
 
 @pytest.mark.asyncio

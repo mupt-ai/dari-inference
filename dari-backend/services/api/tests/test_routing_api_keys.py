@@ -288,8 +288,7 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
         group for group in initial.json()["groups"] if group["provider"] == "openai"
     )
     assert any(
-        model["id"] == "openai/gpt-5.5-pro"
-        for model in initial_openai_group["models"]
+        model["id"] == "openai/gpt-5.5-pro" for model in initial_openai_group["models"]
     )
     assert legacy_router.status_code == 201
     assert updated.status_code == 200

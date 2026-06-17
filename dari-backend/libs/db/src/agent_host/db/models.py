@@ -1758,6 +1758,13 @@ class Message(Base):
             name="uq_messages_session_id_sequence_number",
         ),
         Index("ix_messages_session_id_created_at", "session_id", "created_at"),
+        Index(
+            "ux_messages_one_running_per_session",
+            "session_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+            sqlite_where=text("status = 'running'"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1782,6 +1789,11 @@ class Message(Base):
         server_default=text("1"),
     )
     output: Mapped[dict[str, Any] | None] = mapped_column(JSON_TYPE, nullable=True)
+    run_lease_owner: Mapped[str | None] = mapped_column(Text, nullable=True)
+    run_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

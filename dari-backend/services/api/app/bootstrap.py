@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
-
 from fastapi import FastAPI
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -38,41 +36,32 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     CostEventRepository,
-    E2BPreparedRuntimeBuilder,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
     InMemoryObjectStore,
-    InMemoryPreparedRuntimeBuilder,
     InsecureTestCredentialCipher,
     LocalSessionSandboxBackend,
     ManagedCredentialResolver,
     ManagedKeyConfig,
-    ModalPreparedRuntimeBuilder,
     ModalSessionSandboxBackend,
     OrganizationCredentialResolver,
     E2BSessionSandboxBackend,
-    PreparedRuntimeBuilder,
-    PreparedRuntimeBuilderRegistry,
     RoutingUsageRecorder,
-    SessionRuntimeEnvironmentResolver,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
 )
 from app.auth import SupabaseJwtVerifier
-from app.settings import Settings
 from app.invitation_emails import build_organization_invitation_email_sender
-from app.temporal import build_in_memory_session_signal_handler, create_temporal_client
+from app.settings import Settings
 
 
 @dataclass(slots=True)
 class ApiDependencies:
     engine: AsyncEngine
     session_factory: async_sessionmaker[AsyncSession]
-    temporal_client: Any
     object_store: InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore
     supabase_jwt_verifier: SupabaseJwtVerifier | None
-    prepared_runtime_builder: PreparedRuntimeBuilder
     source_snapshot_service: SourceSnapshotService
     file_service: FileService
     agent_publishing_service: AgentPublishingService
@@ -112,7 +101,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             modal_token=settings.modal_token,
         ),
     )
-    prepared_runtime_builder = build_prepared_runtime_builder(settings)
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
     agent_webhook_service = AgentWebhookService(
@@ -130,11 +118,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     )
     session_service = SessionService(
         credential_resolver=organization_credential_resolver,
-        credential_cipher=credential_cipher,
-    )
-    runtime_environment_resolver = SessionRuntimeEnvironmentResolver(
-        session_factory,
-        credential_resolver=managed_credential_resolver,
         credential_cipher=credential_cipher,
     )
     source_snapshot_bucket = settings.source_snapshot_bucket or "source-snapshots"
@@ -164,14 +147,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
         max_source_snapshot_archive_size_bytes=settings.source_snapshot_max_size_bytes,
     )
-    temporal_client = await create_temporal_client(
-        settings,
-        in_memory_signal_handler=build_in_memory_session_signal_handler(
-            session_factory=session_factory,
-            message_service=message_service,
-            runtime_environment_resolver=runtime_environment_resolver,
-        ),
-    )
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
@@ -179,12 +154,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     return ApiDependencies(
         engine=engine,
         session_factory=session_factory,
-        temporal_client=temporal_client,
         object_store=object_store,
         supabase_jwt_verifier=(
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         ),
-        prepared_runtime_builder=prepared_runtime_builder,
         source_snapshot_service=SourceSnapshotService(
             bucket=settings.source_snapshot_bucket,
             object_store=object_store,
@@ -198,7 +171,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         agent_publishing_service=AgentPublishingService(
             object_store=object_store,
             organization_credential_resolver=managed_credential_resolver,
-            prepared_runtime_builder=prepared_runtime_builder,
             max_source_snapshot_archive_size_bytes=(
                 settings.source_snapshot_max_size_bytes
             ),
@@ -255,10 +227,8 @@ def apply_app_state(
     app.state.settings = settings
     app.state.db_engine = dependencies.engine
     app.state.db_session_factory = dependencies.session_factory
-    app.state.temporal_client = dependencies.temporal_client
     app.state.object_store = dependencies.object_store
     app.state.supabase_jwt_verifier = dependencies.supabase_jwt_verifier
-    app.state.prepared_runtime_builder = dependencies.prepared_runtime_builder
     app.state.source_snapshot_service = dependencies.source_snapshot_service
     app.state.file_service = dependencies.file_service
     app.state.agent_publishing_service = dependencies.agent_publishing_service
@@ -352,19 +322,4 @@ def build_credential_cipher(
     return GoogleKmsCredentialCipher(
         settings.credentials_kms_key_name,
         client=kms.KeyManagementServiceClient(),
-    )
-
-
-def build_prepared_runtime_builder(settings: Settings) -> PreparedRuntimeBuilder:
-    if settings.prepared_runtime_builder_backend == "memory":
-        return InMemoryPreparedRuntimeBuilder()
-    if settings.prepared_runtime_builder_backend == "modal":
-        return ModalPreparedRuntimeBuilder()
-    if settings.prepared_runtime_builder_backend == "e2b":
-        return E2BPreparedRuntimeBuilder()
-    return PreparedRuntimeBuilderRegistry(
-        {
-            ExecutionBackendProvider.E2B: E2BPreparedRuntimeBuilder(),
-            ExecutionBackendProvider.MODAL: ModalPreparedRuntimeBuilder(),
-        }
     )

@@ -26,7 +26,6 @@ locals {
   api_service_name                 = "agent-host-api"
   routing_service_name             = "dari-routing"
   session_worker_pool_name         = "agent-host-session-worker"
-  worker_health_port               = 8080
   db_migration_job_name            = "agent-host-db-migrate"
   public_eval_sync_job_name        = "agent-host-public-eval-sync"
   artifact_registry_repo_id        = "agent-host"
@@ -973,6 +972,9 @@ resource "google_cloud_run_v2_service" "api" {
   ]
 }
 
+# Runs the TypeScript Flue worker image built from services/flue-worker/Dockerfile.
+# The Cloud Run pool name stays stable for existing environments; new sessions
+# use the Flue worker runtime.
 resource "google_cloud_run_v2_worker_pool" "worker" {
   name                = local.session_worker_pool_name
   project             = var.project_id
@@ -1016,18 +1018,18 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
       }
 
       env {
-        name  = "HEALTH_PORT"
-        value = tostring(local.worker_health_port)
-      }
-
-      env {
-        name  = "MAX_CONCURRENT_ACTIVITIES"
-        value = tostring(var.worker_max_concurrent_activities)
-      }
-
-      env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name
+      }
+
+      env {
+        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
+        value = "gcs"
+      }
+
+      env {
+        name  = "FLUE_WORKER_DIR"
+        value = "/tmp/dari-flue-worker"
       }
 
       dynamic "env" {
@@ -1151,51 +1153,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["MODAL_TOKEN"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.baseten_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.baseten_api_key[0].version : "latest"] : []
-
-        content {
-          name = "BASETEN_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["BASETEN_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.openai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
-
-        content {
-          name = "OPENAI_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.anthropic_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.anthropic_api_key[0].version : "latest"] : []
-
-        content {
-          name = "ANTHROPIC_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
               version = env.value
             }
           }

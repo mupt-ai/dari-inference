@@ -120,13 +120,13 @@ The main stack provisions:
 - runtime service account
 - public Cloud Run API service
 - public Cloud Run Dari routing service
-- private Cloud Run worker pool for Temporal workers
+- private Cloud Run worker pool for Flue sessions
 - optional global HTTPS load balancer in front of the API and routing services
-- Temporal Cloud namespace management
+- legacy Temporal Cloud namespace management
 
 ## Temporal Cloud
 
-Temporal Cloud namespace management is enabled in both environment roots.
+Temporal Cloud namespace management is still present in both environment roots for the existing deployed namespaces. New Flue session execution does not use the legacy workflow path.
 
 Current defaults:
 

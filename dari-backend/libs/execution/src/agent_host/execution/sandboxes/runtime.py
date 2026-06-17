@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
 import os
-import signal
 import socket
 import tempfile
 import threading
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +20,6 @@ WORKSPACE_ROOT = "/workspace"
 BUNDLE_ROOT = WORKSPACE_ROOT
 _LOCAL_PORT_LOCK = threading.Lock()
 _LOCAL_RESERVED_PORTS: set[int] = set()
-_LOCAL_PI_RPC_PID_FILE = (
-    Path("workspace") / ".dari" / "agent-resources" / "pi-steppable-rpc" / "rpc.pid"
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,10 +183,6 @@ class LocalRuntimeSandbox:
     async def close(self) -> None:
         self._registry.pop(self.sandbox_id, None)
         try:
-            await asyncio.to_thread(
-                _stop_local_process_from_pid_file,
-                self._root_dir / _LOCAL_PI_RPC_PID_FILE,
-            )
             await asyncio.to_thread(_cleanup_local_root, self._root_dir)
         finally:
             self._release_host_ports()
@@ -325,34 +315,6 @@ def _cleanup_local_root(root_dir: Path) -> None:
         elif child.is_dir():
             child.rmdir()
     root_dir.rmdir()
-
-
-def _stop_local_process_from_pid_file(pid_path: Path) -> None:
-    try:
-        pid = int(pid_path.read_text(encoding="utf-8").strip())
-    except (FileNotFoundError, OSError, ValueError):
-        return
-    if pid <= 0:
-        return
-
-    with suppress(ProcessLookupError, PermissionError):
-        os.kill(pid, signal.SIGTERM)
-    if not _process_exited(pid, timeout_seconds=2.0):
-        with suppress(ProcessLookupError, PermissionError):
-            os.kill(pid, signal.SIGKILL)
-    with suppress(OSError):
-        pid_path.unlink(missing_ok=True)
-
-
-def _process_exited(pid: int, *, timeout_seconds: float) -> bool:
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except (ProcessLookupError, PermissionError):
-            return True
-        time.sleep(0.05)
-    return False
 
 
 def _reserve_local_port() -> int:

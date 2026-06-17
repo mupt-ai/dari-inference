@@ -19,7 +19,6 @@ class CreateAgentPayload(BaseModel):
 
     name: str | None = None
     source_snapshot_id: str = Field(min_length=1)
-    runtime_metadata: dict[str, Any] | None = None
 
 
 class PublishAgentVersionPayload(BaseModel):
@@ -28,7 +27,6 @@ class PublishAgentVersionPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source_snapshot_id: str = Field(min_length=1)
-    runtime_metadata: dict[str, Any] | None = None
 
 
 class AgentModelBackendBody(BaseModel):

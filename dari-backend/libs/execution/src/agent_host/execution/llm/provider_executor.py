@@ -7,7 +7,6 @@ from contextlib import suppress
 from dataclasses import asdict
 import json
 import os
-from pathlib import Path
 from typing import Literal, cast
 
 from agent_host.contracts import (
@@ -162,8 +161,8 @@ def provider_failure_from_assistant_message(message: dict | None) -> str | None:
     """Return failure text for assistant messages that should fail the activity.
 
     pi-ai provider streams encode API/stream failures as assistant messages with
-    stopReason=error. Empty assistant messages are also unusable for Pi turns.
-    Treat both as activity failures so Temporal's provider retry policy handles
+    stopReason=error. Empty assistant messages are unusable runtime turns.
+    Treat both as activity failures so the provider retry policy handles
     retries at the activity boundary.
     """
     if message is None:
@@ -238,17 +237,6 @@ def parse_provider_cost(value: object) -> RuntimeLlmCost | None:
         managed=optional_bool(
             value, "managed", default=True, label="provider cost field"
         ),
-    )
-
-
-def default_provider_runner_path() -> str:
-    return str(
-        Path(__file__).parents[5]
-        / "services"
-        / "worker"
-        / "app"
-        / "runtime_assets"
-        / "llm_provider_runner.cjs"
     )
 
 

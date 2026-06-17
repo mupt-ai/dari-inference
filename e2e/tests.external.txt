@@ -1,2 +1,0 @@
-# External e2e tests requiring live third-party credentials.
-claude-agent-sdk-custom-runtime-server

@@ -222,7 +222,7 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
     ) -> object:
         return SimpleNamespace(agents=[])
 
-    async def fake_ensure_hello_pi_starter_agent(
+    async def fake_ensure_hello_flue_starter_agent(
         *args: object, **kwargs: object
     ) -> object:
         return StarterAgentPublication(
@@ -238,13 +238,8 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         user_views,
-        "require_temporal_client",
-        lambda temporal_client: temporal_client,
-    )
-    monkeypatch.setattr(
-        user_views,
-        "ensure_hello_pi_starter_agent",
-        fake_ensure_hello_pi_starter_agent,
+        "ensure_hello_flue_starter_agent",
+        fake_ensure_hello_flue_starter_agent,
     )
 
     agents = await user_views.list_organization_agents(
@@ -261,8 +256,7 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
         user_id="usr_123",
         organization_service=organization_service,
         publishing_service=publishing_service,
-        temporal_client=object(),
-        settings=SimpleNamespace(),
+        source_snapshot_service=object(),
     )
     sessions = await user_views.list_organization_agent_sessions(
         "org_123",
@@ -390,16 +384,6 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
             user_views.ManifestValidationError("bad backend"),
             400,
         ),
-        (
-            user_views.put_organization_agent_model_backend,
-            user_views.PreparedRuntimeBuildError("bad runtime"),
-            422,
-        ),
-        (
-            user_views.put_organization_agent_model_backend,
-            user_views.PreparedRuntimeBuildPlatformError("platform down"),
-            503,
-        ),
     ],
 )
 async def test_user_agent_model_backend_views_translate_errors(
@@ -448,69 +432,6 @@ async def test_user_agent_model_backend_views_require_admin(func: object) -> Non
 
     assert exc_info.value.status_code == 403
     assert publishing_service.calls == []
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("require_error", "starter_error", "status_code"),
-    [
-        (user_views.TemporalNotConfiguredError("temporal missing"), None, 503),
-        (None, user_views.TemporalNotConfiguredError("workflow missing"), 503),
-    ],
-)
-async def test_ensure_starter_agent_translates_temporal_errors(
-    monkeypatch: pytest.MonkeyPatch,
-    require_error: Exception | None,
-    starter_error: Exception | None,
-    status_code: int,
-) -> None:
-    async def fake_ensure_hello_pi_starter_agent(
-        *args: object, **kwargs: object
-    ) -> object:
-        return StarterAgentPublication(
-            agent_id="agt_starter",
-            version_id="ver_123",
-            active_version_id=None,
-        )
-
-    async def fake_start_starter_agent_workflow(
-        *args: object, **kwargs: object
-    ) -> None:
-        if starter_error is not None:
-            raise starter_error
-
-    def fake_require_temporal_client(temporal_client: object) -> object:
-        if require_error is not None:
-            raise require_error
-        return temporal_client
-
-    monkeypatch.setattr(
-        user_views,
-        "ensure_hello_pi_starter_agent",
-        fake_ensure_hello_pi_starter_agent,
-    )
-    monkeypatch.setattr(
-        user_views, "require_temporal_client", fake_require_temporal_client
-    )
-    monkeypatch.setattr(
-        user_views,
-        "start_starter_agent_workflow",
-        fake_start_starter_agent_workflow,
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        await user_views.ensure_starter_agent(
-            _request(),
-            "org_123",
-            session=object(),
-            user_id="usr_123",
-            organization_service=FakeOrganizationService(),
-            publishing_service=FakePublishingService(),
-            temporal_client=object(),
-            settings=SimpleNamespace(),
-        )
-
-    assert exc_info.value.status_code == status_code
 
 
 class _AsyncSessionFactory:

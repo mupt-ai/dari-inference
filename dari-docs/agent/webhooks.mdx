@@ -1,51 +1,28 @@
 ---
 title: "Webhooks"
-description: "Receive external tool requests and lifecycle events from Dari."
+description: "Receive agent lifecycle events from Dari."
 icon: "satellite-dish"
 ---
 
-Webhooks let your application receive push notifications from Dari. When the model calls an external tool, Dari records a `tool.call_requested` event, sends that event to your agent's webhook URL, and waits for your application to submit a `tool.result_submitted` event back to the session. The same webhook URL also receives session and batch lifecycle events such as `session.completed` and `batch.completed`.
+Webhooks let your application receive push notifications when Dari sessions and batches finish. Configure a webhook when you want your own service to react to hosted agent runs without polling the API.
 
-A webhook is optional. Without one, you can still watch the session event stream for `tool.call_requested` events, poll session or batch status, and submit tool results yourself. Configure a webhook when you want Dari to push work and lifecycle updates directly to your server.
-
-## Define An External Tool
-
-First, declare an external tool with `kind: external` in `dari.yml`. External tools include schemas, but no handler code, because your infrastructure runs the tool.
-
-```yaml
-# dari.yml
-custom_tools:
-  - name: repo_search
-    path: tools/repo_search
-    kind: external
-    timeout_seconds: 60
-```
-
-```yaml
-# tools/repo_search/tool.yml
-name: repo_search
-description: Search the checked-out repository for matching content.
-input_schema: input.schema.json
-output_schema: output.schema.json
-```
+A webhook is optional. Without one, you can still use `dari session events`, the session API, or batch status endpoints to check progress.
 
 ## Configure The Webhook URL
 
 Use the CLI after deploying the agent:
 
 ```bash
-dari agent webhook set agt_123 https://example.com/dari/webhook
-# opt into lifecycle events by repeating --event
-# dari agent webhook set agt_123 https://example.com/dari/webhook --event tool.call_requested --event session.completed
+dari agent webhook set agt_123 https://example.com/dari/webhook --event session.completed --event session.failed
 ```
 
-The first `set` response includes a `signing_secret`. Store it immediately; Dari does not return it again. If you do not pass any event options, Dari subscribes the webhook only to `tool.call_requested`.
+The first `set` response includes a `signing_secret`. Store it immediately; Dari does not return it again.
 
 ```json
 {
   "webhook_url": "https://example.com/dari/webhook",
   "signing_enabled": true,
-  "event_types": ["tool.call_requested"],
+  "event_types": ["session.completed", "session.failed"],
   "signing_secret": "whsec_..."
 }
 ```
@@ -66,7 +43,7 @@ curl -X PUT https://api.dari.dev/v1/agents/agt_123/webhook \
   -H "Content-Type: application/json" \
   -d '{
     "webhook_url": "https://example.com/dari/webhook",
-    "event_types": ["tool.call_requested", "session.completed", "session.failed"]
+    "event_types": ["session.completed", "session.failed"]
   }'
 ```
 
@@ -74,34 +51,7 @@ In production, webhook URLs must use HTTPS, must not contain username/password i
 
 ## Webhook Requests
 
-Dari sends a JSON `POST` when an external tool is requested:
-
-```json
-{
-  "id": "sess_123:msg_456:call_abc",
-  "type": "tool.call_requested",
-  "session_id": "sess_123",
-  "message_id": "msg_456",
-  "tool_call_id": "call_abc",
-  "tool_name": "repo_search",
-  "arguments": { "query": "billing retry logic" },
-  "input_schema": { "type": "object" },
-  "output_schema": { "type": "object" },
-  "expires_at": "2026-05-07T18:30:00Z",
-  "submit_url": "https://api.dari.dev/v1/sessions/sess_123/events"
-}
-```
-
-The request includes these headers:
-
-```http
-User-Agent: Dari-Webhook/1.0
-Dari-Webhook-Id: sess_123:msg_456:call_abc
-Dari-Webhook-Timestamp: 1778178600
-Dari-Webhook-Signature: v1=<hex-hmac-sha256>
-```
-
-Dari also sends lifecycle events using a nested `data` object. Session lifecycle events include the session metadata you provided at creation time, which makes it easy to correlate tester runs, task indexes, and LLM choices.
+Dari sends a JSON `POST` for each subscribed event:
 
 ```json
 {
@@ -110,25 +60,27 @@ Dari also sends lifecycle events using a nested `data` object. Session lifecycle
   "created_at": "2026-05-15T18:30:00Z",
   "data": {
     "session_id": "sess_123",
-    "batch_id": "batch_123",
     "agent_id": "agt_123",
     "version_id": "ver_9",
-    "llm_id": "medium-claude",
     "status": "completed",
     "last_message_status": "completed",
     "metadata": {
-      "managed_run_id": "run_123",
-      "kind": "tester",
-      "task_index": "1",
-      "llm_id": "medium-claude"
+      "managed_run_id": "run_123"
     }
   }
 }
 ```
 
-Subscribe to lifecycle events by including them in `event_types` when you configure the webhook. Supported event types are `tool.call_requested`, `session.completed`, `session.failed`, `batch.completed`, `batch.failed`, and `batch.partial_failed`. Because webhook configuration is agent-scoped, session batches are single-agent; batch lifecycle events are sent to that agent's configured webhook URL.
+The request includes these headers:
 
-Dari retries failed deliveries with the same webhook ID. Treat the `id` as an idempotency key on your side. Events may be delivered more than once and out of order. Store the `session_id` or `batch_id` from the payload and call the corresponding GET endpoint when you need the current source of truth.
+```http
+User-Agent: Dari-Webhook/1.0
+Dari-Webhook-Id: evt_abc123
+Dari-Webhook-Timestamp: 1778178600
+Dari-Webhook-Signature: v1=<hex-hmac-sha256>
+```
+
+Supported lifecycle event types are `session.completed`, `session.failed`, `batch.completed`, `batch.failed`, and `batch.partial_failed`. Dari retries failed deliveries with the same webhook ID. Treat `id` as an idempotency key on your side. Events may be delivered more than once and out of order. Store the `session_id` or `batch_id` from the payload and call the corresponding GET endpoint when you need the current source of truth.
 
 ## Verify The Signature
 
@@ -161,24 +113,3 @@ function verifyDariWebhook(rawBody: Buffer, headers: Record<string, string>, sec
   return received.length === computed.length && crypto.timingSafeEqual(received, computed);
 }
 ```
-
-## Submit The Tool Result
-
-After your server runs the tool, submit the result to `submit_url` with your Dari API key:
-
-```bash
-curl -X POST https://api.dari.dev/v1/sessions/sess_123/events \
-  -H "Authorization: Bearer $DARI_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type": "tool.result_submitted",
-    "message_id": "msg_456",
-    "tool_call_id": "call_abc",
-    "is_error": false,
-    "result": {
-      "matches": ["docs/manifest.mdx"]
-    }
-  }'
-```
-
-`result` is raw JSON. If the external tool defines an `output_schema`, Dari validates successful results before resuming the agent. To return an error to the model, set `is_error` to `true`; error results skip output-schema validation.

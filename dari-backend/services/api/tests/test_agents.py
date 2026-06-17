@@ -10,7 +10,6 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from agent_host.application import AgentPublishingService
 from agent_host.application.bundle_inspection import load_bundle_from_archive_bytes
 from agent_host.application.source_snapshot_metadata import (
     normalize_source_snapshot_metadata,
@@ -29,12 +28,8 @@ from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
-from agent_host.execution import (
-    PreparedRuntimeBuildFailure,
-    PreparedRuntimeBuildPlatformError,
-    InMemorySourceSnapshotObjectStore,
-)
-from agent_host.application.starter_agents import _build_hello_pi_archive_bytes
+from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.application.starter_agents import _build_hello_flue_archive_bytes
 from tests.helpers import (
     build_archive_bytes,
     build_expected_runtime_metadata,
@@ -46,7 +41,7 @@ from tests.helpers import (
     install_test_supabase_user,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def _test_api_key_organization_id(api_key: str = "test-api-key") -> str:
@@ -422,7 +417,6 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
             json={
                 "name": "support-agent",
                 "source_snapshot_id": initial_source_snapshot_id,
-                "runtime_metadata": {"language": "typescript"},
             },
         )
         assert created.status_code == 201
@@ -465,26 +459,9 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
     latest_version = next(
         version for version in versions if version.id == published_payload["version_id"]
     )
-    assert latest_version.runtime_metadata_json == build_expected_runtime_metadata(
-        {
-            "language": "typescript",
-            "agent_host": {
-                "managed_resources": {
-                    "tool_profile": {
-                        "builtin_tools": ["read", "bash", "edit", "write"]
-                    },
-                },
-                "manifest_sandbox_prepared_runtime": {
-                    "provider": "e2b",
-                    "template_id": (
-                        f"tpl_{published_payload['version_id']}_manifest-e2b"
-                    ),
-                },
-            },
-        }
-    )
+    assert latest_version.runtime_metadata_json == build_expected_runtime_metadata()
     assert latest_version.manifest_json == build_manifest_payload(
-        sandbox=_MANIFEST_SANDBOX
+        sandbox={"provider": "e2b", "secrets": ["E2B_API_KEY"]}
     )
 
 
@@ -507,19 +484,16 @@ def test_agent_model_backend_persists_and_updates_router_selection() -> None:
             json={
                 "name": "support-agent",
                 "source_snapshot_id": source_snapshot_id,
-                "runtime_metadata": {
-                    "agent_host": {
-                        "model_backend": {
-                            "kind": "router",
-                            "router_id": "rtr_agent",
-                        }
-                    }
-                },
             },
         )
         assert created.status_code == 201
         agent_id = created.json()["agent_id"]
 
+        routed = client.put(
+            f"/v1/agents/{agent_id}/model-backend",
+            headers={"Authorization": "Bearer test-api-key"},
+            json={"kind": "router", "router_id": "rtr_agent"},
+        )
         backend = client.get(
             f"/v1/agents/{agent_id}/model-backend",
             headers={"Authorization": "Bearer test-api-key"},
@@ -530,31 +504,41 @@ def test_agent_model_backend_persists_and_updates_router_selection() -> None:
             json={"kind": "direct"},
         )
 
+        assert routed.status_code == 200
+        assert routed.json()["backend"] == {"kind": "router", "router_id": "rtr_agent"}
         assert backend.status_code == 200
         assert backend.json()["backend"] == {"kind": "router", "router_id": "rtr_agent"}
-        assert backend.json()["direct_model"] == {
-            "provider": None,
-            "model": "openai/gpt-5.5",
-            "llm_id": "default",
-        }
+        assert backend.json()["direct_model"] is None
         assert updated.status_code == 200
         assert updated.json()["backend"] == {"kind": "direct", "router_id": None}
-        assert updated.json()["active_version_id"] != created.json()["version_id"]
+        assert updated.json()["active_version_id"] != routed.json()["active_version_id"]
 
         agent, versions, _snapshots = asyncio.run(_load_agent_state(app, agent_id))
 
     assert agent is not None
     assert agent.active_version_id == updated.json()["active_version_id"]
-    assert len(versions) == 2
+    assert len(versions) == 3
+    routed_version = next(
+        version
+        for version in versions
+        if version.id == routed.json()["active_version_id"]
+    )
+    assert routed_version.runtime_metadata_json["agent_host"]["flue_runtime"] == {
+        "agent": "support-agent",
+        "routing_router_id": "rtr_agent",
+    }
     active_version = next(
         version for version in versions if version.id == agent.active_version_id
     )
     assert active_version.runtime_metadata_json["agent_host"]["model_backend"] == {
         "kind": "direct"
     }
+    assert active_version.runtime_metadata_json["agent_host"]["flue_runtime"] == {
+        "agent": "support-agent"
+    }
 
 
-def test_create_agent_rejects_unknown_router_model_backend() -> None:
+def test_create_agent_rejects_runtime_metadata_payload() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(sandbox=_MANIFEST_SANDBOX)
 
@@ -570,19 +554,12 @@ def test_create_agent_rejects_unknown_router_model_backend() -> None:
             json={
                 "name": "support-agent",
                 "source_snapshot_id": source_snapshot_id,
-                "runtime_metadata": {
-                    "agent_host": {
-                        "model_backend": {
-                            "kind": "router",
-                            "router_id": "rtr_missing",
-                        }
-                    }
-                },
+                "runtime_metadata": {"agent_host": {"flue_runtime": {}}},
             },
         )
 
-    assert response.status_code == 400
-    assert "Unknown router 'rtr_missing'" in response.json()["detail"]
+    assert response.status_code == 422
+    assert "runtime_metadata" in response.text
 
 
 def test_create_agent_rejects_pending_source_snapshot() -> None:
@@ -643,85 +620,7 @@ def test_create_agent_rejects_invalid_manifest_env_key() -> None:
         assert "^[A-Z_][A-Z0-9_]*$" in response.json()["detail"]
 
 
-def test_create_pi_agent_returns_422_when_prepared_runtime_build_fails() -> None:
-    class FailingPreparedRuntimeBuilder:
-        async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
-            del request
-            raise PreparedRuntimeBuildFailure("E2B template build failed.")
-
-        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
-            del request
-
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi", sandbox=_MANIFEST_SANDBOX)
-
-    with TestClient(app) as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        app.state.agent_publishing_service = AgentPublishingService(
-            object_store=app.state.object_store,
-            organization_credential_resolver=(
-                app.state.agent_publishing_service._organization_credential_resolver
-            ),
-            prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == "E2B template build failed."
-
-
-def test_create_pi_agent_returns_503_when_prepared_runtime_builder_is_unavailable() -> (
-    None
-):
-    class FailingPreparedRuntimeBuilder:
-        async def build_prepared_runtime(self, request) -> None:  # noqa: ANN001
-            del request
-            raise PreparedRuntimeBuildPlatformError("E2B is unavailable.")
-
-        async def delete_prepared_runtime(self, request) -> None:  # noqa: ANN001
-            del request
-
-    app = build_test_app()
-    archive_bytes = build_archive_bytes(harness="pi", sandbox=_MANIFEST_SANDBOX)
-
-    with TestClient(app) as client:
-        ensure_test_manifest_sandbox_credential(client.app)
-        app.state.agent_publishing_service = AgentPublishingService(
-            object_store=app.state.object_store,
-            organization_credential_resolver=(
-                app.state.agent_publishing_service._organization_credential_resolver
-            ),
-            prepared_runtime_builder=FailingPreparedRuntimeBuilder(),
-        )
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-        )
-        response = client.post(
-            "/v1/agents",
-            headers={"Authorization": "Bearer test-api-key"},
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-    assert response.status_code == 503
-    assert response.json()["detail"] == "E2B is unavailable."
-
-
-def test_create_agent_rejects_non_pi_manifest() -> None:
+def test_create_agent_rejects_non_flue_manifest() -> None:
     app = build_test_app()
     archive_bytes = build_archive_bytes(harness="other-sdk")
 
@@ -740,8 +639,7 @@ def test_create_agent_rejects_non_pi_manifest() -> None:
         )
 
     assert response.status_code == 400
-    assert "harness" in response.json()["detail"]
-    assert "harness.kind" in response.json()["detail"]
+    assert "harness: unsupported field" in response.json()["detail"]
 
 
 def test_publish_unknown_agent_does_not_create_version() -> None:
@@ -1152,18 +1050,12 @@ def _create_agent_for_api_key(
     return response.json()
 
 
-def test_dashboard_starter_agent_bundle_includes_code_first_tool() -> None:
-    manifest = load_bundle_from_archive_bytes(_build_hello_pi_archive_bytes())
+def test_dashboard_starter_agent_bundle_uses_flue() -> None:
+    manifest = load_bundle_from_archive_bytes(_build_hello_flue_archive_bytes())
 
-    assert len(manifest.custom_tools) == 1
-    tool = manifest.custom_tools[0]
-    assert tool.name == "repo_search"
-    assert tool.source_path == "tools/repo_search"
-    assert tool.input_schema_json is not None
-    assert tool.input_schema_json["properties"]["query"]["type"] == "string"
-    assert tool.handler == "tools/repo_search/tool.ts:handler"
-    assert tool.retries == 2
-    assert tool.timeout_seconds == 20
+    assert manifest.name == "hello-flue"
+    assert manifest.harness.kind == "flue"
+    assert manifest.custom_tools == ()
 
 
 def test_dashboard_can_create_starter_agent_without_cli() -> None:
@@ -1183,6 +1075,12 @@ def test_dashboard_can_create_starter_agent_without_cli() -> None:
         )
         assert bootstrapped.status_code == 200
         organization_id = bootstrapped.json()["organizations"][0]["id"]
+        stored_credential = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENROUTER_API_KEY",
+            headers=_user_auth_headers(user_token),
+            json={"value": "sk-test"},
+        )
+        assert stored_credential.status_code == 201
 
         created = client.post(
             f"/v1/organizations/{organization_id}/agents/starter",
@@ -1200,17 +1098,17 @@ def test_dashboard_can_create_starter_agent_without_cli() -> None:
     assert created.status_code == 201, created.text
     created_payload = created.json()
     assert created_payload["agent_id"].startswith("agt_")
-    assert created_payload["active_version_id"] is None
-    assert created_payload["version_id"] is None
+    assert created_payload["active_version_id"].startswith("ver_")
+    assert created_payload["version_id"] == created_payload["active_version_id"]
     assert listed.status_code == 200
     agents = listed.json()["agents"]
-    assert [agent["name"] for agent in agents] == ["hello-pi"]
+    assert [agent["name"] for agent in agents] == ["hello-flue"]
     assert agents[0]["id"] == created_payload["agent_id"]
-    assert agents[0]["active_version_id"] is None
+    assert agents[0]["active_version_id"] == created_payload["active_version_id"]
     assert repeated.status_code == 201, repeated.text
     repeated_payload = repeated.json()
     assert repeated_payload["agent_id"] == created_payload["agent_id"]
-    assert repeated_payload["active_version_id"] is None
+    assert repeated_payload["active_version_id"] == created_payload["active_version_id"]
 
 
 def test_list_agents_returns_only_caller_org_agents() -> None:
@@ -1442,7 +1340,7 @@ def test_agent_versions_list_and_bundle_view() -> None:
         assert tree.status_code == 200
         paths = {entry["path"] for entry in tree.json()["files"]}
         assert "dari.yml" in paths
-        assert "tools/repo_search/handler.ts" in paths
+        assert "agents/support-agent.ts" in paths
 
         file_resp = client.get(
             f"/v1/agents/{agent_id}/versions/{version_id}/bundle/file",

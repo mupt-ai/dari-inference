@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
@@ -11,35 +9,11 @@ from tests.helpers import (
     install_test_supabase_user,
 )
 
-_MANIFEST_SANDBOX = {"provider": "e2b", "provider_api_key_secret": "E2B_API_KEY"}
+_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def _send_user_message_event_and_get_message(
-    client,
-    *,
-    session_id: str,
-    api_key: str,
-    text: str = "hello",
-):
-    accepted = client.post(
-        f"/v1/sessions/{session_id}/events",
-        headers=_auth_headers(api_key),
-        json={
-            "type": "user.message",
-            "content": [{"type": "text", "text": text}],
-        },
-    )
-    assert accepted.status_code == 202
-    message_id = accepted.json()["event"]["message_id"]
-    message = client.get(
-        f"/v1/messages/{message_id}",
-        headers=_auth_headers(api_key),
-    )
-    return accepted, message
 
 
 def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() -> None:
@@ -160,7 +134,7 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
     assert deleted.status_code == 403
 
 
-def test_publish_fails_when_manifest_declares_missing_credential() -> None:
+def test_publish_rejects_unresolved_flue_runtime_credential() -> None:
     archive_bytes = build_archive_bytes(
         secrets=["OPENAI_API_KEY"],
         sandbox=_MANIFEST_SANDBOX,
@@ -198,202 +172,4 @@ def test_publish_fails_when_manifest_declares_missing_credential() -> None:
         )
 
     assert response.status_code == 400
-    assert "OPENAI_API_KEY" in response.json()["detail"]
-
-
-def test_sync_message_uses_stored_credentials_and_updates_last_used_at() -> None:
-    archive_bytes = build_archive_bytes(
-        secrets=["OPENAI_API_KEY"],
-        sandbox=_MANIFEST_SANDBOX,
-    )
-
-    with build_test_client() as client:
-        owner_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        owner_user_id = bootstrap.json()["user_id"]
-        managed_key = client.post(
-            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
-            headers=_auth_headers(owner_token),
-            json={"device_name": "test-machine"},
-        ).json()["api_key"]
-
-        stored = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
-            headers=_auth_headers(owner_token),
-            json={"value": "sk-live"},
-        )
-        assert stored.status_code == 201
-
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-            api_key=managed_key,
-        )
-        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        agent = client.post(
-            "/v1/agents",
-            headers=_auth_headers(managed_key),
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        ).json()
-        session = client.post(
-            f"/v1/agents/{agent['id']}/sessions",
-            headers=_auth_headers(managed_key),
-        ).json()
-        accepted, message = _send_user_message_event_and_get_message(
-            client,
-            session_id=session["id"],
-            api_key=managed_key,
-        )
-
-        async def fetch_last_used_at() -> str | None:
-            async with client.app.state.db_session_factory() as db_session:
-                credentials = await client.app.state.organization_credential_service.list_credentials(
-                    db_session,
-                    organization_id,
-                    user_id=owner_user_id,
-                )
-                openai_credential = next(
-                    item for item in credentials if item.name == "OPENAI_API_KEY"
-                )
-                return (
-                    openai_credential.last_used_at.isoformat()
-                    if openai_credential.last_used_at
-                    else None
-                )
-
-        last_used_at = asyncio.run(fetch_last_used_at())
-
-    assert accepted.status_code == 202
-    assert message.status_code == 200
-    assert message.json()["status"] == "completed"
-    assert last_used_at is not None
-
-
-def test_publish_fails_when_manifest_declares_missing_llm_credential() -> None:
-    llm = {
-        "model": "gpt-4.1-mini",
-        "base_url": "https://openai-compatible.example/v1",
-        "api_key_secret": "COMPAT_API_KEY",
-    }
-    archive_bytes = build_archive_bytes(llm=llm, sandbox=_MANIFEST_SANDBOX)
-
-    with build_test_client() as client:
-        owner_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        managed_key = client.post(
-            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
-            headers=_auth_headers(owner_token),
-            json={"device_name": "test-machine"},
-        ).json()["api_key"]
-
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-            api_key=managed_key,
-        )
-        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        response = client.post(
-            "/v1/agents",
-            headers=_auth_headers(managed_key),
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-    assert response.status_code == 400
-    assert "COMPAT_API_KEY" in response.json()["detail"]
-
-
-def test_sync_message_uses_stored_llm_credential_reference() -> None:
-    llm = {
-        "model": "gpt-4.1-mini",
-        "base_url": "https://openai-compatible.example/v1",
-        "api_key_secret": "COMPAT_API_KEY",
-    }
-    archive_bytes = build_archive_bytes(llm=llm, sandbox=_MANIFEST_SANDBOX)
-
-    with build_test_client() as client:
-        owner_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        owner_user_id = bootstrap.json()["user_id"]
-        managed_key = client.post(
-            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
-            headers=_auth_headers(owner_token),
-            json={"device_name": "test-machine"},
-        ).json()["api_key"]
-
-        stored = client.put(
-            f"/v1/organizations/{organization_id}/credentials/COMPAT_API_KEY",
-            headers=_auth_headers(owner_token),
-            json={"value": "sk-live"},
-        )
-        assert stored.status_code == 201
-
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-            api_key=managed_key,
-        )
-        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        agent = client.post(
-            "/v1/agents",
-            headers=_auth_headers(managed_key),
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        ).json()
-        session = client.post(
-            f"/v1/agents/{agent['id']}/sessions",
-            headers=_auth_headers(managed_key),
-        ).json()
-        accepted, message = _send_user_message_event_and_get_message(
-            client,
-            session_id=session["id"],
-            api_key=managed_key,
-        )
-
-        async def fetch_last_used_at() -> str | None:
-            async with client.app.state.db_session_factory() as db_session:
-                credentials = await client.app.state.organization_credential_service.list_credentials(
-                    db_session,
-                    organization_id,
-                    user_id=owner_user_id,
-                )
-                return (
-                    credentials[0].last_used_at.isoformat()
-                    if credentials[0].last_used_at
-                    else None
-                )
-
-        last_used_at = asyncio.run(fetch_last_used_at())
-
-    assert accepted.status_code == 202
-    assert message.status_code == 200
-    assert message.json()["status"] == "completed"
-    assert last_used_at is not None
+    assert "OPENAI_API_KEY" in response.text
