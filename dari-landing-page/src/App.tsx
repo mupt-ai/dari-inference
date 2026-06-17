@@ -1,6 +1,41 @@
-import { useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type AnchorHTMLAttributes,
+  type ReactNode,
+} from "react";
 
 const typewriterWords = ["evals", "production feedback", "custom finetuning"];
+const demoHref = "https://calendly.com/avyay-dari/30min";
+const appHref = "https://deploy.dari.dev/login";
+
+const landingButtonBaseClass =
+  "inline-flex h-12 min-w-fit items-center justify-center whitespace-nowrap text-center text-sm font-medium leading-none transition";
+const landingButtonVariantClasses = {
+  primary: "bg-white text-black hover:bg-white/90",
+  secondary:
+    "border border-white/15 bg-white/15 text-white backdrop-blur hover:bg-white/20",
+  subtle: "bg-white/15 text-white hover:bg-white/20",
+  dark: "border border-[#222222] bg-black/15 text-white hover:bg-white/10",
+} as const;
+const landingButtonSizeClasses = {
+  compact: "px-4",
+  default: "px-5",
+  wide: "px-6",
+} as const;
+
+type LandingButtonVariant = keyof typeof landingButtonVariantClasses;
+type LandingButtonSize = keyof typeof landingButtonSizeClasses;
+type LandingButtonProps = Omit<
+  AnchorHTMLAttributes<HTMLAnchorElement>,
+  "className"
+> & {
+  children: ReactNode;
+  variant?: LandingButtonVariant;
+  size?: LandingButtonSize;
+};
 
 const codeLines = [
   <>
@@ -67,19 +102,38 @@ export default function Landing() {
 }
 
 function LandingNav() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      return;
+    }
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeMobileMenu();
+      }
+    };
+
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [closeMobileMenu, mobileMenuOpen]);
+
   return (
     <header className="absolute left-0 right-0 top-0 z-30 px-6 py-5 sm:px-10 lg:px-12">
-      <nav className="flex items-center justify-between">
-        <Logo />
-        <a
-          href="https://deploy.dari.dev/login"
-          className="hidden border border-white/15 bg-white/15 px-5 py-3 text-sm font-medium leading-none text-white backdrop-blur transition hover:bg-white/20 sm:inline-flex"
-        >
-          Get Started
-        </a>
-        <a
-          href="https://deploy.dari.dev/login"
-          aria-label="Get Started"
+      <nav className="relative flex items-center justify-between">
+        <Logo onClick={closeMobileMenu} />
+        <div className="hidden sm:block">
+          <LandingButton href={appHref}>Get Started</LandingButton>
+        </div>
+        <button
+          type="button"
+          aria-controls="landing-mobile-menu"
+          aria-expanded={mobileMenuOpen}
+          aria-label={mobileMenuOpen ? "Close Menu" : "Open Menu"}
+          onClick={() => setMobileMenuOpen((open) => !open)}
           className="inline-flex h-11 w-11 items-center justify-center rounded-[50%] bg-white text-black sm:hidden"
         >
           <span className="space-y-1.5" aria-hidden="true">
@@ -87,7 +141,31 @@ function LandingNav() {
             <span className="block h-0.5 w-5 bg-black" />
             <span className="block h-0.5 w-5 bg-black" />
           </span>
-        </a>
+        </button>
+        {mobileMenuOpen ? (
+          <div
+            id="landing-mobile-menu"
+            className="absolute right-0 top-full mt-4 flex w-[calc(100vw-3rem)] max-w-[280px] flex-col gap-2 border border-white/15 bg-black/90 p-3 shadow-[0_18px_60px_rgba(0,0,0,0.35)] backdrop-blur sm:hidden"
+          >
+            <LandingButton
+              href={demoHref}
+              target="_blank"
+              rel="noreferrer"
+              onClick={closeMobileMenu}
+              variant="primary"
+              size="compact"
+            >
+              Book a Demo
+            </LandingButton>
+            <LandingButton
+              href={appHref}
+              onClick={closeMobileMenu}
+              size="compact"
+            >
+              Get Started
+            </LandingButton>
+          </div>
+        ) : null}
       </nav>
     </header>
   );
@@ -117,22 +195,23 @@ function Hero({ typewriterText }: { typewriterText: string }) {
           <span className="ml-0.5 animate-landing-caret">|</span>
         </p>
         <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-5">
-          <a
-            href="https://calendly.com/avyay-dari/30min"
+          <LandingButton
+            href={demoHref}
             target="_blank"
             rel="noreferrer"
-            className="bg-white px-6 py-4 text-sm font-medium leading-none text-black transition hover:bg-white/90"
+            variant="primary"
+            size="wide"
           >
             Book a Router Audit
-          </a>
-          <a
+          </LandingButton>
+          <LandingButton
             href="https://docs.dari.dev"
             target="_blank"
             rel="noreferrer"
-            className="border border-white/15 bg-white/15 px-6 py-4 text-sm font-medium leading-none text-white backdrop-blur transition hover:bg-white/20"
+            size="wide"
           >
             Documentation
-          </a>
+          </LandingButton>
         </div>
       </div>
     </section>
@@ -277,22 +356,22 @@ function CTA() {
           <em> every token count</em>?
         </h2>
         <div className="hidden flex-col gap-4 sm:flex sm:flex-row">
-          <a
-            href="https://calendly.com/avyay-dari/30min"
+          <LandingButton
+            href={demoHref}
             target="_blank"
             rel="noreferrer"
-            className="bg-white/15 px-5 py-4 text-sm font-semibold leading-none text-white transition hover:bg-white/20"
+            variant="subtle"
           >
             Book a Call
-          </a>
-          <a
+          </LandingButton>
+          <LandingButton
             href="https://docs.dari.dev"
             target="_blank"
             rel="noreferrer"
-            className="border border-[#222222] bg-black/15 px-5 py-4 text-sm font-semibold leading-none text-white transition hover:bg-white/10"
+            variant="dark"
           >
             Documentation
-          </a>
+          </LandingButton>
         </div>
       </div>
     </section>
@@ -342,11 +421,37 @@ function LandingFooter() {
   );
 }
 
-function Logo() {
+function Logo({
+  onClick,
+}: {
+  onClick?: AnchorHTMLAttributes<HTMLAnchorElement>["onClick"];
+}) {
   return (
-    <a href="/" className="inline-flex items-center gap-3">
+    <a href="/" onClick={onClick} className="inline-flex items-center gap-3">
       <img src="/landing/logo-mark.svg" alt="" className="h-5 w-5" />
       <span className="text-[17px] font-bold leading-[1.5]">dari.dev</span>
+    </a>
+  );
+}
+
+function LandingButton({
+  children,
+  variant = "secondary",
+  size = "default",
+  ...anchorProps
+}: LandingButtonProps) {
+  return (
+    <a
+      {...anchorProps}
+      className={[
+        landingButtonBaseClass,
+        landingButtonVariantClasses[variant],
+        landingButtonSizeClasses[size],
+      ].join(" ")}
+    >
+      <span className="relative top-[0.5px] block leading-none">
+        {children}
+      </span>
     </a>
   );
 }
