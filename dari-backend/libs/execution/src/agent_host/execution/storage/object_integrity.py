@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
+from pathlib import Path
 
 from .object_store import ObjectStore
 
@@ -52,11 +53,26 @@ async def read_verified_object_bytes(
     return await _read_or_verify_object(object_store, spec, collect_bytes=True)
 
 
+async def copy_verified_object_to_path(
+    object_store: ObjectStore,
+    spec: ObjectIntegritySpec,
+    destination_path: Path,
+) -> None:
+    """Copy object bytes to disk while validating size and checksum."""
+    await _read_or_verify_object(
+        object_store,
+        spec,
+        collect_bytes=False,
+        destination_path=destination_path,
+    )
+
+
 async def _read_or_verify_object(
     object_store: ObjectStore,
     spec: ObjectIntegritySpec,
     *,
     collect_bytes: bool,
+    destination_path: Path | None = None,
 ) -> bytes:
     if spec.max_size_bytes <= 0:
         raise ValueError("max_size_bytes must be positive.")
@@ -75,28 +91,51 @@ async def _read_or_verify_object(
     ):
         raise ObjectIntegrityError(ObjectIntegrityReason.SIZE_MISMATCH)
 
+    if collect_bytes and destination_path is not None:
+        raise ValueError("collect_bytes and destination_path are mutually exclusive.")
+
     hasher = hashlib.sha256() if spec.expected_sha256 is not None else None
     total_size = 0
     chunks: list[bytes] | None = [] if collect_bytes else None
-    async for chunk in object_store.read_object_chunks(
-        bucket=spec.bucket,
-        object_key=spec.object_key,
-    ):
-        total_size += len(chunk)
-        if total_size > spec.max_size_bytes:
-            raise ObjectIntegrityError(ObjectIntegrityReason.MAX_SIZE_EXCEEDED)
-        if (
-            spec.expected_size_bytes is not None
-            and total_size > spec.expected_size_bytes
+    output_file = None
+    try:
+        if destination_path is not None:
+            destination_path.parent.mkdir(parents=True, exist_ok=True)
+            output_file = destination_path.open("wb")
+        async for chunk in object_store.read_object_chunks(
+            bucket=spec.bucket,
+            object_key=spec.object_key,
         ):
-            raise ObjectIntegrityError(ObjectIntegrityReason.SIZE_MISMATCH)
-        if hasher is not None:
-            hasher.update(chunk)
-        if chunks is not None:
-            chunks.append(chunk)
+            total_size += len(chunk)
+            if total_size > spec.max_size_bytes:
+                raise ObjectIntegrityError(ObjectIntegrityReason.MAX_SIZE_EXCEEDED)
+            if (
+                spec.expected_size_bytes is not None
+                and total_size > spec.expected_size_bytes
+            ):
+                raise ObjectIntegrityError(ObjectIntegrityReason.SIZE_MISMATCH)
+            if hasher is not None:
+                hasher.update(chunk)
+            if chunks is not None:
+                chunks.append(chunk)
+            if output_file is not None:
+                output_file.write(chunk)
+    except Exception:
+        if output_file is not None:
+            output_file.close()
+        if destination_path is not None:
+            destination_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if output_file is not None and not output_file.closed:
+            output_file.close()
 
     if spec.expected_size_bytes is not None and total_size != spec.expected_size_bytes:
+        if destination_path is not None:
+            destination_path.unlink(missing_ok=True)
         raise ObjectIntegrityError(ObjectIntegrityReason.SIZE_MISMATCH)
     if hasher is not None and hasher.hexdigest() != spec.expected_sha256:
+        if destination_path is not None:
+            destination_path.unlink(missing_ok=True)
         raise ObjectIntegrityError(ObjectIntegrityReason.CHECKSUM_MISMATCH)
     return b"" if chunks is None else b"".join(chunks)

@@ -23,6 +23,7 @@ from agent_host.application import (
 )
 from agent_host.application.source_snapshot_integrity import (
     SourceSnapshotIntegrityError,
+    copy_verified_source_snapshot_archive_to_path,
     read_verified_source_snapshot_archive,
 )
 from agent_host.application.source_snapshots import build_create_source_snapshot_request
@@ -289,7 +290,9 @@ async def test_load_snapshot_manifest_success_and_integrity_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_source_snapshot_integrity_helper_and_delete_reference_guard() -> None:
+async def test_source_snapshot_integrity_helper_and_delete_reference_guard(
+    tmp_path,
+) -> None:
     session, engine = await build_session()
     object_store = InMemorySourceSnapshotObjectStore()
     service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
@@ -314,6 +317,15 @@ async def test_source_snapshot_integrity_helper_and_delete_reference_guard() -> 
             )
             == archive_bytes
         )
+        destination = tmp_path / "snapshot.tar.gz"
+        await copy_verified_source_snapshot_archive_to_path(
+            object_store,
+            snapshot,
+            destination,
+            max_size_bytes=len(archive_bytes),
+        )
+        assert destination.read_bytes() == archive_bytes
+        destination.unlink()
 
         await object_store.delete_object(
             bucket=snapshot.bucket,
@@ -323,6 +335,13 @@ async def test_source_snapshot_integrity_helper_and_delete_reference_guard() -> 
             await read_verified_source_snapshot_archive(
                 object_store,
                 snapshot,
+                max_size_bytes=len(archive_bytes),
+            )
+        with pytest.raises(FileNotFoundError, match="not found"):
+            await copy_verified_source_snapshot_archive_to_path(
+                object_store,
+                snapshot,
+                destination,
                 max_size_bytes=len(archive_bytes),
             )
 

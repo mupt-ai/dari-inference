@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+import hashlib
+from pathlib import Path
 
 import pytest
 
@@ -8,6 +10,7 @@ from agent_host.execution.storage.object_integrity import (
     ObjectIntegrityError,
     ObjectIntegrityReason,
     ObjectIntegritySpec,
+    copy_verified_object_to_path,
     read_verified_object_bytes,
     verify_object_integrity,
 )
@@ -37,13 +40,14 @@ class _ChunkStore:
 
 def _spec(
     *,
+    expected_sha256: str | None = None,
     expected_size_bytes: int | None = None,
     max_size_bytes: int = 100,
 ) -> ObjectIntegritySpec:
     return ObjectIntegritySpec(
         bucket="bucket",
         object_key="object",
-        expected_sha256=None,
+        expected_sha256=expected_sha256,
         expected_size_bytes=expected_size_bytes,
         max_size_bytes=max_size_bytes,
     )
@@ -91,3 +95,70 @@ async def test_object_integrity_size_limits_cover_metadata_and_stream_edges() ->
             _spec(expected_size_bytes=4),
         )
     assert short_read_error.value.reason is ObjectIntegrityReason.SIZE_MISMATCH
+
+
+@pytest.mark.asyncio
+async def test_copy_verified_object_to_path_writes_valid_stream(tmp_path: Path) -> None:
+    destination = tmp_path / "object.bin"
+
+    await copy_verified_object_to_path(
+        _ChunkStore([b"abc", b"def"], metadata_size=6),
+        _spec(
+            expected_sha256=hashlib.sha256(b"abcdef").hexdigest(),
+            expected_size_bytes=6,
+        ),
+        destination,
+    )
+
+    assert destination.read_bytes() == b"abcdef"
+
+
+@pytest.mark.asyncio
+async def test_copy_verified_object_to_path_removes_partial_file_on_failure(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "object.bin"
+
+    with pytest.raises(ObjectIntegrityError) as excinfo:
+        await copy_verified_object_to_path(
+            _ChunkStore([b"abc", b"def"], metadata_size=6),
+            _spec(expected_sha256=hashlib.sha256(b"wrong").hexdigest()),
+            destination,
+        )
+
+    assert excinfo.value.reason is ObjectIntegrityReason.CHECKSUM_MISMATCH
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_copy_verified_object_to_path_removes_partial_file_on_stream_mismatch(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "object.bin"
+
+    with pytest.raises(ObjectIntegrityError) as excinfo:
+        await copy_verified_object_to_path(
+            _ChunkStore([b"abc", b"def"], metadata_size=4),
+            _spec(expected_size_bytes=4),
+            destination,
+        )
+
+    assert excinfo.value.reason is ObjectIntegrityReason.SIZE_MISMATCH
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_copy_verified_object_to_path_removes_short_read_file(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "object.bin"
+
+    with pytest.raises(ObjectIntegrityError) as excinfo:
+        await copy_verified_object_to_path(
+            _ChunkStore([b"ab"], metadata_size=4),
+            _spec(expected_size_bytes=4),
+            destination,
+        )
+
+    assert excinfo.value.reason is ObjectIntegrityReason.SIZE_MISMATCH
+    assert not destination.exists()

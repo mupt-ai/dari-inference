@@ -15,6 +15,7 @@ from sqlalchemy.pool import StaticPool
 import pytest
 
 from agent_host.application.public_benchmark_evals import (
+    service as benchmark_service,
     AA_APEX_AGENTS_EVAL_ID,
     AA_CRITPT_EVAL_ID,
     AA_GDPVAL_EVAL_ID,
@@ -62,6 +63,7 @@ from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysi
     extract_itbench_results,
     extract_omniscience_results,
 )
+from agent_host.application.public_benchmark_evals.benchmarks import scale_leaderboard
 from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor import (
     extract_hil_results,
     extract_mcp_atlas_results,
@@ -71,6 +73,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor
     extract_swe_bench_pro_private_results as extract_private_results,
     extract_swe_bench_pro_public_results as extract_public_results,
 )
+from agent_host.application.public_benchmark_evals.benchmarks.vals_ai import (
+    extractor as vals_ai_extractor,
+)
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai.extractor import (
     extract_results as extract_vals_ai_results,
 )
@@ -78,6 +83,7 @@ from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
     BenchmarkSyncError,
     BenchmarkSourceTooLargeError,
+    HttpxBenchmarkFetchClient,
 )
 from agent_host.db import Eval, EvalScore, metadata
 
@@ -614,6 +620,75 @@ class FakeFetchClient:
         return self.source_text
 
 
+class _FakeHttpxResponse:
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+
+    async def __aenter__(self) -> _FakeHttpxResponse:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    def raise_for_status(self) -> None:
+        return None
+
+    async def aiter_bytes(self):
+        for chunk in self._chunks:
+            yield chunk
+
+
+class _FakeHttpxClient:
+    chunks: list[bytes] = [b"ok"]
+
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+
+    async def __aenter__(self) -> _FakeHttpxClient:
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    def stream(self, method: str, url: str) -> _FakeHttpxResponse:
+        assert method == "GET"
+        assert url == "https://benchmark.example/source"
+        return _FakeHttpxResponse(self.chunks)
+
+
+@pytest.mark.asyncio
+async def test_httpx_benchmark_fetch_client_streams_and_enforces_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(benchmark_service.httpx, "AsyncClient", _FakeHttpxClient)
+    client = HttpxBenchmarkFetchClient()
+    _FakeHttpxClient.chunks = [b"he", b"llo"]
+
+    assert (
+        await client.fetch_text(
+            "https://benchmark.example/source",
+            max_bytes=5,
+            timeout_seconds=1,
+        )
+        == "hello"
+    )
+
+    with pytest.raises(BenchmarkSourceTooLargeError):
+        await client.fetch_text(
+            "https://benchmark.example/source",
+            max_bytes=4,
+            timeout_seconds=1,
+        )
+
+    _FakeHttpxClient.chunks = [b"\xff"]
+    with pytest.raises(BenchmarkFetchError):
+        await client.fetch_text(
+            "https://benchmark.example/source",
+            max_bytes=10,
+            timeout_seconds=1,
+        )
+
+
 async def _build_sqlite_engine_and_factory() -> tuple[
     AsyncEngine, async_sessionmaker[AsyncSession]
 ]:
@@ -702,6 +777,95 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["anthropic/claude-haiku-4-5"].score == 44.5
     assert "openai/gpt-5.5-pro" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
+
+
+def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
+    assert (
+        vals_ai_extractor.extract_vals_ai_results(
+            "no astro props",
+            {"router/model": ("model a",)},
+        )
+        == ()
+    )
+    assert (
+        vals_ai_extractor.extract_vals_ai_results(
+            '<astro-island props="not-json">',
+            {"router/model": ("model a",)},
+        )
+        == ()
+    )
+    assert vals_ai_extractor._overall_results(
+        '<astro-island props="{&quot;benchmarkView&quot;:{}}">'
+    ) == (None, None)
+    assert vals_ai_extractor._decode_astro_value([1, ["child"]]) == ["child"]
+    assert vals_ai_extractor._decode_astro_value([4, [["key", [1, ["value"]]]]]) == {
+        "key": ["value"]
+    }
+    assert vals_ai_extractor._decode_astro_value([9, ["fallback"]]) == ["fallback"]
+    assert vals_ai_extractor._mapping_value("bad", "field") is None
+    assert vals_ai_extractor._string_value("bad", "field") is None
+    assert vals_ai_extractor._accuracy("bad") is None
+    assert vals_ai_extractor._accuracy({"accuracy": "n/a"}) is None
+    assert vals_ai_extractor._date(None) is None
+    source_text = _vals_source_text(
+        {
+            "Model A": 12.5,
+            "Model B": "n/a",
+        },
+        updated="2026-06-09T12:00:00Z",
+    )
+
+    results = vals_ai_extractor.extract_vals_ai_results(
+        source_text,
+        {
+            "router/model-a": (" model a ",),
+            "router/model-b": ("model b",),
+            "router/model-c": ("missing",),
+        },
+    )
+
+    assert len(results) == 1
+    assert results[0].model_id == "router/model-a"
+    assert results[0].score == 12.5
+    assert results[0].row_name == "Model A"
+    assert results[0].date == "2026-06-09"
+
+
+def test_scale_leaderboard_parser_handles_edges_and_selects_best_row() -> None:
+    assert scale_leaderboard._leaderboard_entries("missing") == ()
+    assert scale_leaderboard._leaderboard_entries('x\\"entries\\":not-an-array') == ()
+    assert scale_leaderboard._leaderboard_entries('x\\"entries\\":{}') == ()
+    assert scale_leaderboard._find_escaped_json_array_end("[", 0) is None
+
+    source_text = _scale_source_text(
+        [
+            {"model": "Alpha Model", "score": 10, "createdAt": "2025-01-01T00:00:00Z"},
+            {"model": "alpha-model", "score": 12, "createdAt": "2024-01-01T00:00:00Z"},
+            {"model": "alpha_model", "score": 12, "createdAt": "2026-01-01T00:00:00Z"},
+            {"model": "Beta", "score": "unknown", "createdAt": "bad-date"},
+            {"model": "Gamma", "score": 7},
+            {"score": 5, "createdAt": "2026-01-01T00:00:00Z"},
+            "not-a-row",
+        ]
+    )
+
+    results = scale_leaderboard.extract_scale_leaderboard_results(
+        source_text,
+        {
+            "router/alpha": ("alpha model",),
+            "router/beta": ("beta",),
+            "router/gamma": ("gamma",),
+            "router/missing": ("missing",),
+        },
+    )
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["router/alpha"].score == 12.0
+    assert by_model["router/alpha"].row_name == "alpha_model"
+    assert by_model["router/alpha"].date == "2026-01-01"
+    assert by_model["router/gamma"].score == 7.0
+    assert by_model["router/gamma"].date is None
+    assert "router/beta" not in by_model
 
 
 def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> None:
@@ -940,6 +1104,31 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
         by_model["anthropic/claude-haiku-4-5"].metadata_json["sync_status"]
         == "inactive"
     )
+
+
+@pytest.mark.asyncio
+async def test_public_benchmark_service_sync_one_and_config_validation() -> None:
+    config = PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT)
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            result = await service.sync_one(session, config)
+            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+    finally:
+        await engine.dispose()
+
+    assert result.skipped is False
+    assert result.score_count == 2
+    assert eval_record is not None
+    assert eval_record.deleted_at is None
+
+    with pytest.raises(BenchmarkSyncError, match="blank required"):
+        benchmark_service._validate_config(replace(config, name=" "))
+    with pytest.raises(BenchmarkSyncError, match="invalid score range"):
+        benchmark_service._validate_config(replace(config, min_score=1, max_score=1))
 
 
 @pytest.mark.asyncio

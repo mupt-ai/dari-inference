@@ -441,6 +441,12 @@ def test_model_backend_response_direct_model_body() -> None:
     assert body.llm_id == "default"
 
 
+def test_public_manifest_payload_falls_back_for_invalid_stored_manifest() -> None:
+    payload = {"harness": {"kind": "unknown"}, "private": {"nested": True}}
+
+    assert publishing_module._public_manifest_payload(payload) == payload
+
+
 def test_publishing_service_rejects_invalid_local_limits() -> None:
     resolver = OrganizationCredentialResolver(
         lambda: object(),
@@ -1871,6 +1877,25 @@ def test_bundle_archive_helpers_cover_directories_and_invalid_members() -> None:
     with pytest.raises(ValueError, match="regular file or directory"):
         publishing_module._normalize_archive_member_path(fifo)
 
+    safe_link_archive = io.BytesIO()
+    with tarfile.open(fileobj=safe_link_archive, mode="w:gz") as archive:
+        link = tarfile.TarInfo(name="node_modules/.bin/tool")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "../tool/bin.js"
+        archive.addfile(link)
+        payload = b"bin"
+        info = tarfile.TarInfo(name="node_modules/tool/bin.js")
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+    assert list(
+        publishing_module._load_bundle_members(safe_link_archive.getvalue())
+    ) == ["node_modules/tool/bin.js"]
+
+    unsafe_link = tarfile.TarInfo(name="../linked.txt")
+    unsafe_link.type = tarfile.SYMTYPE
+    with pytest.raises(ValueError, match="Invalid archive member path"):
+        publishing_module._validate_archive_link_member(unsafe_link)
+
     with pytest.raises(ValueError, match="relative file path"):
         publishing_module._normalize_bundle_file_request_path("../escape.txt")
 
@@ -2189,6 +2214,10 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
     await service._validate_manifest_credentials(
         principal_id=DEFAULT_ORG_ID,
         manifest=flue_manifest,
+    )
+    await service._validate_manifest_credentials(
+        principal_id=DEFAULT_ORG_ID,
+        manifest=_build_manifest(),
     )
 
     no_managed_key_service = AgentPublishingService(

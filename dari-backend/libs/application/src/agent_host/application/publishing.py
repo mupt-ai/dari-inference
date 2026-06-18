@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 import logging
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import tarfile
+from tempfile import TemporaryDirectory
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol
 
@@ -62,9 +63,10 @@ from agent_host.execution.storage.object_store import (
 from agent_host.observability import capture_async as capture_event
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
-from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_bytes
+from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_path
 from .source_snapshot_integrity import (
     SourceSnapshotIntegrityError,
+    copy_verified_source_snapshot_archive_to_path,
     read_verified_source_snapshot_archive,
 )
 from .errors import (
@@ -104,7 +106,6 @@ class AgentSummary:
 @dataclass(frozen=True, slots=True)
 class _ValidatedSnapshotBundle:
     bundle: LoadedBundle
-    archive_bytes: bytes
 
 
 @dataclass(frozen=True, slots=True)
@@ -938,20 +939,20 @@ class AgentPublishingService:
         snapshot: SourceSnapshot,
     ) -> _ValidatedSnapshotBundle:
         try:
-            archive_bytes_value = await read_verified_source_snapshot_archive(
-                self._object_store,
-                snapshot,
-                max_size_bytes=self._max_source_snapshot_archive_size_bytes,
-            )
+            with TemporaryDirectory(prefix="agent-host-source-snapshot-") as temp_dir:
+                archive_path = Path(temp_dir) / "source.tar.gz"
+                await copy_verified_source_snapshot_archive_to_path(
+                    self._object_store,
+                    snapshot,
+                    archive_path,
+                    max_size_bytes=self._max_source_snapshot_archive_size_bytes,
+                )
+                bundle = load_bundle_details_from_archive_path(archive_path)
         except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
             raise SourceSnapshotNotReadyError(
                 f"Snapshot {snapshot.id!r} failed integrity verification."
             ) from exc
-        bundle = load_bundle_details_from_archive_bytes(archive_bytes_value)
-        return _ValidatedSnapshotBundle(
-            bundle=bundle,
-            archive_bytes=archive_bytes_value,
-        )
+        return _ValidatedSnapshotBundle(bundle=bundle)
 
     @staticmethod
     async def _require_publishable_agent(

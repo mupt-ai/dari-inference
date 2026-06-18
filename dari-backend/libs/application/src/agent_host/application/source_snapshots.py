@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +31,7 @@ from agent_host.domain import (
 from agent_host.execution import SourceSnapshotObjectStore
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
-from .bundle_inspection import load_bundle_details_from_archive_bytes
+from .bundle_inspection import load_bundle_details_from_archive_path
 from .errors import (
     SourceSnapshotAccessError,
     SourceSnapshotInUseError,
@@ -38,7 +40,7 @@ from .errors import (
 )
 from .source_snapshot_integrity import (
     SourceSnapshotIntegrityError,
-    read_verified_source_snapshot_archive,
+    copy_verified_source_snapshot_archive_to_path,
     verify_source_snapshot_object,
 )
 from .source_snapshot_metadata import normalize_source_snapshot_metadata
@@ -218,16 +220,19 @@ class SourceSnapshotService:
             )
 
         try:
-            archive_bytes = await read_verified_source_snapshot_archive(
-                self._object_store,
-                snapshot,
-                max_size_bytes=self._max_archive_size_bytes,
-            )
+            with TemporaryDirectory(prefix="agent-host-source-snapshot-") as temp_dir:
+                archive_path = Path(temp_dir) / "source.tar.gz"
+                await copy_verified_source_snapshot_archive_to_path(
+                    self._object_store,
+                    snapshot,
+                    archive_path,
+                    max_size_bytes=self._max_archive_size_bytes,
+                )
+                bundle = load_bundle_details_from_archive_path(archive_path)
         except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
             raise SourceSnapshotNotReadyError(
                 f"Snapshot {source_snapshot_id!r} failed integrity verification."
             ) from exc
-        bundle = load_bundle_details_from_archive_bytes(archive_bytes)
         system_prompt = None
         if bundle.manifest.harness is None or bundle.manifest.harness.kind != "flue":
             system_prompt = bundle.system_prompt

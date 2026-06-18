@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import posixpath
+import tarfile
 from tempfile import TemporaryDirectory
 from typing import Any, Mapping
 
@@ -13,8 +15,6 @@ from agent_host.contracts import AgentManifest
 from agent_host.contracts.helpers.diagnostic_fields import (
     coerce_optional_environment_variable_name_field,
 )
-from agent_host.execution import extract_source_snapshot_archive
-
 from .errors import ManifestValidationError
 
 
@@ -35,12 +35,37 @@ def load_bundle_from_archive_bytes(archive_bytes: bytes) -> AgentManifest:
 def load_bundle_details_from_archive_bytes(archive_bytes: bytes) -> LoadedBundle:
     """Load one uploaded source bundle archive plus resolved runtime content."""
     with TemporaryDirectory(prefix="agent-host-bundle-") as temp_dir:
-        temp_root = Path(temp_dir)
-        archive_path = temp_root / "bundle.tar.gz"
+        archive_path = Path(temp_dir) / "bundle.tar.gz"
         archive_path.write_bytes(archive_bytes)
-        bundle_root = temp_root / "bundle"
-        extract_source_snapshot_archive(archive_path, bundle_root)
-        return load_bundle_details_from_directory(bundle_root)
+        return load_bundle_details_from_archive_path(archive_path)
+
+
+def load_bundle_details_from_archive_path(archive_path: Path) -> LoadedBundle:
+    """Load bundle details by reading only the root manifest from a tarball."""
+    manifest_text: str | None = None
+    with tarfile.open(archive_path, mode="r:gz") as archive:
+        for member in archive:
+            path = _validate_archive_member_for_manifest_inspection(member)
+            if path != "dari.yml" or not member.isfile():
+                continue
+            if manifest_text is not None:
+                raise ManifestValidationError(
+                    "Source bundle contains duplicate dari.yml."
+                )
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                raise ManifestValidationError(
+                    "Source bundle dari.yml had no file payload."
+                )
+            with extracted:
+                manifest_text = extracted.read().decode("utf-8")
+    if manifest_text is None:
+        raise ManifestValidationError("Source bundle is missing repo-root dari.yml.")
+    return load_bundle_details_from_manifest_text(
+        manifest_text,
+        Path("dari.yml"),
+        repo_root=Path("."),
+    )
 
 
 def load_bundle_from_directory(repo_root: Path) -> AgentManifest:
@@ -57,7 +82,20 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
         raise ManifestValidationError(
             "Source bundle is missing repo-root dari.yml."
         ) from exc
+    return load_bundle_details_from_manifest_text(
+        raw_text,
+        manifest_path,
+        repo_root=repo_root,
+    )
 
+
+def load_bundle_details_from_manifest_text(
+    raw_text: str,
+    manifest_path: Path,
+    *,
+    repo_root: Path,
+) -> LoadedBundle:
+    """Load bundle details from a root dari.yml payload."""
     data = _load_yaml_mapping(raw_text, manifest_path)
     issues: list[str] = []
     from .agent_packaging.flue_project.inspection import (
@@ -65,6 +103,36 @@ def load_bundle_details_from_directory(repo_root: Path) -> LoadedBundle:
     )
 
     return load_flue_project_bundle_details(repo_root, data, issues)
+
+
+def _validate_archive_member_for_manifest_inspection(member: tarfile.TarInfo) -> str:
+    normalized = PurePosixPath(member.name)
+    if normalized.is_absolute() or ".." in normalized.parts:
+        raise ManifestValidationError(f"Invalid archive member path {member.name!r}.")
+    path = posixpath.normpath(normalized.as_posix())
+    if not path or path == ".":
+        raise ManifestValidationError(f"Invalid archive member path {member.name!r}.")
+
+    if member.issym() or member.islnk():
+        link_target = PurePosixPath(member.linkname)
+        if not member.linkname or link_target.is_absolute():
+            raise ManifestValidationError(
+                f"Archive link {member.name!r} points outside the project."
+            )
+        resolved = posixpath.normpath(
+            posixpath.join(PurePosixPath(path).parent.as_posix(), member.linkname)
+        )
+        if resolved in {"", "."} or resolved == ".." or resolved.startswith("../"):
+            raise ManifestValidationError(
+                f"Archive link {member.name!r} points outside the project."
+            )
+        return path
+
+    if not (member.isfile() or member.isdir()):
+        raise ManifestValidationError(
+            f"Archive member {member.name!r} must be a regular file or directory."
+        )
+    return path
 
 
 def _load_yaml_mapping(raw_text: str, manifest_path: Path) -> dict[str, Any]:
