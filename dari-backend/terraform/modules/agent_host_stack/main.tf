@@ -621,6 +621,12 @@ resource "google_cloud_run_v2_service" "api" {
     containers {
       image = var.cloud_run_image
 
+      resources {
+        limits = {
+          memory = var.api_memory_limit
+        }
+      }
+
       env {
         name  = "SOURCE_SNAPSHOT_BUCKET"
         value = google_storage_bucket.app_data.name

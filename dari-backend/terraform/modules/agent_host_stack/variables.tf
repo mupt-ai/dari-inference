@@ -73,6 +73,17 @@ variable "cloud_run_min_instances" {
   type        = number
 }
 
+variable "api_memory_limit" {
+  description = "Memory limit for each Cloud Run API instance. Source bundle validation can stream large prebuilt Flue runtime archives during cold starts."
+  type        = string
+  default     = "1Gi"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.api_memory_limit))
+    error_message = "api_memory_limit must be a Cloud Run memory quantity such as 512Mi or 1Gi."
+  }
+}
+
 variable "cloud_run_max_instances" {
   description = "Maximum Cloud Run instances."
   type        = number
