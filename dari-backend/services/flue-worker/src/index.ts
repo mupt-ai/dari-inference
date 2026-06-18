@@ -41,6 +41,7 @@ export type Settings = {
   workerId: string;
   pollIntervalMs: number;
   leaseSeconds: number;
+  runTimeoutMs: number;
   workDir: string;
   sourceStoreBackend: "filesystem" | "gcs";
   sourceFilesystemRoot: string;
@@ -183,6 +184,7 @@ function loadSettings(): Settings {
     workerId: process.env.WORKER_ID ?? `flue-worker-${randomUUID()}`,
     pollIntervalMs: Number(process.env.FLUE_WORKER_POLL_INTERVAL_MS ?? "1000"),
     leaseSeconds: Number(process.env.FLUE_WORKER_LEASE_SECONDS ?? "3600"),
+    runTimeoutMs: Number(process.env.FLUE_WORKER_RUN_TIMEOUT_MS ?? "300000"),
     workDir: process.env.FLUE_WORKER_DIR ?? "/tmp/dari-flue-worker",
     sourceStoreBackend: process.env.SOURCE_SNAPSHOT_STORE_BACKEND === "filesystem" ? "filesystem" : "gcs",
     sourceFilesystemRoot: process.env.SOURCE_SNAPSHOT_FILESYSTEM_ROOT ?? "/tmp/agent-host-object-store",
@@ -551,11 +553,13 @@ async function runFlue(
   message: ClaimedMessage,
   env: Record<string, string>,
 ): Promise<{ text: string; result: unknown; events: unknown[] }> {
+  const settings = getSettings();
   const child = fork(path.join(projectDir, "dist", "server.mjs"), [], {
     cwd: projectDir,
     env: {
       ...env,
       DARI_FLUE_SQLITE_PATH: stateFile,
+      FLUE_INTERNAL_CLI_IPC: "1",
       FLUE_CLI_TARGET: "agent",
       FLUE_CLI_NAME: flue.agent,
       FLUE_CLI_ID: message.sessionId,
@@ -565,61 +569,177 @@ async function runFlue(
   child.stdout?.on("data", (chunk) => process.stdout.write(chunk));
   child.stderr?.on("data", (chunk) => process.stderr.write(chunk));
 
-  await waitForReady(child);
-  const requestId = message.messageId;
+  const deadline = Date.now() + settings.runTimeoutMs;
   const events: unknown[] = [];
-  const response = await new Promise<{ result: unknown }>((resolve, reject) => {
-    const onMessage = (raw: unknown) => {
-      const payload = objectValue(raw);
-      if (!payload || payload.requestId !== requestId) return;
-      if (payload.type === "event") events.push(payload.event);
-      if (payload.type === "result") {
-        child.off("message", onMessage);
-        resolve({ result: payload.result });
-      }
-      if (payload.type === "error") {
-        child.off("message", onMessage);
-        reject(new Error(stringValue(objectValue(payload.error)?.message) ?? "Flue prompt failed."));
-      }
-    };
-    child.on("message", onMessage);
-    child.once("exit", (code, signal) => reject(new Error(`Flue exited before result: code=${code} signal=${signal}`)));
-    child.send({ version: 1, type: "prompt", requestId, message: userText(message.parts), session: flue.session });
-  });
-  child.disconnect();
-  await waitForExit(child, 10_000);
-  return { text: resultText(response.result), result: response.result, events };
+  try {
+    await waitForReady(
+      child,
+      remainingTimeoutMs(deadline),
+      () => terminateChild(child),
+      `Flue run timed out after ${settings.runTimeoutMs}ms during startup.`,
+    );
+    const response = await waitForAgentResult(child, {
+      events,
+      message: userText(message.parts),
+      onTimeout: () => terminateChild(child),
+      requestId: message.messageId,
+      session: flue.session,
+      timeoutMessage: `Flue run timed out after ${settings.runTimeoutMs}ms waiting for a result.`,
+      timeoutMs: remainingTimeoutMs(deadline),
+    });
+    return { text: resultText(response.result), result: response.result, events };
+  } finally {
+    if (child.connected) child.disconnect();
+    await waitForExit(child, 10_000);
+  }
 }
 
-async function waitForReady(child: ReturnType<typeof fork>) {
-  await new Promise<void>((resolve, reject) => {
+type AgentResultWait = {
+  events: unknown[];
+  message: string;
+  onTimeout: () => void;
+  requestId: string;
+  session: string;
+  timeoutMessage: string;
+  timeoutMs: number;
+};
+
+async function waitForReady(
+  child: ReturnType<typeof fork>,
+  timeoutMs: number,
+  onTimeout: () => void,
+  timeoutMessage: string,
+) {
+  await withTimeout<void>(timeoutMs, onTimeout, timeoutMessage, (resolve, reject) => {
     const onMessage = (raw: unknown) => {
       const payload = objectValue(raw);
-      if (payload?.type === "ready") {
-        child.off("message", onMessage);
-        resolve();
-      }
+      if (payload?.type === "ready") resolve();
       if (payload?.type === "error") {
-        child.off("message", onMessage);
         reject(new Error(stringValue(objectValue(payload.error)?.message) ?? "Flue failed to start."));
       }
     };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      reject(new Error(`Flue exited during startup: code=${code} signal=${signal}`));
+    };
     child.on("message", onMessage);
-    child.once("exit", (code, signal) => reject(new Error(`Flue exited during startup: code=${code} signal=${signal}`)));
+    child.once("exit", onExit);
+    return () => {
+      child.off("message", onMessage);
+      child.off("exit", onExit);
+    };
   });
 }
 
+async function waitForAgentResult(
+  child: ReturnType<typeof fork>,
+  args: AgentResultWait,
+): Promise<{ result: unknown }> {
+  return await withTimeout<{ result: unknown }>(
+    args.timeoutMs,
+    args.onTimeout,
+    args.timeoutMessage,
+    (resolve, reject) => {
+      const onMessage = (raw: unknown) => {
+        const payload = objectValue(raw);
+        if (!payload || payload.requestId !== args.requestId) return;
+        if (payload.type === "event") args.events.push(payload.event);
+        if (payload.type === "result") resolve({ result: payload.result });
+        if (payload.type === "error") {
+          reject(new Error(stringValue(objectValue(payload.error)?.message) ?? "Flue prompt failed."));
+        }
+      };
+      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+        reject(new Error(`Flue exited before result: code=${code} signal=${signal}`));
+      };
+      child.on("message", onMessage);
+      child.once("exit", onExit);
+      try {
+        child.send(
+          { version: 1, type: "prompt", requestId: args.requestId, message: args.message, session: args.session },
+          (error) => {
+            if (error) reject(error);
+          },
+        );
+      } catch (error) {
+        reject(error);
+      }
+      return () => {
+        child.off("message", onMessage);
+        child.off("exit", onExit);
+      };
+    },
+  );
+}
+
 async function waitForExit(child: ReturnType<typeof fork>, timeoutMs: number) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.off("exit", finish);
+      resolve();
+    };
     const timer = setTimeout(() => {
       child.kill("SIGTERM");
-      resolve();
+      finish();
     }, timeoutMs);
-    child.once("exit", () => {
-      clearTimeout(timer);
-      resolve();
-    });
+    child.once("exit", finish);
   });
+}
+
+function remainingTimeoutMs(deadline: number): number {
+  return Math.max(1, deadline - Date.now());
+}
+
+type TimeoutSetup<T> = (
+  resolve: (value: T) => void,
+  reject: (error: unknown) => void,
+) => (() => void) | void;
+
+export async function withTimeoutForTests<T>(
+  timeoutMs: number,
+  onTimeout: () => void,
+  message: string,
+  setup: TimeoutSetup<T>,
+): Promise<T> {
+  return await withTimeout(timeoutMs, onTimeout, message, setup);
+}
+
+async function withTimeout<T>(
+  timeoutMs: number,
+  onTimeout: () => void,
+  message: string,
+  setup: TimeoutSetup<T>,
+): Promise<T> {
+  return await new Promise<T>((resolve, reject) => {
+    let cleanup: (() => void) | undefined;
+    let settled = false;
+    const timer = setTimeout(() => {
+      onTimeout();
+      finish(new Error(message));
+    }, timeoutMs);
+    const finish = (error?: unknown, value?: T) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup?.();
+      if (error !== undefined) reject(error);
+      else resolve(value as T);
+    };
+    try {
+      cleanup = setup((value) => finish(undefined, value), (error) => finish(error)) ?? undefined;
+      if (settled) cleanup?.();
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+
+function terminateChild(child: ReturnType<typeof fork>) {
+  if (child.exitCode === null && child.signalCode === null && !child.killed) child.kill("SIGTERM");
 }
 
 async function runtimeEnv(message: ClaimedMessage, flue: FlueConfig): Promise<Record<string, string>> {

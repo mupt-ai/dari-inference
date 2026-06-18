@@ -11,6 +11,7 @@ import {
   configureRuntimeForTests,
   flueConfig,
   persistState,
+  withTimeoutForTests,
   type ClaimedMessage,
   type Settings,
 } from "./index.js";
@@ -42,6 +43,27 @@ test("flueConfig lets canonical direct backend suppress stale runtime routing", 
   );
 
   assert.equal(config.routingRouterId, undefined);
+});
+
+test("flue run timeout rejects and invokes cleanup", async () => {
+  let timedOut = false;
+  let cleanedUp = false;
+
+  await assert.rejects(
+    withTimeoutForTests<void>(
+      1,
+      () => {
+        timedOut = true;
+      },
+      "timed out",
+      () => () => {
+        cleanedUp = true;
+      },
+    ),
+    /timed out/,
+  );
+  assert.equal(timedOut, true);
+  assert.equal(cleanedUp, true);
 });
 
 function flueConfigMessage(runtimeMetadata: Record<string, unknown>): ClaimedMessage {
@@ -399,6 +421,7 @@ function testSettings(databaseUrl: string, workDir: string, objectRoot: string):
     workerId: "worker-test",
     pollIntervalMs: 10,
     leaseSeconds: 1800,
+    runTimeoutMs: 300000,
     workDir,
     sourceStoreBackend: "filesystem",
     sourceFilesystemRoot: objectRoot,
