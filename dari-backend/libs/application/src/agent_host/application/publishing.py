@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 import logging
+from shutil import copyfileobj
 from pathlib import Path, PurePosixPath
+import posixpath
 import tarfile
 from tempfile import TemporaryDirectory
 from collections.abc import Sequence
@@ -88,6 +90,19 @@ logger = logging.getLogger(__name__)
 # process dies.
 PUBLISH_LEASE_DURATION = timedelta(minutes=15)
 MAX_BUNDLE_FILE_VIEW_BYTES = 1024 * 1024
+RUNTIME_ARCHIVE_SOURCE_SIDECAR_PATH = ".dari-source.tar.gz"
+_RUNTIME_ARCHIVE_MARKER_PATH = ".dari-built"
+_RUNTIME_ARCHIVE_HIDDEN_PATHS = frozenset(
+    {
+        RUNTIME_ARCHIVE_SOURCE_SIDECAR_PATH,
+        _RUNTIME_ARCHIVE_MARKER_PATH,
+        "db.ts",
+        "dist",
+        "node_modules",
+    }
+)
+_RUNTIME_ARCHIVE_HIDDEN_PREFIXES = ("dist/", "node_modules/")
+_RUNTIME_SIDECAR_SCAN_MEMBER_LIMIT = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -711,9 +726,10 @@ class AgentPublishingService:
             version_id=version_id,
             principal_id=principal_id,
         )
-        members = _load_bundle_members(
-            await self._read_version_archive(session, version)
-        )
+        with TemporaryDirectory(prefix="agent-host-version-bundle-") as temp_dir:
+            archive_path = Path(temp_dir) / "bundle.tar.gz"
+            await self._copy_version_archive_to_path(session, version, archive_path)
+            members = _load_visible_bundle_members_from_archive_path(archive_path)
         entries = _build_bundle_tree_entries(members)
         return BundleFileTreeResponseBody(version_id=version.id, files=entries)
 
@@ -734,10 +750,13 @@ class AgentPublishingService:
             version_id=version_id,
             principal_id=principal_id,
         )
-        members = _load_bundle_members(
-            await self._read_version_archive(session, version),
-            payload_path=path,
-        )
+        with TemporaryDirectory(prefix="agent-host-version-bundle-") as temp_dir:
+            archive_path = Path(temp_dir) / "bundle.tar.gz"
+            await self._copy_version_archive_to_path(session, version, archive_path)
+            members = _load_visible_bundle_members_from_archive_path(
+                archive_path,
+                payload_path=path,
+            )
         member = members.get(path)
         if member is None or member.type != "file" or member.payload is None:
             raise FileNotFoundError(f"Bundle file {path!r} was not found.")
@@ -1019,6 +1038,33 @@ class AgentPublishingService:
                 f"Snapshot {snapshot.id!r} failed integrity verification."
             ) from exc
 
+    async def _copy_version_archive_to_path(
+        self,
+        session: AsyncSession,
+        version: Version,
+        destination_path: Path,
+    ) -> None:
+        if version.source_snapshot_id is None:
+            raise RuntimeError(f"Version {version.id!r} is missing a source snapshot.")
+        snapshot = await session.get(SourceSnapshot, version.source_snapshot_id)
+        if snapshot is None:
+            raise RuntimeError(
+                f"Version {version.id!r} references missing source snapshot "
+                f"{version.source_snapshot_id!r}."
+            )
+        try:
+            await copy_verified_source_snapshot_archive_to_path(
+                self._object_store,
+                snapshot,
+                destination_path,
+                max_size_bytes=self._max_source_snapshot_archive_size_bytes,
+                object_key=version.source_bundle_key or snapshot.object_key,
+            )
+        except (FileNotFoundError, SourceSnapshotIntegrityError) as exc:
+            raise SourceSnapshotNotReadyError(
+                f"Snapshot {snapshot.id!r} failed integrity verification."
+            ) from exc
+
     @staticmethod
     def _build_source_metadata(snapshot: SourceSnapshot) -> dict[str, Any]:
         return {
@@ -1211,32 +1257,99 @@ def _load_bundle_members(
     *,
     payload_path: str | None = None,
 ) -> dict[str, _BundleMember]:
-    members: dict[str, _BundleMember] = {}
     with tarfile.open(fileobj=BytesIO(archive_bytes), mode="r:gz") as archive:
-        for member in archive.getmembers():
-            if member.issym() or member.islnk():
-                _validate_archive_link_member(member)
-                continue
-            path = _normalize_archive_member_path(member)
-            if member.isdir():
-                members[path] = _BundleMember(path=path, type="directory")
-                continue
-            payload = None
-            if payload_path == path:
+        return _load_bundle_members_from_tar(archive, payload_path=payload_path)
+
+
+def _load_visible_bundle_members_from_archive_path(
+    archive_path: Path,
+    *,
+    payload_path: str | None = None,
+) -> dict[str, _BundleMember]:
+    with TemporaryDirectory(prefix="agent-host-visible-bundle-") as temp_dir:
+        sidecar_path = Path(temp_dir) / "source.tar.gz"
+        has_sidecar, is_runtime_archive = _extract_source_sidecar_archive_to_path(
+            archive_path,
+            sidecar_path,
+        )
+        visible_archive_path = sidecar_path if has_sidecar else archive_path
+        with tarfile.open(visible_archive_path, mode="r:gz") as archive:
+            return _load_bundle_members_from_tar(
+                archive,
+                payload_path=payload_path,
+                hide_runtime_artifacts=is_runtime_archive and not has_sidecar,
+            )
+
+
+def _extract_source_sidecar_archive_to_path(
+    archive_path: Path,
+    destination_path: Path,
+) -> tuple[bool, bool]:
+    is_runtime_archive = False
+    with tarfile.open(archive_path, mode="r:gz") as archive:
+        for index, member in enumerate(archive):
+            path = _normalize_archive_member_name(member.name)
+            if path == _RUNTIME_ARCHIVE_MARKER_PATH:
+                is_runtime_archive = True
+            if path == RUNTIME_ARCHIVE_SOURCE_SIDECAR_PATH:
+                if not member.isfile():
+                    raise ValueError(
+                        f"Archive member {member.name!r} must be a regular file."
+                    )
                 extracted = archive.extractfile(member)
                 if extracted is None:
                     raise ValueError(
                         f"Archive member {member.name!r} had no file payload."
                     )
-                with extracted:
-                    payload = extracted.read(MAX_BUNDLE_FILE_VIEW_BYTES + 1)
-            members[path] = _BundleMember(
-                path=path,
-                type="file",
-                size_bytes=member.size,
-                payload=payload,
-            )
+                destination_path.parent.mkdir(parents=True, exist_ok=True)
+                with extracted, destination_path.open("wb") as output_file:
+                    copyfileobj(extracted, output_file)
+                return True, is_runtime_archive
+            if index + 1 >= _RUNTIME_SIDECAR_SCAN_MEMBER_LIMIT:
+                break
+    return False, is_runtime_archive
+
+
+def _load_bundle_members_from_tar(
+    archive: tarfile.TarFile,
+    *,
+    payload_path: str | None = None,
+    hide_runtime_artifacts: bool = False,
+) -> dict[str, _BundleMember]:
+    members: dict[str, _BundleMember] = {}
+    for member in archive:
+        if member.issym() or member.islnk():
+            path = _normalize_archive_member_name(member.name)
+            if hide_runtime_artifacts and _is_hidden_runtime_archive_path(path):
+                continue
+            _validate_archive_link_member(member)
+            continue
+        path = _normalize_archive_member_path(member)
+        if hide_runtime_artifacts and _is_hidden_runtime_archive_path(path):
+            continue
+        if member.isdir():
+            members[path] = _BundleMember(path=path, type="directory")
+            continue
+        payload = None
+        if payload_path == path:
+            extracted = archive.extractfile(member)
+            if extracted is None:
+                raise ValueError(f"Archive member {member.name!r} had no file payload.")
+            with extracted:
+                payload = extracted.read(MAX_BUNDLE_FILE_VIEW_BYTES + 1)
+        members[path] = _BundleMember(
+            path=path,
+            type="file",
+            size_bytes=member.size,
+            payload=payload,
+        )
     return members
+
+
+def _is_hidden_runtime_archive_path(path: str) -> bool:
+    return path in _RUNTIME_ARCHIVE_HIDDEN_PATHS or path.startswith(
+        _RUNTIME_ARCHIVE_HIDDEN_PREFIXES
+    )
 
 
 def _build_bundle_tree_entries(
@@ -1264,25 +1377,36 @@ def _build_bundle_tree_entries(
 
 
 def _normalize_archive_member_path(member: tarfile.TarInfo) -> str:
-    normalized = PurePosixPath(member.name)
-    if normalized.is_absolute() or ".." in normalized.parts:
-        raise ValueError(f"Invalid archive member path {member.name!r}.")
+    path = _normalize_archive_member_name(member.name)
     if member.issym() or member.islnk():
         raise ValueError(f"Archive member {member.name!r} cannot be a link.")
     if not (member.isfile() or member.isdir()):
         raise ValueError(
             f"Archive member {member.name!r} must be a regular file or directory."
         )
-    path = normalized.as_posix()
+    return path
+
+
+def _normalize_archive_member_name(name: str) -> str:
+    normalized = PurePosixPath(name)
+    if normalized.is_absolute() or ".." in normalized.parts:
+        raise ValueError(f"Invalid archive member path {name!r}.")
+    path = normalized.as_posix().rstrip("/")
     if not path or path == ".":
-        raise ValueError(f"Invalid archive member path {member.name!r}.")
-    return path.rstrip("/")
+        raise ValueError(f"Invalid archive member path {name!r}.")
+    return path
 
 
 def _validate_archive_link_member(member: tarfile.TarInfo) -> None:
-    normalized = PurePosixPath(member.name)
-    if normalized.is_absolute() or ".." in normalized.parts:
-        raise ValueError(f"Invalid archive member path {member.name!r}.")
+    path = _normalize_archive_member_name(member.name)
+    link_target = PurePosixPath(member.linkname)
+    if not member.linkname or link_target.is_absolute():
+        raise ValueError(f"Archive link {member.name!r} points outside the project.")
+    resolved = posixpath.normpath(
+        posixpath.join(PurePosixPath(path).parent.as_posix(), member.linkname)
+    )
+    if resolved in {"", "."} or resolved == ".." or resolved.startswith("../"):
+        raise ValueError(f"Archive link {member.name!r} points outside the project.")
 
 
 def _normalize_bundle_file_request_path(path: str) -> str:

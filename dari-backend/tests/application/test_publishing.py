@@ -5,6 +5,7 @@ import hashlib
 import io
 import tarfile
 from collections.abc import Sequence
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -1789,6 +1790,74 @@ async def test_version_and_bundle_views_round_trip_for_published_agent() -> None
 
 
 @pytest.mark.asyncio
+async def test_bundle_views_use_source_sidecar_from_prebuilt_runtime_archive() -> None:
+    session, engine, object_store = await build_session()
+    try:
+        source_archive = _build_bundle_archive_bytes(
+            MANIFEST_YAML,
+            b"FROM alpine\n",
+            extra_files={
+                "agents/chat.ts": b"export default {};\n",
+                "package.json": b'{"type":"module"}\n',
+                "shared/config.ts": b"export const marker = 'source';\n",
+            },
+        )
+        runtime_archive = _tar_bytes(
+            {
+                ".dari-built": b"prebuilt\n",
+                publishing_module.RUNTIME_ARCHIVE_SOURCE_SIDECAR_PATH: source_archive,
+                "dari.yml": MANIFEST_YAML,
+                "db.ts": b"export default {};\n",
+                "dist/server.mjs": b"export {};\n",
+                "node_modules/runtime/index.js": b"export {};\n",
+            }
+        )
+        snapshot = await _ingest_snapshot(
+            session,
+            object_store=object_store,
+            archive_bytes=runtime_archive,
+        )
+        await session.commit()
+        service = _build_publishing_service(session, object_store)
+
+        created = await service.create_agent(
+            session,
+            CreateAgentRequest(
+                name="support-agent",
+                source_snapshot_id=snapshot.id,
+            ),
+            principal_id=DEFAULT_ORG_ID,
+        )
+
+        tree = await service.list_agent_version_bundle_files(
+            session,
+            agent_id=created.agent_id,
+            version_id=created.version_id,
+            principal_id=DEFAULT_ORG_ID,
+        )
+        paths = {entry.path for entry in tree.files}
+        assert "agents/chat.ts" in paths
+        assert "package.json" in paths
+        assert "shared/config.ts" in paths
+        assert "node_modules/runtime/index.js" not in paths
+        assert "dist/server.mjs" not in paths
+        assert "db.ts" not in paths
+        assert publishing_module.RUNTIME_ARCHIVE_SOURCE_SIDECAR_PATH not in paths
+
+        file_view = await service.get_agent_version_bundle_file(
+            session,
+            agent_id=created.agent_id,
+            version_id=created.version_id,
+            path="shared/config.ts",
+            principal_id=DEFAULT_ORG_ID,
+        )
+        assert file_view.content == "export const marker = 'source';\n"
+    finally:
+        await session.close()
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> None:
     service = AgentPublishingService(
         object_store=InMemorySourceSnapshotObjectStore(),
@@ -1801,10 +1870,10 @@ async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> N
 
     service._require_accessible_agent_version = _return_version  # type: ignore[method-assign]
 
-    async def _missing_archive(*args, **kwargs):  # noqa: ANN002, ANN003
-        return _tar_bytes({"present.txt": b"ok"})
+    async def _write_missing_archive(_session, _version, destination_path):  # noqa: ANN001
+        destination_path.write_bytes(_tar_bytes({"present.txt": b"ok"}))
 
-    service._read_version_archive = _missing_archive  # type: ignore[method-assign]
+    service._copy_version_archive_to_path = _write_missing_archive  # type: ignore[method-assign]
     with pytest.raises(FileNotFoundError, match="missing.txt"):
         await service.get_agent_version_bundle_file(
             SimpleNamespace(),
@@ -1814,12 +1883,14 @@ async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> N
             principal_id=DEFAULT_ORG_ID,
         )
 
-    async def _large_archive(*args, **kwargs):  # noqa: ANN002, ANN003
-        return _tar_bytes(
-            {"large.txt": b"x" * (publishing_module.MAX_BUNDLE_FILE_VIEW_BYTES + 1)}
+    async def _write_large_archive(_session, _version, destination_path):  # noqa: ANN001
+        destination_path.write_bytes(
+            _tar_bytes(
+                {"large.txt": b"x" * (publishing_module.MAX_BUNDLE_FILE_VIEW_BYTES + 1)}
+            )
         )
 
-    service._read_version_archive = _large_archive  # type: ignore[method-assign]
+    service._copy_version_archive_to_path = _write_large_archive  # type: ignore[method-assign]
     with pytest.raises(ValueError, match="too large"):
         await service.get_agent_version_bundle_file(
             SimpleNamespace(),
@@ -1829,10 +1900,10 @@ async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> N
             principal_id=DEFAULT_ORG_ID,
         )
 
-    async def _binary_archive(*args, **kwargs):  # noqa: ANN002, ANN003
-        return _tar_bytes({"binary.txt": b"\xff"})
+    async def _write_binary_archive(_session, _version, destination_path):  # noqa: ANN001
+        destination_path.write_bytes(_tar_bytes({"binary.txt": b"\xff"}))
 
-    service._read_version_archive = _binary_archive  # type: ignore[method-assign]
+    service._copy_version_archive_to_path = _write_binary_archive  # type: ignore[method-assign]
     with pytest.raises(ValueError, match="UTF-8"):
         await service.get_agent_version_bundle_file(
             SimpleNamespace(),
@@ -1898,6 +1969,34 @@ def test_bundle_archive_helpers_cover_directories_and_invalid_members() -> None:
 
     with pytest.raises(ValueError, match="relative file path"):
         publishing_module._normalize_bundle_file_request_path("../escape.txt")
+
+
+def test_visible_bundle_members_hide_legacy_prebuilt_runtime_artifacts(
+    tmp_path: Path,
+) -> None:
+    archive_path = tmp_path / "runtime.tar.gz"
+    archive_path.write_bytes(
+        _tar_bytes(
+            {
+                ".dari-built": b"prebuilt\n",
+                "agents/chat.ts": b"export default {};\n",
+                "db.ts": b"export default {};\n",
+                "dist/server.mjs": b"export {};\n",
+                "node_modules/runtime/index.js": b"export {};\n",
+                "package.json": b'{"type":"module"}\n',
+            }
+        )
+    )
+
+    members = publishing_module._load_visible_bundle_members_from_archive_path(
+        archive_path
+    )
+
+    assert "agents/chat.ts" in members
+    assert "package.json" in members
+    assert "db.ts" not in members
+    assert "dist/server.mjs" not in members
+    assert "node_modules/runtime/index.js" not in members
 
 
 class _FakeCredentialResolver:
