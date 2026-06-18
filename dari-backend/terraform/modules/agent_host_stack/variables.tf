@@ -113,9 +113,9 @@ variable "worker_pool_manual_instance_count" {
 }
 
 variable "worker_memory_limit" {
-  description = "Memory limit for each Cloud Run session worker pool instance."
+  description = "Memory limit for each Cloud Run Flue worker pool instance. Cold builds run package installation before execution, so keep enough headroom for npm install/build spikes."
   type        = string
-  default     = "1Gi"
+  default     = "2Gi"
 
   validation {
     condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.worker_memory_limit))
