@@ -440,18 +440,58 @@ function routingRouterIdFromModelBackend(
 async function materializeProject(message: ClaimedMessage): Promise<string> {
   const settings = getSettings();
   const projectDir = path.join(settings.workDir, "versions", message.versionId);
-  const marker = path.join(projectDir, ".dari-built");
-  if (await exists(marker)) return projectDir;
+  const prebuiltMarker = path.join(projectDir, ".dari-built");
+  const materializedMarker = path.join(projectDir, ".dari-materialized");
+  if (await exists(materializedMarker)) return projectDir;
   await rm(projectDir, { recursive: true, force: true });
   await mkdir(projectDir, { recursive: true });
   const archivePath = path.join(projectDir, "source.tar.gz");
   await writeFile(archivePath, await readObject(message.sourceBucket, message.sourceObjectKey));
-  await tar.x({ file: archivePath, cwd: projectDir });
+  await tar.x({ file: archivePath, cwd: projectDir, filter: validateArchiveEntry });
   await rm(archivePath, { force: true });
+  if (await exists(prebuiltMarker)) {
+    await assertPrebuiltRuntime(projectDir);
+    await writeFile(materializedMarker, new Date().toISOString());
+    return projectDir;
+  }
   await injectDariPersistence(projectDir);
   await runCommand(defaultBuildCommand(flueConfig(message).buildCommand), projectDir, safeBuildEnv());
-  await writeFile(marker, new Date().toISOString());
+  await writeFile(materializedMarker, new Date().toISOString());
   return projectDir;
+}
+
+export async function materializeProjectForTests(message: ClaimedMessage): Promise<string> {
+  return await materializeProject(message);
+}
+
+async function assertPrebuiltRuntime(projectDir: string) {
+  if (!(await exists(path.join(projectDir, "dist", "server.mjs")))) {
+    throw new Error("Prebuilt Flue archive is missing dist/server.mjs.");
+  }
+  const nodeModules = await stat(path.join(projectDir, "node_modules")).catch(() => null);
+  if (!nodeModules?.isDirectory()) {
+    throw new Error("Prebuilt Flue archive is missing node_modules.");
+  }
+}
+
+function validateArchiveEntry(entryPath: string, entry: unknown): boolean {
+  const normalized = path.posix.normalize(entryPath);
+  if (!normalized || normalized === "." || normalized.startsWith("../") || path.posix.isAbsolute(normalized)) {
+    throw new Error(`Archive entry ${entryPath} would extract outside the project.`);
+  }
+  const record = objectValue(entry);
+  const type = stringValue(record?.type);
+  if (type === "SymbolicLink" || type === "Link") {
+    const linkpath = stringValue(record?.linkpath);
+    if (!linkpath || path.posix.isAbsolute(linkpath)) {
+      throw new Error(`Archive link ${entryPath} points outside the project.`);
+    }
+    const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(normalized), linkpath));
+    if (!resolved || resolved === "." || resolved.startsWith("../") || path.posix.isAbsolute(resolved)) {
+      throw new Error(`Archive link ${entryPath} points outside the project.`);
+    }
+  }
+  return true;
 }
 
 async function injectDariPersistence(projectDir: string) {

@@ -1213,6 +1213,9 @@ def _load_bundle_members(
     members: dict[str, _BundleMember] = {}
     with tarfile.open(fileobj=BytesIO(archive_bytes), mode="r:gz") as archive:
         for member in archive.getmembers():
+            if member.issym() or member.islnk():
+                _validate_archive_link_member(member)
+                continue
             path = _normalize_archive_member_path(member)
             if member.isdir():
                 members[path] = _BundleMember(path=path, type="directory")
@@ -1273,6 +1276,12 @@ def _normalize_archive_member_path(member: tarfile.TarInfo) -> str:
     if not path or path == ".":
         raise ValueError(f"Invalid archive member path {member.name!r}.")
     return path.rstrip("/")
+
+
+def _validate_archive_link_member(member: tarfile.TarInfo) -> None:
+    normalized = PurePosixPath(member.name)
+    if normalized.is_absolute() or ".." in normalized.parts:
+        raise ValueError(f"Invalid archive member path {member.name!r}.")
 
 
 def _normalize_bundle_file_request_path(path: str) -> str:

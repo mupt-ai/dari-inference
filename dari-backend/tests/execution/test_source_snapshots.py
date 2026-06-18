@@ -183,22 +183,28 @@ def test_fallback_snapshot_selection_excludes_local_noise(
     assert built.included_paths == ("dari.yml",)
 
 
-def test_extract_source_snapshot_archive_rejects_links_and_special_members(
+def test_extract_source_snapshot_archive_skips_links_and_rejects_special_members(
     tmp_path: Path,
 ) -> None:
-    for member in ("link", "fifo"):
-        archive_path = tmp_path / f"{member}.tar.gz"
-        with tarfile.open(archive_path, mode="w:gz") as archive:
-            info = tarfile.TarInfo(member)
-            if member == "link":
-                info.type = tarfile.SYMTYPE
-                info.linkname = "target"
-            else:
-                info.type = tarfile.FIFOTYPE
-            archive.addfile(info)
+    link_archive_path = tmp_path / "link.tar.gz"
+    with tarfile.open(link_archive_path, mode="w:gz") as archive:
+        info = tarfile.TarInfo("node_modules/.bin/runtime-dep")
+        info.type = tarfile.SYMTYPE
+        info.linkname = "../runtime-dep/index.js"
+        archive.addfile(info)
 
-        with pytest.raises(ValueError, match="link|regular file"):
-            extract_source_snapshot_archive(archive_path, tmp_path / f"out-{member}")
+    out_dir = tmp_path / "out-link"
+    extract_source_snapshot_archive(link_archive_path, out_dir)
+    assert not (out_dir / "node_modules" / ".bin" / "runtime-dep").exists()
+
+    fifo_archive_path = tmp_path / "fifo.tar.gz"
+    with tarfile.open(fifo_archive_path, mode="w:gz") as archive:
+        info = tarfile.TarInfo("fifo")
+        info.type = tarfile.FIFOTYPE
+        archive.addfile(info)
+
+    with pytest.raises(ValueError, match="regular file"):
+        extract_source_snapshot_archive(fifo_archive_path, tmp_path / "out-fifo")
 
 
 def test_extract_source_snapshot_archive_rejects_members_without_payload(

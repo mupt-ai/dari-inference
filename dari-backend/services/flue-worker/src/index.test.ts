@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import pg from "pg";
+import * as tar from "tar";
 import {
   claimNextMessage,
   closeRuntimeForTests,
   completeMessage,
   configureRuntimeForTests,
   flueConfig,
+  materializeProjectForTests,
   persistState,
   withTimeoutForTests,
   type ClaimedMessage,
@@ -64,6 +66,80 @@ test("flue run timeout rejects and invokes cleanup", async () => {
   );
   assert.equal(timedOut, true);
   assert.equal(cleanedUp, true);
+});
+
+test("materializeProject uses prebuilt runtime archives without rebuilding", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-prebuilt-"));
+  const objectRoot = await mkdtemp(path.join(os.tmpdir(), "flue-worker-objects-"));
+  const sourceDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-source-"));
+  try {
+    configureRuntimeForTests(testSettings("postgres://user:pass@localhost/db", workDir, objectRoot));
+    await writeFile(path.join(sourceDir, "dari.yml"), "name: prebuilt\n");
+    await writeFile(path.join(sourceDir, ".dari-built"), "prebuilt\n");
+    await mkdir(path.join(sourceDir, "dist"));
+    await writeFile(path.join(sourceDir, "dist", "server.mjs"), "export {};\n");
+    await mkdir(path.join(sourceDir, "node_modules", "runtime-dep"), { recursive: true });
+    await writeFile(path.join(sourceDir, "node_modules", "runtime-dep", "index.js"), "export {};\n");
+    const archivePath = path.join(sourceDir, "source.tar.gz");
+    await tar.c({ cwd: sourceDir, file: archivePath, gzip: true }, ["dari.yml", ".dari-built", "dist", "node_modules"]);
+    const objectPath = path.join(objectRoot, "source-bucket", "runtime.tar.gz");
+    await mkdir(path.dirname(objectPath), { recursive: true });
+    await writeFile(objectPath, await readFile(archivePath));
+
+    const projectDir = await materializeProjectForTests({
+      ...flueConfigMessage({ agent_host: { flue_runtime: { agent: "prebuilt" } } }),
+      versionId: "ver_prebuilt",
+      sourceObjectKey: "runtime.tar.gz",
+    });
+
+    assert.equal(await readFile(path.join(projectDir, "dist", "server.mjs"), "utf8"), "export {};\n");
+    await assert.rejects(readFile(path.join(projectDir, "db.ts")), /ENOENT/);
+  } finally {
+    await closeRuntimeForTests();
+    await rm(workDir, { recursive: true, force: true });
+    await rm(objectRoot, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
+});
+
+test("materializeProject does not cache invalid prebuilt archives", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-invalid-prebuilt-"));
+  const objectRoot = await mkdtemp(path.join(os.tmpdir(), "flue-worker-objects-"));
+  const sourceDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-source-"));
+  try {
+    configureRuntimeForTests(testSettings("postgres://user:pass@localhost/db", workDir, objectRoot));
+    await writeFile(path.join(sourceDir, "dari.yml"), "name: prebuilt\n");
+    await writeFile(path.join(sourceDir, ".dari-built"), "prebuilt\n");
+    await mkdir(path.join(sourceDir, "dist"));
+    await writeFile(path.join(sourceDir, "dist", "server.mjs"), "export {};\n");
+    const archivePath = path.join(sourceDir, "source.tar.gz");
+    const objectPath = path.join(objectRoot, "source-bucket", "runtime.tar.gz");
+    await mkdir(path.dirname(objectPath), { recursive: true });
+    await tar.c({ cwd: sourceDir, file: archivePath, gzip: true }, ["dari.yml", ".dari-built", "dist"]);
+    await writeFile(objectPath, await readFile(archivePath));
+
+    const message = {
+      ...flueConfigMessage({ agent_host: { flue_runtime: { agent: "prebuilt" } } }),
+      versionId: "ver_invalid_prebuilt",
+      sourceObjectKey: "runtime.tar.gz",
+    };
+    await assert.rejects(materializeProjectForTests(message), /missing node_modules/);
+
+    await mkdir(path.join(sourceDir, "node_modules", "runtime-dep"), { recursive: true });
+    await writeFile(path.join(sourceDir, "node_modules", "runtime-dep", "index.js"), "export {};\n");
+    await rm(archivePath, { force: true });
+    await tar.c({ cwd: sourceDir, file: archivePath, gzip: true }, ["dari.yml", ".dari-built", "dist", "node_modules"]);
+    await writeFile(objectPath, await readFile(archivePath));
+
+    const projectDir = await materializeProjectForTests(message);
+
+    assert.equal(await readFile(path.join(projectDir, "node_modules", "runtime-dep", "index.js"), "utf8"), "export {};\n");
+  } finally {
+    await closeRuntimeForTests();
+    await rm(workDir, { recursive: true, force: true });
+    await rm(objectRoot, { recursive: true, force: true });
+    await rm(sourceDir, { recursive: true, force: true });
+  }
 });
 
 function flueConfigMessage(runtimeMetadata: Record<string, unknown>): ClaimedMessage {

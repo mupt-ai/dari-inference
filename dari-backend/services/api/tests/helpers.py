@@ -80,7 +80,7 @@ def build_settings(**overrides: Any) -> Settings:
         "credentials_cipher_backend": "insecure",
         "file_bucket": "test-files",
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
-        "source_snapshot_max_size_bytes": 100 * 1024 * 1024,
+        "source_snapshot_max_size_bytes": 256 * 1024 * 1024,
         "openrouter_api_key": "test-managed-openrouter-key",
         "baseten_api_key": "test-managed-baseten-key",
         "openai_api_key": "test-managed-openai-key",

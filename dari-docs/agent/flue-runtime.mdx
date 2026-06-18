@@ -12,13 +12,13 @@ Dari injects a Flue SQLite persistence file for each session. After every turn, 
 
 ## Build
 
-The worker materializes the deployed source bundle, installs dependencies when needed, and runs a Node-target Flue build:
+`dari deploy` builds Flue projects locally once. For projects with `package.json`, the CLI installs dependencies, runs a Node-target Flue build, and uploads a prebuilt runtime archive with the version. From non-Linux/x64 machines, commit `package-lock.json` so the CLI can reinstall runtime dependencies for the hosted Linux target before upload:
 
 ```bash
 flue build --target node
 ```
 
-Keep custom build setup in your package scripts and committed lockfiles; the public Flue deploy manifest does not expose a build-command field.
+At message time, the worker extracts that archive and starts the built Flue server. This keeps package installation and build memory spikes out of hosted message execution. Keep custom build setup in package scripts and committed lockfiles; the public Flue deploy manifest does not expose a build-command field.
 
 ## Env And Secrets
 

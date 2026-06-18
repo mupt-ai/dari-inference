@@ -33,7 +33,7 @@ class ArchiveFormat(StrEnum):
     TAR_GZ = "tar.gz"
 
 
-DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES = 100 * 1024 * 1024
+DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES = 256 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)

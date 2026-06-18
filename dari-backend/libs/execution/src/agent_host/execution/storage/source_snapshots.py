@@ -100,6 +100,9 @@ def extract_source_snapshot_archive(archive_path: Path, target_dir: Path) -> Non
 
     with tarfile.open(resolved_archive, mode="r:gz") as archive:
         for member in archive.getmembers():
+            if member.issym() or member.islnk():
+                _validate_archive_link_member(member)
+                continue
             _validate_archive_member(member)
             destination = (resolved_target / member.name).resolve()
             if not _is_relative_to(destination, resolved_target):
@@ -271,12 +274,16 @@ def _validate_archive_member(member: tarfile.TarInfo) -> None:
     normalized = PurePosixPath(member.name)
     if normalized.is_absolute() or ".." in normalized.parts:
         raise ValueError(f"Invalid archive member path {member.name!r}.")
-    if member.issym() or member.islnk():
-        raise ValueError(f"Archive member {member.name!r} cannot be a link.")
     if not (member.isfile() or member.isdir()):
         raise ValueError(
             f"Archive member {member.name!r} must be a regular file or directory."
         )
+
+
+def _validate_archive_link_member(member: tarfile.TarInfo) -> None:
+    normalized = PurePosixPath(member.name)
+    if normalized.is_absolute() or ".." in normalized.parts:
+        raise ValueError(f"Invalid archive member path {member.name!r}.")
 
 
 def _collect_git_metadata(deploy_root: Path) -> SourceSnapshotAuditMetadata:
