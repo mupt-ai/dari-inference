@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -13,6 +14,7 @@ import {
   flueConfig,
   materializeProjectForTests,
   persistState,
+  stopChildForTests,
   withTimeoutForTests,
   type ClaimedMessage,
   type Settings,
@@ -66,6 +68,31 @@ test("flue run timeout rejects and invokes cleanup", async () => {
   );
   assert.equal(timedOut, true);
   assert.equal(cleanedUp, true);
+});
+
+test("stopChild terminates Flue child processes that ignore graceful shutdown", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-child-"));
+  const scriptPath = path.join(workDir, "stubborn-child.mjs");
+  try {
+    await writeFile(
+      scriptPath,
+      [
+        "process.on('disconnect', () => {});",
+        "process.on('SIGTERM', () => {});",
+        "process.send?.({ type: 'ready' });",
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+    );
+    const child = fork(scriptPath, [], { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    await new Promise<void>((resolve) => child.once("message", () => resolve()));
+
+    await stopChildForTests(child, 25, 1_000);
+
+    assert.equal(child.signalCode, "SIGKILL");
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
 });
 
 test("materializeProject uses prebuilt runtime archives without rebuilding", async () => {

@@ -169,14 +169,18 @@ async function processClaimedMessage(message: ClaimedMessage) {
   const stateFile = await materializeState(message);
   const env = await runtimeEnv(message, flue);
   const result = await runFlue(projectDir, stateFile, flue, message, env);
-  const statePersisted = await persistState(message, stateFile);
-  if (!statePersisted) return;
-  await completeMessage(message, {
-    status: "completed",
-    output: { text: result.text, flue: result.result ?? null },
-    text: result.text,
-    events: result.events,
-  });
+  try {
+    const statePersisted = await persistState(message, stateFile);
+    if (!statePersisted) return;
+    await completeMessage(message, {
+      status: "completed",
+      output: { text: result.text, flue: result.result ?? null },
+      text: result.text,
+      events: result.events,
+    });
+  } finally {
+    await result.stop();
+  }
 }
 
 function loadSettings(): Settings {
@@ -594,7 +598,7 @@ async function runFlue(
   flue: FlueConfig,
   message: ClaimedMessage,
   env: Record<string, string>,
-): Promise<{ text: string; result: unknown; events: unknown[] }> {
+): Promise<{ text: string; result: unknown; events: unknown[]; stop: () => Promise<void> }> {
   const settings = getSettings();
   const child = fork(path.join(projectDir, "dist", "server.mjs"), [], {
     cwd: projectDir,
@@ -617,22 +621,24 @@ async function runFlue(
     await waitForReady(
       child,
       remainingTimeoutMs(deadline),
-      () => terminateChild(child),
+      () => requestChildShutdown(child),
       `Flue run timed out after ${settings.runTimeoutMs}ms during startup.`,
     );
     const response = await waitForAgentResult(child, {
       events,
       message: userText(message.parts),
-      onTimeout: () => terminateChild(child),
+      onTimeout: () => requestChildShutdown(child),
       requestId: message.messageId,
       session: flue.session,
       timeoutMessage: `Flue run timed out after ${settings.runTimeoutMs}ms waiting for a result.`,
       timeoutMs: remainingTimeoutMs(deadline),
     });
-    return { text: resultText(response.result), result: response.result, events };
-  } finally {
     if (child.connected) child.disconnect();
     await waitForExit(child, 10_000);
+    return { text: resultText(response.result), result: response.result, events, stop: () => stopChild(child) };
+  } catch (error) {
+    await stopChild(child);
+    throw error;
   }
 }
 
@@ -713,22 +719,32 @@ async function waitForAgentResult(
   );
 }
 
-async function waitForExit(child: ReturnType<typeof fork>, timeoutMs: number) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise<void>((resolve) => {
+async function stopChild(child: ReturnType<typeof fork>, graceMs = 5_000, killGraceMs = 5_000) {
+  if (child.connected) child.disconnect();
+  requestChildShutdown(child);
+  if (await waitForExit(child, graceMs)) return;
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  await waitForExit(child, killGraceMs);
+}
+
+export async function stopChildForTests(child: ReturnType<typeof fork>, graceMs = 5_000, killGraceMs = 5_000) {
+  await stopChild(child, graceMs, killGraceMs);
+}
+
+async function waitForExit(child: ReturnType<typeof fork>, timeoutMs: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  return await new Promise<boolean>((resolve) => {
     let settled = false;
-    const finish = () => {
+    const finish = (exited: boolean) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.off("exit", finish);
-      resolve();
+      child.off("exit", onExit);
+      resolve(exited);
     };
-    const timer = setTimeout(() => {
-      child.kill("SIGTERM");
-      finish();
-    }, timeoutMs);
-    child.once("exit", finish);
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    child.once("exit", onExit);
   });
 }
 
@@ -780,7 +796,7 @@ async function withTimeout<T>(
   });
 }
 
-function terminateChild(child: ReturnType<typeof fork>) {
+function requestChildShutdown(child: ReturnType<typeof fork>) {
   if (child.exitCode === null && child.signalCode === null && !child.killed) child.kill("SIGTERM");
 }
 
