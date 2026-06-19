@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { fork, spawn } from "node:child_process";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
 import { Storage } from "@google-cloud/storage";
@@ -446,7 +448,7 @@ async function materializeProject(message: ClaimedMessage): Promise<string> {
   await rm(projectDir, { recursive: true, force: true });
   await mkdir(projectDir, { recursive: true });
   const archivePath = path.join(projectDir, "source.tar.gz");
-  await writeFile(archivePath, await readObject(message.sourceBucket, message.sourceObjectKey));
+  await copyObjectToPath(message.sourceBucket, message.sourceObjectKey, archivePath);
   await tar.x({ file: archivePath, cwd: projectDir, filter: validateArchiveEntry });
   await rm(archivePath, { force: true });
   if (await exists(prebuiltMarker)) {
@@ -840,6 +842,19 @@ async function readObject(bucket: string, objectKey: string): Promise<Buffer> {
   }
   const [data] = await getStorage().bucket(bucket).file(objectKey).download();
   return data;
+}
+
+async function copyObjectToPath(bucket: string, objectKey: string, destinationPath: string): Promise<void> {
+  const settings = getSettings();
+  await mkdir(path.dirname(destinationPath), { recursive: true });
+  if (settings.sourceStoreBackend === "filesystem") {
+    await copyFile(safeObjectPath(bucket, objectKey), destinationPath);
+    return;
+  }
+  await pipeline(
+    getStorage().bucket(bucket).file(objectKey).createReadStream(),
+    createWriteStream(destinationPath),
+  );
 }
 
 async function writeObject(bucket: string, objectKey: string, data: Buffer) {
