@@ -58,7 +58,7 @@ from app.routes.v1.sessions.translation import (
     build_session_events_response,
 )
 
-router = APIRouter(prefix="/sessions", tags=["sessions"])
+router = APIRouter(prefix="/sessions", tags=["sessions"], include_in_schema=False)
 STREAM_IDLE_TIMEOUT_SECONDS = 30.0
 
 

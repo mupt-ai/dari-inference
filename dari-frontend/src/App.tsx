@@ -5,12 +5,6 @@ import { useAuthState } from "@/lib/auth";
 import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
 import AcceptInvitation from "@/routes/AcceptInvitation";
 import Admin from "@/routes/Admin";
-import AgentSessionDetail from "@/routes/AgentSessionDetail";
-import AgentSessions from "@/routes/AgentSessions";
-import AgentSettings from "@/routes/AgentSettings";
-import AgentVersionDetail from "@/routes/AgentVersionDetail";
-import AgentVersions from "@/routes/AgentVersions";
-import AgentsIndex from "@/routes/AgentsIndex";
 import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
@@ -81,7 +75,6 @@ export default function App() {
       ) : (
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/routers" replace />} />
-          <Route path="/agents" element={<AgentsIndex />} />
           <Route path="/router" element={<Navigate to="/routers" replace />} />
           <Route path="/router/new" element={<Navigate to="/routers/new" replace />} />
           <Route path="/router/:routerId" element={<RouterDetail />} />
@@ -91,11 +84,6 @@ export default function App() {
           <Route path="/evals" element={<Evals />} />
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />
-          <Route path="/agents/:agentId" element={<AgentSessions />} />
-          <Route path="/agents/:agentId/versions" element={<AgentVersions />} />
-          <Route path="/agents/:agentId/versions/:versionId" element={<AgentVersionDetail />} />
-          <Route path="/agents/:agentId/settings" element={<AgentSettings />} />
-          <Route path="/agents/:agentId/sessions/:sessionId" element={<AgentSessionDetail />} />
           <Route path="/admin" element={<Navigate to="/admin/organizations" replace />} />
           <Route path="/admin/:section" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />

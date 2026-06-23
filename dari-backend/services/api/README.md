@@ -15,10 +15,9 @@ It owns:
 It does **not** own shared business logic, database models, or execution/runtime
 integration. Per [`AGENTS.md`](../../AGENTS.md), those belong in `libs/`.
 
-The harness belongs to the control-plane side of the product model. This
-service should accept requests, validate and persist intent, then start or
-signal background harness work. It should not perform long-running execution or
-sandbox work inline.
+Long-running execution work does not belong in HTTP handlers. This service
+should accept requests, validate and persist intent, then start or signal
+background work when required.
 
 ## Scope and boundaries
 
@@ -38,25 +37,13 @@ or signal background work, not perform it inline.
 This service now owns the current public control-plane surface.
 
 - `GET /healthz` is implemented
-- `POST /v1/agents` creates an agent and its initial active version
-- `POST /v1/agents/{agent_id}/versions` publishes a new version
-- `POST /v1/agents/{agent_id}/sessions` creates a session from the active version
-- `POST /v1/agents/{agent_id}/messages` creates a session and appends its first user message
-- `GET /v1/sessions/{session_id}` returns the canonical session record
-- `POST /v1/sessions/{session_id}/events` appends session events and wakes background execution
-- `GET /v1/sessions/{session_id}/events` lists persisted session events
-- `GET /v1/sessions/{session_id}/transcript` returns a renderable session transcript/timeline
-- `GET /v1/sessions/{session_id}/stream` streams session events over SSE
-- `GET /v1/sessions/{session_id}/messages` lists durable messages for a session
-- `GET /v1/messages/{message_id}` fetches one durable message
-- `POST /v1/files` uploads reusable message assets
-- source bundles posted by the CLI are persisted as source snapshots before
-  publish
-- auth, organization, credential, and execution-backend routes are also mounted
-  under `/v1`
+- organization, API key, credential, router-management, eval, usage, billing,
+  and auth routes are mounted under `/v1`
+- OpenAPI is available only when `OPENAPI_ENABLED=true`, and docs are available
+  only when `DOCS_ENABLED=true`
 
 The important boundary has not changed: HTTP handlers stay thin and call shared
-code from `libs/` for persistence and publish behavior.
+code from `libs/` for persistence and business behavior.
 
 ## Layout
 
@@ -81,13 +68,11 @@ services/api/
       health.py
       v1/
         __init__.py
-        agents/
+        routing/
           views.py
-        files/
+        credentials/
           views.py
-        messages/
-          views.py
-        sessions/
+        organizations/
           views.py
   tests/
 ```
@@ -159,32 +144,12 @@ Current routers:
 
 - [`app/routes/health.py`](./app/routes/health.py)
   - `GET /healthz`
-- [`app/routes/v1/agents/views.py`](./app/routes/v1/agents/views.py)
-- [`app/routes/v1/sessions/views.py`](./app/routes/v1/sessions/views.py)
-- [`app/routes/v1/messages/views.py`](./app/routes/v1/messages/views.py)
-- [`app/routes/v1/files/views.py`](./app/routes/v1/files/views.py)
+- [`app/routes/v1/routing/views.py`](./app/routes/v1/routing/views.py)
+- [`app/routes/v1/credentials/views.py`](./app/routes/v1/credentials/views.py)
+- [`app/routes/v1/organizations/views.py`](./app/routes/v1/organizations/views.py)
 
-Route-group ownership should follow the public URL structure:
-
-- `agents/views.py`
-  - `POST /v1/agents`
-  - `POST /v1/agents/{agent_id}/versions`
-  - `POST /v1/agents/{agent_id}/sessions`
-  - `POST /v1/agents/{agent_id}/messages`
-- `sessions/views.py`
-  - `GET /v1/sessions/{session_id}`
-  - `POST /v1/sessions/{session_id}/events`
-  - `GET /v1/sessions/{session_id}/events`
-  - `GET /v1/sessions/{session_id}/transcript`
-  - `GET /v1/sessions/{session_id}/stream`
-- `messages/views.py`
-  - `GET /v1/sessions/{session_id}/messages`
-  - `GET /v1/messages/{message_id}`
-- `files/views.py`
-  - `POST /v1/files`
-
-That split matters. Session creation is agent-scoped in the URL, so it belongs
-under `agents`, not `sessions`.
+Route handlers should follow the product URL structure, stay thin, and delegate
+business behavior to `libs/application`.
 
 ## Middleware
 

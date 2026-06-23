@@ -4,17 +4,17 @@ description: "Understand CLI login, platform API keys, routing API keys, and pro
 icon: "user-lock"
 ---
 
-Dari resources belong to an organization. An organization owns routers, agents, API keys, stored credentials, and billing usage.
+Dari resources belong to an organization. An organization owns routers, API keys, stored credentials, and billing usage.
 
-Dari uses three credential types. **CLI login** is for interactive development with the `dari` CLI. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for agents, sessions, files, webhooks, organizations, API keys, and credentials. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Baseten keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
+Dari uses three credential types. **Dashboard login** is for interactive dashboard access. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for router management, organizations, API keys, credentials, and billing. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Baseten keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
 
-## CLI Login
+## Dashboard Login
 
 ```bash
 dari auth login
 ```
 
-This opens a browser, creates a personal organization on first login, and caches credentials locally for the CLI. Commands such as `dari deploy`, `dari agent list`, and `dari session send` use the cached login by default.
+This opens a browser, creates a personal organization on first login, and caches credentials locally for supported CLI management commands.
 
 ```bash
 dari auth status
@@ -35,9 +35,6 @@ The plaintext `api_key` is returned once. Store it securely and pass it as a bea
 
 ```bash
 export DARI_API_KEY=dari_...
-
-curl https://api.dari.dev/v1/agents \
-  -H "Authorization: Bearer $DARI_API_KEY"
 ```
 
 When `DARI_API_KEY` is set, supported CLI commands use it instead of cached login state.

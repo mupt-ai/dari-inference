@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { KeyManagementServiceClient } from "@google-cloud/kms";
 import { Storage } from "@google-cloud/storage";
+import { CommandExitError, FileType, Sandbox } from "e2b";
 import pg from "pg";
 import type { Pool as PgPool, PoolClient } from "pg";
 import * as tar from "tar";
@@ -14,6 +15,44 @@ import * as tar from "tar";
 import { buildRuntimeEnv } from "./runtime-env.js";
 
 const { Pool } = pg;
+type E2BSandbox = Awaited<ReturnType<typeof Sandbox.create>>;
+
+type SandboxCommandOutput = {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  error?: string;
+};
+
+type SandboxShell = {
+  commands: {
+    run(
+      command: string,
+      options: {
+        cwd?: string;
+        envs?: Record<string, string>;
+        timeoutMs: number;
+        onStdout: (data: string) => void;
+        onStderr: (data: string) => void;
+      },
+    ): Promise<SandboxCommandOutput>;
+  };
+};
+
+type SandboxWorkspace = {
+  files: {
+    makeDir(path: string): Promise<boolean>;
+  };
+};
+
+type SandboxStateReader = {
+  files: {
+    exists(path: string): Promise<boolean>;
+    read(path: string, options?: unknown): Promise<unknown>;
+  };
+};
+
+const SANDBOX_WORKSPACE_ROOT = "/workspace";
 
 export type ClaimedMessage = {
   messageId: string;
@@ -29,6 +68,7 @@ export type ClaimedMessage = {
   sourceObjectKey: string;
   stateBucket: string | null;
   stateObjectKey: string | null;
+  internetAccess: boolean;
 };
 
 export type FlueConfig = {
@@ -38,16 +78,28 @@ export type FlueConfig = {
   session: string;
 };
 
+type MessageCompletion = {
+  status: "completed" | "failed";
+  output: unknown;
+  text: string | null;
+  events: unknown[];
+};
+
 export type Settings = {
   databaseUrl: string;
   workerId: string;
   pollIntervalMs: number;
   leaseSeconds: number;
   runTimeoutMs: number;
+  sandboxTimeoutMs: number;
   workDir: string;
   sourceStoreBackend: "filesystem" | "gcs";
   sourceFilesystemRoot: string;
   sourceBucket: string;
+  executionMode: "local" | "e2b";
+  e2bApiKey?: string;
+  e2bTemplate?: string;
+  e2bAllowInternetAccess: boolean;
   routingBaseUrl?: string;
   routingInternalToken?: string;
 };
@@ -164,6 +216,12 @@ async function main() {
 }
 
 async function processClaimedMessage(message: ClaimedMessage) {
+  const settings = getSettings();
+  if (settings.executionMode === "e2b") {
+    await processClaimedMessageInSandbox(message);
+    return;
+  }
+
   const flue = flueConfig(message);
   const projectDir = await materializeProject(message);
   const stateFile = await materializeState(message);
@@ -183,21 +241,892 @@ async function processClaimedMessage(message: ClaimedMessage) {
   }
 }
 
+async function processClaimedMessageInSandbox(message: ClaimedMessage) {
+  const flue = flueConfig(message);
+  let sandbox: E2BSandbox | null = null;
+  const stateFile = sandboxStateFile(message);
+  let completed = false;
+  try {
+    sandbox = await acquireFlueRuntimeSandbox(message);
+    const projectDir = await materializeProjectInSandbox(message, sandbox);
+    await materializeStateInSandbox(message, sandbox, stateFile);
+    const env = await runtimeEnv(message, flue);
+    const result = await runFlueInSandbox(sandbox, projectDir, stateFile, flue, message, env);
+    const stateBytes = await readStateBytesFromSandbox(sandbox, stateFile);
+    completed = await completeMessageWithStateBytes(message, stateBytes, {
+      status: "completed",
+      output: { text: result.text, flue: result.result ?? null },
+      text: result.text,
+      events: result.events,
+    });
+  } catch (error) {
+    completed = await completeSandboxFailure(message, sandbox, stateFile, error);
+  }
+  if (!completed) await recordLeaseLossAfterTurn(message);
+}
+
+export async function completeSandboxFailureForTests(
+  message: ClaimedMessage,
+  sandbox: SandboxStateReader | null,
+  stateFile: string,
+  error: unknown,
+): Promise<boolean> {
+  return await completeSandboxFailure(message, sandbox, stateFile, error);
+}
+
+async function completeSandboxFailure(
+  message: ClaimedMessage,
+  sandbox: SandboxStateReader | null,
+  stateFile: string,
+  error: unknown,
+): Promise<boolean> {
+  console.error("flue_worker.sandbox_message_failed", {
+    messageId: message.messageId,
+    sessionId: message.sessionId,
+    error,
+  });
+  const stateBytes = sandbox ? await readStateBytesFromSandboxAfterFailure(message, sandbox, stateFile) : null;
+  return await completeMessageWithStateBytes(message, stateBytes, {
+    status: "failed",
+    output: { error: publicError(error) },
+    text: null,
+    events: [],
+  });
+}
+
+async function acquireFlueRuntimeSandbox(message: ClaimedMessage): Promise<E2BSandbox> {
+  const existing = await loadSessionSandboxHandle(message.sessionId);
+  let staleSandboxId: string | undefined;
+  if (existing?.sandboxId) {
+    const connected = await connectExistingFlueRuntimeSandbox(existing.sandboxId).catch((error) => {
+      console.warn("flue_worker.sandbox_reconnect_failed", { sessionId: message.sessionId, sandboxId: existing.sandboxId, error });
+      return null;
+    });
+    if (connected) {
+      await ensureSandboxWorkspace(connected);
+      await markSessionSandboxActive(existing.id, message);
+      return connected;
+    }
+    staleSandboxId = existing.sandboxId;
+  }
+
+  if (staleSandboxId) await releaseStaleFlueRuntimeSandbox(staleSandboxId);
+
+  const sandbox = await createFlueRuntimeSandbox(message);
+  try {
+    await ensureSandboxWorkspace(sandbox);
+    await persistSessionSandboxHandle(existing?.id ?? prefixedId("sbx"), message, sandbox.sandboxId);
+    return sandbox;
+  } catch (error) {
+    await releaseCreatedFlueRuntimeSandboxAfterFailure(sandbox.sandboxId, error);
+    throw error;
+  }
+}
+
+async function loadSessionSandboxHandle(sessionId: string): Promise<{ id: string; sandboxId: string | null } | null> {
+  const client = await getPool().connect();
+  try {
+    const result = await client.query(
+      `select id, provider_handle_json
+       from session_sandboxes
+       where session_id = $1
+       limit 1`,
+      [sessionId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    const handle = objectValue(row.provider_handle_json);
+    return { id: String(row.id), sandboxId: stringValue(handle?.sandbox_id) };
+  } finally {
+    client.release();
+  }
+}
+
+async function connectExistingFlueRuntimeSandbox(sandboxId: string): Promise<E2BSandbox> {
+  const settings = getSettings();
+  if (!settings.e2bApiKey) throw new Error("E2B_API_KEY is required for E2B Flue execution.");
+  return await Sandbox.connect(sandboxId, {
+    apiKey: settings.e2bApiKey,
+    timeoutMs: settings.sandboxTimeoutMs,
+  });
+}
+
+type SandboxKiller = (sandboxId: string, opts: { apiKey: string; requestTimeoutMs: number }) => Promise<boolean>;
+
+const defaultSandboxKiller: SandboxKiller = async (sandboxId, opts) => await Sandbox.kill(sandboxId, opts);
+
+async function releaseStaleFlueRuntimeSandbox(sandboxId: string, killSandbox: SandboxKiller = defaultSandboxKiller) {
+  const killed = await killFlueRuntimeSandbox(sandboxId, killSandbox);
+  console.warn("flue_worker.sandbox_stale_released", { sandboxId, released: killed });
+}
+
+async function releaseCreatedFlueRuntimeSandboxAfterFailure(sandboxId: string, originalError: unknown) {
+  try {
+    const killed = await killFlueRuntimeSandbox(sandboxId);
+    console.warn("flue_worker.sandbox_create_released_after_failure", { sandboxId, released: killed, error: publicError(originalError) });
+  } catch (cleanupError) {
+    console.error("flue_worker.sandbox_create_release_failed", { sandboxId, error: cleanupError, originalError });
+    throw new Error(`Failed to release E2B sandbox ${sandboxId} after setup failure: ${publicError(cleanupError).message}`, {
+      cause: originalError,
+    });
+  }
+}
+
+async function killFlueRuntimeSandbox(sandboxId: string, killSandbox: SandboxKiller = defaultSandboxKiller): Promise<boolean> {
+  const settings = getSettings();
+  if (!settings.e2bApiKey) throw new Error("E2B_API_KEY is required for E2B Flue execution.");
+  return await killSandbox(sandboxId, {
+    apiKey: settings.e2bApiKey,
+    requestTimeoutMs: Math.min(settings.sandboxTimeoutMs, 30_000),
+  });
+}
+
+export async function releaseStaleFlueRuntimeSandboxForTests(sandboxId: string, killSandbox: SandboxKiller) {
+  await releaseStaleFlueRuntimeSandbox(sandboxId, killSandbox);
+}
+
+async function createFlueRuntimeSandbox(message: ClaimedMessage): Promise<E2BSandbox> {
+  const settings = getSettings();
+  if (!settings.e2bApiKey) throw new Error("E2B_API_KEY is required for E2B Flue execution.");
+  return await Sandbox.create({
+    apiKey: settings.e2bApiKey,
+    ...(settings.e2bTemplate ? { template: settings.e2bTemplate } : {}),
+    timeoutMs: settings.sandboxTimeoutMs,
+    allowInternetAccess: sandboxAllowInternetAccess(message),
+    lifecycle: { onTimeout: "pause", autoResume: true },
+    metadata: {
+      session_id: message.sessionId,
+      message_id: message.messageId,
+      version_id: message.versionId,
+      worker_id: settings.workerId,
+    },
+  });
+}
+
+export function sandboxAllowInternetAccessForTests(message: ClaimedMessage): boolean {
+  return sandboxAllowInternetAccess(message);
+}
+
+function sandboxAllowInternetAccess(message: ClaimedMessage): boolean {
+  const settings = getSettings();
+  return settings.e2bAllowInternetAccess && message.internetAccess;
+}
+
+export function assertSandboxSourceBuildAllowedForTests(message: ClaimedMessage) {
+  assertSandboxSourceBuildAllowed(message);
+}
+
+function assertSandboxSourceBuildAllowed(message: ClaimedMessage) {
+  if (sandboxAllowInternetAccess(message)) return;
+  throw new Error(
+    "Source-only Flue archives require sandbox internet access during E2B materialization. Publish a prebuilt Flue archive or create the session with internet_access enabled.",
+  );
+}
+
+async function ensureSandboxWorkspace(sandbox: SandboxWorkspace) {
+  await sandbox.files.makeDir(SANDBOX_WORKSPACE_ROOT);
+}
+
+export async function ensureSandboxWorkspaceForTests(sandbox: SandboxWorkspace) {
+  await ensureSandboxWorkspace(sandbox);
+}
+
+async function markSessionSandboxActive(sessionSandboxId: string, message: ClaimedMessage) {
+  const client = await getPool().connect();
+  try {
+    await client.query(
+      `update session_sandboxes
+       set status = 'active', version_id = $2, updated_at = now()
+       where id = $1`,
+      [sessionSandboxId, message.versionId],
+    );
+  } finally {
+    client.release();
+  }
+}
+
+async function persistSessionSandboxHandle(sessionSandboxId: string, message: ClaimedMessage, sandboxId: string) {
+  const client = await getPool().connect();
+  try {
+    await client.query(
+      `insert into session_sandboxes (
+         id, session_id, name, version_id, provider, status, provider_handle_json, metadata_json, created_at, updated_at
+       ) values ($1, $2, 'flue-runtime', $3, 'e2b', 'active', $4::jsonb, $5::jsonb, now(), now())
+       on conflict (session_id) do update set
+         name = excluded.name,
+         version_id = excluded.version_id,
+         provider = excluded.provider,
+         status = excluded.status,
+         provider_handle_json = excluded.provider_handle_json,
+         metadata_json = excluded.metadata_json,
+         updated_at = now()`,
+      [
+        sessionSandboxId,
+        message.sessionId,
+        message.versionId,
+        JSON.stringify({ sandbox_id: sandboxId, backend_name: "e2b" }),
+        JSON.stringify({ role: "flue-runtime", source_object_key: message.sourceObjectKey }),
+      ],
+    );
+  } finally {
+    client.release();
+  }
+}
+
+async function materializeProjectInSandbox(message: ClaimedMessage, sandbox: E2BSandbox): Promise<string> {
+  const projectDir = sandboxProjectDir(message.versionId);
+  const materializedMarker = `${projectDir}/.dari-materialized`;
+  if (await sandbox.files.exists(materializedMarker)) return projectDir;
+
+  const archiveBytes = await readObject(message.sourceBucket, message.sourceObjectKey);
+  await validateArchiveBytes(archiveBytes);
+  const archivePath = `/tmp/dari-flue-source-${safePathPart(message.versionId)}.tar.gz`;
+  await runSandboxShell(sandbox, `rm -rf ${shQuote(projectDir)} && mkdir -p ${shQuote(projectDir)} /tmp`, {
+    label: "prepare sandbox project directory",
+  });
+  await sandbox.files.write(archivePath, bufferToArrayBuffer(archiveBytes));
+  await runSandboxShell(sandbox, `tar -xzf ${shQuote(archivePath)} -C ${shQuote(projectDir)} && rm -f ${shQuote(archivePath)}`, {
+    label: "extract source bundle",
+  });
+
+  if (await sandbox.files.exists(`${projectDir}/.dari-built`)) {
+    await assertPrebuiltRuntimeInSandbox(sandbox, projectDir);
+    await sandbox.files.write(materializedMarker, new Date().toISOString());
+    return projectDir;
+  }
+
+  assertSandboxSourceBuildAllowed(message);
+  await sandbox.files.write(`${projectDir}/db.ts`, fluePersistenceSource());
+  await runSandboxShell(sandbox, defaultBuildCommand(flueConfig(message).buildCommand), {
+    cwd: projectDir,
+    envs: safeSandboxBuildEnv(),
+    label: "build Flue project",
+    timeoutMs: getSettings().runTimeoutMs,
+  });
+  await sandbox.files.write(materializedMarker, new Date().toISOString());
+  return projectDir;
+}
+
+async function validateArchiveBytes(archiveBytes: Buffer) {
+  const settings = getSettings();
+  const validationDir = path.join(settings.workDir, "archive-validation");
+  await mkdir(validationDir, { recursive: true });
+  const archivePath = path.join(validationDir, `${randomUUID()}.tar.gz`);
+  await writeFile(archivePath, archiveBytes);
+  try {
+    await tar.t({ file: archivePath, onentry: (entry) => validateArchiveEntry(entry.path, entry) });
+  } finally {
+    await rm(archivePath, { force: true });
+  }
+}
+
+async function assertPrebuiltRuntimeInSandbox(sandbox: E2BSandbox, projectDir: string) {
+  if (!(await sandbox.files.exists(`${projectDir}/dist/server.mjs`))) {
+    throw new Error("Prebuilt Flue archive is missing dist/server.mjs.");
+  }
+  const serverInfo = await sandbox.files.getInfo(`${projectDir}/dist/server.mjs`);
+  if (serverInfo.type !== FileType.FILE) {
+    throw new Error("Prebuilt Flue archive dist/server.mjs is not a file.");
+  }
+  if (!(await sandbox.files.exists(`${projectDir}/node_modules`))) {
+    throw new Error("Prebuilt Flue archive is missing node_modules.");
+  }
+  const nodeModulesInfo = await sandbox.files.getInfo(`${projectDir}/node_modules`);
+  if (nodeModulesInfo.type !== FileType.DIR) {
+    throw new Error("Prebuilt Flue archive node_modules is not a directory.");
+  }
+}
+
+async function materializeStateInSandbox(message: ClaimedMessage, sandbox: E2BSandbox, stateFile: string): Promise<string> {
+  await runSandboxShell(sandbox, `mkdir -p ${shQuote(path.posix.dirname(stateFile))}`, { label: "prepare Flue state directory" });
+  if (!message.stateBucket || !message.stateObjectKey) {
+    await sandbox.files.remove(stateFile).catch(() => undefined);
+    return stateFile;
+  }
+  try {
+    await sandbox.files.write(stateFile, bufferToArrayBuffer(await readObject(message.stateBucket, message.stateObjectKey)));
+  } catch (error) {
+    await sandbox.files.remove(stateFile).catch(() => undefined);
+    throw new Error(`Failed to load durable Flue state for session ${message.sessionId}: ${publicError(error).message}`);
+  }
+  return stateFile;
+}
+
+function sandboxStateFile(message: ClaimedMessage): string {
+  return `${SANDBOX_WORKSPACE_ROOT}/.dari/state/${safePathPart(message.sessionId)}/flue.sqlite`;
+}
+
+export function sandboxStateFileForTests(message: ClaimedMessage): string {
+  return sandboxStateFile(message);
+}
+
+async function readStateBytesFromSandbox(sandbox: SandboxStateReader, stateFile: string): Promise<Buffer | null> {
+  if (!(await sandbox.files.exists(stateFile))) return null;
+  return bufferFromSandboxBytes(await sandbox.files.read(stateFile, { format: "bytes" }));
+}
+
+function bufferFromSandboxBytes(raw: unknown): Buffer {
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  if (ArrayBuffer.isView(raw)) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  throw new Error("Sandbox state file did not return bytes.");
+}
+
+async function readStateBytesFromSandboxAfterFailure(
+  message: ClaimedMessage,
+  sandbox: SandboxStateReader,
+  stateFile: string,
+): Promise<Buffer | null> {
+  try {
+    return await readStateBytesFromSandbox(sandbox, stateFile);
+  } catch (error) {
+    console.warn("flue_worker.sandbox_failed_state_capture_failed", {
+      messageId: message.messageId,
+      sessionId: message.sessionId,
+      error,
+    });
+    return null;
+  }
+}
+
+async function recordLeaseLossAfterTurn(message: ClaimedMessage) {
+  if (await hasCurrentLease(message)) {
+    throw new Error(`Refusing to leave message ${message.messageId} incomplete while the worker lease is still current.`);
+  }
+  console.warn("flue_worker.sandbox_completion_abandoned_after_lease_loss", {
+    messageId: message.messageId,
+    sessionId: message.sessionId,
+    attempt: message.attempt,
+  });
+}
+
+async function runFlueInSandbox(
+  sandbox: E2BSandbox,
+  projectDir: string,
+  stateFile: string,
+  flue: FlueConfig,
+  message: ClaimedMessage,
+  env: Record<string, string>,
+): Promise<{ text: string; result: unknown; events: unknown[] }> {
+  const port = sandboxFluePort(message.sessionId);
+  const server = await startFlueNodeServerInSandbox(sandbox, projectDir, stateFile, env, port);
+  return await runWithBestEffortSandboxShutdown(
+    message,
+    () => invokeFlueNodeServerInSandbox(sandbox, projectDir, flue, message, port),
+    () => stopFlueNodeServerInSandbox(sandbox, server, stateFile),
+  );
+}
+
+type SandboxFlueServer = {
+  pidPath: string;
+};
+
+export async function runWithBestEffortSandboxShutdownForTests<T>(
+  message: ClaimedMessage,
+  runTurn: () => Promise<T>,
+  stopServer: () => Promise<void>,
+): Promise<T> {
+  return await runWithBestEffortSandboxShutdown(message, runTurn, stopServer);
+}
+
+async function runWithBestEffortSandboxShutdown<T>(
+  message: ClaimedMessage,
+  runTurn: () => Promise<T>,
+  stopServer: () => Promise<void>,
+): Promise<T> {
+  try {
+    const result = await runTurn();
+    await stopSandboxServerBestEffort(message, stopServer);
+    return result;
+  } catch (turnError) {
+    await stopSandboxServerBestEffort(message, stopServer);
+    throw turnError;
+  }
+}
+
+async function stopSandboxServerBestEffort(message: ClaimedMessage, stopServer: () => Promise<void>) {
+  try {
+    await stopServer();
+  } catch (error) {
+    console.warn("flue_worker.sandbox_server_shutdown_failed", {
+      messageId: message.messageId,
+      sessionId: message.sessionId,
+      error,
+    });
+  }
+}
+
+async function startFlueNodeServerInSandbox(
+  sandbox: E2BSandbox,
+  projectDir: string,
+  stateFile: string,
+  env: Record<string, string>,
+  port: number,
+): Promise<SandboxFlueServer> {
+  const serverDir = `${projectDir}/.dari/server`;
+  const pidPath = `${serverDir}/flue.pid`;
+  const logPath = `${serverDir}/flue.log`;
+  await runSandboxShell(
+    sandbox,
+    [
+      `mkdir -p ${shQuote(serverDir)} /tmp/dari-flue-runtime-home`,
+      ...stopFlueNodeServerCommands(pidPath),
+      `rm -f ${shQuote(pidPath)} ${shQuote(logPath)}`,
+      `nohup node dist/server.mjs > ${shQuote(logPath)} 2>&1 < /dev/null &`,
+      `echo $! > ${shQuote(pidPath)}`,
+      `for _ in $(seq 1 200); do`,
+      `  if ${flueServerReadyProbeCommand(port)}; then exit 0; fi`,
+      `  if ! kill -0 "$(cat ${shQuote(pidPath)})" 2>/dev/null; then cat ${shQuote(logPath)}; exit 1; fi`,
+      `  sleep 0.1`,
+      `done`,
+      `cat ${shQuote(logPath)}`,
+      `exit 1`,
+    ].join("\n"),
+    {
+      cwd: projectDir,
+      envs: flueNodeServerEnv(env, stateFile, port),
+      label: "start Flue Node server",
+      timeoutMs: Math.min(getSettings().runTimeoutMs, 30_000),
+    },
+  );
+  return { pidPath };
+}
+
+export function flueServerReadyProbeCommandForTests(port: number): string {
+  return flueServerReadyProbeCommand(port);
+}
+
+function flueServerReadyProbeCommand(port: number): string {
+  const source = [
+    "const net = require('node:net');",
+    "const socket = net.connect(Number(process.argv[1]), '127.0.0.1');",
+    "const fail = () => process.exit(1);",
+    "socket.setTimeout(1000);",
+    "socket.once('connect', () => { socket.destroy(); process.exit(0); });",
+    "socket.once('error', fail);",
+    "socket.once('timeout', () => { socket.destroy(); fail(); });",
+  ].join(" ");
+  return `node -e ${shQuote(source)} ${port}`;
+}
+
+function flueNodeServerEnv(env: Record<string, string>, stateFile: string, port: number): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: "/tmp/dari-flue-runtime-home",
+    NODE_ENV: "production",
+    ...env,
+    DARI_FLUE_SQLITE_PATH: stateFile,
+    DARI_FLUE_RUNTIME_MODE: "sandbox",
+    DARI_WORKSPACE_ROOT: SANDBOX_WORKSPACE_ROOT,
+    PORT: String(port),
+  };
+}
+
+export function flueNodeServerEnvForTests(env: Record<string, string>, stateFile: string, port: number): Record<string, string> {
+  return flueNodeServerEnv(env, stateFile, port);
+}
+
+async function invokeFlueNodeServerInSandbox(
+  sandbox: E2BSandbox,
+  projectDir: string,
+  flue: FlueConfig,
+  message: ClaimedMessage,
+  port: number,
+): Promise<{ text: string; result: unknown; events: unknown[] }> {
+  const clientPath = `${projectDir}/.dari/flue-http-turn.mjs`;
+  const requestPath = `/tmp/dari-flue-turn-${safePathPart(message.messageId)}-attempt-${message.attempt}.json`;
+  const resultPath = `/tmp/dari-flue-turn-${safePathPart(message.messageId)}-attempt-${message.attempt}-result.json`;
+  await sandbox.files.write(clientPath, SANDBOX_HTTP_TURN_CLIENT_SOURCE);
+  await sandbox.files.remove(resultPath).catch(() => undefined);
+  await sandbox.files.write(
+    requestPath,
+    JSON.stringify({
+      agent: flue.agent,
+      instanceId: message.sessionId,
+      message: userText(message.parts),
+      port,
+      session: flue.session,
+      timeoutMs: getSettings().runTimeoutMs,
+    }),
+  );
+
+  const command = `node ${shQuote(clientPath)} ${shQuote(requestPath)} ${shQuote(resultPath)}`;
+  const result = await runSandboxShell(sandbox, command, {
+    cwd: projectDir,
+    label: "invoke Flue Node server",
+    timeoutMs: getSettings().runTimeoutMs + 10_000,
+    allowFailure: true,
+  });
+  const payload = await readSandboxJsonResult(sandbox, resultPath, result, "Flue HTTP turn");
+  if (payload.ok !== true) {
+    const error = objectValue(payload.error);
+    throw new Error(stringValue(error?.message) ?? "Flue prompt failed.");
+  }
+  const events = Array.isArray(payload.events) ? payload.events : [];
+  return { text: stringValue(payload.text) ?? resultText(payload.result), result: payload.result, events };
+}
+
+async function stopFlueNodeServerInSandbox(sandbox: E2BSandbox, server: SandboxFlueServer, stateFile: string) {
+  await runSandboxShell(
+    sandbox,
+    [
+      ...stopFlueNodeServerCommands(server.pidPath),
+      `if [ -f ${shQuote(stateFile)} ]; then`,
+      `  node --input-type=module -e ${shQuote("import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(process.argv[1]); db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close();")} ${shQuote(stateFile)}`,
+      `fi`,
+    ].join("\n"),
+    { label: "stop Flue Node server", timeoutMs: 30_000 },
+  );
+}
+
+function stopFlueNodeServerCommands(pidPath: string): string[] {
+  return [
+    `if [ -f ${shQuote(pidPath)} ]; then`,
+    `  pid=$(cat ${shQuote(pidPath)})`,
+    `  kill -TERM "$pid" 2>/dev/null || true`,
+    `  for _ in $(seq 1 100); do`,
+    `    if ! kill -0 "$pid" 2>/dev/null; then break; fi`,
+    `    sleep 0.1`,
+    `  done`,
+    `  kill -KILL "$pid" 2>/dev/null || true`,
+    `fi`,
+  ];
+}
+
+async function readSandboxJsonResult(
+  sandbox: E2BSandbox,
+  resultPath: string,
+  commandResult: SandboxCommandOutput,
+  label: string,
+): Promise<Record<string, unknown>> {
+  if (!(await sandbox.files.exists(resultPath))) {
+    if (commandResult.exitCode !== 0 || commandResult.error) {
+      throw new Error(commandResult.stderr || commandResult.stdout || commandResult.error || `${label} failed before writing a result.`);
+    }
+    throw new Error(`${label} did not write a result.`);
+  }
+  const raw = await sandbox.files.read(resultPath);
+  const parsed = JSON.parse(raw);
+  const payload = objectValue(parsed);
+  if (!payload) throw new Error(`${label} wrote an invalid result.`);
+  return payload;
+}
+
+function sandboxFluePort(sessionId: string): number {
+  let hash = 0;
+  for (let index = 0; index < sessionId.length; index += 1) {
+    hash = (hash * 31 + sessionId.charCodeAt(index)) % 1000;
+  }
+  return 3000 + hash;
+}
+
+export function sandboxFluePortForTests(sessionId: string): number {
+  return sandboxFluePort(sessionId);
+}
+
+async function runSandboxShell(
+  sandbox: SandboxShell,
+  command: string,
+  options: { cwd?: string; envs?: Record<string, string>; label: string; timeoutMs?: number; allowFailure?: boolean },
+): Promise<SandboxCommandOutput> {
+  const timeoutMs = options.timeoutMs ?? getSettings().runTimeoutMs;
+  try {
+    const result = await sandbox.commands.run(`bash -lc ${shQuote(command)}`, {
+      cwd: options.cwd,
+      envs: options.envs,
+      timeoutMs,
+      onStdout: (data) => {
+        process.stdout.write(data);
+      },
+      onStderr: (data) => {
+        process.stderr.write(data);
+      },
+    });
+    const output = {
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      error: result.error,
+    };
+    if (!options.allowFailure) requireSandboxCommandSuccess(options.label, output);
+    return output;
+  } catch (error) {
+    if (error instanceof CommandExitError) {
+      const output = {
+        exitCode: error.exitCode,
+        stdout: error.stdout,
+        stderr: error.stderr,
+        error: error.error,
+      };
+      if (!options.allowFailure) requireSandboxCommandSuccess(options.label, output);
+      return output;
+    }
+    throw new Error(`Sandbox command failed for ${options.label}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+export async function runSandboxShellForTests(
+  sandbox: SandboxShell,
+  command: string,
+  options: { cwd?: string; envs?: Record<string, string>; label: string; timeoutMs?: number; allowFailure?: boolean },
+): Promise<SandboxCommandOutput> {
+  return await runSandboxShell(sandbox, command, options);
+}
+
+function requireSandboxCommandSuccess(label: string, output: SandboxCommandOutput) {
+  if (output.exitCode === 0 && !output.error) return;
+  throw new Error(
+    `Sandbox command failed for ${label}: ${output.stderr || output.stdout || output.error || `exit code ${output.exitCode}`}`,
+  );
+}
+
+function sandboxProjectDir(versionId: string): string {
+  return `${SANDBOX_WORKSPACE_ROOT}/flue-runtime/${safePathPart(versionId)}`;
+}
+
+function safePathPart(value: string): string {
+  const cleaned = value.replace(/[^A-Za-z0-9_.-]/g, "_");
+  if (!cleaned || cleaned === "." || cleaned === "..") return "value";
+  return cleaned;
+}
+
+function shQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function bufferToArrayBuffer(buffer: Buffer): ArrayBuffer {
+  return Uint8Array.from(buffer).buffer;
+}
+
+function safeSandboxBuildEnv(): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: "/tmp/dari-build-home",
+    NODE_ENV: "production",
+  };
+}
+
+function fluePersistenceSource(): string {
+  return [
+    "import { sqlite } from '@flue/runtime/node';",
+    "const path = process.env.DARI_FLUE_SQLITE_PATH;",
+    "if (!path) throw new Error('DARI_FLUE_SQLITE_PATH is required.');",
+    "export default sqlite(path);",
+    "",
+  ].join("\n");
+}
+
+const SANDBOX_HTTP_TURN_CLIENT_SOURCE = `
+import { readFile, writeFile } from "node:fs/promises";
+
+const [requestPath, resultPath] = process.argv.slice(2);
+const request = JSON.parse(await readFile(requestPath, "utf8"));
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(new Error("Flue HTTP turn timed out.")), request.timeoutMs);
+
+try {
+  const response = await fetch(agentUrl(request), {
+    method: "POST",
+    headers: { accept: "text/event-stream", "content-type": "application/json" },
+    body: JSON.stringify({ message: request.message, session: request.session }),
+    signal: controller.signal,
+  });
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("text/event-stream")) {
+    const events = await readSseEvents(response.body);
+    if (!response.ok) throw new Error(streamErrorMessage(events) || "HTTP " + response.status + ": Flue prompt failed.");
+    const streamError = streamErrorMessage(events);
+    if (streamError) throw new Error(streamError);
+    const result = resultFromEvents(events);
+    await writeFile(resultPath, JSON.stringify({ ok: true, result, text: resultText(result), events }));
+  } else {
+    const raw = await response.text();
+    const payload = parseJson(raw);
+    if (!response.ok) {
+      throw new Error(httpErrorMessage(response.status, payload, raw));
+    }
+    const result = payload && typeof payload === "object" && "result" in payload ? payload.result : payload;
+    await writeFile(resultPath, JSON.stringify({ ok: true, result, text: resultText(result), events: [] }));
+  }
+} catch (error) {
+  await writeFile(resultPath, JSON.stringify({ ok: false, error: publicError(error) }));
+  process.exitCode = 1;
+} finally {
+  clearTimeout(timer);
+}
+
+function agentUrl(request) {
+  const agent = encodeURIComponent(request.agent);
+  const instanceId = encodeURIComponent(request.instanceId);
+  return "http://127.0.0.1:" + request.port + "/agents/" + agent + "/" + instanceId;
+}
+
+async function readSseEvents(body) {
+  if (!body) throw new Error("Flue event stream response did not include a body.");
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const events = [];
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer = consumeSseBlocks(buffer + decoder.decode(value, { stream: true }), events, false);
+  }
+  buffer = consumeSseBlocks(buffer + decoder.decode(), events, true);
+  if (buffer.trim()) processSseBlock(buffer, events);
+  return events;
+}
+
+function consumeSseBlocks(rawBuffer, events, flush) {
+  const normalized = rawBuffer.replace(/\\r\\n/g, "\\n");
+  const blocks = normalized.split("\\n\\n");
+  const pending = blocks.pop() || "";
+  for (const block of blocks) processSseBlock(block, events);
+  return flush ? "" : pending;
+}
+
+function processSseBlock(block, events) {
+  let eventType = "message";
+  const dataLines = [];
+  for (const line of block.split("\\n")) {
+    if (!line || line.startsWith(":")) continue;
+    const separator = line.indexOf(":");
+    const field = separator === -1 ? line : line.slice(0, separator);
+    let value = separator === -1 ? "" : line.slice(separator + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    if (field === "event") eventType = value || "message";
+    if (field === "data") dataLines.push(value);
+  }
+  if (dataLines.length === 0) return;
+  const data = parseJson(dataLines.join("\\n"));
+  if (data && typeof data === "object") {
+    events.push(typeof data.type === "string" ? data : { type: eventType, ...data });
+  } else {
+    events.push({ type: eventType, data: dataLines.join("\\n") });
+  }
+}
+
+function resultFromEvents(events) {
+  const turn = findLast(events, (event) => event && event.type === "turn" && event.output);
+  const turnText = messageText(turn && turn.output);
+  if (turnText) return turnText;
+  if (turn && turn.output) return turn.output;
+
+  const messageEnd = findLast(events, (event) => event && event.type === "message_end" && event.message && event.message.role === "assistant");
+  const messageEndText = messageText(messageEnd && messageEnd.message);
+  if (messageEndText) return messageEndText;
+
+  const agentEnd = findLast(events, (event) => event && event.type === "agent_end" && Array.isArray(event.messages));
+  const lastAssistant = agentEnd ? findLast(agentEnd.messages, (message) => message && message.role === "assistant") : null;
+  const agentEndText = messageText(lastAssistant);
+  if (agentEndText) return agentEndText;
+
+  return "";
+}
+
+function findLast(values, predicate) {
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    if (predicate(values[index])) return values[index];
+  }
+  return null;
+}
+
+function messageText(message) {
+  if (!message || typeof message !== "object") return "";
+  if (typeof message.content === "string") return message.content.trim();
+  if (!Array.isArray(message.content)) return "";
+  return message.content
+    .filter((part) => part && typeof part === "object" && part.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\\n")
+    .trim();
+}
+
+function streamErrorMessage(events) {
+  const event = events.find((candidate) => candidate && typeof candidate === "object" && candidate.type === "error");
+  if (!event) return "";
+  if (event.error && typeof event.error === "object" && typeof event.error.message === "string") return event.error.message;
+  if (typeof event.message === "string") return event.message;
+  return "Flue prompt failed.";
+}
+
+function parseJson(raw) {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function httpErrorMessage(status, payload, raw) {
+  if (payload && typeof payload === "object") {
+    if (typeof payload.message === "string") return "HTTP " + status + ": " + payload.message;
+    if (payload.error && typeof payload.error === "object" && typeof payload.error.message === "string") {
+      return "HTTP " + status + ": " + payload.error.message;
+    }
+  }
+  return "HTTP " + status + ": " + (raw || "Flue prompt failed.");
+}
+
+function resultText(result) {
+  if (typeof result === "string") return result;
+  if (!result || typeof result !== "object") return "";
+  if (typeof result.text === "string") return result.text;
+  if (Array.isArray(result.content)) {
+    return result.content
+      .filter((part) => part && typeof part === "object" && part.type === "text" && typeof part.text === "string")
+      .map((part) => part.text)
+      .join("\\n")
+      .trim();
+  }
+  return JSON.stringify(result);
+}
+
+function publicError(error) {
+  return {
+    type: error instanceof Error ? error.name : "Error",
+    message: error instanceof Error ? error.message : String(error),
+  };
+}
+`;
+
+export function sandboxHttpTurnClientSourceForTests(): string {
+  return SANDBOX_HTTP_TURN_CLIENT_SOURCE;
+}
+
 function loadSettings(): Settings {
   const databaseUrl = process.env.DATABASE_URL ?? buildDatabaseUrl();
+  const e2bApiKey = optionalEnv("E2B_API_KEY");
+  const executionMode = resolveExecutionMode(optionalEnv("FLUE_WORKER_EXECUTION_MODE"), e2bApiKey);
+  if (executionMode === "e2b" && !e2bApiKey) {
+    throw new Error("E2B_API_KEY is required when FLUE_WORKER_EXECUTION_MODE=e2b.");
+  }
+  const leaseSeconds = Number(process.env.FLUE_WORKER_LEASE_SECONDS ?? "3600");
+  const runTimeoutMs = Number(process.env.FLUE_WORKER_RUN_TIMEOUT_MS ?? "300000");
   return {
     databaseUrl,
     workerId: process.env.WORKER_ID ?? `flue-worker-${randomUUID()}`,
     pollIntervalMs: Number(process.env.FLUE_WORKER_POLL_INTERVAL_MS ?? "1000"),
-    leaseSeconds: Number(process.env.FLUE_WORKER_LEASE_SECONDS ?? "3600"),
-    runTimeoutMs: Number(process.env.FLUE_WORKER_RUN_TIMEOUT_MS ?? "300000"),
+    leaseSeconds,
+    runTimeoutMs,
+    sandboxTimeoutMs: Number(process.env.FLUE_WORKER_SANDBOX_TIMEOUT_MS ?? String(leaseSeconds * 1000)),
     workDir: process.env.FLUE_WORKER_DIR ?? "/tmp/dari-flue-worker",
     sourceStoreBackend: process.env.SOURCE_SNAPSHOT_STORE_BACKEND === "filesystem" ? "filesystem" : "gcs",
     sourceFilesystemRoot: process.env.SOURCE_SNAPSHOT_FILESYSTEM_ROOT ?? "/tmp/agent-host-object-store",
     sourceBucket: requiredEnv("SOURCE_SNAPSHOT_BUCKET"),
+    executionMode,
+    e2bApiKey,
+    e2bTemplate: optionalEnv("FLUE_WORKER_E2B_TEMPLATE"),
+    e2bAllowInternetAccess: process.env.FLUE_WORKER_E2B_ALLOW_INTERNET_ACCESS !== "false",
     routingBaseUrl: optionalEnv("DARI_ROUTING_URL"),
     routingInternalToken: optionalEnv("DARI_ROUTING_INTERNAL_TOKEN"),
   };
+}
+
+function resolveExecutionMode(raw: string | undefined, e2bApiKey: string | undefined): "local" | "e2b" {
+  const value = raw ?? (e2bApiKey ? "e2b" : "local");
+  if (value === "local" || value === "e2b") return value;
+  throw new Error("FLUE_WORKER_EXECUTION_MODE must be either 'local' or 'e2b'.");
 }
 
 function buildDatabaseUrl(): string {
@@ -224,6 +1153,7 @@ export async function claimNextMessage(): Promise<ClaimedMessage | null> {
         s.organization_id,
         s.agent_id,
         s.version_id,
+        s.internet_access,
         v.manifest_json,
         coalesce(v.runtime_metadata_json, '{}'::jsonb) as runtime_metadata_json,
         coalesce(ss.bucket, $1) as source_bucket,
@@ -304,6 +1234,7 @@ export async function claimNextMessage(): Promise<ClaimedMessage | null> {
       sourceObjectKey: row.source_object_key,
       stateBucket: row.state_bucket,
       stateObjectKey: row.state_object_key,
+      internetAccess: row.internet_access === true,
     };
   } catch (error) {
     await client.query("rollback").catch(() => undefined);
@@ -315,8 +1246,20 @@ export async function claimNextMessage(): Promise<ClaimedMessage | null> {
 
 export async function completeMessage(
   message: ClaimedMessage,
-  result: { status: "completed" | "failed"; output: unknown; text: string | null; events: unknown[] },
+  result: MessageCompletion,
 ): Promise<boolean> {
+  return await completeMessageWithStateBytes(message, null, result);
+}
+
+export async function completeMessageWithStateBytesForTests(
+  message: ClaimedMessage,
+  stateBytes: Buffer | null,
+  result: MessageCompletion,
+): Promise<boolean> {
+  return await completeMessageWithStateBytes(message, stateBytes, result);
+}
+
+async function completeMessageWithStateBytes(message: ClaimedMessage, stateBytes: Buffer | null, result: MessageCompletion): Promise<boolean> {
   const settings = getSettings();
   const client = await getPool().connect();
   try {
@@ -333,6 +1276,9 @@ export async function completeMessage(
     if (!isCurrentLease(row, settings.workerId, message.attempt)) {
       await client.query("commit");
       return false;
+    }
+    if (stateBytes) {
+      await persistStateBytesForLockedMessage(client, message, stateBytes);
     }
     const previousStatus = String(row.status);
     const terminalStatus = result.status === "completed" ? "completed" : "failed";
@@ -516,25 +1462,30 @@ async function materializeState(message: ClaimedMessage): Promise<string> {
   const stateDir = path.join(settings.workDir, "state", message.sessionId);
   await mkdir(stateDir, { recursive: true });
   const stateFile = path.join(stateDir, "flue.sqlite");
-  if (message.stateBucket && message.stateObjectKey) {
-    try {
-      await writeFile(stateFile, await readObject(message.stateBucket, message.stateObjectKey));
-    } catch (error) {
-      console.warn("flue_worker.state_download_failed", { sessionId: message.sessionId, error });
-    }
+  if (!message.stateBucket || !message.stateObjectKey) {
+    await rm(stateFile, { force: true });
+    return stateFile;
+  }
+  try {
+    await writeFile(stateFile, await readObject(message.stateBucket, message.stateObjectKey));
+  } catch (error) {
+    await rm(stateFile, { force: true });
+    throw new Error(`Failed to load durable Flue state for session ${message.sessionId}: ${publicError(error).message}`);
   }
   return stateFile;
 }
 
 export async function persistState(message: ClaimedMessage, stateFile: string): Promise<boolean> {
-  const settings = getSettings();
   if (!(await exists(stateFile))) return true;
-  if (!(await hasCurrentLease(message))) return false;
+  return await persistStateBytes(message, await readFile(stateFile));
+}
 
-  const bucket = message.stateBucket ?? settings.sourceBucket;
-  const objectKey = stateObjectKeyForAttempt(message);
-  await writeObject(bucket, objectKey, await readFile(stateFile));
+export async function persistStateBytesForTests(message: ClaimedMessage, stateBytes: Buffer): Promise<boolean> {
+  return await persistStateBytes(message, stateBytes);
+}
 
+async function persistStateBytes(message: ClaimedMessage, stateBytes: Buffer): Promise<boolean> {
+  const settings = getSettings();
   const client = await getPool().connect();
   try {
     await client.query("begin");
@@ -551,16 +1502,7 @@ export async function persistState(message: ClaimedMessage, stateFile: string): 
       await client.query("commit");
       return false;
     }
-    await client.query(
-      `insert into session_runtime_states (session_id, harness_kind, state_bucket, state_object_key, state_schema_version, state_json, updated_at)
-       values ($1, 'flue', $2, $3, 1, null, now())
-       on conflict (session_id) do update set
-         harness_kind = 'flue',
-         state_bucket = excluded.state_bucket,
-         state_object_key = excluded.state_object_key,
-         updated_at = now()`,
-      [message.sessionId, bucket, objectKey],
-    );
+    await persistStateBytesForLockedMessage(client, message, stateBytes);
     await client.query("commit");
     return true;
   } catch (error) {
@@ -569,6 +1511,23 @@ export async function persistState(message: ClaimedMessage, stateFile: string): 
   } finally {
     client.release();
   }
+}
+
+async function persistStateBytesForLockedMessage(client: PoolClient, message: ClaimedMessage, stateBytes: Buffer): Promise<void> {
+  const settings = getSettings();
+  const bucket = message.stateBucket ?? settings.sourceBucket;
+  const objectKey = stateObjectKeyForAttempt(message);
+  await writeObject(bucket, objectKey, stateBytes);
+  await client.query(
+    `insert into session_runtime_states (session_id, harness_kind, state_bucket, state_object_key, state_schema_version, state_json, updated_at)
+     values ($1, 'flue', $2, $3, 1, null, now())
+     on conflict (session_id) do update set
+       harness_kind = 'flue',
+       state_bucket = excluded.state_bucket,
+       state_object_key = excluded.state_object_key,
+       updated_at = now()`,
+    [message.sessionId, bucket, objectKey],
+  );
 }
 
 async function hasCurrentLease(message: ClaimedMessage): Promise<boolean> {

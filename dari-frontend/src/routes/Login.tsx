@@ -101,7 +101,7 @@ export default function Login() {
             <p className="text-sm text-muted-foreground">
               {cliLogin
                 ? "Complete your Dari CLI login."
-                : "Manage your Dari agents."}
+                : "Manage your Dari routers."}
             </p>
           </div>
 

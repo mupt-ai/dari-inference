@@ -251,7 +251,7 @@ export default function Usage() {
                     setCreditWarningOpen(true);
                   }}
                 >
-                  Add credits to resume messages
+                  Add Credits To Resume Requests
                 </Button>
               )}
             </CardContent>
@@ -394,7 +394,7 @@ export default function Usage() {
                 <span className="text-foreground">{formatUsd(llmSpent, 4)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="uppercase tracking-widest">Sandbox</span>
+                <span className="uppercase tracking-widest">Compute</span>
                 <span className="text-foreground">
                   {formatUsd(sandboxSpent, 4)}
                 </span>
@@ -460,7 +460,7 @@ function CreditExhaustedDialog({
           </div>
 
           <div className="mt-5 border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive-foreground">
-            New agent messages will be rejected until this organization has an
+            New billable requests will be rejected until this organization has an
             active credit balance.
           </div>
 

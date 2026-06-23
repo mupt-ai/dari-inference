@@ -24,8 +24,8 @@ current supported publish flow.
 4. The control plane publishes a new agent version.
 5. Clients create a session from the agent's stable URL.
 6. Clients send text, file, and image inputs into that session.
-7. The TypeScript Flue worker checks out the pinned source bundle and runs the named Flue agent.
-8. Outputs, logs, and status are attached to the session and its messages.
+7. The TypeScript Flue worker owns the durable turn lease, starts or resumes the session-owned Flue runtime sandbox, starts the Flue Node target (`dist/server.mjs`) inside it, and invokes the named Flue agent through Flue's `/agents/<name>/<id>` HTTP surface.
+8. Outputs, logs, state, and status are attached to the session and its messages.
 
 ## Core resources
 
@@ -179,7 +179,7 @@ Dari manages runtime concerns that normally require extra infrastructure:
 
 - Secrets are stored in the platform and injected at execution time
 - Logs are attached to session activity for inspection and debugging
-- The Flue worker executes the pinned project for each turn
+- The Flue worker executes the pinned Flue Node target inside a session-owned runtime sandbox for each turn
 - Files and durable state remain attached to the session lifecycle over time
 
 Declare secret names in `dari.yml` and upload their values separately through

@@ -22,7 +22,11 @@ from app.dependencies import (
     get_session_batch_service,
 )
 
-router = APIRouter(prefix="/session-batches", tags=["session-batches"])
+router = APIRouter(
+    prefix="/session-batches",
+    tags=["session-batches"],
+    include_in_schema=False,
+)
 
 
 @router.post(

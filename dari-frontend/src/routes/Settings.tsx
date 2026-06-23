@@ -287,9 +287,8 @@ export default function Settings() {
               Danger Zone
             </CardTitle>
             <CardDescription>
-              Deleting the organization hides it from the dashboard and stops
-              all of its agents from accepting new messages. This cannot be
-              undone from the dashboard.
+              Deleting the organization hides it from the dashboard and disables
+              access to its resources. This cannot be undone from the dashboard.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
@@ -314,7 +313,7 @@ export default function Settings() {
         open={confirmOpen}
         onOpenChange={handleDialogOpenChange}
         title={`Delete Organization "${ctx.currentOrg.name}"?`}
-        description="This soft-deletes the organization and all of its agents. Sessions on those agents will stop accepting new messages. This cannot be undone from the dashboard."
+        description="This soft-deletes the organization and disables access to its resources. This cannot be undone from the dashboard."
         confirmLabel="Delete"
         cancelLabel="Cancel"
         variant="destructive"

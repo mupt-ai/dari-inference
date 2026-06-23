@@ -183,7 +183,7 @@ export default function Credentials() {
         <div>
           <h1 className="text-xl font-medium">Credentials</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Runtime secrets for {ctx.currentOrg.name}. Values are encrypted and
+            Organization secrets for {ctx.currentOrg.name}. Values are encrypted and
             write-only.
           </p>
         </div>
@@ -213,11 +213,8 @@ export default function Credentials() {
                 {editingName ? `Update ${editingName}` : "Add Credential"}
               </CardTitle>
               <CardDescription>
-                Store a secret by the same environment-variable name referenced in
-                <code className="mx-1 rounded bg-muted px-1 py-0.5 text-xs">
-                  dari.yml
-                </code>
-                . The value cannot be read back later.
+                Store a secret by an environment-variable-safe name. The value
+                cannot be read back later.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -297,8 +294,8 @@ export default function Credentials() {
             <div className="text-sm text-muted-foreground">Loading…</div>
           ) : loadError ? null : visibleCredentials.length === 0 ? (
             <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-              No runtime credentials yet. Add one for explicit BYOK fields or
-              sandbox secrets in your manifest.
+              No organization credentials yet. Add one for router BYOK or other
+              organization-owned secrets.
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -374,7 +371,7 @@ export default function Credentials() {
             ? `Remove credential ${pendingRemove.name}?`
             : "Remove credential?"
         }
-        description="Deploys or sessions that reference this credential will fail until you add it again."
+        description="Resources that reference this credential will fail until you add it again."
         confirmLabel="Remove"
         cancelLabel="Cancel"
         variant="destructive"

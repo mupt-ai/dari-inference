@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import {
   BookOpen,
-  Bot,
   Building2,
   ChartNoAxesColumn,
   Cpu,
@@ -133,7 +132,7 @@ export default function AppLayout({ session }: { session: Session }) {
     const handleCreditRequired = (event: Event) => {
       const detail = (event as CustomEvent<CreditRequiredEventDetail>).detail;
       setCreditRequiredDetail(
-        detail?.detail || "Your organization needs more credits before sending messages."
+        detail?.detail || "Your organization needs more credits before sending requests."
       );
     };
     window.addEventListener(CREDIT_REQUIRED_EVENT, handleCreditRequired);
@@ -309,14 +308,6 @@ export default function AppLayout({ session }: { session: Session }) {
               <SidebarMenu>
                 <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
                 <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <SidebarGroup>
-            <SidebarGroupLabel>Deploy</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarNavItem to="/agents" label="Agents" icon={Bot} />
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

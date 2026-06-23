@@ -8,6 +8,8 @@ from agent_host.contracts import (
     AgentModelBackendBody,
     AgentModelBackendPayload,
     AgentWebhookConfigPayload,
+    CreateAgentPayload,
+    PublishAgentVersionPayload,
     direct_model_backend,
     manifest_model_backend_from_object,
     model_backend_to_dict,
@@ -128,3 +130,16 @@ def test_agent_model_backend_api_payload_validation() -> None:
             AgentModelBackendPayload(**payload)
         with pytest.raises(ValidationError):
             AgentModelBackendBody(**payload)
+
+
+def test_publish_payloads_reject_runtime_metadata() -> None:
+    with pytest.raises(ValidationError):
+        CreateAgentPayload(
+            source_snapshot_id="src_123",
+            runtime_metadata={"agent_host": {"model_backend": {"kind": "direct"}}},
+        )
+    with pytest.raises(ValidationError):
+        PublishAgentVersionPayload(
+            source_snapshot_id="src_123",
+            runtime_metadata={"agent_host": {"model_backend": {"kind": "direct"}}},
+        )

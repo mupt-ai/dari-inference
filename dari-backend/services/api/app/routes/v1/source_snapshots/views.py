@@ -27,7 +27,11 @@ from app.dependencies import (
     get_source_snapshot_service,
 )
 
-router = APIRouter(prefix="/source-snapshots", tags=["source-snapshots"])
+router = APIRouter(
+    prefix="/source-snapshots",
+    tags=["source-snapshots"],
+    include_in_schema=False,
+)
 
 
 @router.post(
@@ -45,7 +49,7 @@ async def create_source_snapshot(
         get_source_snapshot_service
     ),
 ) -> CreateSourceSnapshotResponseBody:
-    """Reserve an immutable upload target for a source bundle."""
+    """Reserve an immutable upload target for a source archive."""
     try:
         created = await source_snapshot_service.create_source_snapshot(
             session,
@@ -95,7 +99,7 @@ async def finalize_source_snapshot(
         get_source_snapshot_service
     ),
 ) -> FinalizeSourceSnapshotResponseBody:
-    """Verify an uploaded source bundle and mark it ready or failed."""
+    """Verify an uploaded source archive and mark it ready or failed."""
     try:
         finalized = await source_snapshot_service.finalize_source_snapshot(
             session,

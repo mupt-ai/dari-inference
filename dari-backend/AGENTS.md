@@ -13,7 +13,7 @@ Agent Host is the private control plane and runtime backend for Dari.
   - Starts or signals long-running work; it must not run agent execution inline.
   - Route modules should stay thin: parse input, call shared application services, translate errors.
 - `services/flue-worker` — TypeScript Flue session worker.
-  - Claims queued messages, checks out the pinned source bundle, runs the Flue project, and persists message/session state.
+  - Claims queued messages, owns leases/retries/session state, and runs Flue projects inside session-owned runtime sandboxes when provider credentials are configured.
   - Mutates state through the database-backed worker APIs, not by calling public HTTP routes.
 
 ### Shared libraries
@@ -29,8 +29,8 @@ Agent Host is the private control plane and runtime backend for Dari.
 
 1. Agent source is a normal Flue project with a minimal `dari.yml` (`name` plus optional runtime `sandbox.env`/`sandbox.secrets`).
 2. Publishing captures a source snapshot, validates declared credentials, derives server-owned Flue runtime metadata, and persists agent/version records.
-3. The TypeScript Flue worker claims queued messages from the database, checks out the pinned source bundle, installs/builds the project, and invokes the named Flue agent.
-4. The worker injects declared environment variables and resolved secrets, records events, updates message status, and persists durable Flue state for the next turn.
+3. The TypeScript Flue worker claims queued messages from the database, acquires the session-owned Flue runtime sandbox, checks out the pinned source bundle inside that sandbox, installs/builds the Flue Node target there, starts `dist/server.mjs` in the sandbox, and invokes the named agent through Flue's public `/agents/<name>/<id>` HTTP surface for the bounded turn.
+4. The worker injects declared environment variables and resolved secrets into the sandboxed Node server, records events, updates message status, shuts the server down cleanly for SQLite checkpointing, and persists durable Flue state for the next turn.
 
 ## Dependency and layering rules
 

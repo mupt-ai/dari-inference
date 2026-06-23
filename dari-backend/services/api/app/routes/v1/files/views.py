@@ -12,7 +12,7 @@ from agent_host.application import FileService, FileTooLargeError
 from agent_host.contracts import UploadedFileResponseBody
 from app.dependencies import get_db_session, get_file_service, get_principal_id
 
-router = APIRouter(tags=["files"])
+router = APIRouter(tags=["files"], include_in_schema=False)
 
 
 @router.post(

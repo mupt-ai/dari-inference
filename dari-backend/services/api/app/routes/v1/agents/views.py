@@ -61,7 +61,7 @@ from app.dependencies import (
 )
 from app.routes.v1.sessions.views import append_session_event
 
-router = APIRouter(prefix="/agents", tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"], include_in_schema=False)
 
 
 async def list_agents_for_principal(
@@ -209,7 +209,7 @@ async def list_agent_versions(
     principal_id: str = Depends(get_principal_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentVersionsResponseBody:
-    """List published versions for one non-deleted agent."""
+    """List stored versions for one non-deleted agent."""
     try:
         return await publishing_service.list_agent_versions(
             session,
@@ -233,7 +233,7 @@ async def get_agent_version(
     principal_id: str = Depends(get_principal_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentVersionDetailResponseBody:
-    """Return metadata for one published version."""
+    """Return metadata for one stored version."""
     try:
         return await publishing_service.get_agent_version(
             session,
@@ -314,7 +314,7 @@ async def list_agent_version_bundle_files(
     principal_id: str = Depends(get_principal_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> BundleFileTreeResponseBody:
-    """List files in one version's uploaded source bundle."""
+    """List files in one version's uploaded source archive."""
     try:
         return await publishing_service.list_agent_version_bundle_files(
             session,
@@ -342,7 +342,7 @@ async def get_agent_version_bundle_file(
     principal_id: str = Depends(get_principal_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> BundleFileContentResponseBody:
-    """Return one UTF-8 file from a version's uploaded source bundle."""
+    """Return one UTF-8 file from a version's uploaded source archive."""
     try:
         return await publishing_service.get_agent_version_bundle_file(
             session,

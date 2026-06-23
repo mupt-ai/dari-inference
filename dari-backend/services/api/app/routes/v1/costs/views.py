@@ -1,4 +1,4 @@
-"""Public cost-summary routes for org / agent / session scopes."""
+"""Public cost-summary routes."""
 
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ async def get_organization_cost_summary(
 @router.get(
     "/agents/{agent_id}",
     response_model=CostSummaryResponseBody,
+    include_in_schema=False,
 )
 async def get_agent_cost_summary(
     agent_id: str,
@@ -76,6 +77,7 @@ async def get_agent_cost_summary(
 @router.get(
     "/sessions/{session_id}",
     response_model=CostSummaryResponseBody,
+    include_in_schema=False,
 )
 async def get_session_cost_summary(
     session_id: str,

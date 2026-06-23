@@ -18,7 +18,7 @@ from app.dependencies import (
     get_principal_id,
 )
 
-router = APIRouter(tags=["messages"])
+router = APIRouter(tags=["messages"], include_in_schema=False)
 
 
 @router.get(

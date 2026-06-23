@@ -63,44 +63,6 @@
         ]
       },
       {
-        "tab": "Dari Agent",
-        "groups": [
-          {
-            "group": "Get Started",
-            "pages": [
-              "agent/overview",
-              "agent/quickstart",
-              "agent/cli-reference"
-            ]
-          },
-          {
-            "group": "Build And Deploy",
-            "pages": [
-              "agent/deploy-an-agent",
-              "agent/manifest-reference",
-              "agent/agents-and-versions",
-              "agent/sessions-and-messages",
-              "agent/files-and-workspaces"
-            ]
-          },
-          {
-            "group": "Runtime",
-            "pages": [
-              "agent/runtime-modes",
-              "agent/flue-runtime",
-              "agent/webhooks"
-            ]
-          },
-          {
-            "group": "Publishing",
-            "pages": [
-              "agent/ci-publishing",
-              "agent/source-bundles"
-            ]
-          }
-        ]
-      },
-      {
         "tab": "API Reference",
         "groups": [
           {
@@ -114,49 +76,6 @@
             "pages": [
               "api-reference/router/chat-completions"
             ]
-          },
-          {
-            "group": "Agent API",
-            "pages": [
-              "api-reference/endpoint/list-agents",
-              "api-reference/endpoint/send-agent-message"
-            ]
-          },
-          {
-            "group": "Agent Webhooks",
-            "pages": [
-              "api-reference/endpoint/get-agent-webhook",
-              "api-reference/endpoint/configure-agent-webhook",
-              "api-reference/endpoint/rotate-agent-webhook-secret",
-              "api-reference/endpoint/delete-agent-webhook"
-            ]
-          },
-          {
-            "group": "Agent Sessions",
-            "pages": [
-              "api-reference/endpoint/create-session",
-              "api-reference/endpoint/create-session-batch",
-              "api-reference/endpoint/get-session-batch",
-              "api-reference/endpoint/list-sessions",
-              "api-reference/endpoint/get-session",
-              "api-reference/endpoint/get-session-transcript",
-              "api-reference/endpoint/download-session-workspace",
-              "api-reference/endpoint/send-session-events"
-            ]
-          },
-          {
-            "group": "Agent Messages",
-            "pages": [
-              "api-reference/endpoint/list-messages",
-              "api-reference/endpoint/get-message",
-              "api-reference/endpoint/stream-message-events"
-            ]
-          },
-          {
-            "group": "Agent Files",
-            "pages": [
-              "api-reference/endpoint/upload-file"
-            ]
           }
         ]
       }
@@ -165,39 +84,7 @@
   "redirects": [
     {
       "source": "/quickstart",
-      "destination": "/agent/quickstart"
-    },
-    {
-      "source": "/cli",
-      "destination": "/agent/cli-reference"
-    },
-    {
-      "source": "/agents",
-      "destination": "/agent/agents-and-versions"
-    },
-    {
-      "source": "/manifest",
-      "destination": "/agent/manifest-reference"
-    },
-    {
-      "source": "/connect-storage",
-      "destination": "/agent/files-and-workspaces"
-    },
-    {
-      "source": "/webhooks",
-      "destination": "/agent/webhooks"
-    },
-    {
-      "source": "/ci-publishing",
-      "destination": "/agent/ci-publishing"
-    },
-    {
-      "source": "/concepts/source-bundle",
-      "destination": "/agent/source-bundles"
-    },
-    {
-      "source": "/examples/flue-project",
-      "destination": "/agent/quickstart"
+      "destination": "/router/quickstart"
     }
   ]
 }

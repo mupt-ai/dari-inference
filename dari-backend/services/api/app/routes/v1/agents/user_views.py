@@ -67,7 +67,7 @@ from app.routes.v1.agents.views import (
 )
 from app.routes.v1.sessions.views import build_session_events_stream_response
 
-router = APIRouter(prefix="/organizations", tags=["agents"])
+router = APIRouter(prefix="/organizations", tags=["agents"], include_in_schema=False)
 
 
 @router.get(
@@ -139,7 +139,7 @@ async def ensure_starter_agent(
             )
             raise HTTPException(
                 status_code=500,
-                detail="Starter agent deployment failed.",
+                detail="Starter resource initialization failed.",
             ) from exc
     return StarterAgentResponseBody(
         id=created.agent_id,
@@ -279,7 +279,7 @@ async def list_organization_agent_versions(
     organization_service: OrganizationService = Depends(get_organization_service),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentVersionsResponseBody:
-    """List published versions for one dashboard agent."""
+    """List stored versions for one dashboard agent."""
     await _require_organization_membership(
         session,
         organization_id=organization_id,
@@ -413,7 +413,7 @@ async def list_organization_agent_version_bundle_files(
     organization_service: OrganizationService = Depends(get_organization_service),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> BundleFileTreeResponseBody:
-    """List dashboard-visible files in a version's uploaded source bundle."""
+    """List dashboard-visible files in a version's uploaded source archive."""
     await _require_organization_membership(
         session,
         organization_id=organization_id,
@@ -449,7 +449,7 @@ async def get_organization_agent_version_bundle_file(
     organization_service: OrganizationService = Depends(get_organization_service),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> BundleFileContentResponseBody:
-    """Return one UTF-8 file from a dashboard version source bundle."""
+    """Return one UTF-8 file from a dashboard version source archive."""
     await _require_organization_membership(
         session,
         organization_id=organization_id,

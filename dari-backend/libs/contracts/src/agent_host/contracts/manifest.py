@@ -1127,22 +1127,28 @@ class AgentManifest:
         _reject_unknown_keys(value, ROOT_FIELDS, context="manifest")
         name = _require_non_empty_string(value.get("name"), label="name")
         harness = ManifestHarness.from_object(value.get("harness"))
+        harness_definition = require_harness_definition(harness.kind)
         instructions_value = value.get("instructions")
         instructions = (
             None
             if instructions_value is None
             else BundleInstructions.from_object(instructions_value)
         )
+        if instructions is None and harness.kind != "flue":
+            raise ValueError("Manifest instructions block is required.")
         sandbox = ManifestSandbox.from_object(value.get("sandbox"))
         llm = ManifestLlm.from_object(value.get("llm"))
         model_backend = manifest_model_backend_from_object(value.get("model_backend"))
-        harness_definition = require_harness_definition(harness.kind)
         router_backed = model_backend is not None and model_backend.kind == "router"
         if llm is None and harness_definition.requires_llm and not router_backed:
             raise ValueError("Manifest llm block is required.")
 
-        built_in_tools = _parse_built_in_tools(value.get("built_in_tools"))
-        custom_tools = _parse_custom_tools(value.get("custom_tools"))
+        built_in_tools = _parse_built_in_tools(
+            value.get("built_in_tools"), required=harness.kind != "flue"
+        )
+        custom_tools = _parse_custom_tools(
+            value.get("custom_tools"), required=harness.kind != "flue"
+        )
         skills = _parse_skills(value.get("skills"))
         extensions = _parse_extensions(value.get("extensions"))
         _reject_duplicate_tool_names(built_in_tools, custom_tools)
@@ -1227,8 +1233,12 @@ def _require_absolute_route_path(value: Any, *, label: str) -> str:
     return path
 
 
-def _parse_built_in_tools(value: Any) -> tuple[BuiltInTool, ...]:
+def _parse_built_in_tools(
+    value: Any, *, required: bool = True
+) -> tuple[BuiltInTool, ...]:
     if value is None:
+        if not required:
+            return ()
         raise ValueError("Manifest built_in_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
         raise ValueError("Manifest built_in_tools must be a list.")
@@ -1238,8 +1248,10 @@ def _parse_built_in_tools(value: Any) -> tuple[BuiltInTool, ...]:
     )
 
 
-def _parse_custom_tools(value: Any) -> tuple[CustomTool, ...]:
+def _parse_custom_tools(value: Any, *, required: bool = True) -> tuple[CustomTool, ...]:
     if value is None:
+        if not required:
+            return ()
         raise ValueError("Manifest custom_tools is required.")
     if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
         raise ValueError("Manifest custom_tools must be a list.")

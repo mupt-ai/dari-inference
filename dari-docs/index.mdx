@@ -1,39 +1,31 @@
 ---
 title: "Overview"
-description: "Deploy Flue agents and route model calls in production."
+description: "Route model calls in production."
 icon: "house"
 ---
 
-Dari hosts **Flue agents** and provides **Dari Router** for model routing. You write ordinary Flue code, deploy it with `dari deploy`, and Dari stores versions, sessions, messages, events, files, secrets, and durable Flue state in Postgres and GCS.
-
-## Products
-
-<CardGroup cols={2}>
-  <Card title="Dari Agent" icon="robot" href="/agent/overview">
-    Deploy a TypeScript Flue project as a hosted, versioned agent API.
-  </Card>
-  <Card title="Dari Router" icon="route" href="/router/overview">
-    Route OpenAI-compatible chat completion requests across OpenAI, Anthropic, and Baseten models from one endpoint.
-  </Card>
-</CardGroup>
+Dari Router gives your application one OpenAI-compatible endpoint that chooses between the models you enable for each request. Create a router from the dashboard, configure provider key sources, and send chat completion traffic with a routing-scoped API key.
 
 ## Start Here
 
-<CardGroup cols={3}>
-  <Card title="Agent Quickstart" icon="rocket" href="/agent/quickstart">
-    Deploy a Flue agent and send a message.
+<CardGroup cols={2}>
+  <Card title="Dari Router" icon="route" href="/router/overview">
+    Route OpenAI-compatible chat completion requests across OpenAI, Anthropic, and Baseten models from one endpoint.
   </Card>
   <Card title="Router Quickstart" icon="bolt" href="/router/quickstart">
     Create a router and send your first routed chat completion.
   </Card>
   <Card title="Authentication" icon="user-lock" href="/authentication">
-    Understand CLI login, platform API keys, routing keys, and provider keys.
+    Understand dashboard login, platform API keys, routing keys, and provider keys.
+  </Card>
+  <Card title="API Keys" icon="key" href="/api-keys">
+    Create scoped keys for router traffic and platform management.
   </Card>
 </CardGroup>
 
 ## Base URLs
 
-| Product | Base URL | Used For |
+| Surface | Base URL | Used For |
 | --- | --- | --- |
-| Dari Agent And Platform API | `https://api.dari.dev/v1` | Agent deploys, sessions, files, credentials, organizations, and router management. |
 | Dari Router | `https://routing.dari.dev` | OpenAI-compatible chat completions through a router endpoint. |
+| Dari Platform API | `https://api.dari.dev/v1` | Router management, API keys, credentials, organizations, and billing. |

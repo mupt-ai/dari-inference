@@ -10,7 +10,7 @@ Dari API keys are scoped and organization-bound. Use the narrowest scope that ma
 
 | Scope | Use It For | Send It To |
 | --- | --- | --- |
-| `platform` | Managing agents, sessions, files, webhooks, organizations, API keys, and credentials. | `https://api.dari.dev/v1` |
+| `platform` | Managing routers, organizations, API keys, credentials, and billing. | `https://api.dari.dev/v1` |
 | `routing` | Sending OpenAI-compatible chat completion requests through a router. | `https://routing.dari.dev/{router_id}/chat/completions` |
 
 A key can have both scopes. Use a dual-scope key only when the same backend service needs Platform API access and router traffic access.
@@ -32,7 +32,7 @@ export DARI_API_KEY="dari_..."
 
 ## Create A Routing Key
 
-Use the [Dari CLI](/agent/cli-reference) from a logged-in shell:
+Use the Dari CLI from a logged-in shell:
 
 ```bash
 dari api-keys create --name router-client --scope routing

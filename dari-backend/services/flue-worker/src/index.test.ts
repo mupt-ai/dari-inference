@@ -1,19 +1,34 @@
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
-import { after, before, beforeEach, describe, test } from "node:test";
+import { fork, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
 import pg from "pg";
 import * as tar from "tar";
 import {
   claimNextMessage,
   closeRuntimeForTests,
   completeMessage,
+  completeSandboxFailureForTests,
+  completeMessageWithStateBytesForTests,
   configureRuntimeForTests,
+  assertSandboxSourceBuildAllowedForTests,
+  ensureSandboxWorkspaceForTests,
   flueConfig,
+  flueNodeServerEnvForTests,
+  flueServerReadyProbeCommandForTests,
   materializeProjectForTests,
   persistState,
+  persistStateBytesForTests,
+  releaseStaleFlueRuntimeSandboxForTests,
+  runSandboxShellForTests,
+  runWithBestEffortSandboxShutdownForTests,
+  sandboxAllowInternetAccessForTests,
+  sandboxFluePortForTests,
+  sandboxHttpTurnClientSourceForTests,
+  sandboxStateFileForTests,
   stopChildForTests,
   withTimeoutForTests,
   type ClaimedMessage,
@@ -92,6 +107,232 @@ test("stopChild terminates Flue child processes that ignore graceful shutdown", 
     assert.equal(child.signalCode, "SIGKILL");
   } finally {
     await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test("sandbox setup creates the writable workspace root", async () => {
+  const paths: string[] = [];
+  const sandbox = {
+    files: {
+      makeDir: async (target: string) => {
+        paths.push(target);
+        return true;
+      },
+    },
+  };
+
+  await ensureSandboxWorkspaceForTests(sandbox);
+
+  assert.deepEqual(paths, ["/workspace"]);
+});
+
+test("sandbox shell uses bash so E2B startup scripts can source files", async () => {
+  const calls: Array<{ command: string; options: Record<string, unknown> }> = [];
+  const sandbox = {
+    commands: {
+      run: async (command: string, options: Record<string, unknown>) => {
+        calls.push({ command, options });
+        return { exitCode: 0, stdout: "ok\n", stderr: "", error: undefined };
+      },
+    },
+  };
+
+  const result = await runSandboxShellForTests(sandbox, "echo ok", { label: "test shell", timeoutMs: 123 });
+
+  assert.equal(result.stdout, "ok\n");
+  assert.equal(calls[0]?.command, "bash -lc 'echo ok'");
+  assert.equal(calls[0]?.options.timeoutMs, 123);
+});
+
+test("sandbox Flue Node server env uses public HTTP mode", () => {
+  const env = flueNodeServerEnvForTests({ CUSTOM_VALUE: "1" }, "/workspace/state.sqlite", 3456);
+
+  assert.equal(env.CUSTOM_VALUE, "1");
+  assert.equal(env.DARI_FLUE_SQLITE_PATH, "/workspace/state.sqlite");
+  assert.equal(env.DARI_FLUE_RUNTIME_MODE, "sandbox");
+  assert.equal(env.DARI_WORKSPACE_ROOT, "/workspace");
+  assert.equal(env.PORT, "3456");
+  assert.equal(env.FLUE_INTERNAL_CLI_IPC, undefined);
+  assert.equal(env.FLUE_CLI_TARGET, undefined);
+});
+
+test("sandbox Flue HTTP port is stable per session", () => {
+  const port = sandboxFluePortForTests("sess_123");
+
+  assert.equal(sandboxFluePortForTests("sess_123"), port);
+  assert.ok(port >= 3000 && port < 4000);
+});
+
+test("sandbox HTTP turn client collects Flue SSE events", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-http-client-"));
+  const clientPath = path.join(workDir, "client.mjs");
+  const requestPath = path.join(workDir, "request.json");
+  const resultPath = path.join(workDir, "result.json");
+  let sawSseAccept = false;
+  const server = createServer((request, response) => {
+    if (request.method !== "POST" || request.url !== "/agents/chat/sess_http") {
+      response.writeHead(404).end();
+      return;
+    }
+    sawSseAccept = String(request.headers.accept).includes("text/event-stream");
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      try {
+        assert.equal(JSON.parse(body).message, "hello");
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(`event: text_delta\nid: 1\ndata: ${JSON.stringify({ type: "text_delta", text: "streamed " })}\n\n`);
+        response.write(
+          `event: turn\nid: 2\ndata: ${JSON.stringify({
+            type: "turn",
+            output: { role: "assistant", content: [{ type: "text", text: "streamed ok" }] },
+          })}\n\n`,
+        );
+        response.end(`event: idle\nid: 3\ndata: ${JSON.stringify({ type: "idle" })}\n\n`);
+      } catch (error) {
+        response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: String(error) } }));
+      }
+    });
+  });
+
+  try {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    await writeFile(clientPath, sandboxHttpTurnClientSourceForTests());
+    await writeFile(
+      requestPath,
+      JSON.stringify({ agent: "chat", instanceId: "sess_http", message: "hello", port: address.port, session: "main", timeoutMs: 10_000 }),
+    );
+
+    const child = await runNodeProcess([clientPath, requestPath, resultPath]);
+    assert.equal(child.code, 0, child.stderr || child.stdout);
+    const payload = JSON.parse(await readFile(resultPath, "utf8"));
+
+    assert.equal(sawSseAccept, true);
+    assert.equal(payload.ok, true);
+    assert.equal(payload.text, "streamed ok");
+    assert.equal(payload.result, "streamed ok");
+    assert.equal(payload.events.length, 3);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+test("sandbox turn success is not failed by shutdown cleanup errors", async () => {
+  const warnings: Parameters<typeof console.warn>[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: Parameters<typeof console.warn>) => {
+    warnings.push(args);
+  };
+  try {
+    let stopped = 0;
+    const result = await runWithBestEffortSandboxShutdownForTests(
+      flueConfigMessage({}),
+      async () => "turn result",
+      async () => {
+        stopped += 1;
+        throw new Error("shutdown failed");
+      },
+    );
+
+    assert.equal(result, "turn result");
+    assert.equal(stopped, 1);
+    assert.equal(warnings[0]?.[0], "flue_worker.sandbox_server_shutdown_failed");
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("sandbox readiness probe does not depend on Flue log text", () => {
+  const command = flueServerReadyProbeCommandForTests(3456);
+
+  assert.match(command, /node -e/);
+  assert.match(command, /3456/);
+  assert.doesNotMatch(command, /grep/);
+  assert.doesNotMatch(command, /Server listening/);
+});
+
+test("stale E2B sandbox handles are killed before replacement", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-stale-sandbox-"));
+  const objectRoot = await mkdtemp(path.join(os.tmpdir(), "flue-worker-objects-"));
+  const calls: Array<{ sandboxId: string; opts: { apiKey: string; requestTimeoutMs: number } }> = [];
+  try {
+    configureRuntimeForTests({
+      ...testSettings("postgres://user:pass@localhost/db", workDir, objectRoot),
+      executionMode: "e2b",
+      e2bApiKey: "test-e2b-key",
+      sandboxTimeoutMs: 12_345,
+    });
+
+    await releaseStaleFlueRuntimeSandboxForTests("old-sandbox", async (sandboxId, opts) => {
+      calls.push({ sandboxId, opts });
+      return true;
+    });
+
+    assert.deepEqual(calls, [{ sandboxId: "old-sandbox", opts: { apiKey: "test-e2b-key", requestTimeoutMs: 12_345 } }]);
+  } finally {
+    await closeRuntimeForTests();
+    await rm(workDir, { recursive: true, force: true });
+    await rm(objectRoot, { recursive: true, force: true });
+  }
+});
+
+test("E2B sandbox internet access follows session policy within worker cap", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-internet-policy-"));
+  const objectRoot = await mkdtemp(path.join(os.tmpdir(), "flue-worker-objects-"));
+  try {
+    configureRuntimeForTests({
+      ...testSettings("postgres://user:pass@localhost/db", workDir, objectRoot),
+      e2bAllowInternetAccess: true,
+    });
+    assert.equal(sandboxAllowInternetAccessForTests({ ...flueConfigMessage({}), internetAccess: true }), true);
+    assert.equal(sandboxAllowInternetAccessForTests({ ...flueConfigMessage({}), internetAccess: false }), false);
+
+    await closeRuntimeForTests();
+    configureRuntimeForTests({
+      ...testSettings("postgres://user:pass@localhost/db", workDir, objectRoot),
+      e2bAllowInternetAccess: false,
+    });
+    assert.equal(sandboxAllowInternetAccessForTests({ ...flueConfigMessage({}), internetAccess: true }), false);
+  } finally {
+    await closeRuntimeForTests();
+    await rm(workDir, { recursive: true, force: true });
+    await rm(objectRoot, { recursive: true, force: true });
+  }
+});
+
+test("source-only E2B materialization requires sandbox internet access", async () => {
+  const workDir = await mkdtemp(path.join(os.tmpdir(), "flue-worker-source-build-policy-"));
+  const objectRoot = await mkdtemp(path.join(os.tmpdir(), "flue-worker-objects-"));
+  try {
+    configureRuntimeForTests({
+      ...testSettings("postgres://user:pass@localhost/db", workDir, objectRoot),
+      e2bAllowInternetAccess: true,
+    });
+    assert.doesNotThrow(() => assertSandboxSourceBuildAllowedForTests({ ...flueConfigMessage({}), internetAccess: true }));
+    assert.throws(
+      () => assertSandboxSourceBuildAllowedForTests({ ...flueConfigMessage({}), internetAccess: false }),
+      /Source-only Flue archives require sandbox internet access/,
+    );
+
+    await closeRuntimeForTests();
+    configureRuntimeForTests({
+      ...testSettings("postgres://user:pass@localhost/db", workDir, objectRoot),
+      e2bAllowInternetAccess: false,
+    });
+    assert.throws(
+      () => assertSandboxSourceBuildAllowedForTests({ ...flueConfigMessage({}), internetAccess: true }),
+      /Source-only Flue archives require sandbox internet access/,
+    );
+  } finally {
+    await closeRuntimeForTests();
+    await rm(workDir, { recursive: true, force: true });
+    await rm(objectRoot, { recursive: true, force: true });
   }
 });
 
@@ -184,6 +425,7 @@ function flueConfigMessage(runtimeMetadata: Record<string, unknown>): ClaimedMes
     sourceObjectKey: "source.tar.gz",
     stateBucket: null,
     stateObjectKey: null,
+    internetAccess: false,
   };
 }
 
@@ -301,6 +543,77 @@ if (!databaseUrl) {
       ]);
     });
 
+    test("failed completions can persist captured sandbox state", async () => {
+      await seedMessage({ messageId: "msg_failed_state", sessionId: "sess_failed_state" });
+      const claimed = await claimNextMessage();
+      assert.ok(claimed);
+
+      const completed = await completeMessageWithStateBytesForTests(claimed, Buffer.from("failed sqlite state"), {
+        status: "failed",
+        output: { error: { message: "boom after sqlite write" } },
+        text: null,
+        events: [],
+      });
+
+      assert.equal(completed, true);
+      await assertMessage("msg_failed_state", {
+        status: "failed",
+        attempt: 1,
+        run_lease_owner: null,
+        output: { error: { message: "boom after sqlite write" } },
+      });
+      const state = await selectOne(`select harness_kind, state_bucket, state_object_key from session_runtime_states where session_id = 'sess_failed_state'`);
+      assert.equal(state.harness_kind, "flue");
+      assert.equal(state.state_bucket, "source-bucket");
+      assert.equal(state.state_object_key, "flue-runtime-states/org_1/sess_failed_state/msg_failed_state-attempt-1.sqlite");
+      const persistedBytes = await readFile(path.join(objectRoot, "source-bucket", state.state_object_key));
+      assert.equal(persistedBytes.toString("utf8"), "failed sqlite state");
+    });
+
+    test("sandbox setup failures can persist captured sandbox state", async () => {
+      await seedMessage({ messageId: "msg_setup_failed_state", sessionId: "sess_setup_failed_state" });
+      const claimed = await claimNextMessage();
+      assert.ok(claimed);
+      const stateFile = sandboxStateFileForTests(claimed);
+      const originalError = console.error;
+      console.error = () => undefined;
+      try {
+        const completed = await completeSandboxFailureForTests(
+          claimed,
+          {
+            files: {
+              exists: async (target: string) => target === stateFile,
+              read: async () => Buffer.from("setup failure sqlite state"),
+            },
+          },
+          stateFile,
+          new Error("setup failed after state write"),
+        );
+
+        assert.equal(completed, true);
+      } finally {
+        console.error = originalError;
+      }
+
+      await assertMessage("msg_setup_failed_state", {
+        status: "failed",
+        attempt: 1,
+        run_lease_owner: null,
+        output: { error: { type: "Error", message: "setup failed after state write" } },
+      });
+      const state = await selectOne(
+        `select harness_kind, state_bucket, state_object_key from session_runtime_states where session_id = 'sess_setup_failed_state'`,
+      );
+      assert.equal(state.harness_kind, "flue");
+      assert.equal(state.state_bucket, "source-bucket");
+      assert.equal(
+        state.state_object_key,
+        "flue-runtime-states/org_1/sess_setup_failed_state/msg_setup_failed_state-attempt-1.sqlite",
+      );
+      const persistedBytes = await readFile(path.join(objectRoot, "source-bucket", state.state_object_key));
+      assert.equal(persistedBytes.toString("utf8"), "setup failure sqlite state");
+    });
+
     test("reclaims expired running leases by incrementing the attempt", async () => {
       await seedMessage({
         messageId: "msg_reclaim",
@@ -363,6 +676,30 @@ if (!databaseUrl) {
         output: { text: "newer" },
       });
       assert.equal(await countEvents("sess_stale"), eventCountBeforeStaleFinish);
+    });
+
+    test("does not upload state bytes after another worker owns the attempt", async () => {
+      await seedMessage({ messageId: "msg_stale_bytes", sessionId: "sess_stale_bytes" });
+      const staleClaim = await claimNextMessage();
+      assert.ok(staleClaim);
+      await testPool.query(
+        `update messages
+         set attempt = 2,
+             run_lease_owner = 'new-worker',
+             run_lease_expires_at = now() + interval '30 minutes'
+         where id = 'msg_stale_bytes'`,
+      );
+
+      assert.equal(await persistStateBytesForTests(staleClaim, Buffer.from("stale sqlite state")), false);
+
+      const objectPath = path.join(
+        objectRoot,
+        "source-bucket",
+        "flue-runtime-states/org_1/sess_stale_bytes/msg_stale_bytes-attempt-1.sqlite",
+      );
+      await assert.rejects(() => readFile(objectPath), /ENOENT/);
+      const states = await testPool.query(`select * from session_runtime_states where session_id = 'sess_stale_bytes'`);
+      assert.equal(states.rowCount, 0);
     });
 
     test("persists state through an attempt-specific object only for the current lease", async () => {
@@ -439,6 +776,7 @@ if (!databaseUrl) {
       insertVersion?: boolean;
       insertSession?: boolean;
       lastMessageId?: string;
+      internetAccess?: boolean;
     }) {
       const versionId = options.versionId ?? "ver_flue";
       const manifest = options.manifest ?? { name: "chat", harness: { kind: "flue" } };
@@ -452,9 +790,25 @@ if (!databaseUrl) {
       }
       if (options.insertSession ?? true) {
         await testPool.query(
-          `insert into sessions (id, organization_id, agent_id, version_id, status, last_message_id, last_message_status, created_at)
-           values ($1, 'org_1', 'agent_1', $2, 'idle', $3, $4, now())`,
-          [options.sessionId, versionId, options.lastMessageId ?? options.messageId, options.status ?? "queued"],
+          `insert into sessions (
+             id,
+             organization_id,
+             agent_id,
+             version_id,
+             status,
+             last_message_id,
+             last_message_status,
+             internet_access,
+             created_at
+           )
+           values ($1, 'org_1', 'agent_1', $2, 'idle', $3, $4, $5, now())`,
+          [
+            options.sessionId,
+            versionId,
+            options.lastMessageId ?? options.messageId,
+            options.status ?? "queued",
+            options.internetAccess ?? false,
+          ],
         );
       }
       await testPool.query(
@@ -518,6 +872,25 @@ if (!databaseUrl) {
   });
 }
 
+async function runNodeProcess(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk;
+  });
+  const code = await new Promise<number>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (exitCode) => resolve(exitCode ?? 0));
+  });
+  return { code, stdout, stderr };
+}
+
 function testSettings(databaseUrl: string, workDir: string, objectRoot: string): Settings {
   return {
     databaseUrl,
@@ -525,10 +898,13 @@ function testSettings(databaseUrl: string, workDir: string, objectRoot: string):
     pollIntervalMs: 10,
     leaseSeconds: 1800,
     runTimeoutMs: 300000,
+    sandboxTimeoutMs: 1800_000,
     workDir,
     sourceStoreBackend: "filesystem",
     sourceFilesystemRoot: objectRoot,
     sourceBucket: "source-bucket",
+    executionMode: "local",
+    e2bAllowInternetAccess: true,
   };
 }
 
@@ -558,6 +934,7 @@ async function createSchema(pool: pg.Pool) {
       status text not null,
       last_message_id text,
       last_message_status text,
+      internet_access boolean not null default false,
       created_at timestamptz not null default now()
     );
 
