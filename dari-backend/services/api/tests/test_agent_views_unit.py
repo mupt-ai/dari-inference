@@ -26,7 +26,7 @@ from agent_host.contracts import (
     CreateSessionPayload,
     PublishAgentVersionPayload,
 )
-from app.routes.v1.agents import views
+from app.routes.v1.agent_runtime.agents import views
 
 
 class FakePublishingService:

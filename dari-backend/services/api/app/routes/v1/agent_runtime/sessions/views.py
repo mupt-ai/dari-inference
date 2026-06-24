@@ -48,12 +48,12 @@ from app.dependencies import (
     get_session_service,
     get_workspace_archive_service,
 )
-from app.routes.v1._sse import (
+from app.routes.v1.agent_runtime._sse import (
     STREAM_POLL_INTERVAL_SECONDS,
     _format_sse_event,
     _parse_last_event_id,
 )
-from app.routes.v1.sessions.translation import (
+from app.routes.v1.agent_runtime.sessions.translation import (
     build_session_event_response,
     build_session_events_response,
 )

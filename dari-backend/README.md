@@ -40,7 +40,7 @@ Sessions use the agent version that was active when the session was created. Pub
 
 ## Quickstart
 
-Create `dari.yml` and a Flue project at the repo root. See [`dari-docs/agent/manifest-reference.mdx`](../dari-docs/agent/manifest-reference.mdx) for the supported manifest fields.
+Create `dari.yml` and a Flue project at the repo root. See the CLI README's bundle-shape section in [`dari-cli/README.md`](../dari-cli/README.md#bundle-shape) and the checked-in [`flue-project`](../dari-dev-examples/flue-project) example for the supported fields.
 
 Log in from the CLI:
 

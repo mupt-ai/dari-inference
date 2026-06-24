@@ -28,7 +28,7 @@ from agent_host.contracts.session_events_api import (
     UserMessageEventPayload,
 )
 from agent_host.domain import MessageStatus, SessionStatus
-from app.routes.v1.sessions import views as session_views
+from app.routes.v1.agent_runtime.sessions import views as session_views
 
 
 NOW = datetime(2026, 5, 17, tzinfo=UTC)

@@ -102,7 +102,7 @@ services:
       - routing-backend-node-modules:/app/node_modules
     restart: unless-stopped
 
-  session-worker:
+  flue-worker:
     build:
       context: ./dari-backend
       dockerfile: services/flue-worker/Dockerfile

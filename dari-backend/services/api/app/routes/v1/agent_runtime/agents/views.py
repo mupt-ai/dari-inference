@@ -59,7 +59,7 @@ from app.dependencies import (
     get_principal_id,
     get_session_service,
 )
-from app.routes.v1.sessions.views import append_session_event
+from app.routes.v1.agent_runtime.sessions.views import append_session_event
 
 router = APIRouter(prefix="/agents", tags=["agents"], include_in_schema=False)
 

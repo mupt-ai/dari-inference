@@ -146,7 +146,7 @@ Create a session and send messages through the documented `/v1` session endpoint
 
 ## Docs
 
-- Quickstart: https://docs.dari.dev/agent/quickstart
-- Manifest: https://docs.dari.dev/agent/manifest-reference
-- CLI: https://docs.dari.dev/agent/cli-reference
-- API: https://docs.dari.dev/api-reference/overview
+- Router/platform docs: https://docs.dari.dev
+- CLI and Flue bundle shape: https://github.com/mupt-ai/dari-cli#bundle-shape
+- Examples: https://github.com/mupt-ai/dari-dev-examples
+- API overview: https://docs.dari.dev/api-reference/overview

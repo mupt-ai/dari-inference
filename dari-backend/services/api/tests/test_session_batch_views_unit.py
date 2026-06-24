@@ -6,7 +6,7 @@ from fastapi import HTTPException
 import pytest
 
 from agent_host.application import SessionBatchAccessError, SessionBatchNotFoundError
-from app.routes.v1.session_batches import views as session_batch_views
+from app.routes.v1.agent_runtime.session_batches import views as session_batch_views
 
 
 class FakeBatchService:

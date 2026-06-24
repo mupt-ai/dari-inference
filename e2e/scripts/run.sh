@@ -25,7 +25,7 @@ cleanup() {
     echo
     echo "e2e failed; dumping compose state and service logs" >&2
     "${COMPOSE_CMD[@]}" ps >&2 || true
-    "${COMPOSE_CMD[@]}" logs --no-color api session-worker db-migrate postgres >&2 || true
+    "${COMPOSE_CMD[@]}" logs --no-color api flue-worker db-migrate postgres >&2 || true
   fi
 
   "${COMPOSE_CMD[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -98,7 +98,7 @@ export DARI_CLI_BIN="$E2E_TMPDIR/bin/dari"
 
 echo "starting e2e compose project $COMPOSE_PROJECT_NAME"
 "${COMPOSE_CMD[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-"${COMPOSE_CMD[@]}" up -d --build postgres db-migrate api routing session-worker
+"${COMPOSE_CMD[@]}" up -d --build postgres db-migrate api routing flue-worker
 
 api_port="$(compose_port api 8080)"
 

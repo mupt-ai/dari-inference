@@ -17,7 +17,7 @@ from agent_host.application import (
 from agent_host.application.starter_agents import StarterAgentPublication
 from agent_host.contracts import AgentModelBackendPayload, AgentWebhookConfigPayload
 from agent_host.domain import OrganizationRole
-from app.routes.v1.agents import user_views
+from app.routes.v1.agent_runtime.agents import user_views
 
 
 class FakeOrganizationService:

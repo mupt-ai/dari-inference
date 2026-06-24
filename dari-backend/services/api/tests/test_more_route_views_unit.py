@@ -51,10 +51,10 @@ from agent_host.domain import (
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.costs import views as cost_views
 from app.routes.v1.credentials import views as credential_views
-from app.routes.v1.files import views as file_views
-from app.routes.v1.messages import views as message_views
-from app.routes.v1.source_snapshots import views as source_snapshot_views
-from app.routes.v1.storage_bindings import views as storage_binding_views
+from app.routes.v1.agent_runtime.files import views as file_views
+from app.routes.v1.agent_runtime.messages import views as message_views
+from app.routes.v1.agent_runtime.source_snapshots import views as source_snapshot_views
+from app.routes.v1.agent_runtime.storage_bindings import views as storage_binding_views
 
 
 NOW = datetime(2026, 5, 17, tzinfo=UTC)

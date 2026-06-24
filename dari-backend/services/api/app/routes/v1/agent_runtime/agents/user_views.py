@@ -60,12 +60,14 @@ from app.dependencies import (
     get_session_service,
     get_verified_user,
 )
-from app.routes.v1.agents.views import (
+from app.routes.v1.agent_runtime.agents.views import (
     _build_agent_url,
     _model_backend_from_payload,
     list_agents_for_principal,
 )
-from app.routes.v1.sessions.views import build_session_events_stream_response
+from app.routes.v1.agent_runtime.sessions.views import (
+    build_session_events_stream_response,
+)
 
 router = APIRouter(prefix="/organizations", tags=["agents"], include_in_schema=False)
 

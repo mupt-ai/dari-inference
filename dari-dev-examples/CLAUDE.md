@@ -22,7 +22,7 @@ New Dari Agent examples should be normal Flue projects:
 └── agents/<name>.ts
 ```
 
-Canonical Flue manifest schema: https://docs.dari.dev/agent/manifest-reference.
+Canonical Flue bundle shape is documented in the Dari CLI README and mirrored by these examples.
 Use `sandbox.secrets` only for secret names that the example README tells the
 user to store with `dari credentials add`; never commit secret values.
 

@@ -6,15 +6,15 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
-- `dari-backend/` — private Python control plane and workers. Contains FastAPI API, Temporal session worker, shared `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
+- `dari-backend/` — private control plane and hosted-agent runtime backend. Contains the FastAPI API, TypeScript Flue worker, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
 - `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
-- `dari-docs/` — Mintlify public docs at `https://docs.dari.dev`. Entry points are `dari-docs/docs.json` and `dari-docs/manifest.mdx`.
-- `compose.yml` — root local-development stack: postgres, temporal, db-migrate, API, session worker, web, and routing backend.
+- `dari-docs/` — Mintlify public router/platform docs at `https://docs.dari.dev`. Entry point is `dari-docs/docs.json`.
+- `compose.yml` — root local-development stack: postgres, db-migrate, API, routing backend, optional Flue worker, web, and landing page.
 
 The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
@@ -65,7 +65,7 @@ Run commands from the relevant subproject unless shown otherwise.
 Use the root `compose.yml` from the monorepo root. When asked to start the frontend/web app, use Docker Compose instead of running Vite/Bun directly from `dari-frontend/`. Include the routing backend when the UI needs router endpoints, and set `VITE_ROUTING_URL` to the browser-facing routing URL (for example, with `ROUTING_HOST_PORT=<port>` and `VITE_ROUTING_URL=http://mac-mini.tailf3cee5.ts.net:<port>`).
 
 ```bash
-docker compose up -d --build postgres temporal db-migrate api web routing
+docker compose up -d --build postgres db-migrate api web routing
 ```
 
 Ports default to Docker-assigned localhost ports so multiple worktrees can run in parallel. Discover them with:
@@ -83,10 +83,10 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
 1. Start Compose from the monorepo root. Include the workers when you will run a session, not just publish:
 
    ```bash
-   docker compose up -d --build postgres temporal db-migrate api session-worker
+   docker compose up -d --build postgres db-migrate api routing flue-worker
    ```
 
-   For the session worker's upstream Pi runtime, optionally set `PI_MONO_PATH` to a local pi-mono checkout. If unset, the worker installs published Pi packages from the default npm registry.
+   The Flue worker owns hosted-agent session execution. Keep this service separate from `routing`, which handles router chat-completions traffic.
 
 2. Get the local API URL/port and point the CLI at it:
 

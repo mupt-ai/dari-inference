@@ -6,6 +6,14 @@ This is the Agent Host subproject inside the Dari monorepo. `CLAUDE.md` is a sym
 
 Agent Host is the private control plane and runtime backend for Dari.
 
+### Product boundaries
+
+Keep hosted-agent/Flue deployment code visibly separate from router and shared
+platform code. In the API, hosted-agent routes live under
+`services/api/app/routes/v1/agent_runtime/`; router routes stay under
+`services/api/app/routes/v1/routing/` and eval routes under `.../evals/`.
+Shared auth/org/billing/credentials/admin routes stay at the v1 platform level.
+
 ### Services
 
 - `services/api` — FastAPI HTTP control plane.
