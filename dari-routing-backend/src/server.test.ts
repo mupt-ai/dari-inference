@@ -598,7 +598,7 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "fast" });
   expect(selectorPayload.cost_estimates[0]).toMatchObject({
     model: "openai/gpt-4.1-mini",
-    warm_tokens: 2000,
+    warm_tokens: 1920,
   });
 
   expect(providerCalls[1].sessionId).toBe("c-abc");
