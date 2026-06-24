@@ -1,0 +1,58 @@
+{
+  "format": "openrouter.chat.completion",
+  "provider": "openrouter",
+  "request": {
+    "model": "anthropic/claude-sonnet-4.5",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are an assistant embedded in a model router. Answer with cost-sensitive routing advice."
+      },
+      {
+        "role": "user",
+        "content": "This thread has accumulated a large policy document, bug report, and prior investigation notes. Treat those as the stable prefix."
+      },
+      {
+        "role": "assistant",
+        "content": "The stable prefix is the portion most likely to benefit from prompt caching. The newest turn and generated answer are not part of the existing cache hit."
+      },
+      {
+        "role": "user",
+        "content": "OpenRouter is returning OpenAI-compatible chat completions usage. Can we import cached prompt tokens from prompt_tokens_details.cached_tokens?"
+      },
+      {
+        "role": "assistant",
+        "content": "Yes. For OpenAI-compatible responses, use usage.prompt_tokens and usage.prompt_tokens_details.cached_tokens when present."
+      },
+      {
+        "role": "user",
+        "content": "Use this response as a sample cache-hit conversation for the visualization tool."
+      }
+    ]
+  },
+  "response": {
+    "id": "gen-openrouter-multiturn-cache-001",
+    "object": "chat.completion",
+    "created": 1782246180,
+    "model": "anthropic/claude-sonnet-4.5",
+    "provider": "Anthropic",
+    "choices": [
+      {
+        "index": 0,
+        "message": {
+          "role": "assistant",
+          "content": "Import prompt_tokens_details.cached_tokens as the observed cache read size, then model the switched provider as cold unless a same-provider reuse path is known."
+        },
+        "finish_reason": "stop"
+      }
+    ],
+    "usage": {
+      "prompt_tokens": 60420,
+      "completion_tokens": 1420,
+      "total_tokens": 61840,
+      "prompt_tokens_details": {
+        "cached_tokens": 56320
+      }
+    }
+  }
+}
