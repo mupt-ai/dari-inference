@@ -6,6 +6,7 @@ import {
   type AnchorHTMLAttributes,
   type ReactNode,
 } from "react";
+import { AutoplayVideo } from "./AutoplayVideo";
 
 const typewriterWords = ["evals", "production feedback", "custom finetuning"];
 const demoHref = "https://calendly.com/avyay-dari/30min";
@@ -174,13 +175,9 @@ function LandingNav() {
 function Hero({ typewriterText }: { typewriterText: string }) {
   return (
     <section className="relative flex min-h-[390px] items-center justify-center overflow-hidden px-5 pb-7 pt-24 sm:min-h-0 sm:pb-[60px] sm:pt-[150px]">
-      <video
+      <AutoplayVideo
         className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[105%] w-full object-fill opacity-50"
         src="/landing/hero-background.mp4"
-        autoPlay
-        muted
-        loop
-        playsInline
         aria-hidden="true"
       />
       <div className="relative z-10 flex w-full max-w-[1000px] flex-col items-center gap-6 text-center">
@@ -341,13 +338,9 @@ function FAQ() {
 function CTA() {
   return (
     <section className="relative flex min-h-[330px] items-center justify-center overflow-hidden px-5 py-24 sm:min-h-[389px] sm:py-[150px]">
-      <video
+      <AutoplayVideo
         className="pointer-events-none absolute inset-x-0 top-[60px] z-0 h-full w-full object-fill opacity-50 sm:top-[60px]"
         src="/landing/cta-background.mp4"
-        autoPlay
-        muted
-        loop
-        playsInline
         aria-hidden="true"
       />
       <div className="relative z-10 flex w-full max-w-[1400px] flex-col items-center gap-10 text-center">
