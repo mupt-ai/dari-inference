@@ -14,6 +14,7 @@ export const ANTHROPIC_LOOKBACK_BLOCKS = 19;
 export const CROSS_TOKENIZER_RATIO = 1.1;
 export const CHARS_PER_TOKEN = 4;
 export const OPENAI_MIN_CACHE_TOKENS = 1024;
+export const OPENAI_CACHE_INCREMENT_TOKENS = 128;
 
 export type ModelPricing = {
   input: number;
@@ -50,6 +51,53 @@ export function isAnthropicFamily(model: string): boolean {
   return providerForModel(model) === "anthropic";
 }
 
+export function isOpenAiFamily(model: string): boolean {
+  return providerForModel(model) === "openai";
+}
+
+export function openAiCachedPrefixTokens(promptTokens: number): number {
+  if (promptTokens < OPENAI_MIN_CACHE_TOKENS) return 0;
+  const extra = promptTokens - OPENAI_MIN_CACHE_TOKENS;
+  return (
+    OPENAI_MIN_CACHE_TOKENS +
+    Math.floor(extra / OPENAI_CACHE_INCREMENT_TOKENS) * OPENAI_CACHE_INCREMENT_TOKENS
+  );
+}
+
+// Anthropic cache minimums vary by model family. Keep this routing-side
+// estimate conservative for known higher-minimum models; unknown future
+// direct Anthropic models fall back to the common 1024-token threshold.
+export function anthropicMinCacheTokens(model: string): number {
+  if (!isAnthropicFamily(model)) return OPENAI_MIN_CACHE_TOKENS;
+  const native = nativeModelId(model)
+    .toLowerCase()
+    .replace(/(?<=\d)\.(?=\d)/g, "-");
+
+  if (
+    native.includes("mythos-preview") ||
+    native.includes("mythos-5-preview") ||
+    native.includes("opus-4-7") ||
+    native.includes("haiku-3-5") ||
+    native.includes("3-5-haiku")
+  ) {
+    return 2048;
+  }
+  if (
+    native.includes("opus-4-6") ||
+    native.includes("opus-4-5") ||
+    native.includes("haiku-4-5")
+  ) {
+    return 4096;
+  }
+  if (
+    native.includes("fable-5") ||
+    (native.includes("mythos-5") && !native.includes("preview"))
+  ) {
+    return 512;
+  }
+  return OPENAI_MIN_CACHE_TOKENS;
+}
+
 function tokenizerFamily(model: string): string {
   const provider = providerForModel(model);
   if (provider === "baseten") {
@@ -75,6 +123,7 @@ export function estimateCandidateCosts(args: {
   return args.candidates.map((model) => {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
+    const openAiStyle = isOpenAiFamily(model);
 
     let estPrompt = newTokens;
     if (deepest) {
@@ -95,21 +144,25 @@ export function estimateCandidateCosts(args: {
       const withinLookback =
         !anthropicStyle ||
         args.incomingBlockCount - hit.entry.block_depth <= ANTHROPIC_LOOKBACK_BLOCKS;
-      // OpenAI's 1024-token minimum applies to the cached prefix being
-      // re-read — this candidate's own hit, counted by its own provider —
-      // not to the global prompt estimate (which may anchor on another
-      // provider's deeper entry).
+      // Provider minimums apply to the cached prefix being re-read — this
+      // candidate's own hit, counted by its own provider — not to the global
+      // prompt estimate (which may anchor on another provider's deeper entry).
       const meetsMinimum =
-        anthropicStyle || hit.entry.prompt_tokens >= OPENAI_MIN_CACHE_TOKENS;
+        hit.entry.prompt_tokens >=
+        (anthropicStyle ? anthropicMinCacheTokens(model) : OPENAI_MIN_CACHE_TOKENS);
       if (fingerprintsMatch && withinLookback && meetsMinimum) {
-        warmTokens = hit.entry.prompt_tokens;
+        warmTokens = openAiStyle
+          ? openAiCachedPrefixTokens(hit.entry.prompt_tokens)
+          : hit.entry.prompt_tokens;
       }
     }
 
     let estCost: number | null = null;
     if (price) {
       const remainder = Math.max(0, estPrompt - warmTokens);
-      const remainderRate = anthropicStyle ? price.cacheWrite : price.input;
+      const canWriteAnthropicCache =
+        anthropicStyle && estPrompt >= anthropicMinCacheTokens(model);
+      const remainderRate = canWriteAnthropicCache ? price.cacheWrite : price.input;
       estCost = (warmTokens * price.cacheRead + remainder * remainderRate) / 1_000_000;
     }
 

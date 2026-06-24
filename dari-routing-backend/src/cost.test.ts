@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
+  anthropicMinCacheTokens,
   deriveChainHits,
   estimateCandidateCosts,
   isAnthropicFamily,
+  openAiCachedPrefixTokens,
   type PricingLookup,
 } from "./cost";
 import type { ResolvedRouterPrefixHit } from "./types";
@@ -14,6 +16,7 @@ const FORMAT_FP = "r".repeat(64);
 
 const PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
   "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
 };
@@ -65,6 +68,16 @@ test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
 });
 
+test("tracks provider-specific cache token minimums", () => {
+  expect(anthropicMinCacheTokens("anthropic/claude-fable-5")).toBe(512);
+  expect(anthropicMinCacheTokens("anthropic/claude-sonnet-4-6")).toBe(1024);
+  expect(anthropicMinCacheTokens("anthropic/claude-opus-4.7")).toBe(2048);
+  expect(anthropicMinCacheTokens("anthropic/claude-opus-4-6")).toBe(4096);
+  expect(openAiCachedPrefixTokens(1023)).toBe(0);
+  expect(openAiCachedPrefixTokens(1024)).toBe(1024);
+  expect(openAiCachedPrefixTokens(2006)).toBe(1920);
+});
+
 test("warm anthropic candidate pays read on prefix and write on tail", () => {
   const [sonnet, gpt] = estimates({});
   // 4000 chars / 4 = 1000 new tokens; prefix 2000 warm.
@@ -95,7 +108,7 @@ test("switch-back uses per-model deepest hits", () => {
     incomingBlockCount: 5,
   });
   expect(gpt.cache_state).toBe("warm");
-  expect(gpt.warm_tokens).toBe(2600);
+  expect(gpt.warm_tokens).toBe(2560);
   // Sonnet's older prefix is still warm for the switch-back.
   expect(sonnet.cache_state).toBe("warm");
   expect(sonnet.warm_tokens).toBe(2000);
@@ -129,6 +142,18 @@ test("openai warmth requires the 1024-token cache minimum", () => {
   expect(gpt.cache_state).toBe("cold");
 });
 
+test("openai warm tokens are rounded to provider cache increments", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    newTailChars: 4000,
+  });
+  expect(gpt.cache_state).toBe("warm");
+  expect(gpt.warm_tokens).toBe(1920);
+  expect(gpt.est_prompt_tokens).toBe(3006);
+  expect(gpt.est_input_cost_usd).toBeCloseTo((1920 * 0.175 + 1086 * 1.75) / 1e6, 10);
+});
+
 test("openai minimum gates on the candidate's own prefix, not the global estimate", () => {
   // Another model's deeper hit inflates the global prompt estimate past 1024,
   // but this candidate's own 500-token cached prefix is below OpenAI's
@@ -142,6 +167,25 @@ test("openai minimum gates on the candidate's own prefix, not the global estimat
   });
   expect(gpt.est_prompt_tokens).toBeGreaterThan(1024);
   expect(gpt.cache_state).toBe("cold");
+});
+
+test("anthropic model-specific minimum gates cache read and write estimates", () => {
+  const [shortOpus] = estimates({
+    candidates: ["anthropic/claude-opus-4-6"],
+    hits: [hit({ model: "anthropic/claude-opus-4-6", prompt_tokens: 3000 })],
+    newTailChars: 0,
+  });
+  expect(shortOpus.cache_state).toBe("cold");
+  expect(shortOpus.est_input_cost_usd).toBeCloseTo((3000 * 30) / 1e6, 10);
+
+  const [cacheableOpus] = estimates({
+    candidates: ["anthropic/claude-opus-4-6"],
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 16_384, // 4096 estimated tokens.
+  });
+  expect(cacheableOpus.cache_state).toBe("cold");
+  expect(cacheableOpus.est_input_cost_usd).toBeCloseTo((4096 * 37.5) / 1e6, 10);
 });
 
 test("tool_choice flip cools anthropic but not openai-style candidates", () => {
