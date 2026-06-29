@@ -259,7 +259,7 @@ variable "routing_hostname" {
 # ------------------------------------------------------------------------
 
 variable "web_hostname" {
-  description = "Optional public hostname for the authenticated static app frontend (e.g. deploy.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
+  description = "Optional public hostname for the authenticated static app frontend (e.g. app.dari.dev). When set, added as a host_rule on the shared LB's URL map pointing at var.web_backend_bucket_id."
   type        = string
   default     = null
 }

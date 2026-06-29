@@ -111,7 +111,7 @@ variable "routing_hostname" {
 variable "web_hostname" {
   description = "Public hostname for the prod authenticated app frontend. Set to null to skip provisioning the app frontend backend bucket + managed SSL cert."
   type        = string
-  default     = "deploy.dari.dev"
+  default     = "app.dari.dev"
 }
 
 variable "landing_page_hostnames" {
@@ -127,9 +127,9 @@ variable "landing_page_ssl_certificate_name_prefix" {
 }
 
 variable "web_ssl_certificate_name" {
-  description = "Managed SSL certificate resource name for the prod web frontend. This changed with the deploy.dari.dev cutover so the replacement cert can be created before the app.dari.dev cert is detached and deleted."
+  description = "Managed SSL certificate resource name for the prod web frontend. Change this when changing web_hostname so Terraform can create the replacement certificate before detaching and deleting the previous certificate."
   type        = string
-  default     = "agent-host-web-prod-lb-deploy-dari-dev-cert"
+  default     = "agent-host-web-prod-lb-app-dari-dev-cert"
 }
 
 variable "temporal_cloud_enabled" {

@@ -10,7 +10,7 @@ import { AutoplayVideo } from "./AutoplayVideo";
 
 const typewriterWords = ["evals", "production feedback", "custom finetuning"];
 const demoHref = "https://calendly.com/avyay-dari/30min";
-const appHref = "https://deploy.dari.dev/login";
+const appHref = "https://app.dari.dev/login";
 
 const landingButtonBaseClass =
   "inline-flex h-12 min-w-fit items-center justify-center whitespace-nowrap text-center text-sm font-medium leading-none transition";

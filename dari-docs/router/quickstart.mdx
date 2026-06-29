@@ -4,17 +4,17 @@ description: "Create a model router and send your first routed chat completion."
 icon: "bolt"
 ---
 
-This quickstart creates a Dari Router: one OpenAI-compatible endpoint that chooses between the models you enable for each request. You need access to the [Dari dashboard](https://deploy.dari.dev), at least one model to enable when you create the router, a provider key source for every enabled provider, and a Dari API key with the `routing` scope.
+This quickstart creates a Dari Router: one OpenAI-compatible endpoint that chooses between the models you enable for each request. You need access to the [Dari dashboard](https://app.dari.dev), at least one model to enable when you create the router, a provider key source for every enabled provider, and a Dari API key with the `routing` scope.
 
 ## 1. Create A Router
 
-Open the [Dari dashboard](https://deploy.dari.dev) and create a router. Give it a name, choose the models it may serve from the dashboard model picker, and choose a key source for every selected provider. Model prefixes map to providers: `openai/...` uses OpenAI, `anthropic/...` uses Anthropic, and `baseten/...` uses Baseten. You can use Dari-managed provider keys or bring your own provider keys.
+Open the [Dari dashboard](https://app.dari.dev) and create a router. Give it a name, choose the models it may serve from the dashboard model picker, and choose a key source for every selected provider. Model prefixes map to providers: `openai/...` uses OpenAI, `anthropic/...` uses Anthropic, and `baseten/...` uses Baseten. You can use Dari-managed provider keys or bring your own provider keys.
 
 For example, a router with `openai/gpt-5.5`, `anthropic/claude-sonnet-4-6`, and `baseten/moonshotai/Kimi-K2.7-Code` needs key sources for OpenAI, Anthropic, and Baseten. The fastest setup is to leave each provider on **Dari-managed**.
 
 ## 2. Create A Routing API Key
 
-In the [Dari dashboard](https://deploy.dari.dev), go to **API Keys**, create a key with the **Routing** scope, and copy the plaintext key when it is shown. The key is shown only once.
+In the [Dari dashboard](https://app.dari.dev), go to **API Keys**, create a key with the **Routing** scope, and copy the plaintext key when it is shown. The key is shown only once.
 
 Store it in an environment variable for the curl examples:
 

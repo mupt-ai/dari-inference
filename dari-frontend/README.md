@@ -1,6 +1,6 @@
 # web
 
-Authed dashboard at `deploy.dari.dev`. Vite + React + shadcn.
+Authed dashboard at `app.dari.dev`. Vite + React + shadcn.
 
 ```bash
 bun install

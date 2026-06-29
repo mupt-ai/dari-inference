@@ -14,7 +14,7 @@ variable "environment" {
 }
 
 variable "web_hostname" {
-  description = "Primary public hostname for the web frontend (e.g. deploy.dari.dev). Set to null to skip provisioning the load balancer + managed SSL cert."
+  description = "Primary public hostname for the web frontend (e.g. app.dari.dev). Set to null to skip provisioning the load balancer + managed SSL cert."
   type        = string
   default     = null
 }

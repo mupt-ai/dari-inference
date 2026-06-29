@@ -4,7 +4,7 @@ import ReactDOM from "react-dom/client";
 import Landing from "./App";
 import "./styles.css";
 
-const APP_ORIGIN = "https://deploy.dari.dev";
+const APP_ORIGIN = "https://app.dari.dev";
 const APP_PATH_PREFIXES = [
   "/admin",
   "/agents",
