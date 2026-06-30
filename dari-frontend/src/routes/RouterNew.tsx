@@ -208,7 +208,7 @@ export default function RouterNew() {
           form="router-create-form"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Router name"
+          placeholder="Router Name"
           disabled={creating}
           autoFocus
           className="h-8 max-w-sm px-2 text-sm"

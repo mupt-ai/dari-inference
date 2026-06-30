@@ -210,7 +210,7 @@ export function OrganizationAdminPanel({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name, slug, id, or creator email"
+                placeholder="Search By Name, Slug, ID, Or Creator Email"
                 className="pl-9"
               />
             </div>

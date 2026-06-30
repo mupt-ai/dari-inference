@@ -198,7 +198,7 @@ export default function Usage() {
       )}
 
       {usage === null && !error ? (
-        <div className="text-sm text-muted-foreground">loading…</div>
+        <div className="text-sm text-muted-foreground">Loading…</div>
       ) : usage ? (
         <div className="flex flex-col gap-6">
           <Card className={exhausted ? "border-destructive/50" : ""}>
@@ -225,7 +225,7 @@ export default function Usage() {
                   {formatUsd(remaining)}
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
-                  remaining of {formatUsd(granted)} granted
+                  Remaining Of {formatUsd(granted)} Granted
                 </div>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -235,9 +235,9 @@ export default function Usage() {
                 />
               </div>
               <div className="text-xs text-muted-foreground">
-                {formatUsd(spent)} spent ({usedPct.toFixed(1)}%)
+                {formatUsd(spent)} Spent ({usedPct.toFixed(1)}%)
                 {usage.next_credit_expiration_at
-                  ? ` · expires ${formatDate(usage.next_credit_expiration_at)}`
+                  ? ` · Expires ${formatDate(usage.next_credit_expiration_at)}`
                   : ""}
               </div>
               {exhausted && (
@@ -278,10 +278,10 @@ export default function Usage() {
                     Trial credits and top-ups.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Trial credits</li>
-                    <li>• One-off top-ups</li>
-                    <li>• {formatCount(FREE_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
-                    <li>• Usage metering</li>
+                    <li>• Trial Credits</li>
+                    <li>• One-Off Top-Ups</li>
+                    <li>• {formatCount(FREE_CONCURRENT_RUN_LIMIT, "Concurrent Run")}</li>
+                    <li>• Usage Metering</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
                     {isPro ? "Available" : "Current Plan"}
@@ -304,10 +304,10 @@ export default function Usage() {
                     {formatUsd(monthlySubscriptionAmount)} in credits monthly.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Monthly credits</li>
-                    <li>• {formatCount(PRO_CONCURRENT_RUN_LIMIT, "concurrent run")}</li>
-                    <li>• Auto-renews</li>
-                    <li>• Usage controls</li>
+                    <li>• Monthly Credits</li>
+                    <li>• {formatCount(PRO_CONCURRENT_RUN_LIMIT, "Concurrent Run")}</li>
+                    <li>• Auto-Renews</li>
+                    <li>• Usage Controls</li>
                   </ul>
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
@@ -317,7 +317,7 @@ export default function Usage() {
                     )}
                     {isPro && subscriptionCanceling && (
                       <div className="border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
-                        Cancellation scheduled
+                        Cancellation Scheduled
                         {subscriptionPeriodEnd
                           ? ` for ${formatDate(subscriptionPeriodEnd)}.`
                           : "."}
@@ -345,13 +345,13 @@ export default function Usage() {
                     Custom limits and support.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Custom credits</li>
-                    <li>• Custom concurrency</li>
-                    <li>• Team support</li>
+                    <li>• Custom Credits</li>
+                    <li>• Custom Concurrency</li>
+                    <li>• Team Support</li>
                     <li>• Procurement</li>
                   </ul>
                   <Button type="button" variant="outline" asChild>
-                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book a Call</a>
+                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
                   </Button>
                 </div>
               </div>
@@ -442,7 +442,7 @@ function CreditExhaustedDialog({
           <div className="flex items-start justify-between gap-4">
             <div>
               <DialogPrimitive.Title className="text-base font-medium text-foreground">
-                You're out of credits
+                You're Out Of Credits
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="mt-2 text-sm leading-6 text-muted-foreground">
                 {organizationName} has {formatUsd(remaining)} remaining. Add credits
@@ -471,7 +471,7 @@ function CreditExhaustedDialog({
               size="sm"
               onClick={() => onOpenChange(false)}
             >
-              Not now
+              Not Now
             </Button>
             {canStartPro && (
               <Button
@@ -552,7 +552,7 @@ function BuyCreditsDialog({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <label htmlFor="credit-amount" className="text-sm font-medium">
-                    Credits to buy
+                    Credits To Buy
                   </label>
                   <span className="text-xs text-muted-foreground">
                     {formatUsd(minimumAmount)}–{formatUsd(maximumAmount)}

@@ -214,12 +214,12 @@ export default function EvalNew() {
           )}
           {modelCatalogLoading && !modelCatalogError ? (
             <div className="mt-3 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-              Checking router model coverage…
+              Checking Router Model Coverage…
             </div>
           ) : null}
           {shouldCheckMissingRouterModels && modelCatalogError ? (
             <div className="mt-3 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-              Missing router model warnings unavailable: {modelCatalogError}
+              Missing Router Model Warnings Unavailable: {modelCatalogError}
             </div>
           ) : null}
           <EvalCsvMissingRouterModelsWarning

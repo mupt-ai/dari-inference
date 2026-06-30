@@ -94,7 +94,7 @@ export default function Router() {
 
       {routers === null && !error ? (
         <div className="text-sm text-muted-foreground" aria-live="polite">
-          Loading routers…
+          Loading Routers…
         </div>
       ) : routers && routers.length === 0 ? (
         <EmptyState />
@@ -103,12 +103,12 @@ export default function Router() {
           <ListSearchSortControls
             searchValue={searchQuery}
             onSearchChange={setSearchQuery}
-            searchPlaceholder="Search routers…"
-            searchAriaLabel="Search routers"
+            searchPlaceholder="Search Routers…"
+            searchAriaLabel="Search Routers"
             sortValue={sortBy}
             onSortChange={setSortBy}
             sortOptions={SORT_OPTIONS}
-            sortAriaLabel="Sort routers"
+            sortAriaLabel="Sort Routers"
           />
 
           {visibleRouters.length === 0 ? (
@@ -134,30 +134,30 @@ export default function Router() {
                       {router.name}
                     </CardTitle>
                     <CardDescription>
-                      created {formatDate(router.created_at)}
+                      Created {formatDate(router.created_at)}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 text-xs leading-4 text-muted-foreground">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <span className="shrink-0 uppercase tracking-widest">id</span>
+                      <span className="shrink-0 uppercase tracking-widest">ID</span>
                       <code className="min-w-0 truncate text-foreground">
                         {router.id}
                       </code>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="uppercase tracking-widest">models</span>
+                      <span className="uppercase tracking-widest">Models</span>
                       <span className="text-foreground">
                         {router.enabled_models.length}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="uppercase tracking-widest">evals</span>
+                      <span className="uppercase tracking-widest">Evals</span>
                       <span className="text-foreground">
                         {router.evals.length}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="uppercase tracking-widest">providers</span>
+                      <span className="uppercase tracking-widest">Providers</span>
                       {router.providers.length > 0 ? (
                         router.providers.map((provider) => (
                           <span
@@ -190,7 +190,7 @@ function EmptyState() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-4 border border-border bg-card p-4">
         <div className="space-y-1">
-          <h3 className="text-sm font-medium">No routers yet</h3>
+          <h3 className="text-sm font-medium">No Routers Yet</h3>
           <p className="text-sm text-muted-foreground">
             Create a model router to expose an OpenAI-compatible endpoint,
             choose the models it can use, and configure provider keys.
@@ -265,7 +265,7 @@ function compareTime(leftIso: string, rightIso: string): number {
 function providerKeySourceLabel(
   source: ModelRouter["provider_key_sources"][string] | undefined
 ): string {
-  return source === "managed" ? "Managed" : "Your key";
+  return source === "managed" ? "Managed" : "Your Key";
 }
 
 function getTime(iso: string): number {

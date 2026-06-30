@@ -125,7 +125,7 @@ export default function OrgSwitcher({
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Organization name"
+                  placeholder="Organization Name"
                   disabled={busy}
                   className="h-8 border border-border bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 />

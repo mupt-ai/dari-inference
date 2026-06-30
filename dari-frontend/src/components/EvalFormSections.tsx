@@ -23,7 +23,7 @@ export function EvalSectionHeader({
     <div className={compact ? "mb-2" : "mb-4 min-h-8"}>
       <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
         <span>{title}</span>
-        {help ? <HelpTooltip label={`${title} help`}>{help}</HelpTooltip> : null}
+        {help ? <HelpTooltip label={`${title} Help`}>{help}</HelpTooltip> : null}
       </h2>
       {description ? (
         <p className="mt-1 text-xs text-muted-foreground">{description}</p>
@@ -33,7 +33,7 @@ export function EvalSectionHeader({
 }
 
 export function EvalScoreRangeLabel({ children }: { children: ReactNode }) {
-  const label = typeof children === "string" ? `${children} help` : "Score range help";
+  const label = typeof children === "string" ? `${children} Help` : "Score Range Help";
   return (
     <span className="inline-flex items-center gap-1.5">
       <span>{children}</span>

@@ -76,7 +76,7 @@ export function OrganizationDetail({
               ? "Current"
               : isSwitching
                 ? "Switching…"
-                : "Switch to Org"}
+                : "Switch To Org"}
           </Button>
           <Button
             type="button"
@@ -96,7 +96,7 @@ export function OrganizationDetail({
             variant="ghost"
             size="icon"
             onClick={onBack}
-            aria-label="Close organization detail"
+            aria-label="Close Organization Detail"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -130,7 +130,7 @@ export function OrganizationDetail({
             </span>
           </div>
           <DataTable
-            empty="No users in this organization."
+            empty="No Users In This Organization."
             headers={[
               { key: "user", label: "User" },
               { key: "sessions", label: "Sessions", align: "right" },
@@ -175,7 +175,7 @@ export function OrganizationDetail({
             </span>
           </div>
           <DataTable
-            empty="No agents yet."
+            empty="No Agents Yet."
             headers={[
               { key: "agent", label: "Agent" },
               { key: "sessions", label: "Sessions", align: "right" },
@@ -216,7 +216,7 @@ export function OrganizationDetail({
             </span>
           </div>
           <DataTable
-            empty="No routers yet."
+            empty="No Routers Yet."
             headers={[
               { key: "router", label: "Router" },
               { key: "models", label: "Models", align: "right" },
@@ -250,7 +250,7 @@ export function OrganizationDetail({
                 mode: (
                   <div className="text-right text-xs text-muted-foreground">
                     <div className="uppercase tracking-widest text-foreground">
-                      {router.routing_strategy}
+                      {router.routing_strategy === "slm" ? "SLM" : "Heuristic"}
                     </div>
                   </div>
                 ),

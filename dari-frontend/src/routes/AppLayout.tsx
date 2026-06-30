@@ -253,7 +253,7 @@ export default function AppLayout({ session }: { session: Session }) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
         <div className="max-w-md border border-destructive/50 bg-destructive/10 p-6 text-sm">
-          <div className="mb-2 font-medium">Couldn't load your account</div>
+          <div className="mb-2 font-medium">Couldn't Load Your Account</div>
           <div className="text-destructive-foreground">{error}</div>
         </div>
       </div>
@@ -263,7 +263,7 @@ export default function AppLayout({ session }: { session: Session }) {
   if (!user || currentOrgId === null) {
     return (
       <div className="flex h-screen items-center justify-center text-muted-foreground">
-        loading account…
+        Loading Account…
       </div>
     );
   }
@@ -389,10 +389,10 @@ export default function AppLayout({ session }: { session: Session }) {
         onOpenChange={(open) => {
           if (!open) setCreditRequiredDetail(null);
         }}
-        title="You're out of credits"
+        title="You're Out Of Credits"
         description={creditRequiredDetail}
-        confirmLabel="Go to Usage"
-        cancelLabel="Not now"
+        confirmLabel="Go To Usage"
+        cancelLabel="Not Now"
         onConfirm={() => {
           setCreditRequiredDetail(null);
           navigate("/usage");

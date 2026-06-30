@@ -204,7 +204,7 @@ export function GrantSheet({
               id="grant-note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Q2 partnership grant"
+              placeholder="e.g. Q2 Partnership Grant"
             />
           </Field>
 
@@ -252,8 +252,8 @@ function Field({
       >
         {label}
         {optional ? (
-          <span className="ml-1 lowercase tracking-normal text-muted-foreground/70">
-            (optional)
+          <span className="ml-1 tracking-normal text-muted-foreground/70">
+            (Optional)
           </span>
         ) : null}
       </label>

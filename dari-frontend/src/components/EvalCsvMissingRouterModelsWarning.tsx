@@ -22,7 +22,7 @@ export function EvalCsvMissingRouterModelsWarning({
   const modelCountLabel = `${missingModels.length} router-available ${
     singleMissingModel ? "model" : "models"
   }`;
-  const title = "Missing router model scores.";
+  const title = "Missing Router Model Scores.";
   const description = `This scorecard is missing ${modelCountLabel} as the source does not include ${
     singleMissingModel ? "it" : "them"
   } right now.`;

@@ -10,7 +10,7 @@ test("renders missing router model warnings without blocking import", () => {
     />
   );
 
-  expect(html).toContain("Missing router model scores");
+  expect(html).toContain("Missing Router Model Scores");
   expect(html).toContain("GPT 5.5");
   expect(html).toContain("openai/gpt-5.5");
   expect(html).toContain("source does not include it right now");

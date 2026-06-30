@@ -69,7 +69,7 @@ export default function Evals() {
       )}
 
       {evals === null && !error ? (
-        <div className="text-sm text-muted-foreground">loading…</div>
+        <div className="text-sm text-muted-foreground">Loading…</div>
       ) : evals && evals.length === 0 ? (
         <EmptyState />
       ) : (
@@ -133,22 +133,22 @@ function EvalCard({ item }: { item: EvalSummary }) {
           {item.name}
         </CardTitle>
         <CardDescription className="min-w-0 break-words text-xs leading-snug">
-          {item.description || "No description"}
+          {item.description || "No Description"}
         </CardDescription>
       </CardHeader>
       <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 p-4 pt-0 text-xs text-muted-foreground">
         <div>
-          <span className="uppercase tracking-widest">range</span>{" "}
+          <span className="uppercase tracking-widest">Range</span>{" "}
           <span className="text-foreground">
             {formatScoreRange(item.min_score, item.max_score)}
           </span>
         </div>
         <div>
-          <span className="uppercase tracking-widest">scores</span>{" "}
+          <span className="uppercase tracking-widest">Scores</span>{" "}
           <span className="text-foreground">{item.row_count}</span>
         </div>
         <div>
-          <span className="uppercase tracking-widest">updated</span>{" "}
+          <span className="uppercase tracking-widest">Updated</span>{" "}
           <span className="text-foreground">{formatDate(item.updated_at)}</span>
         </div>
       </CardContent>
@@ -160,7 +160,7 @@ function EmptyState() {
   return (
     <div className="flex flex-col gap-4 border border-border bg-muted/20 p-4">
       <div className="space-y-1">
-        <h3 className="text-sm font-medium">Create an eval scorecard</h3>
+        <h3 className="text-sm font-medium">Create An Eval Scorecard</h3>
         <p className="text-sm text-muted-foreground">
           Upload model benchmark scores like SWE-bench results and compare models in
           one scorecard.

@@ -331,7 +331,7 @@ export default function RouterDetail() {
   if (!router) {
     return (
       <div className="px-6 py-6 text-sm text-muted-foreground" aria-live="polite">
-        Loading router…
+        Loading Router…
       </div>
     );
   }
@@ -387,7 +387,7 @@ export default function RouterDetail() {
             form="router-settings-form"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="Router name"
+            placeholder="Router Name"
             disabled={saving}
             className="h-8 max-w-sm px-2 text-sm"
           />
@@ -397,13 +397,13 @@ export default function RouterDetail() {
           <div className="space-y-2">
             <div className="relative">
               <pre className="min-w-0 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 pr-12 font-mono text-xs text-foreground">
-                <code>{curlExample || "Routing URL not configured"}</code>
+                <code>{curlExample || "Routing URL Not Configured"}</code>
               </pre>
               {curlExample ? (
                 <CopyIconButton
                   copied={copiedValue === "curl"}
                   onClick={handleCopyCurl}
-                  label="Copy curl command"
+                  label="Copy cURL Command"
                   className="absolute right-1.5 top-1.5 border border-border bg-background"
                 />
               ) : null}
@@ -417,7 +417,7 @@ export default function RouterDetail() {
                 <CopyIconButton
                   copied={copiedValue === "endpoint"}
                   onClick={handleCopyEndpoint}
-                  label="Copy endpoint URL"
+                  label="Copy Endpoint URL"
                   className="ml-1 h-5 -translate-y-[0.5px] px-1 align-middle"
                 />
               </p>
@@ -559,7 +559,7 @@ function RouterRequestsPanel({
           className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground"
           aria-live="polite"
         >
-          Loading requests…
+          Loading Requests…
         </div>
       ) : null}
 
@@ -699,7 +699,7 @@ function CopyIconButton({
         <Copy className="h-3.5 w-3.5" />
       )}
       <span aria-live="polite" className="sr-only">
-        {copied ? "Copied to clipboard" : ""}
+        {copied ? "Copied To Clipboard" : ""}
       </span>
     </Button>
   );

@@ -252,7 +252,7 @@ export default function Credentials() {
                     type="password"
                     value={value}
                     onChange={(event) => setValue(event.target.value)}
-                    placeholder="Paste secret value"
+                    placeholder="Paste Secret Value"
                     disabled={saving}
                     autoComplete="new-password"
                   />
@@ -368,8 +368,8 @@ export default function Credentials() {
         }}
         title={
           pendingRemove
-            ? `Remove credential ${pendingRemove.name}?`
-            : "Remove credential?"
+            ? `Remove Credential ${pendingRemove.name}?`
+            : "Remove Credential?"
         }
         description="Resources that reference this credential will fail until you add it again."
         confirmLabel="Remove"

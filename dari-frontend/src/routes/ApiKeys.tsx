@@ -31,8 +31,8 @@ import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const API_KEY_SCOPES = [
-  { value: "platform", label: "Platform", description: "Dari API and CLI" },
-  { value: "routing", label: "Routing", description: "Router endpoint" },
+  { value: "platform", label: "Platform", description: "Dari API And CLI" },
+  { value: "routing", label: "Routing", description: "Router Endpoint" },
 ] as const;
 
 export default function ApiKeys() {
@@ -190,7 +190,7 @@ export default function ApiKeys() {
               <div className="flex items-stretch gap-2">
                 <div
                   role="textbox"
-                  aria-label="New API key"
+                  aria-label="New API Key"
                   tabIndex={0}
                   className="min-w-0 flex-1 select-all rounded-md border border-border bg-card px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
@@ -226,9 +226,9 @@ export default function ApiKeys() {
       />
 
       {keys === null && !error ? (
-        <div className="text-sm text-muted-foreground">loading…</div>
+        <div className="text-sm text-muted-foreground">Loading…</div>
       ) : visibleKeys && visibleKeys.length === 0 ? (
-        <div className="text-sm text-muted-foreground">No API keys yet. Use Create Key to get started.</div>
+        <div className="text-sm text-muted-foreground">No API Keys Yet. Use Create Key To Get Started.</div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {visibleKeys?.map((key) => (
@@ -236,10 +236,10 @@ export default function ApiKeys() {
               <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
                 <div className="flex flex-col gap-1.5">
                   <CardTitle>{key.label}</CardTitle>
-                  <CardDescription>created {formatDate(key.created_at)}</CardDescription>
+                  <CardDescription>Created {formatDate(key.created_at)}</CardDescription>
                 </div>
                 <DropdownMenu>
-                  <DropdownMenuTrigger aria-label="API key actions" className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                  <DropdownMenuTrigger aria-label="API Key Actions" className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -250,9 +250,9 @@ export default function ApiKeys() {
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <div><span className="uppercase tracking-widest">prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
-                <div><span className="uppercase tracking-widest">scopes</span> <span className="text-foreground">{key.scopes.join(", ")}</span></div>
-                <div><span className="uppercase tracking-widest">last used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "never"}</span></div>
+                <div><span className="uppercase tracking-widest">Prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
+                <div><span className="uppercase tracking-widest">Scopes</span> <span className="text-foreground">{key.scopes.join(", ")}</span></div>
+                <div><span className="uppercase tracking-widest">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
               </CardContent>
             </Card>
           ))}
@@ -305,7 +305,7 @@ function CreateKeyDialog({
           <form onSubmit={onSubmit} className="space-y-4">
             <div className="space-y-2">
               <label htmlFor="api-key-label" className="text-sm font-medium">Label</label>
-              <Input id="api-key-label" value={label} onChange={(event) => onLabelChange(event.target.value)} placeholder="e.g. production CI" disabled={creating} maxLength={255} autoFocus />
+              <Input id="api-key-label" value={label} onChange={(event) => onLabelChange(event.target.value)} placeholder="e.g. Production CI" disabled={creating} maxLength={255} autoFocus />
             </div>
 
             <div className="space-y-2">

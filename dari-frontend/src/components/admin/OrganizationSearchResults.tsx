@@ -34,7 +34,7 @@ export function OrganizationSearchResults({
   if (results.length === 0) {
     return (
       <EmptyState>
-        {hasSearched ? "No matching organizations." : "Searching…"}
+        {hasSearched ? "No Matching Organizations." : "Searching…"}
       </EmptyState>
     );
   }

@@ -126,7 +126,7 @@ export function RouterModelCatalogEditor({
                     size="icon"
                     onClick={() => removeRow(row.rowId)}
                     disabled={saving}
-                    aria-label={`Remove ${row.id || "model"}`}
+                    aria-label={`Remove ${row.id || "Model"}`}
                   >
                     <X className="h-4 w-4" />
                   </Button>

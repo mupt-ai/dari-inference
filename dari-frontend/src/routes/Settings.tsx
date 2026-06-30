@@ -143,20 +143,20 @@ export default function Settings() {
           </CardHeader>
           <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
             <div>
-              <span className="uppercase tracking-widest">name</span>{" "}
+              <span className="uppercase tracking-widest">Name</span>{" "}
               <span className="text-foreground">{ctx.currentOrg.name}</span>
             </div>
             <div>
-              <span className="uppercase tracking-widest">slug</span>{" "}
+              <span className="uppercase tracking-widest">Slug</span>{" "}
               <code className="text-foreground">{ctx.currentOrg.slug}</code>
             </div>
             <div>
-              <span className="uppercase tracking-widest">id</span>{" "}
+              <span className="uppercase tracking-widest">ID</span>{" "}
               <code className="text-foreground">{ctx.currentOrg.id}</code>
             </div>
             <div>
-              <span className="uppercase tracking-widest">your role</span>{" "}
-              <span className="text-foreground">{ctx.currentOrg.role}</span>
+              <span className="uppercase tracking-widest">Your Role</span>{" "}
+              <span className="text-foreground">{formatRole(ctx.currentOrg.role)}</span>
             </div>
           </CardContent>
         </Card>
@@ -193,7 +193,7 @@ export default function Settings() {
                     label: formatRole(role),
                   }))}
                   disabled={inviting}
-                  ariaLabel="Invite role"
+                  ariaLabel="Invite Role"
                   className="w-full md:w-36"
                 />
                 <Button
@@ -235,10 +235,10 @@ export default function Settings() {
                 {membersError}
               </div>
             ) : members === null ? (
-              <div className="text-sm text-muted-foreground">loading…</div>
+              <div className="text-sm text-muted-foreground">Loading…</div>
             ) : members.length === 0 ? (
               <div className="text-sm text-muted-foreground">
-                No members found.
+                No Members Found.
               </div>
             ) : (
               <div className="overflow-hidden border border-border">

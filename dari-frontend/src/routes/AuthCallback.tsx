@@ -13,7 +13,7 @@ import { errorMessage } from "@/lib/utils";
 export default function AuthCallback() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState("signing in…");
+  const [message, setMessage] = useState("Signing In…");
 
   useEffect(() => {
     let cancelled = false;
@@ -27,7 +27,7 @@ export default function AuthCallback() {
           clearPendingCliLogin();
         }
         if (isCliCallback) {
-          setMessage("completing CLI login…");
+          setMessage("Completing CLI Login…");
           if (!pendingCliLogin) {
             setError("CLI login state expired. Run `dari auth login` again.");
             return;
@@ -87,7 +87,7 @@ export default function AuthCallback() {
     return (
       <div className="flex min-h-screen items-center justify-center px-6">
         <div className="max-w-md border border-destructive/50 bg-destructive/10 p-6 text-sm">
-          <div className="mb-2 font-medium">Sign-in failed</div>
+          <div className="mb-2 font-medium">Sign-In Failed</div>
           <div className="text-destructive-foreground">{error}</div>
         </div>
       </div>

@@ -89,7 +89,7 @@ export function RouterModelsKeysSection({
         </div>
       ) : modelGroups === null ? (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          Loading models…
+          Loading Models…
         </p>
       ) : (
         <RouterModelChecklist
@@ -185,7 +185,7 @@ export function RouterRoutingSection({
         </div>
       ) : evals === null ? (
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          Loading evals…
+          Loading Evals…
         </p>
       ) : (
         <RouterEvalChecklist
@@ -332,7 +332,7 @@ function RouterHeuristicConfigFields({
                             },
                           })
                         }
-                        aria-label={`${selectedEval.name} weight`}
+                        aria-label={`${selectedEval.name} Weight`}
                         disabled={disabled}
                         className="h-7 w-16 border-brand/60 px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       />
@@ -358,7 +358,7 @@ function RouterHeuristicConfigFields({
                 onChange={(event) =>
                   handlePerformancePercentChange(event.target.value)
                 }
-                aria-label="Evals share (%)"
+                aria-label="Evals Share (%)"
                 disabled={disabled}
                 className="h-7 w-12 shrink-0 border-0 px-0 text-center text-sm focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
@@ -380,7 +380,7 @@ function RouterHeuristicConfigFields({
             </div>
             <div
               className="ml-3 flex h-9 w-20 shrink-0 items-center border border-brand/70"
-              aria-label="Input Tokens share (%)"
+              aria-label="Input Tokens Share (%)"
             >
               <span className="w-12 shrink-0 text-center text-sm text-foreground">
                 {pricePercentLabel}
@@ -402,7 +402,7 @@ function RouterHeuristicConfigFields({
               Final Score
             </div>
             <div className="mt-2 flex h-8 items-center justify-center border border-border text-xs text-muted-foreground">
-              weighted sum
+              Weighted Sum
             </div>
           </div>
           <div className="flex w-12 shrink-0 justify-center">
@@ -414,7 +414,7 @@ function RouterHeuristicConfigFields({
               Winner
             </div>
             <div className="mt-2 flex h-8 items-center justify-center border border-brand bg-brand/15 text-xs text-brand">
-              max score
+              Max Score
             </div>
           </div>
         </div>
@@ -487,7 +487,7 @@ function RouterProviderKeysFields({
             <div
               className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs"
               role="group"
-              aria-label={`${label} key source`}
+              aria-label={`${label} Key Source`}
             >
               {SOURCE_OPTIONS.map((option) => (
                 <button
@@ -520,10 +520,10 @@ function RouterProviderKeysFields({
                   }
                   placeholder={
                     hasStoredKey
-                      ? "Leave blank to keep current key"
-                      : `${label} API key`
+                      ? "Leave Blank To Keep Current Key"
+                      : `${label} API Key`
                   }
-                  aria-label={`${label} API key`}
+                  aria-label={`${label} API Key`}
                   disabled={disabled}
                   className="h-8 min-w-0 flex-1 basis-48 px-2 font-mono text-sm"
                 />

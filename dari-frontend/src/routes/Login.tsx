@@ -110,12 +110,12 @@ export default function Login() {
             onClick={handleGoogleSignIn}
             disabled={busy !== null}
           >
-            {busy === "google" ? "Redirecting…" : "Continue with Google"}
+            {busy === "google" ? "Redirecting…" : "Continue With Google"}
           </Button>
 
           <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
             <div className="h-px flex-1 bg-border" />
-            <span>or</span>
+            <span>Or</span>
             <div className="h-px flex-1 bg-border" />
           </div>
 
@@ -143,7 +143,7 @@ export default function Login() {
               variant="outline"
               disabled={busy !== null}
             >
-              {busy === "email" ? "Sending…" : "Email Me a Magic Link"}
+              {busy === "email" ? "Sending…" : "Email Me A Magic Link"}
             </Button>
           </form>
 

@@ -177,7 +177,7 @@ export default function EvalDetail() {
   }
 
   if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
-  if (!evalCard) return <div className="px-6 py-6 text-sm text-muted-foreground">loading…</div>;
+  if (!evalCard) return <div className="px-6 py-6 text-sm text-muted-foreground">Loading…</div>;
 
   return (
     <div className="px-6 py-6">
@@ -315,12 +315,12 @@ export default function EvalDetail() {
         )}
         {modelCatalogLoading && !modelCatalogError ? (
           <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Checking router model coverage…
+            Checking Router Model Coverage…
           </div>
         ) : null}
         {shouldCheckMissingRouterModels && modelCatalogError ? (
           <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Missing router model warnings unavailable: {modelCatalogError}
+            Missing Router Model Warnings Unavailable: {modelCatalogError}
           </div>
         ) : null}
         <EvalCsvMissingRouterModelsWarning
@@ -434,7 +434,7 @@ function ScoresTable({
   if (scores.length === 0) {
     return (
       <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-        No score rows yet.
+        No Score Rows Yet.
       </div>
     );
   }
@@ -461,7 +461,7 @@ function ScoresTable({
         </tbody>
       </table>
       <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-        {rowCount} score rows
+        {rowCount} Score Rows
       </div>
     </div>
   );

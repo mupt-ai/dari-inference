@@ -34,7 +34,7 @@ export default function App() {
   if (auth.status === "loading") {
     return (
       <div className="flex h-screen items-center justify-center text-muted-foreground">
-        loading…
+        Loading…
       </div>
     );
   }
@@ -51,7 +51,7 @@ export default function App() {
       <div className="flex h-screen items-center justify-center bg-background px-6">
         <div className="max-w-md border border-border bg-card p-6 text-sm">
           <h1 className="mb-2 text-base font-medium text-foreground">
-            Could not load authentication
+            Could Not Load Authentication
           </h1>
           <p className="mb-4 text-muted-foreground">{auth.message}</p>
           <button

@@ -93,21 +93,21 @@ export function RouterModelChecklist({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter models…"
-            aria-label="Filter models"
+            placeholder="Filter Models…"
+            aria-label="Filter Models"
             className="pl-9"
             disabled={disabled}
           />
         </div>
         <span className="shrink-0 text-xs text-muted-foreground">
-          {value.length} selected
+          {value.length} Selected
         </span>
       </div>
 
       <div className="space-y-4">
         {groups.length === 0 ? (
           <div className="py-6 text-center text-sm text-muted-foreground">
-            No models match “{query}”.
+            No Models Match “{query}”.
           </div>
         ) : (
           groups.map((group) => {

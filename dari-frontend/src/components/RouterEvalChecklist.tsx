@@ -44,7 +44,7 @@ export function RouterEvalChecklist({
           <div className="flex items-center justify-between gap-3">
             <div className="text-sm font-medium">Evals</div>
             <span className="shrink-0 text-xs text-muted-foreground">
-              {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} selected
+              {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} Selected
             </span>
           </div>
           <div className="relative max-w-sm">
@@ -53,8 +53,8 @@ export function RouterEvalChecklist({
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter evals..."
-              aria-label="Filter evals"
+              placeholder="Filter Evals…"
+              aria-label="Filter Evals"
               className="h-8 pl-8 text-sm"
               disabled={disabled}
             />
@@ -166,7 +166,7 @@ function EvalChecklistItem({
           ) : (
             <span className="block truncate">
               {formatScoreRange(item.min_score, item.max_score)} ·{" "}
-              {item.row_count} rows
+              {item.row_count} Rows
             </span>
           )}
         </span>

@@ -43,7 +43,7 @@ export default function AcceptInvitation() {
     <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-6 text-center">
       <div className="w-full border border-border bg-card p-8">
         <h1 className="text-2xl font-medium">
-          {status === "accepted" ? "Invitation accepted" : "Organization invitation"}
+          {status === "accepted" ? "Invitation Accepted" : "Organization Invitation"}
         </h1>
         <p className="mt-4 text-sm text-muted-foreground">{message}</p>
         {status === "accepted" ? (
@@ -53,7 +53,7 @@ export default function AcceptInvitation() {
         ) : null}
         {status === "error" ? (
           <Button asChild variant="outline" className="mt-6">
-            <Link to="/settings">Back to Settings</Link>
+            <Link to="/settings">Back To Settings</Link>
           </Button>
         ) : null}
       </div>
