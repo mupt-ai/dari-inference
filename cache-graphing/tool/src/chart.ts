@@ -188,8 +188,10 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
       gridTemplateColumns: "auto auto",
       justifyContent: "center",
       alignItems: "center",
-      columnGap: "26px",
-      rowGap: "5px"
+      columnGap: "22px",
+      rowGap: "5px",
+      // Smaller than the axes so the long model-name labels read as compact.
+      fontSize: "10.5px"
     });
     const tbody = legend.querySelector<HTMLElement>("tbody");
     if (tbody) tbody.style.display = "contents";
@@ -434,7 +436,7 @@ function updateTooltip(u: uPlot, el: HTMLElement | null, container: HTMLElement,
   const def = SERIES[series - 1];
   el.innerHTML =
     `<span class="chart-tooltip-row"><span class="chart-tooltip-dot" style="background:${def.color}"></span>${scenarioLabels(result)[def.labelKey]}</span>` +
-    `<span class="chart-tooltip-meta">${formatCursorX(xVal, result)}</span>` +
+    `<span class="chart-tooltip-meta">${result.xValueLabel} ${formatCursorX(xVal, result)}</span>` +
     `<strong>${formatUsd(yVal)}</strong>`;
   el.hidden = false;
   const overRect = u.over.getBoundingClientRect();
