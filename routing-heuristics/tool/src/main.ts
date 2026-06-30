@@ -1,6 +1,7 @@
 import "./styles.css";
+import "uplot/dist/uPlot.min.css";
 
-import { renderCurveChart, renderSummary } from "./chart";
+import { createCurveChart, renderSummary, type CurveChart } from "./chart";
 import { calculateScenario, DEFAULT_SCENARIO, formatTokens, formatUsd } from "./core/calculator";
 import {
   clonePreset,
@@ -9,56 +10,25 @@ import {
   modelById,
   modelsForProvider
 } from "./core/pricing";
-import type { CostBucket, CurveResult, ModelPreset, Provider, ScenarioInput } from "./core/types";
-import { estimateMessagesTokens, parseUsagePayload } from "./core/usage-import";
+import type { ChartBasis, CostBucket, CurveResult, ModelPreset, Provider, ScenarioInput, TokenShape } from "./core/types";
 
-const SAMPLE_FILES = [
-  {
-    label: "OpenAI Chat",
-    path: "/samples/openai-chat-cached.json"
-  },
-  {
-    label: "OpenAI Multi-Turn",
-    path: "/samples/openai-multiturn-conversation.json"
-  },
-  {
-    label: "OpenRouter Chat",
-    path: "/samples/openrouter-chat-cached.json"
-  },
-  {
-    label: "OpenRouter Multi-Turn",
-    path: "/samples/openrouter-multiturn-conversation.json"
-  },
-  {
-    label: "Baseten Chat",
-    path: "/samples/baseten-chat-cached.json"
-  },
-  {
-    label: "Anthropic Messages",
-    path: "/samples/anthropic-messages-cache.json"
-  }
-];
-
-type ControlTab = "models" | "shape" | "assumptions" | "telemetry";
+type ControlTab = "models" | "shape" | "assumptions";
 
 const CONTROL_TABS: Array<{ id: ControlTab; label: string }> = [
   { id: "models", label: "Models" },
   { id: "shape", label: "Shape" },
-  { id: "assumptions", label: "Assumptions" },
-  { id: "telemetry", label: "Telemetry" }
+  { id: "assumptions", label: "Assumptions" }
 ];
 
 const PROVIDER_OPTIONS: Array<{ id: Provider; label: string }> = [
   { id: "openai", label: "OpenAI" },
   { id: "anthropic", label: "Anthropic" },
-  { id: "baseten", label: "Baseten" }
+  { id: "fireworks", label: "Fireworks" }
 ];
 
 type AppState = ScenarioInput & {
   currentPricing: ModelPreset["pricing"];
   candidatePricing: ModelPreset["pricing"];
-  usageJson: string;
-  importStatus: string;
   controlTab: ControlTab;
 };
 
@@ -70,14 +40,32 @@ let state: AppState = {
   ...DEFAULT_SCENARIO,
   currentPricing: clonePreset(DEFAULT_SCENARIO.currentModelId).pricing,
   candidatePricing: clonePreset(DEFAULT_SCENARIO.candidateModelId).pricing,
-  usageJson: "",
-  importStatus: "Paste an OpenAI-compatible response, OpenRouter response, or Anthropic Messages response.",
   controlTab: "models"
 };
 
 let pendingFocusId: string | null = null;
 let globalSelectListenersBound = false;
 let openSelectRef: { trigger: HTMLElement; menu: HTMLElement } | null = null;
+let curveChart: CurveChart | null = null;
+
+// Esc closes an open info / first-turn-breakdown card first, taking priority over
+// the chart's own R/Esc reset (capture phase + stopPropagation keeps the keypress
+// from reaching the chart's document handler). With no card focused, Esc falls
+// through to the chart reset.
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (event.key !== "Escape") return;
+    const active = document.activeElement as HTMLElement | null;
+    const card = active?.closest<HTMLElement>(".chart-info, .breakdown-trigger, .info-wrap");
+    if (card) {
+      event.stopPropagation();
+      event.preventDefault();
+      card.blur();
+    }
+  },
+  true
+);
 
 render();
 
@@ -109,7 +97,15 @@ function render(): void {
   `;
 
   bindEvents();
+  mountChart(result);
   restorePendingFocus();
+}
+
+function mountChart(result: CurveResult): void {
+  curveChart?.destroy();
+  curveChart = null;
+  const container = document.getElementById("chart-slot");
+  if (container) curveChart = createCurveChart(container, result);
 }
 
 function renderControlTabs(): string {
@@ -124,8 +120,7 @@ function renderControlPanel(result: CurveResult): string {
   const contentByTab: Record<ControlTab, string> = {
     models: renderModelControls(),
     shape: renderTokenControls(),
-    assumptions: renderAssumptionControls(result.warnings),
-    telemetry: renderImportPanel()
+    assumptions: renderAssumptionControls(result.warnings)
   };
 
   return `
@@ -153,8 +148,8 @@ function renderModelControls(): string {
         ${renderProviderModelSelector("candidate", "Switch Candidate", state.candidateModelId)}
       </div>
       <div class="rate-grid">
-        ${renderRateInputs("current", "Current Rates", state.currentPricing)}
-        ${renderRateInputs("candidate", "Candidate Rates", state.candidatePricing)}
+        ${renderRateInputs("current", "Current Rates", state.currentPricing, modelById(state.currentModelId).provider)}
+        ${renderRateInputs("candidate", "Candidate Rates", state.candidatePricing, modelById(state.candidateModelId).provider)}
       </div>
     </section>
   `;
@@ -192,28 +187,71 @@ function renderProviderModelSelector(side: "current" | "candidate", title: strin
 function renderTokenControls(): string {
   return `
     <section class="panel-section">
-      <h2>Conversation Shape</h2>
-      <label>
-        <span>Cached Prefix Tokens</span>
-        ${numberField("stablePrefixTokens", state.stablePrefixTokens, { min: 0, step: 128, unit: "tok" })}
-      </label>
-      <label>
-        <span>New Input Tokens Per Turn</span>
-        ${numberField("newInputTokensPerTurn", state.newInputTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
-      </label>
-      <label>
-        <span>Billed Output Tokens Per Turn</span>
-        ${numberField("outputTokensPerTurn", state.outputTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
-      </label>
-      <label>
-        <span>Serialized Assistant Tokens Per Turn</span>
-        ${numberField("assistantTokensPerTurn", state.assistantTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
-      </label>
-      <label>
-        <span>Future Turns</span>
-        ${numberField("turns", state.turns, { min: 1, max: 48, step: 1, unit: "turns" })}
-      </label>
+      <h2 class="section-title">
+        <span>Conversation Shape</span>
+        ${infoMarker(
+          "Conversation Shape Definitions",
+          `
+            <span class="info-card-row"><strong>Cached Prefix</strong><span>Reusable tokens already in the conversation at the branch point.</span></span>
+            <span class="info-card-row"><strong>New Input / Turn</strong><span>Expected fresh user, tool, or context tokens added by each future request.</span></span>
+            <span class="info-card-row"><strong>Billed Output / Turn</strong><span>Expected generated tokens charged by the provider, including billed reasoning tokens.</span></span>
+            <span class="info-card-row"><strong>Serialized Assistant / Turn</strong><span>Assistant tokens sent back in later prompts. This can be lower than billed output when hidden reasoning is not serialized.</span></span>
+          `
+        )}
+      </h2>
+      <div class="token-shape-grid">
+        ${renderTokenShapeInputs("current", "Current Cached", state.currentShape)}
+        ${renderTokenShapeInputs("candidate", "Switch Candidate", state.candidateShape)}
+      </div>
+      <fieldset class="horizon-settings">
+        <legend>Chart Horizon</legend>
+        <label>
+          <span>Future Turns</span>
+          ${numberField("turns", state.turns, { min: 1, max: 1000, step: 1, unit: "turns" })}
+        </label>
+        <label>
+          <span>Token Axis Max</span>
+          ${numberField("tokenAxisMax", state.tokenAxisMax, { min: 1, max: 2000000, step: 1024, unit: "tok" })}
+        </label>
+      </fieldset>
     </section>
+  `;
+}
+
+function infoMarker(title: string, body: string): string {
+  const id = `info-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}`;
+  return `
+    <span class="info-wrap">
+      <button class="info-marker" type="button" aria-label="${escapeHtml(title)}" aria-describedby="${id}">i</button>
+      <span class="info-card" id="${id}" role="tooltip">
+        <strong>${escapeHtml(title)}</strong>
+        ${body}
+      </span>
+    </span>
+  `;
+}
+
+function renderTokenShapeInputs(side: "current" | "candidate", title: string, shape: TokenShape): string {
+  return `
+    <fieldset class="token-shape-card">
+      <legend>${title}</legend>
+      <label>
+        <span>Cached Prefix</span>
+        ${numberField(`${side}Shape.cachedPrefixTokens`, shape.cachedPrefixTokens, { min: 0, step: 128, unit: "tok" })}
+      </label>
+      <label>
+        <span>New Input / Turn</span>
+        ${numberField(`${side}Shape.newInputTokensPerTurn`, shape.newInputTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
+      </label>
+      <label>
+        <span>Billed Output / Turn</span>
+        ${numberField(`${side}Shape.billedOutputTokensPerTurn`, shape.billedOutputTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
+      </label>
+      <label>
+        <span>Serialized Assistant / Turn</span>
+        ${numberField(`${side}Shape.serializedAssistantTokensPerTurn`, shape.serializedAssistantTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
+      </label>
+    </fieldset>
   `;
 }
 
@@ -230,7 +268,7 @@ function renderAssumptionControls(warnings: string[]): string {
         <input id="candidate-hit-slider" data-field="candidateHitRate" type="range" min="0" max="1" step="0.01" value="${state.candidateHitRate}" style="--range-pct: ${Math.round(state.candidateHitRate * 100)}%" />
       </label>
       <label>
-        <span>Anthropic Write TTL</span>
+        <span>Anthropic Write Tier</span>
         ${customSelect(
           "anthropicWriteMode",
           [
@@ -238,21 +276,7 @@ function renderAssumptionControls(warnings: string[]): string {
             { value: "1h", label: "1h Write" }
           ],
           state.anthropicWriteMode,
-          "Anthropic write TTL"
-        )}
-      </label>
-      <label>
-        <span>Cache Expires After Turn</span>
-        ${customSelect(
-          "cacheExpiresAfterTurn",
-          [
-            { value: "", label: "No Expiry In Horizon" },
-            { value: "1", label: "After Turn 1" },
-            { value: "3", label: "After Turn 3" },
-            { value: "6", label: "After Turn 6" }
-          ],
-          state.cacheExpiresAfterTurn === null ? "" : String(state.cacheExpiresAfterTurn),
-          "Cache expiry"
+          "Anthropic write price tier"
         )}
       </label>
       <ul class="warning-list">
@@ -262,40 +286,23 @@ function renderAssumptionControls(warnings: string[]): string {
   `;
 }
 
-function renderImportPanel(): string {
-  return `
-    <section class="panel-section">
-      <h2>Telemetry Import</h2>
-      <div class="sample-buttons">
-        ${SAMPLE_FILES.map((sample) => `<button type="button" data-sample="${sample.path}">${sample.label}</button>`).join("")}
-      </div>
-      <label>
-        <span>Usage JSON</span>
-        <textarea data-field="usageJson" rows="9" spellcheck="false">${escapeHtml(state.usageJson)}</textarea>
-      </label>
-      <div class="button-row">
-        <button class="primary-button" type="button" data-action="import-usage">Import Usage</button>
-        <button class="secondary-button" type="button" data-action="reset">Reset</button>
-      </div>
-      <p class="status-text">${escapeHtml(state.importStatus)}</p>
-    </section>
-  `;
-}
-
 function renderCostBreakdown(result: CurveResult): string {
   // On the first turn the candidate cache is always cold, so "Switch Then Warm"
-  // and "Always Cold" are identical here — collapse them into one row.
+  // and "Switch Always Cold" are identical here — collapse them into one row.
   const rows: Array<[string, CostBucket]> = [
     ["Stay Cached", result.firstTurn.stay],
     ["Switch (Cold Start)", result.firstTurn.switchCold],
-    ["No Cache", result.firstTurn.noCache],
-    ["Partial Hit", result.firstTurn.partialHit]
+    ["No Cache", result.firstTurn.noCache]
   ];
   return `
     <section class="breakdown">
       <div>
-        <h2>First-Turn Breakdown</h2>
-        <p>Token counts are probability-weighted expected values, with cached tokens treated as a subset of input tokens.</p>
+        <h2>${result.chartBasis === "turns" ? "First-Turn Breakdown" : "Max-Token Horizon Breakdown"}</h2>
+        <p>${
+          result.chartBasis === "turns"
+            ? "Token counts are probability-weighted expected values, with cached tokens treated as a subset of input tokens."
+            : "Rows sum the fixed future-turn horizon at the token-axis maximum."
+        }</p>
       </div>
       <div class="table-wrap">
         <table>
@@ -337,15 +344,50 @@ function renderVisualPanel(result: CurveResult): string {
         <h2>${result.currentModel.label} vs ${result.candidateModel.label}</h2>
         <p id="visual-subtitle">${subtitleText()}</p>
       </div>
-      <button class="secondary-button" type="button" data-action="copy-embed">Copy Embed</button>
+      <div class="visual-actions">
+        ${renderChartBasisToggle()}
+        <button class="secondary-button" type="button" data-action="copy-embed">Copy Embed</button>
+      </div>
     </div>
-    <div id="chart-slot">${renderCurveChart(result)}</div>
+    <figure class="curve-figure" id="chart-slot" data-basis="${state.chartBasis}" aria-label="Cumulative cost curve">
+      <div class="chart-info" tabindex="0" role="note" aria-label="Chart controls">
+        i
+        <div class="chart-info-pop">
+          <strong>Chart Controls</strong>
+          Scroll or pinch to zoom toward the cursor · drag a box to zoom to it · right-click and drag to pan · double-click, R, or Esc to reset · click a legend label to hide a line · click a point to pin its value · hover a legend label for what it means
+        </div>
+      </div>
+    </figure>
     ${renderResultDetails(result)}
   `;
 }
 
 function subtitleText(): string {
+  if (state.chartBasis === "tokens") {
+    return `Projected ${state.turns}-turn cost across 0 to ${formatTokens(state.tokenAxisMax)} starting reusable tokens.`;
+  }
   return `Projected cumulative cost across ${state.turns} future turns.`;
+}
+
+function renderChartBasisToggle(): string {
+  const options: Array<{ value: ChartBasis; label: string }> = [
+    { value: "turns", label: "Turns" },
+    { value: "tokens", label: "Tokens" }
+  ];
+  return `
+    <div class="basis-toggle" role="group" aria-label="Chart Basis">
+      ${options
+        .map(
+          (option) => `
+          <button
+            type="button"
+            data-chart-basis="${option.value}"
+            aria-pressed="${state.chartBasis === option.value}"
+          >${option.label}</button>`
+        )
+        .join("")}
+    </div>
+  `;
 }
 
 function renderResultDetails(result: CurveResult): string {
@@ -385,8 +427,7 @@ function updateVisual(): void {
     currentPricing: state.currentPricing,
     candidatePricing: state.candidatePricing
   });
-  const chartSlot = document.getElementById("chart-slot");
-  if (chartSlot) chartSlot.innerHTML = renderCurveChart(result);
+  curveChart?.update(result);
   const details = document.getElementById("result-details");
   if (details) details.innerHTML = renderResultDetailsInner(result);
   const subtitle = document.getElementById("visual-subtitle");
@@ -420,26 +461,21 @@ function bindEvents(): void {
     input.addEventListener("change", () => updateField(input));
   });
 
-  app.querySelector<HTMLButtonElement>('[data-action="import-usage"]')?.addEventListener("click", importUsage);
   app.querySelector<HTMLButtonElement>('[data-action="reset"]')?.addEventListener("click", () => {
     state = {
       ...DEFAULT_SCENARIO,
       currentPricing: clonePreset(DEFAULT_SCENARIO.currentModelId).pricing,
       candidatePricing: clonePreset(DEFAULT_SCENARIO.candidateModelId).pricing,
-      usageJson: "",
-      importStatus: "Reset to the default OpenAI to Anthropic switch scenario.",
       controlTab: "models"
     };
     render();
   });
   app.querySelector<HTMLButtonElement>('[data-action="copy-embed"]')?.addEventListener("click", copyEmbed);
-  app.querySelectorAll<HTMLButtonElement>("[data-sample]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const path = button.dataset.sample;
-      if (!path) return;
-      const response = await fetch(path);
-      state.usageJson = JSON.stringify(await response.json(), null, 2);
-      state.importStatus = `Loaded ${button.textContent ?? "sample"} sample. Import it to apply observed usage.`;
+  app.querySelectorAll<HTMLButtonElement>("[data-chart-basis]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextBasis = button.dataset.chartBasis;
+      if (!isChartBasis(nextBasis) || state.chartBasis === nextBasis) return;
+      state.chartBasis = nextBasis;
       render();
     });
   });
@@ -496,10 +532,6 @@ function updateField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaE
   const field = input.dataset.field;
   if (!field) return;
 
-  if (field === "usageJson") {
-    state.usageJson = input.value;
-    return;
-  }
   if (field === "currentHitRate" || field === "candidateHitRate") {
     const side = field === "currentHitRate" ? "current" : "candidate";
     state[field] = Number(input.value);
@@ -518,6 +550,10 @@ function updateField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaE
   }
   if (isNumericScenarioField(field)) {
     state[field] = Number(input.value);
+    scheduleVisualUpdate();
+    return;
+  }
+  if (updateTokenShapeField(field, Number(input.value))) {
     scheduleVisualUpdate();
     return;
   }
@@ -544,8 +580,6 @@ function commitSelect(field: string, value: string): void {
     setSelectedModel(field === "currentProvider" ? "current" : "candidate", defaultModelIdForProvider(value));
   } else if (field === "currentModelId" || field === "candidateModelId") {
     setSelectedModel(field === "currentModelId" ? "current" : "candidate", value);
-  } else if (field === "cacheExpiresAfterTurn") {
-    state.cacheExpiresAfterTurn = value === "" ? null : Number(value);
   } else if (field === "anthropicWriteMode") {
     state.anthropicWriteMode = value === "1h" ? "1h" : "5m";
   } else {
@@ -743,76 +777,89 @@ function updateRateField(field: string, value: number): void {
   }
 }
 
-function importUsage(): void {
-  try {
-    const usage = parseUsagePayload(state.usageJson);
-    const estimatedMessages = estimateMessagesTokens(state.usageJson);
-    const promptTokens = usage.promptTokens ?? estimatedMessages ?? state.stablePrefixTokens;
-    const observedCachedTokens = usage.cachedTokens ?? usage.cacheReadTokens;
-    const cachedTokens = observedCachedTokens ?? 0;
-    const completionTokens = usage.completionTokens ?? state.outputTokensPerTurn;
-    state.stablePrefixTokens = Math.max(0, cachedTokens || Math.max(0, promptTokens - state.newInputTokensPerTurn));
-    state.outputTokensPerTurn = completionTokens;
-    state.assistantTokensPerTurn = completionTokens;
-    if (observedCachedTokens !== undefined) {
-      state.currentHitRate = cachedTokens > 0 ? 1 : 0;
-    }
-    state.importStatus = `Imported ${usage.rawFormat}: ${formatTokens(promptTokens)} prompt tokens, ${formatTokens(cachedTokens)} cached tokens.`;
-    render();
-  } catch (error) {
-    state.importStatus = error instanceof Error ? error.message : "Could not import usage.";
-    render();
-  }
+function updateTokenShapeField(field: string, value: number): boolean {
+  const [shapeName, key] = field.split(".");
+  if ((shapeName !== "currentShape" && shapeName !== "candidateShape") || !isTokenShapeKey(key)) return false;
+  const shape = shapeName === "currentShape" ? state.currentShape : state.candidateShape;
+  shape[key] = Number.isFinite(value) ? value : 0;
+  return true;
 }
 
-async function copyEmbed(): Promise<void> {
+async function copyEmbed(event: Event): Promise<void> {
+  const button = event.currentTarget as HTMLButtonElement;
   const scenario = scenarioFromState();
   const snippet = `<script type="module" src="/path/to/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve
   current-model="${scenario.currentModelId}"
   candidate-model="${scenario.candidateModelId}"
-  stable-prefix-tokens="${scenario.stablePrefixTokens}"
-  new-input-tokens="${scenario.newInputTokensPerTurn}"
-  output-tokens="${scenario.outputTokensPerTurn}"
-  assistant-tokens="${scenario.assistantTokensPerTurn}"
+  current-cached-prefix-tokens="${scenario.currentShape.cachedPrefixTokens}"
+  current-new-input-tokens="${scenario.currentShape.newInputTokensPerTurn}"
+  current-output-tokens="${scenario.currentShape.billedOutputTokensPerTurn}"
+  current-assistant-tokens="${scenario.currentShape.serializedAssistantTokensPerTurn}"
+  candidate-cached-prefix-tokens="${scenario.candidateShape.cachedPrefixTokens}"
+  candidate-new-input-tokens="${scenario.candidateShape.newInputTokensPerTurn}"
+  candidate-output-tokens="${scenario.candidateShape.billedOutputTokensPerTurn}"
+  candidate-assistant-tokens="${scenario.candidateShape.serializedAssistantTokensPerTurn}"
   turns="${scenario.turns}"
+  token-axis-max="${scenario.tokenAxisMax}"
+  chart-basis="${scenario.chartBasis}"
   current-hit-rate="${scenario.currentHitRate}"
   candidate-hit-rate="${scenario.candidateHitRate}">
 </dari-cache-cost-curve>`;
+  let label = "Embed Copied";
   try {
     await navigator.clipboard.writeText(snippet);
-    state.importStatus = "Embed snippet copied to clipboard.";
   } catch {
-    state.importStatus = "Clipboard permission failed. Use the Embed Demo page for the same snippet shape.";
+    label = "Copy Failed";
   }
-  render();
+  // Confirm in the button label itself; restore the default once the pointer
+  // leaves (or focus is lost), rather than showing a separate status line.
+  button.textContent = label;
+  const revert = (): void => {
+    button.textContent = "Copy Embed";
+    button.removeEventListener("mouseleave", revert);
+    button.removeEventListener("blur", revert);
+  };
+  button.addEventListener("mouseleave", revert);
+  button.addEventListener("blur", revert);
 }
 
 function scenarioFromState(): ScenarioInput {
   return {
     currentModelId: state.currentModelId,
     candidateModelId: state.candidateModelId,
-    stablePrefixTokens: state.stablePrefixTokens,
-    newInputTokensPerTurn: state.newInputTokensPerTurn,
-    outputTokensPerTurn: state.outputTokensPerTurn,
-    assistantTokensPerTurn: state.assistantTokensPerTurn,
+    currentShape: { ...state.currentShape },
+    candidateShape: { ...state.candidateShape },
     turns: state.turns,
+    tokenAxisMax: state.tokenAxisMax,
+    chartBasis: state.chartBasis,
     currentHitRate: state.currentHitRate,
     candidateHitRate: state.candidateHitRate,
-    cacheExpiresAfterTurn: state.cacheExpiresAfterTurn,
     anthropicWriteMode: state.anthropicWriteMode
   };
 }
 
-function renderRateInputs(side: "current" | "candidate", title: string, pricing: ModelPreset["pricing"]): string {
+function renderRateInputs(
+  side: "current" | "candidate",
+  title: string,
+  pricing: ModelPreset["pricing"],
+  provider: Provider
+): string {
+  const cacheWriteRows =
+    provider === "anthropic"
+      ? `
+      ${rateInput(`${side}.cacheWrite5m`, "5m Write", pricing.cacheWrite5m ?? pricing.input)}
+      ${rateInput(`${side}.cacheWrite1h`, "1h Write", pricing.cacheWrite1h ?? pricing.input)}`
+      : `
+      ${disabledRateInput("5m Write")}
+      ${disabledRateInput("1h Write")}`;
   return `
     <fieldset>
       <legend>${title}</legend>
       ${rateInput(`${side}.input`, "Input", pricing.input)}
-      ${rateInput(`${side}.cachedInput`, "Cached", pricing.cachedInput)}
+      ${rateInput(`${side}.cachedInput`, "Cached Input", pricing.cachedInput)}
       ${rateInput(`${side}.output`, "Output", pricing.output)}
-      ${rateInput(`${side}.cacheWrite5m`, "5m Write", pricing.cacheWrite5m ?? pricing.input)}
-      ${rateInput(`${side}.cacheWrite1h`, "1h Write", pricing.cacheWrite1h ?? pricing.input)}
+      ${cacheWriteRows}
     </fieldset>
   `;
 }
@@ -822,6 +869,17 @@ function rateInput(field: string, label: string, value: number): string {
     <label class="rate-row">
       <span>${label}</span>
       ${numberField(field, value, { min: 0, step: 0.001, unit: "$/M", compact: true })}
+    </label>
+  `;
+}
+
+function disabledRateInput(label: string): string {
+  return `
+    <label class="rate-row rate-row-disabled" aria-disabled="true">
+      <span>${label}</span>
+      <div class="field field-compact field-disabled">
+        <input type="text" value="Not Used" disabled />
+      </div>
     </label>
   `;
 }
@@ -859,15 +917,16 @@ function modelShortLabel(model: ModelPreset): string {
   return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
 }
 
-function isNumericScenarioField(
-  field: string
-): field is "stablePrefixTokens" | "newInputTokensPerTurn" | "outputTokensPerTurn" | "assistantTokensPerTurn" | "turns" {
+function isNumericScenarioField(field: string): field is "turns" | "tokenAxisMax" {
+  return field === "turns" || field === "tokenAxisMax";
+}
+
+function isTokenShapeKey(value: string): value is keyof TokenShape {
   return (
-    field === "stablePrefixTokens" ||
-    field === "newInputTokensPerTurn" ||
-    field === "outputTokensPerTurn" ||
-    field === "assistantTokensPerTurn" ||
-    field === "turns"
+    value === "cachedPrefixTokens" ||
+    value === "newInputTokensPerTurn" ||
+    value === "billedOutputTokensPerTurn" ||
+    value === "serializedAssistantTokensPerTurn"
   );
 }
 
@@ -877,6 +936,10 @@ function isControlTab(value: string | undefined): value is ControlTab {
 
 function isProvider(value: string): value is Provider {
   return PROVIDER_OPTIONS.some((provider) => provider.id === value);
+}
+
+function isChartBasis(value: string | undefined): value is ChartBasis {
+  return value === "turns" || value === "tokens";
 }
 
 function escapeHtml(value: string): string {

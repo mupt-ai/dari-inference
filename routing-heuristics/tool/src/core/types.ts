@@ -1,6 +1,8 @@
-export type Provider = "openai" | "anthropic" | "baseten";
+export type Provider = "openai" | "anthropic" | "fireworks";
 
-export type CachePolicy = "openai-auto" | "anthropic-5m" | "anthropic-1h" | "baseten-auto";
+export type CachePolicy = "openai-auto" | "anthropic-5m" | "anthropic-1h" | "fireworks-auto";
+
+export type ChartBasis = "turns" | "tokens";
 
 export type ModelPricing = {
   input: number;
@@ -21,17 +23,23 @@ export type ModelPreset = {
   sourceNote: string;
 };
 
+export type TokenShape = {
+  cachedPrefixTokens: number;
+  newInputTokensPerTurn: number;
+  billedOutputTokensPerTurn: number;
+  serializedAssistantTokensPerTurn: number;
+};
+
 export type ScenarioInput = {
   currentModelId: string;
   candidateModelId: string;
-  stablePrefixTokens: number;
-  newInputTokensPerTurn: number;
-  outputTokensPerTurn: number;
-  assistantTokensPerTurn: number;
+  currentShape: TokenShape;
+  candidateShape: TokenShape;
   turns: number;
+  tokenAxisMax: number;
+  chartBasis: ChartBasis;
   currentHitRate: number;
   candidateHitRate: number;
-  cacheExpiresAfterTurn: number | null;
   anthropicWriteMode: "5m" | "1h";
 };
 
@@ -53,31 +61,46 @@ export type CostBucket = {
 };
 
 export type CurvePoint = {
+  x: number;
   turn: number;
-  inputTokens: number;
-  cachedTokens: number;
+  tokenCount: number;
+  currentInputTokens: number;
+  candidateInputTokens: number;
+  currentCachedTokens: number;
+  candidateCachedTokens: number;
   stayMarginal: number;
   switchColdMarginal: number;
   switchWarmMarginal: number;
   noCacheMarginal: number;
-  partialHitMarginal: number;
   stayCumulative: number;
   switchColdCumulative: number;
   switchWarmCumulative: number;
   noCacheCumulative: number;
-  partialHitCumulative: number;
 };
 
 export type CurveSeriesKey =
   | "stayCumulative"
   | "switchColdCumulative"
   | "switchWarmCumulative"
-  | "noCacheCumulative"
-  | "partialHitCumulative";
+  | "noCacheCumulative";
+
+export type TokenWinRange = {
+  start: number;
+  end: number;
+};
 
 export type CurveResult = {
   points: CurvePoint[];
+  chartBasis: ChartBasis;
+  xAxisLabel: string;
+  xValueLabel: string;
+  yAxisLabel: string;
+  breakEvenX: number | null;
   breakEvenTurn: number | null;
+  breakEvenLabel: string | null;
+  tokenWinRanges: TokenWinRange[];
+  tokenWinLabel: string | null;
+  tokenWinAll: boolean;
   currentModel: ModelPreset;
   candidateModel: ModelPreset;
   firstTurn: {
@@ -85,18 +108,6 @@ export type CurveResult = {
     switchCold: CostBucket;
     switchWarm: CostBucket;
     noCache: CostBucket;
-    partialHit: CostBucket;
   };
   warnings: string[];
-};
-
-export type ImportedUsage = {
-  model?: string;
-  provider?: Provider | "openrouter" | "unknown";
-  promptTokens?: number;
-  completionTokens?: number;
-  cachedTokens?: number;
-  cacheReadTokens?: number;
-  cacheCreationTokens?: number;
-  rawFormat: string;
 };

@@ -5,25 +5,45 @@ import type {
   CurveResult,
   ModelPreset,
   ScenarioInput,
-  ScenarioPricingOverrides
+  ScenarioPricingOverrides,
+  TokenWinRange,
+  TokenShape
 } from "./types";
 
 const MTOK = 1_000_000;
 const OPENAI_MIN_CACHE_TOKENS = 1024;
 const OPENAI_CACHE_INCREMENT_TOKENS = 128;
+const TOKEN_AXIS_TARGET_POINTS = 241;
+const TOKEN_AXIS_MAX_PROVIDER_POINTS = 1400;
 
 export const DEFAULT_SCENARIO: ScenarioInput = {
   currentModelId: "openai/gpt-5.4",
   candidateModelId: "anthropic/claude-sonnet-4-6",
-  stablePrefixTokens: 48000,
-  newInputTokensPerTurn: 1200,
-  outputTokensPerTurn: 1800,
-  assistantTokensPerTurn: 1800,
+  currentShape: {
+    cachedPrefixTokens: 48000,
+    newInputTokensPerTurn: 1200,
+    billedOutputTokensPerTurn: 1800,
+    serializedAssistantTokensPerTurn: 1800
+  },
+  candidateShape: {
+    cachedPrefixTokens: 48000,
+    newInputTokensPerTurn: 1200,
+    billedOutputTokensPerTurn: 1800,
+    serializedAssistantTokensPerTurn: 1800
+  },
   turns: 12,
+  tokenAxisMax: 80000,
+  chartBasis: "turns",
   currentHitRate: defaultCacheHitProbabilityForModel("openai/gpt-5.4"),
   candidateHitRate: defaultCacheHitProbabilityForModel("anthropic/claude-sonnet-4-6"),
-  cacheExpiresAfterTurn: null,
   anthropicWriteMode: "5m"
+};
+
+type PointBuckets = {
+  stay: CostBucket;
+  switchCold: CostBucket;
+  switchWarm: CostBucket;
+  noCache: CostBucket;
 };
 
 export function calculateScenario(input: ScenarioInput, overrides: ScenarioPricingOverrides = {}): CurveResult {
@@ -31,123 +51,353 @@ export function calculateScenario(input: ScenarioInput, overrides: ScenarioPrici
   const candidateModel = clonePreset(input.candidateModelId);
   if (overrides.currentPricing) currentModel.pricing = { ...overrides.currentPricing };
   if (overrides.candidatePricing) candidateModel.pricing = { ...overrides.candidatePricing };
-  const turns = clampInt(input.turns, 1, 48);
 
+  return input.chartBasis === "tokens"
+    ? calculateByTokens(input, currentModel, candidateModel)
+    : calculateByTurns(input, currentModel, candidateModel);
+}
+
+function calculateByTurns(input: ScenarioInput, currentModel: ModelPreset, candidateModel: ModelPreset): CurveResult {
+  const turns = clampInt(input.turns, 1, 1000);
   const points: CurvePoint[] = [];
-  let stayCumulative = 0;
-  let switchColdCumulative = 0;
-  let switchWarmCumulative = 0;
-  let noCacheCumulative = 0;
-  let partialHitCumulative = 0;
-  let firstTurn: CurveResult["firstTurn"] | null = null;
+  let totals = emptyTotals();
+  let firstTurn: PointBuckets | null = null;
 
   for (let turn = 1; turn <= turns; turn += 1) {
-    const inputTokens = requestInputTokens(input, turn);
-    const reusablePrefixTokens = reusablePrefixFromPriorRequests(input, turn);
-    const stayHitRate = cacheStillAlive(input, turn) ? input.currentHitRate : 0;
-    const candidateHitRate = cacheStillAlive(input, turn) ? input.candidateHitRate : 0;
+    const currentInputTokens = requestInputTokens(input.currentShape, turn);
+    const candidateInputTokens = requestInputTokens(input.candidateShape, turn);
+    const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(input.currentShape, turn);
+    const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(input.candidateShape, turn);
 
-    const stayCached = estimateCachedTokens(currentModel, reusablePrefixTokens, stayHitRate);
-    const switchColdCached = 0;
-    const switchWarmCached = estimateCachedTokens(
+    const currentCachedTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens, input.currentHitRate);
+    const candidateWarmCachedTokens = estimateCachedTokens(
       candidateModel,
-      turn === 1 ? 0 : reusablePrefixTokens,
-      turn === 1 ? 0 : candidateHitRate
-    );
-    const partialHitCached = estimateCachedTokens(
-      candidateModel,
-      reusablePrefixTokens,
-      candidateHitRate * 0.5
+      turn === 1 ? 0 : candidateReusablePrefixTokens,
+      turn === 1 ? 0 : input.candidateHitRate
     );
 
-    const stay = costForTurn(currentModel, inputTokens, stayCached, input.outputTokensPerTurn, input);
-    const switchCold = costForTurn(
+    const buckets = bucketsForPoint({
+      input,
+      currentModel,
       candidateModel,
-      inputTokens,
-      switchColdCached,
-      input.outputTokensPerTurn,
-      input
-    );
-    const switchWarm = costForTurn(
-      candidateModel,
-      inputTokens,
-      switchWarmCached,
-      input.outputTokensPerTurn,
-      input
-    );
-    const noCache = costForTurn(currentModel, inputTokens, 0, input.outputTokensPerTurn, input);
-    const partialHit = costForTurn(
-      candidateModel,
-      inputTokens,
-      partialHitCached,
-      input.outputTokensPerTurn,
-      input
-    );
+      currentInputTokens,
+      candidateInputTokens,
+      currentCachedTokens,
+      candidateWarmCachedTokens,
+      currentOutputTokens: input.currentShape.billedOutputTokensPerTurn,
+      candidateOutputTokens: input.candidateShape.billedOutputTokensPerTurn
+    });
 
-    stayCumulative += stay.totalCost;
-    switchColdCumulative += switchCold.totalCost;
-    switchWarmCumulative += switchWarm.totalCost;
-    noCacheCumulative += noCache.totalCost;
-    partialHitCumulative += partialHit.totalCost;
-
-    if (turn === 1) {
-      firstTurn = { stay, switchCold, switchWarm, noCache, partialHit };
-    }
+    totals = addBuckets(totals, buckets);
+    if (turn === 1) firstTurn = buckets;
 
     points.push({
+      x: turn,
       turn,
-      inputTokens,
-      cachedTokens: stayCached,
-      stayMarginal: stay.totalCost,
-      switchColdMarginal: switchCold.totalCost,
-      switchWarmMarginal: switchWarm.totalCost,
-      noCacheMarginal: noCache.totalCost,
-      partialHitMarginal: partialHit.totalCost,
-      stayCumulative,
-      switchColdCumulative,
-      switchWarmCumulative,
-      noCacheCumulative,
-      partialHitCumulative
+      tokenCount: 0,
+      currentInputTokens,
+      candidateInputTokens,
+      currentCachedTokens,
+      candidateCachedTokens: candidateWarmCachedTokens,
+      ...marginalsFromBuckets(buckets),
+      ...totals
     });
   }
 
-  return {
-    points,
-    breakEvenTurn: points.find((point) => point.switchWarmCumulative < point.stayCumulative)?.turn ?? null,
+  return resultFor({
+    input,
     currentModel,
     candidateModel,
-    firstTurn: firstTurn ?? {
-      stay: emptyBucket(),
-      switchCold: emptyBucket(),
-      switchWarm: emptyBucket(),
-      noCache: emptyBucket(),
-      partialHit: emptyBucket()
-    },
-    warnings: warningsFor(input, currentModel, candidateModel)
+    points,
+    firstTurn: firstTurn ?? emptyPointBuckets(),
+    chartBasis: "turns",
+    xAxisLabel: "Future Turn",
+    xValueLabel: "Turn",
+    yAxisLabel: "Cumulative Cost"
+  });
+}
+
+function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, candidateModel: ModelPreset): CurveResult {
+  const maxTokens = clampInt(input.tokenAxisMax, 1, 2_000_000);
+  const turns = clampInt(input.turns, 1, 1000);
+  const points: CurvePoint[] = [];
+  let referenceBuckets = emptyPointBuckets();
+
+  for (const tokenCount of tokenAxisPoints(maxTokens, currentModel, candidateModel)) {
+    const currentShape = { ...input.currentShape, cachedPrefixTokens: tokenCount };
+    const candidateShape = { ...input.candidateShape, cachedPrefixTokens: tokenCount };
+    const startingCurrentCachedTokens = estimateCachedTokens(currentModel, tokenCount, input.currentHitRate);
+    const startingCandidateCachedTokens = estimateCachedTokens(candidateModel, tokenCount, input.candidateHitRate);
+    let totals = emptyTotals();
+    let cumulativeBuckets = emptyPointBuckets();
+
+    for (let turn = 1; turn <= turns; turn += 1) {
+      const currentInputTokens = requestInputTokens(currentShape, turn);
+      const candidateInputTokens = requestInputTokens(candidateShape, turn);
+      const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(currentShape, turn);
+      const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(candidateShape, turn);
+
+      const currentCachedTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens, input.currentHitRate);
+      const candidateWarmCachedTokens = estimateCachedTokens(
+        candidateModel,
+        turn === 1 ? 0 : candidateReusablePrefixTokens,
+        turn === 1 ? 0 : input.candidateHitRate
+      );
+
+      const buckets = bucketsForPoint({
+        input,
+        currentModel,
+        candidateModel,
+        currentInputTokens,
+        candidateInputTokens,
+        currentCachedTokens,
+        candidateWarmCachedTokens,
+        currentOutputTokens: input.currentShape.billedOutputTokensPerTurn,
+        candidateOutputTokens: input.candidateShape.billedOutputTokensPerTurn
+      });
+
+      totals = addBuckets(totals, buckets);
+      cumulativeBuckets = addPointBuckets(cumulativeBuckets, buckets);
+    }
+    referenceBuckets = cumulativeBuckets;
+
+    points.push({
+      x: tokenCount,
+      turn: turns,
+      tokenCount,
+      currentInputTokens: tokenCount,
+      candidateInputTokens: tokenCount,
+      currentCachedTokens: startingCurrentCachedTokens,
+      candidateCachedTokens: startingCandidateCachedTokens,
+      ...marginalsFromBuckets(cumulativeBuckets),
+      ...totals
+    });
+  }
+
+  return resultFor({
+    input,
+    currentModel,
+    candidateModel,
+    points,
+    firstTurn: referenceBuckets,
+    chartBasis: "tokens",
+    xAxisLabel: "Reusable Prefix Tokens",
+    xValueLabel: "Tokens",
+    yAxisLabel: "Cumulative Cost"
+  });
+}
+
+function bucketsForPoint(args: {
+  input: ScenarioInput;
+  currentModel: ModelPreset;
+  candidateModel: ModelPreset;
+  currentInputTokens: number;
+  candidateInputTokens: number;
+  currentCachedTokens: number;
+  candidateWarmCachedTokens: number;
+  currentOutputTokens: number;
+  candidateOutputTokens: number;
+}): PointBuckets {
+  return {
+    stay: costForTurn(
+      args.currentModel,
+      args.currentInputTokens,
+      args.currentCachedTokens,
+      args.currentOutputTokens,
+      args.input
+    ),
+    switchCold: costForTurn(args.candidateModel, args.candidateInputTokens, 0, args.candidateOutputTokens, args.input),
+    switchWarm: costForTurn(
+      args.candidateModel,
+      args.candidateInputTokens,
+      args.candidateWarmCachedTokens,
+      args.candidateOutputTokens,
+      args.input
+    ),
+    noCache: costForTurn(args.currentModel, args.currentInputTokens, 0, args.currentOutputTokens, args.input)
   };
 }
 
-function requestInputTokens(input: ScenarioInput, turn: number): number {
+function resultFor(args: {
+  input: ScenarioInput;
+  currentModel: ModelPreset;
+  candidateModel: ModelPreset;
+  points: CurvePoint[];
+  firstTurn: PointBuckets;
+  chartBasis: ScenarioInput["chartBasis"];
+  xAxisLabel: string;
+  xValueLabel: string;
+  yAxisLabel: string;
+}): CurveResult {
+  const breakEven = args.chartBasis === "turns" ? firstSwitchWinPoint(args.points) : null;
+  const tokenWinRanges = args.chartBasis === "tokens" ? switchWinRanges(args.points) : [];
+  const tokenWinAll = args.chartBasis === "tokens" && coversFullTokenDomain(tokenWinRanges, args.points);
+  return {
+    points: args.points,
+    chartBasis: args.chartBasis,
+    xAxisLabel: args.xAxisLabel,
+    xValueLabel: args.xValueLabel,
+    yAxisLabel: args.yAxisLabel,
+    breakEvenX: breakEven?.x ?? null,
+    breakEvenTurn: args.chartBasis === "turns" ? breakEven?.turn ?? null : null,
+    breakEvenLabel: breakEven ? formatBreakEvenLabel(args.chartBasis, breakEven) : null,
+    tokenWinRanges,
+    tokenWinLabel: args.chartBasis === "tokens" ? formatTokenWinRanges(tokenWinRanges, tokenWinAll) : null,
+    tokenWinAll,
+    currentModel: args.currentModel,
+    candidateModel: args.candidateModel,
+    firstTurn: args.firstTurn,
+    warnings: warningsFor(args.input, args.currentModel, args.candidateModel)
+  };
+}
+
+function firstSwitchWinPoint(points: CurvePoint[]): CurvePoint | null {
+  return points.find((point) => point.switchWarmCumulative < point.stayCumulative) ?? null;
+}
+
+function switchWinRanges(points: CurvePoint[]): TokenWinRange[] {
+  if (points.length === 0) return [];
+  if (points.length === 1) {
+    return switchDelta(points[0]) < 0 ? [{ start: points[0].x, end: points[0].x }] : [];
+  }
+
+  const ranges: TokenWinRange[] = [];
+  let activeStart: number | null = null;
+
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const left = points[index];
+    const right = points[index + 1];
+    const leftDelta = switchDelta(left);
+    const rightDelta = switchDelta(right);
+    const leftWins = leftDelta < 0;
+    const rightWins = rightDelta < 0;
+
+    if (leftWins && activeStart === null) activeStart = left.x;
+
+    if (leftWins && rightWins) {
+      continue;
+    }
+
+    if (leftWins && !rightWins) {
+      const boundary = crossingX(left, right, leftDelta, rightDelta);
+      ranges.push({ start: activeStart ?? left.x, end: boundary });
+      activeStart = null;
+    } else if (!leftWins && rightWins) {
+      activeStart = crossingX(left, right, leftDelta, rightDelta);
+    }
+  }
+
+  const final = points[points.length - 1];
+  if (switchDelta(final) < 0) {
+    ranges.push({ start: activeStart ?? final.x, end: final.x });
+  }
+
+  return mergeTokenRanges(ranges);
+}
+
+function switchDelta(point: CurvePoint): number {
+  return point.switchWarmCumulative - point.stayCumulative;
+}
+
+function crossingX(left: CurvePoint, right: CurvePoint, leftDelta: number, rightDelta: number): number {
+  if (leftDelta === rightDelta) return left.x;
+  const fraction = clamp(-leftDelta / (rightDelta - leftDelta), 0, 1);
+  return left.x + (right.x - left.x) * fraction;
+}
+
+function mergeTokenRanges(ranges: TokenWinRange[]): TokenWinRange[] {
+  const merged: TokenWinRange[] = [];
+  for (const range of ranges) {
+    if (range.end < range.start) continue;
+    const previous = merged[merged.length - 1];
+    if (previous && range.start <= previous.end) {
+      previous.end = Math.max(previous.end, range.end);
+    } else {
+      merged.push({ ...range });
+    }
+  }
+  return merged;
+}
+
+function coversFullTokenDomain(ranges: TokenWinRange[], points: CurvePoint[]): boolean {
+  if (ranges.length !== 1 || points.length === 0) return false;
+  const first = points[0].x;
+  const last = points[points.length - 1].x;
+  return ranges[0].start <= first && ranges[0].end >= last;
+}
+
+function formatTokenWinRanges(ranges: TokenWinRange[], all: boolean): string | null {
+  if (all) return "All Prefix Sizes";
+  if (ranges.length === 0) return null;
+  return ranges.map((range) => `${formatTokens(range.start)}-${formatTokens(range.end)}`).join(", ");
+}
+
+function requestInputTokens(shape: TokenShape, turn: number): number {
   const completedPriorTurns = Math.max(0, turn - 1);
   return (
-    input.stablePrefixTokens +
-    turn * input.newInputTokensPerTurn +
-    completedPriorTurns * input.assistantTokensPerTurn
+    shape.cachedPrefixTokens +
+    turn * shape.newInputTokensPerTurn +
+    completedPriorTurns * shape.serializedAssistantTokensPerTurn
   );
 }
 
-function reusablePrefixFromPriorRequests(input: ScenarioInput, turn: number): number {
-  if (turn === 1) return input.stablePrefixTokens;
+function reusablePrefixFromPriorRequests(shape: TokenShape, turn: number): number {
+  if (turn === 1) return shape.cachedPrefixTokens;
 
   // A provider can only reuse prefixes that appeared in an earlier request input.
   // The immediately previous assistant output is in the current request, but was not in the prior request input.
   const priorRequestInputs = turn - 1;
   const priorRequestOutputsIncluded = Math.max(0, turn - 2);
   return (
-    input.stablePrefixTokens +
-    priorRequestInputs * input.newInputTokensPerTurn +
-    priorRequestOutputsIncluded * input.assistantTokensPerTurn
+    shape.cachedPrefixTokens +
+    priorRequestInputs * shape.newInputTokensPerTurn +
+    priorRequestOutputsIncluded * shape.serializedAssistantTokensPerTurn
   );
+}
+
+function tokenAxisPoints(maxTokens: number, currentModel: ModelPreset, candidateModel: ModelPreset): number[] {
+  const points = new Set<number>();
+  addTokenPoint(points, 0, maxTokens);
+  addTokenPoint(points, maxTokens, maxTokens);
+
+  for (let index = 0; index < TOKEN_AXIS_TARGET_POINTS; index += 1) {
+    addTokenPoint(points, Math.round((maxTokens * index) / (TOKEN_AXIS_TARGET_POINTS - 1)), maxTokens);
+  }
+
+  addProviderCacheBoundaries(points, currentModel, maxTokens);
+  addProviderCacheBoundaries(points, candidateModel, maxTokens);
+
+  return [...points].sort((a, b) => a - b);
+}
+
+function addProviderCacheBoundaries(points: Set<number>, model: ModelPreset, maxTokens: number): void {
+  const min = providerMinCacheTokens(model);
+  if (min > 0) {
+    addTokenPoint(points, min - 1, maxTokens);
+    addTokenPoint(points, min, maxTokens);
+    addTokenPoint(points, min + 1, maxTokens);
+  }
+
+  if (model.provider !== "openai") return;
+  const incrementMultiplier = Math.max(
+    1,
+    Math.ceil(maxTokens / (OPENAI_CACHE_INCREMENT_TOKENS * TOKEN_AXIS_MAX_PROVIDER_POINTS))
+  );
+  const increment = OPENAI_CACHE_INCREMENT_TOKENS * incrementMultiplier;
+  for (let token = OPENAI_MIN_CACHE_TOKENS; token <= maxTokens; token += increment) {
+    addTokenPoint(points, token, maxTokens);
+  }
+}
+
+function providerMinCacheTokens(model: ModelPreset): number {
+  if (model.provider === "openai") return OPENAI_MIN_CACHE_TOKENS;
+  if (model.provider === "anthropic") return model.minCacheTokens ?? OPENAI_MIN_CACHE_TOKENS;
+  return model.minCacheTokens ?? 0;
+}
+
+function addTokenPoint(points: Set<number>, token: number, maxTokens: number): void {
+  if (!Number.isFinite(token)) return;
+  points.add(clampInt(token, 0, maxTokens));
 }
 
 export function estimateCachedTokens(model: ModelPreset, prefixTokens: number, hitProbability: number): number {
@@ -230,28 +480,99 @@ export function formatTokens(value: number): string {
   return `${Math.round(value).toLocaleString()}`;
 }
 
-function cacheStillAlive(input: ScenarioInput, turn: number): boolean {
-  return input.cacheExpiresAfterTurn === null || turn <= input.cacheExpiresAfterTurn;
-}
-
 function warningsFor(input: ScenarioInput, currentModel: ModelPreset, candidateModel: ModelPreset): string[] {
   const warnings: string[] = [];
   if (currentModel.provider !== candidateModel.provider) {
-    warnings.push("Cross-provider switching is modeled as cold unless telemetry proves otherwise.");
+    warnings.push("Cross-provider switching is modeled as cold unless directly measured elsewhere.");
   }
   if (currentModel.id !== candidateModel.id) {
     warnings.push("Cross-model cache portability is not documented. Candidate warm curves assume future warming only.");
   }
-  if (currentModel.provider === "baseten" || candidateModel.provider === "baseten") {
-    warnings.push("Baseten cache mechanics are not fully documented. Cache hit probabilities are assumptions.");
-  }
   if (currentModel.provider === "openai" || candidateModel.provider === "openai") {
     warnings.push("OpenAI estimates assume prompt_cache_key is set correctly; cache reads remain best-effort and count toward TPM rate limits.");
   }
-  if (input.stablePrefixTokens < 1024) {
-    warnings.push("The stable prefix is below common cache minimums. Most providers will show little or no cache benefit.");
+  if (currentModel.provider === "fireworks" || candidateModel.provider === "fireworks") {
+    warnings.push("Fireworks uses Standard serverless cached-input pricing. Hits depend on stable cache affinity and replica-local cache state; no write fee, minimum, or rounding rule is documented.");
+  }
+  if (
+    input.chartBasis === "turns" &&
+    input.currentShape.cachedPrefixTokens < 1024 &&
+    input.candidateShape.cachedPrefixTokens < 1024
+  ) {
+    warnings.push("Both cached-prefix assumptions are below common cache minimums. Most providers will show little or no cache benefit.");
+  }
+  if (input.chartBasis === "tokens" && input.tokenAxisMax < 1024) {
+    warnings.push("The token-axis maximum is below common cache minimums. Most providers will show little or no cache benefit.");
   }
   return warnings;
+}
+
+function addBuckets(totals: Pick<CurvePoint, CurveSeriesKey>, buckets: PointBuckets): Pick<CurvePoint, CurveSeriesKey> {
+  return {
+    stayCumulative: totals.stayCumulative + buckets.stay.totalCost,
+    switchColdCumulative: totals.switchColdCumulative + buckets.switchCold.totalCost,
+    switchWarmCumulative: totals.switchWarmCumulative + buckets.switchWarm.totalCost,
+    noCacheCumulative: totals.noCacheCumulative + buckets.noCache.totalCost
+  };
+}
+
+function addPointBuckets(totals: PointBuckets, buckets: PointBuckets): PointBuckets {
+  return {
+    stay: addCostBucket(totals.stay, buckets.stay),
+    switchCold: addCostBucket(totals.switchCold, buckets.switchCold),
+    switchWarm: addCostBucket(totals.switchWarm, buckets.switchWarm),
+    noCache: addCostBucket(totals.noCache, buckets.noCache)
+  };
+}
+
+function addCostBucket(a: CostBucket, b: CostBucket): CostBucket {
+  return {
+    uncachedInputTokens: a.uncachedInputTokens + b.uncachedInputTokens,
+    cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    inputCost: a.inputCost + b.inputCost,
+    cacheReadCost: a.cacheReadCost + b.cacheReadCost,
+    cacheWriteCost: a.cacheWriteCost + b.cacheWriteCost,
+    outputCost: a.outputCost + b.outputCost,
+    totalCost: a.totalCost + b.totalCost
+  };
+}
+
+function marginalsFromBuckets(buckets: PointBuckets): Pick<
+  CurvePoint,
+  "stayMarginal" | "switchColdMarginal" | "switchWarmMarginal" | "noCacheMarginal"
+> {
+  return {
+    stayMarginal: buckets.stay.totalCost,
+    switchColdMarginal: buckets.switchCold.totalCost,
+    switchWarmMarginal: buckets.switchWarm.totalCost,
+    noCacheMarginal: buckets.noCache.totalCost
+  };
+}
+
+type CurveSeriesKey =
+  | "stayCumulative"
+  | "switchColdCumulative"
+  | "switchWarmCumulative"
+  | "noCacheCumulative";
+
+function emptyTotals(): Pick<CurvePoint, CurveSeriesKey> {
+  return {
+    stayCumulative: 0,
+    switchColdCumulative: 0,
+    switchWarmCumulative: 0,
+    noCacheCumulative: 0
+  };
+}
+
+function emptyPointBuckets(): PointBuckets {
+  return {
+    stay: emptyBucket(),
+    switchCold: emptyBucket(),
+    switchWarm: emptyBucket(),
+    noCache: emptyBucket()
+  };
 }
 
 function emptyBucket(): CostBucket {
@@ -266,6 +587,10 @@ function emptyBucket(): CostBucket {
     outputCost: 0,
     totalCost: 0
   };
+}
+
+function formatBreakEvenLabel(chartBasis: ScenarioInput["chartBasis"], point: CurvePoint): string {
+  return chartBasis === "turns" ? String(point.turn) : formatTokens(point.tokenCount);
 }
 
 function clamp(value: number, min: number, max: number): number {

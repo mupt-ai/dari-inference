@@ -20,7 +20,7 @@
   --fs-base: 13px;
   --fs-md: 14px;
   --fs-lg: 18px;
-  --fs-xl: 22px;
+  --fs-xl: 20px;
 }
 
 * {
@@ -71,13 +71,13 @@ a:focus-visible {
   min-height: 100dvh;
   max-width: 1400px;
   margin: 0 auto;
-  padding: 22px 28px;
+  padding: 16px 28px;
 }
 
 /* ---- Header ---- */
 
 .topbar {
-  padding-bottom: 16px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -114,9 +114,7 @@ p {
 
 /* ---- Buttons & links ---- */
 
-.secondary-button,
-.primary-button,
-.sample-buttons button {
+.secondary-button {
   min-height: 34px;
   display: inline-flex;
   align-items: center;
@@ -134,22 +132,9 @@ p {
     color 140ms ease-out;
 }
 
-.secondary-button:hover,
-.sample-buttons button:hover {
+.secondary-button:hover {
   background: var(--surface-3);
   border-color: var(--dim);
-}
-
-.primary-button {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #1a1303;
-  font-weight: 600;
-}
-
-.primary-button:hover {
-  background: #ffc457;
-  border-color: #ffc457;
 }
 
 /* ---- Workspace layout ---- */
@@ -185,7 +170,7 @@ p {
 }
 
 .control-tabs {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .tab-button {
@@ -237,6 +222,93 @@ p {
   margin-bottom: 16px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
+}
+
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.info-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.info-marker {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  padding: 0;
+  font-size: var(--fs-xs);
+  font-style: italic;
+  line-height: 1;
+  cursor: help;
+}
+
+.info-marker:hover,
+.info-marker:focus-visible {
+  border-color: var(--dim);
+  color: var(--text);
+}
+
+.info-card {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: min(318px, calc(100vw - 48px));
+  display: grid;
+  gap: 9px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease-out;
+}
+
+.info-wrap:hover .info-card,
+.info-wrap:focus-within .info-card {
+  opacity: 1;
+  visibility: visible;
+}
+
+.info-card > strong {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+}
+
+.info-card-row {
+  display: grid;
+  gap: 2px;
+}
+
+.info-card-row strong {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.info-card-row span {
+  color: var(--muted);
 }
 
 label {
@@ -474,6 +546,13 @@ input[type="range"]::-moz-range-thumb {
   outline: none;
 }
 
+.field input:disabled {
+  border-color: var(--border);
+  background: #090807;
+  color: var(--dim);
+  cursor: not-allowed;
+}
+
 /* Number-input spinners waste horizontal room in the compact rate boxes. */
 .field input[type="number"] {
   appearance: textfield;
@@ -573,6 +652,18 @@ input[type="range"]::-moz-range-thumb {
   display: block;
 }
 
+.rate-row-disabled {
+  color: var(--dim);
+}
+
+.rate-row-disabled > span {
+  opacity: 0.72;
+}
+
+.field-disabled input {
+  text-align: center;
+}
+
 fieldset {
   min-width: 0;
   border: 0;
@@ -594,6 +685,43 @@ legend {
 
 fieldset label {
   margin-bottom: 10px;
+}
+
+/* ---- Token shape inputs (Shape tab) ---- */
+
+.token-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.token-shape-card {
+  min-width: 0;
+}
+
+.token-shape-card label {
+  margin-bottom: 10px;
+}
+
+.token-shape-card label > span {
+  min-height: 2.8em;
+  align-items: flex-end;
+}
+
+.horizon-settings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.horizon-settings legend {
+  grid-column: 1 / -1;
+}
+
+.horizon-settings label {
+  min-width: 0;
+  margin-bottom: 0;
 }
 
 /* ---- Notes & status (filled, not outlined) ---- */
@@ -620,22 +748,6 @@ fieldset label {
   margin: 0;
 }
 
-/* ---- Telemetry import ---- */
-
-.sample-buttons,
-.button-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.sample-buttons button {
-  min-height: 30px;
-  padding: 5px 10px;
-  font-size: var(--fs-xs);
-}
-
 /* ---- Visual panel ---- */
 
 .visual-panel {
@@ -651,6 +763,51 @@ fieldset label {
   margin-bottom: 14px;
 }
 
+.visual-actions {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+.basis-toggle {
+  display: inline-flex;
+  min-height: 34px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+}
+
+.basis-toggle button {
+  min-width: 72px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 7px 12px;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.basis-toggle button + button {
+  border-left: 1px solid var(--border-strong);
+}
+
+.basis-toggle button:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.basis-toggle button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .visual-header p,
 .breakdown p {
   margin: 6px 0 0;
@@ -662,7 +819,7 @@ fieldset label {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
   margin: 0;
 }
@@ -701,130 +858,217 @@ fieldset label {
   line-height: 1.45;
 }
 
-/* ---- Chart ---- */
+/* ---- Chart (uPlot) ---- */
 
 .curve-figure {
+  position: relative;
   margin: 0;
   border: 1px solid var(--border);
   background: var(--bg);
   padding: 14px;
 }
 
-.curve-figure svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  min-height: 240px;
+.zoom-rect[hidden],
+.legend-tip[hidden],
+.chart-tooltip[hidden] {
+  display: none;
 }
 
-.chart-grid line {
-  stroke: #221f1a;
-  stroke-width: 1;
-}
-
-.chart-grid text,
-.axis-label {
-  fill: var(--dim);
-  font-size: 12px;
-}
-
-.axis-label-y {
-  transform: rotate(-90deg);
-  transform-origin: 14px center;
-}
-
-.axis {
-  stroke: var(--border-strong);
-}
-
-.series {
-  fill: none;
-  stroke-width: 2.5;
-  vector-effect: non-scaling-stroke;
-}
-
-.series-current {
-  stroke: var(--accent);
-  text-decoration-color: var(--accent);
-}
-
-.series-current span {
-  background: var(--accent);
-}
-
-.series-cold {
-  stroke: var(--danger);
-  text-decoration-color: var(--danger);
-}
-
-.series-cold span {
-  background: var(--danger);
-}
-
-.series-warm {
-  stroke: var(--success);
-  text-decoration-color: var(--success);
-}
-
-.series-warm span {
-  background: var(--success);
-}
-
-.series-partial {
-  stroke: var(--info);
-  text-decoration-color: var(--info);
-}
-
-.series-partial span {
-  background: var(--info);
-}
-
-.series-baseline {
-  stroke: var(--dim);
-  text-decoration-color: var(--dim);
-}
-
-.series-baseline span {
-  background: var(--dim);
-}
-
-.break-even line {
-  stroke: var(--text);
-  stroke-dasharray: 4 4;
-}
-
-.break-even circle {
-  fill: var(--bg);
-  stroke: var(--text);
-  stroke-width: 2;
-}
-
-.break-even text {
-  fill: var(--text);
-  font-size: 12px;
-}
-
-figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px 18px;
-  margin-top: 11px;
+.legend-tip {
+  position: absolute;
+  z-index: 25;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
   color: var(--muted);
+}
+
+.legend-tip strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text);
   font-size: var(--fs-sm);
 }
 
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
+.zoom-rect {
+  position: absolute;
+  z-index: 15;
+  pointer-events: none;
+  background: rgba(169, 162, 154, 0.1);
+  border: 1px solid var(--muted);
 }
 
-.legend-item span {
+.chart-tooltip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chart-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.chart-tooltip-dot {
   display: inline-block;
-  width: 16px;
-  height: 3px;
+  width: 8px;
+  height: 8px;
   flex: none;
+}
+
+.chart-tooltip-meta {
+  color: var(--dim);
+}
+
+.chart-tooltip strong {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Info badge in the chart's top-right corner; reveals the controls on hover. */
+.chart-info {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 16;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-style: italic;
+  line-height: 1;
+  cursor: help;
+  user-select: none;
+}
+
+.chart-info-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 270px;
+  padding: 9px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  line-height: 1.55;
+  color: var(--muted);
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease-out;
+}
+
+.chart-info:hover .chart-info-pop,
+.chart-info:focus .chart-info-pop,
+.chart-info:focus-within .chart-info-pop {
+  opacity: 1;
+  visibility: visible;
+}
+
+.chart-info-pop strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.u-legend {
+  margin-top: 12px;
+  /* uPlot sets system-ui on .uplot; force our monospace to match the axes. The
+     two-row grid layout is applied via inline styles in chart.ts (uPlot's bundled
+     CSS otherwise wins for `display`). */
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  text-align: left;
+}
+
+.u-legend .u-series {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.u-legend .u-series th,
+.u-legend .u-series td {
+  font-weight: 400;
+  padding: 0;
+}
+
+.u-legend .u-marker {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+.u-legend .u-value {
+  display: inline-block;
+  min-width: 56px;
+  margin-left: 4px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Reserve a fixed slot for the x ("Turn"/"Tokens") value so swapping "--" for a
+   number on hover doesn't shift the rest of the legend. Sized per basis to the
+   widest expected value (turns up to "1000"; tokens up to "999.9K"); it only
+   grows past that for genuinely larger numbers. */
+.u-legend .u-series:first-child .u-value {
+  min-width: 4ch;
+  text-align: left;
+}
+
+.curve-figure[data-basis="tokens"] .u-legend .u-series:first-child .u-value {
+  min-width: 6ch;
+}
+
+.u-legend .u-off {
+  opacity: 0.4;
+}
+
+/* uPlot crosshair + drag-zoom selection in theme colors */
+.u-cursor-x,
+.u-cursor-y {
+  border-right: 1px dashed var(--border-strong);
+}
+
+.u-cursor-pt {
+  border-color: currentColor;
+}
+
+/* The drag-selection box (.u-select) is styled via inline JS in chart.ts because
+   uPlot's bundled CSS beats author rules in this cascade. */
+
+/* uPlot leaves an inline opacity:1 on parked cursor points, so hide them outright
+   when off (otherwise a stray dot lingers at the top-left). */
+.u-cursor-pt.u-off {
+  display: none;
 }
 
 /* ---- Result details / table ---- */
@@ -889,7 +1133,7 @@ figcaption {
   position: absolute;
   bottom: calc(100% + 8px);
   right: 0;
-  width: min(560px, 76vw);
+  width: min(600px, 88vw);
   padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -933,7 +1177,9 @@ figcaption {
   overflow: visible;
 }
 
-.breakdown-card table {
+/* Higher specificity than the base `.breakdown table { min-width: 620px }` so the
+   table shrinks to fit inside the popover instead of spilling past its border. */
+.breakdown-card .breakdown table {
   min-width: 0;
 }
 
@@ -948,7 +1194,7 @@ figcaption {
   margin-top: 14px;
 }
 
-table {
+.breakdown table {
   width: 100%;
   border-collapse: collapse;
   min-width: 620px;
@@ -956,20 +1202,20 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
-th,
-td {
+.breakdown th,
+.breakdown td {
   padding: 9px 10px;
   border-bottom: 1px solid var(--border);
   text-align: right;
   white-space: nowrap;
 }
 
-th:first-child,
-td:first-child {
+.breakdown th:first-child,
+.breakdown td:first-child {
   text-align: left;
 }
 
-th {
+.breakdown th {
   color: var(--dim);
   font-weight: 500;
   font-size: var(--fs-xs);
@@ -977,11 +1223,11 @@ th {
   text-transform: uppercase;
 }
 
-tbody tr:hover td {
+.breakdown tbody tr:hover td {
   background: var(--surface-2);
 }
 
-tr:last-child td {
+.breakdown tr:last-child td {
   border-bottom: 0;
 }
 
@@ -1011,7 +1257,15 @@ tr:last-child td {
     flex-direction: column;
   }
 
+  .visual-actions {
+    justify-content: flex-start;
+  }
+
   .rate-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .horizon-settings {
     grid-template-columns: 1fr;
   }
 

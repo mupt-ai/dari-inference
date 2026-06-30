@@ -1,4 +1,4 @@
-type Provider = "openai" | "anthropic";
+type Provider = "openai" | "anthropic" | "fireworks";
 type ScenarioName = "conversation-key" | "conversation-no-key" | "dynamic-prefix-key";
 
 type UsageSample = {
@@ -19,6 +19,7 @@ type ConversationState = {
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+const FIREWORKS_URL = "https://api.fireworks.ai/inference/v1/chat/completions";
 
 const providerFilter = envList("CACHE_BENCH_PROVIDERS", ["openai", "anthropic"]).filter(isProvider);
 const scenarioFilter = envList("CACHE_BENCH_SCENARIOS", [
@@ -27,10 +28,12 @@ const scenarioFilter = envList("CACHE_BENCH_SCENARIOS", [
   "dynamic-prefix-key"
 ]).filter(isScenario);
 const samples = positiveInt("CACHE_BENCH_SAMPLES", 30);
-const warmups = positiveInt("CACHE_BENCH_WARMUPS", 2);
+const warmups = nonnegativeInt("CACHE_BENCH_WARMUPS", 2);
 const delayMs = positiveInt("CACHE_BENCH_DELAY_MS", 0);
 const prefixTokens = positiveInt("CACHE_BENCH_PREFIX_TOKENS", 5000);
 const maxRetries = positiveInt("CACHE_BENCH_RETRIES", 4);
+const requestTimeoutMs = positiveInt("CACHE_BENCH_TIMEOUT_MS", 60_000);
+const hitFractionThreshold = numberEnv("CACHE_BENCH_HIT_FRACTION_THRESHOLD", 0.5);
 
 async function main(): Promise<void> {
   const allSamples: UsageSample[] = [];
@@ -42,6 +45,10 @@ async function main(): Promise<void> {
     }
     if (provider === "anthropic" && !process.env.ANTHROPIC_API_KEY) {
       console.error("Skipping Anthropic: ANTHROPIC_API_KEY is not set.");
+      continue;
+    }
+    if (provider === "fireworks" && !process.env.FIREWORKS_API_KEY) {
+      console.error("Skipping Fireworks: FIREWORKS_API_KEY is not set.");
       continue;
     }
 
@@ -87,7 +94,9 @@ async function sendTurn(
   const result =
     provider === "openai"
       ? await callOpenAI(stableSystem, messages, scenario)
-      : await callAnthropic(stableSystem, messages, scenario);
+      : provider === "anthropic"
+        ? await callAnthropic(stableSystem, messages, scenario)
+        : await callFireworks(stableSystem, messages, scenario);
   const elapsedMs = Math.round(performance.now() - started);
   conversation.messages.push({ role: "user", content: userMessage });
   return {
@@ -172,18 +181,72 @@ async function callAnthropic(
   };
 }
 
+async function callFireworks(
+  systemPrefix: string,
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  scenario: ScenarioName
+): Promise<{ inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens: number }> {
+  const cacheKey = process.env.FIREWORKS_PROMPT_CACHE_KEY ?? `cache-bench:${scenario}`;
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${process.env.FIREWORKS_API_KEY}`,
+    "content-type": "application/json"
+  };
+  if (scenario !== "conversation-no-key" && process.env.FIREWORKS_X_SESSION_AFFINITY === "1") {
+    headers["x-session-affinity"] = cacheKey;
+  }
+
+  const body: Record<string, unknown> = {
+    model: process.env.FIREWORKS_MODEL ?? "accounts/fireworks/models/glm-5p2",
+    messages: [{ role: "system", content: systemPrefix }, ...messages],
+    max_tokens: positiveInt("FIREWORKS_MAX_OUTPUT_TOKENS", 1),
+    temperature: 0,
+    perf_metrics_in_response: true
+  };
+  if (scenario !== "conversation-no-key") {
+    body.prompt_cache_key = cacheKey;
+  }
+
+  const { json, headers: responseHeaders } = await postJsonWithHeaders(FIREWORKS_URL, headers, body);
+  const usage = record(json.usage);
+  const promptDetails = record(usage.prompt_tokens_details);
+  const headerInputTokens = headerNumber(responseHeaders, "fireworks-prompt-tokens");
+  const headerCachedTokens = headerNumber(responseHeaders, "fireworks-cached-prompt-tokens");
+  return {
+    inputTokens: numberValue(usage.prompt_tokens) || headerInputTokens,
+    outputTokens: numberValue(usage.completion_tokens),
+    cachedTokens: numberValue(promptDetails.cached_tokens) || headerCachedTokens,
+    cacheCreationTokens: 0
+  };
+}
+
 async function postJson(url: string, headers: Record<string, string | undefined>, body: unknown): Promise<Record<string, unknown>> {
+  return (await postJsonWithHeaders(url, headers, body)).json;
+}
+
+async function postJsonWithHeaders(
+  url: string,
+  headers: Record<string, string | undefined>,
+  body: unknown
+): Promise<{ json: Record<string, unknown>; headers: Headers }> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) as Record<
-          string,
-          string
-        >,
-        body: JSON.stringify(body)
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          method: "POST",
+          headers: Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) as Record<
+            string,
+            string
+          >,
+          body: JSON.stringify(body),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       const text = await response.text();
       if (!response.ok) {
         if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
@@ -192,7 +255,7 @@ async function postJson(url: string, headers: Record<string, string | undefined>
         }
         throw new Error(`${response.status} ${response.statusText}: ${redact(text)}`);
       }
-      return JSON.parse(text) as Record<string, unknown>;
+      return { json: JSON.parse(text) as Record<string, unknown>, headers: response.headers };
     } catch (error) {
       lastError = error;
       if (attempt < maxRetries) {
@@ -239,6 +302,10 @@ function summarize(rows: UsageSample[]): Array<Record<string, unknown>> {
       key,
       samples: group.length,
       requestHitRate: round(group.filter((row) => row.cachedTokens > 0).length / Math.max(1, group.length)),
+      substantialRequestHitRate: round(
+        group.filter((row) => row.cachedTokens / Math.max(1, row.inputTokens) >= hitFractionThreshold).length /
+          Math.max(1, group.length)
+      ),
       tokenWeightedCachedFraction: round(cachedTokens / Math.max(1, inputTokens)),
       meanInputTokens: Math.round(inputTokens / Math.max(1, group.length)),
       meanCachedTokens: Math.round(cachedTokens / Math.max(1, group.length)),
@@ -263,6 +330,16 @@ function positiveInt(name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
 }
 
+function nonnegativeInt(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+function numberEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) ? value : fallback;
+}
+
 function envList(name: string, fallback: string[]): string[] {
   return (process.env[name] ?? fallback.join(","))
     .split(",")
@@ -271,7 +348,7 @@ function envList(name: string, fallback: string[]): string[] {
 }
 
 function isProvider(value: string): value is Provider {
-  return value === "openai" || value === "anthropic";
+  return value === "openai" || value === "anthropic" || value === "fireworks";
 }
 
 function isScenario(value: string): value is ScenarioName {
@@ -286,12 +363,17 @@ function numberValue(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
+function headerNumber(headers: Headers, name: string): number {
+  const value = Number(headers.get(name));
+  return Number.isFinite(value) ? value : 0;
+}
+
 function round(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
 function redact(text: string): string {
-  return text.replace(/sk-[^"\s,}]+/g, "sk-REDACTED");
+  return text.replace(/sk-[^"\s,}]+/g, "sk-REDACTED").replace(/fw_[^"\s,}]+/g, "fw_REDACTED");
 }
 
 function sleep(ms: number): Promise<void> {

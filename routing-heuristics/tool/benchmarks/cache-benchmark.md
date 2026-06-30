@@ -1,4 +1,4 @@
-# Cache Benchmark Run: 2026-06-23
+# Cache Benchmark Run
 
 Local benchmark run with `CACHE_BENCH_SCENARIOS=conversation-key`, `CACHE_BENCH_SAMPLES=30`, `CACHE_BENCH_WARMUPS=2`, and `CACHE_BENCH_PREFIX_TOKENS=5000`.
 
@@ -28,7 +28,7 @@ Second run with `CACHE_BENCH_SCENARIOS=conversation-key`, `CACHE_BENCH_SAMPLES=1
 | OpenAI | conversation-key | 100 | 0.950 | 0.918 | 4,969 | 4,559 | 0 | 579ms | 1,090ms |
 | Anthropic | conversation-key | 100 | 1.000 | 0.996 | 5,621 | 5,599 | 19 | 1,844ms | 3,582ms |
 
-For default calculator request-hit-probability assumptions, this supports using roughly `0.90-0.98` for correctly keyed OpenAI traffic and `0.98-1.00` for serialized Anthropic automatic-caching traffic, with telemetry overriding both. These are request hit probabilities, not token-weighted cached fractions.
+For default calculator request-hit-probability assumptions, this supports using roughly `0.90-0.98` for correctly keyed OpenAI traffic and `0.98-1.00` for serialized Anthropic automatic-caching traffic, with benchmark measurements overriding both. These are request hit probabilities, not token-weighted cached fractions.
 
 ## Substantial Keyed Pass
 
@@ -44,7 +44,7 @@ The OpenAI run had 3 full misses in 200 measured samples and several shorter-pre
 Updated request-hit-probability recommendation:
 
 - OpenAI correctly keyed representative traffic: `0.95`, with `0.90` conservative and `0.98` optimistic.
-- Anthropic serialized automatic caching above threshold: `0.99`, with telemetry overriding.
+- Anthropic serialized automatic caching above threshold: `0.99`, with benchmark measurements overriding.
 
 ## Public Reports And Anecdotes
 

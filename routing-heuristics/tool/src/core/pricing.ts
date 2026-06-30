@@ -3,13 +3,13 @@ import type { ModelPreset, Provider } from "./types";
 export const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
   openai: 0.95,
   anthropic: 0.99,
-  baseten: 0.8
+  fireworks: 0.88
 };
 
 export const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
   openai: "openai/gpt-5.4",
   anthropic: "anthropic/claude-sonnet-4-6",
-  baseten: "baseten/zai-org/GLM-5.2"
+  fireworks: "fireworks/glm-5p2"
 };
 
 export const MODEL_PRESETS: ModelPreset[] = [
@@ -134,44 +134,44 @@ export const MODEL_PRESETS: ModelPreset[] = [
     sourceNote: "Editable starter rates using Anthropic cache multipliers."
   },
   {
-    id: "baseten/zai-org/GLM-5.2",
-    label: "Baseten GLM 5.2",
-    provider: "baseten",
-    policy: "baseten-auto",
+    id: "fireworks/glm-5p2",
+    label: "Fireworks GLM 5.2",
+    provider: "fireworks",
+    policy: "fireworks-auto",
     pricing: {
-      input: 1.5,
-      cachedInput: 0.3,
-      output: 4.5
+      input: 1.4,
+      cachedInput: 0.14,
+      output: 4.4
     },
-    contextWindow: 131000,
-    sourceNote: "Baseten pricing page, checked 2026-06-23."
+    contextWindow: 1040000,
+    sourceNote: "Fireworks serverless pricing and model page, standard serving path, checked 2026-06-30."
   },
   {
-    id: "baseten/deepseek-ai/DeepSeek-V4-Pro",
-    label: "Baseten DeepSeek V4-Pro",
-    provider: "baseten",
-    policy: "baseten-auto",
+    id: "fireworks/deepseek-v4-pro",
+    label: "Fireworks DeepSeek V4-Pro",
+    provider: "fireworks",
+    policy: "fireworks-auto",
     pricing: {
       input: 1.74,
       cachedInput: 0.145,
       output: 3.48
     },
-    contextWindow: 131000,
-    sourceNote: "Baseten pricing page, checked 2026-06-23."
+    contextWindow: 1040000,
+    sourceNote: "Fireworks serverless pricing table, standard serving path, checked 2026-06-30."
   },
   {
-    id: "baseten/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
-    label: "Baseten Nemotron 3 Ultra",
-    provider: "baseten",
-    policy: "baseten-auto",
+    id: "fireworks/nemotron-3-ultra-nvfp4",
+    label: "Fireworks Nemotron 3 Ultra NVFP4",
+    provider: "fireworks",
+    policy: "fireworks-auto",
     pricing: {
       input: 0.6,
       cachedInput: 0.12,
       output: 2.4
     },
-    contextWindow: 202000,
-    sourceNote: "Baseten pricing page, checked 2026-06-23."
-  }
+    contextWindow: 262000,
+    sourceNote: "Fireworks serverless pricing and model page, standard serving path, checked 2026-06-30."
+  },
 ];
 
 export function modelById(modelId: string): ModelPreset {
