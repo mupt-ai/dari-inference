@@ -6,8 +6,7 @@ import type { ScenarioInput, TokenShape } from "../src/core/types";
 
 const MTOK = 1_000_000;
 
-const shape = (cachedPrefixTokens: number): TokenShape => ({
-  cachedPrefixTokens,
+const shape = (): TokenShape => ({
   newInputTokensPerTurn: 100,
   billedOutputTokensPerTurn: 0,
   serializedAssistantTokensPerTurn: 0
@@ -17,8 +16,9 @@ function scenario(overrides: Partial<ScenarioInput> = {}): ScenarioInput {
   return {
     currentModelId: "openai/custom",
     candidateModelId: "fireworks/glm-5p2",
-    currentShape: shape(2_048),
-    candidateShape: shape(1_000),
+    branchPrefixTokens: 2_048,
+    currentShape: shape(),
+    candidateShape: shape(),
     turns: 2,
     tokenAxisMax: 2_000,
     chartBasis: "turns",
@@ -118,8 +118,7 @@ describe("Fireworks cache calculus", () => {
       scenario({
         currentModelId: "fireworks/glm-5p2",
         candidateModelId: "openai/custom",
-        currentShape: shape(1_000),
-        candidateShape: shape(2_048)
+        branchPrefixTokens: 1_000
       })
     );
     const first = result.points[0];
@@ -138,8 +137,7 @@ describe("Fireworks cache calculus", () => {
       scenario({
         currentModelId: "openai/custom",
         candidateModelId: "fireworks/glm-5p2",
-        currentShape: shape(2_048),
-        candidateShape: shape(1_000)
+        branchPrefixTokens: 1_000
       })
     );
     const [first, second] = result.points;
@@ -175,16 +173,15 @@ describe("Fireworks cache calculus", () => {
       scenario({
         currentModelId: "anthropic/claude-haiku-4-5",
         candidateModelId: "anthropic/claude-sonnet-4-6",
-        currentShape: shape(2_048),
-        candidateShape: shape(2_048)
+        branchPrefixTokens: 2_048
       })
     );
 
     expect(result.warnings).toContain(
-      "Current cached-prefix assumption is below Anthropic Claude Haiku 4.5's 4.1K cache minimum."
+      "Branch prefix is below Anthropic Claude Haiku 4.5's 4.1K cache minimum."
     );
     expect(result.warnings).not.toContain(
-      "Candidate cached-prefix assumption is below Anthropic Claude Sonnet 4.6's 1.0K cache minimum."
+      "Branch prefix is below Anthropic Claude Sonnet 4.6's 1.0K cache minimum."
     );
   });
 });

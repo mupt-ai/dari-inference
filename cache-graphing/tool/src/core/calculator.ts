@@ -19,14 +19,13 @@ const TOKEN_AXIS_MAX_PROVIDER_POINTS = 1400;
 export const DEFAULT_SCENARIO: ScenarioInput = {
   currentModelId: "openai/gpt-5.4",
   candidateModelId: "anthropic/claude-sonnet-4-6",
+  branchPrefixTokens: 48000,
   currentShape: {
-    cachedPrefixTokens: 48000,
     newInputTokensPerTurn: 1200,
     billedOutputTokensPerTurn: 1800,
     serializedAssistantTokensPerTurn: 1800
   },
   candidateShape: {
-    cachedPrefixTokens: 48000,
     newInputTokensPerTurn: 1200,
     billedOutputTokensPerTurn: 1800,
     serializedAssistantTokensPerTurn: 1800
@@ -61,15 +60,20 @@ export function calculateScenario(input: ScenarioInput, overrides: ScenarioPrici
 
 function calculateByTurns(input: ScenarioInput, currentModel: ModelPreset, candidateModel: ModelPreset): CurveResult {
   const turns = clampInt(input.turns, 1, 1000);
+  const branchPrefixTokens = Math.max(0, Math.floor(input.branchPrefixTokens));
   const points: CurvePoint[] = [];
   let totals = emptyTotals();
   let firstTurn: PointBuckets | null = null;
 
   for (let turn = 1; turn <= turns; turn += 1) {
-    const currentInputTokens = requestInputTokens(input.currentShape, turn);
-    const candidateInputTokens = requestInputTokens(input.candidateShape, turn);
-    const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(input.currentShape, turn);
-    const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(input.candidateShape, turn);
+    const currentInputTokens = requestInputTokens(input.currentShape, branchPrefixTokens, turn);
+    const candidateInputTokens = requestInputTokens(input.candidateShape, branchPrefixTokens, turn);
+    const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(input.currentShape, branchPrefixTokens, turn);
+    const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(
+      input.candidateShape,
+      branchPrefixTokens,
+      turn
+    );
 
     const currentCacheableTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens);
     const candidateCacheableTokens =
@@ -124,24 +128,18 @@ function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, cand
   let referenceBuckets = emptyPointBuckets();
 
   for (const tokenCount of tokenAxisPoints(maxTokens, currentModel, candidateModel)) {
-    const currentShape = { ...input.currentShape, cachedPrefixTokens: tokenCount };
-    const candidateShape = { ...input.candidateShape, cachedPrefixTokens: tokenCount };
     const startingCurrentCachedTokens = expectedCachedTokens(
       estimateCachedTokens(currentModel, tokenCount),
       input.currentHitRate
-    );
-    const startingCandidateCachedTokens = expectedCachedTokens(
-      estimateCachedTokens(candidateModel, tokenCount),
-      input.candidateHitRate
     );
     let totals = emptyTotals();
     let cumulativeBuckets = emptyPointBuckets();
 
     for (let turn = 1; turn <= turns; turn += 1) {
-      const currentInputTokens = requestInputTokens(currentShape, turn);
-      const candidateInputTokens = requestInputTokens(candidateShape, turn);
-      const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(currentShape, turn);
-      const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(candidateShape, turn);
+      const currentInputTokens = requestInputTokens(input.currentShape, tokenCount, turn);
+      const candidateInputTokens = requestInputTokens(input.candidateShape, tokenCount, turn);
+      const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(input.currentShape, tokenCount, turn);
+      const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(input.candidateShape, tokenCount, turn);
 
       const currentCacheableTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens);
       const candidateCacheableTokens =
@@ -172,7 +170,7 @@ function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, cand
       currentInputTokens: tokenCount,
       candidateInputTokens: tokenCount,
       currentCachedTokens: startingCurrentCachedTokens,
-      candidateCachedTokens: startingCandidateCachedTokens,
+      candidateCachedTokens: 0,
       ...marginalsFromBuckets(cumulativeBuckets),
       ...totals
     });
@@ -348,24 +346,24 @@ function formatTokenWinRanges(ranges: TokenWinRange[], all: boolean): string | n
   return ranges.map((range) => `${formatTokens(range.start)}-${formatTokens(range.end)}`).join(", ");
 }
 
-function requestInputTokens(shape: TokenShape, turn: number): number {
+function requestInputTokens(shape: TokenShape, branchPrefixTokens: number, turn: number): number {
   const completedPriorTurns = Math.max(0, turn - 1);
   return (
-    shape.cachedPrefixTokens +
+    branchPrefixTokens +
     turn * shape.newInputTokensPerTurn +
     completedPriorTurns * shape.serializedAssistantTokensPerTurn
   );
 }
 
-function reusablePrefixFromPriorRequests(shape: TokenShape, turn: number): number {
-  if (turn === 1) return shape.cachedPrefixTokens;
+function reusablePrefixFromPriorRequests(shape: TokenShape, branchPrefixTokens: number, turn: number): number {
+  if (turn === 1) return branchPrefixTokens;
 
   // A provider can only reuse prefixes that appeared in an earlier request input.
   // The immediately previous assistant output is in the current request, but was not in the prior request input.
   const priorRequestInputs = turn - 1;
   const priorRequestOutputsIncluded = Math.max(0, turn - 2);
   return (
-    shape.cachedPrefixTokens +
+    branchPrefixTokens +
     priorRequestInputs * shape.newInputTokensPerTurn +
     priorRequestOutputsIncluded * shape.serializedAssistantTokensPerTurn
   );
@@ -589,30 +587,30 @@ function warningsFor(input: ScenarioInput, currentModel: ModelPreset, candidateM
     warnings.push("Fireworks uses Standard serverless cached-input pricing. Hits depend on stable cache affinity and replica-local cache state; no write fee, minimum, or rounding rule is documented.");
   }
   if (input.chartBasis === "turns") {
-    appendCacheMinimumWarning(warnings, "Current", currentModel, input.currentShape.cachedPrefixTokens);
-    appendCacheMinimumWarning(warnings, "Candidate", candidateModel, input.candidateShape.cachedPrefixTokens);
+    appendCacheMinimumWarning(warnings, currentModel, input.branchPrefixTokens);
+    appendCacheMinimumWarning(warnings, candidateModel, input.branchPrefixTokens);
   }
   if (input.chartBasis === "tokens") {
-    appendCacheMinimumWarning(warnings, "Token-axis maximum", currentModel, input.tokenAxisMax);
-    appendCacheMinimumWarning(warnings, "Token-axis maximum", candidateModel, input.tokenAxisMax);
+    appendTokenAxisMinimumWarning(warnings, currentModel, input.tokenAxisMax);
+    appendTokenAxisMinimumWarning(warnings, candidateModel, input.tokenAxisMax);
   }
   return warnings;
 }
 
-function appendCacheMinimumWarning(
-  warnings: string[],
-  label: "Current" | "Candidate" | "Token-axis maximum",
-  model: ModelPreset,
-  tokens: number
-): void {
+function appendCacheMinimumWarning(warnings: string[], model: ModelPreset, tokens: number): void {
   const min = providerMinCacheTokens(model);
   if (min <= 0 || tokens >= min) return;
+  appendUniqueWarning(warnings, `Branch prefix is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
+}
 
-  if (label === "Token-axis maximum") {
-    warnings.push(`${label} is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
-  } else {
-    warnings.push(`${label} cached-prefix assumption is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
-  }
+function appendTokenAxisMinimumWarning(warnings: string[], model: ModelPreset, tokens: number): void {
+  const min = providerMinCacheTokens(model);
+  if (min <= 0 || tokens >= min) return;
+  appendUniqueWarning(warnings, `Token-axis maximum is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
+}
+
+function appendUniqueWarning(warnings: string[], warning: string): void {
+  if (!warnings.includes(warning)) warnings.push(warning);
 }
 
 function addBuckets(totals: Pick<CurvePoint, CurveSeriesKey>, buckets: PointBuckets): Pick<CurvePoint, CurveSeriesKey> {

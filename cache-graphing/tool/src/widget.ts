@@ -10,9 +10,11 @@ type WidgetConfig = {
   pricingOverrides: ScenarioPricingOverrides;
 };
 
+type LegacyShapeConfig = Partial<TokenShape> & { cachedPrefixTokens?: number };
+
 type RemoteWidgetConfig = Partial<Omit<ScenarioInput, "currentShape" | "candidateShape">> & {
-  currentShape?: Partial<TokenShape>;
-  candidateShape?: Partial<TokenShape>;
+  currentShape?: LegacyShapeConfig;
+  candidateShape?: LegacyShapeConfig;
   currentPricing?: Partial<ModelPricing>;
   candidatePricing?: Partial<ModelPricing>;
 };
@@ -21,6 +23,7 @@ class DariCacheCostCurveElement extends HTMLElement {
   static observedAttributes = [
     "current-model",
     "candidate-model",
+    "branch-prefix-tokens",
     "current-cached-prefix-tokens",
     "current-new-input-tokens",
     "current-output-tokens",
@@ -140,6 +143,7 @@ class DariCacheCostCurveElement extends HTMLElement {
       ...DEFAULT_SCENARIO,
       currentModelId,
       candidateModelId,
+      branchPrefixTokens: branchPrefixFromConfig(this, remote),
       currentShape: shapeFromConfig(this, "current", remote.currentShape, DEFAULT_SCENARIO.currentShape),
       candidateShape: shapeFromConfig(this, "candidate", remote.candidateShape, DEFAULT_SCENARIO.candidateShape),
       turns: numberAttr(this, "turns", numberValue(remote.turns, DEFAULT_SCENARIO.turns)),
@@ -191,15 +195,10 @@ if (!customElements.get("dari-cache-cost-curve")) {
 function shapeFromConfig(
   element: HTMLElement,
   side: "current" | "candidate",
-  remoteShape: Partial<TokenShape> | undefined,
+  remoteShape: LegacyShapeConfig | undefined,
   fallback: TokenShape
 ): TokenShape {
   return {
-    cachedPrefixTokens: numberAttr(
-      element,
-      `${side}-cached-prefix-tokens`,
-      numberValue(remoteShape?.cachedPrefixTokens, fallback.cachedPrefixTokens)
-    ),
     newInputTokensPerTurn: numberAttr(
       element,
       `${side}-new-input-tokens`,
@@ -216,6 +215,22 @@ function shapeFromConfig(
       numberValue(remoteShape?.serializedAssistantTokensPerTurn, fallback.serializedAssistantTokensPerTurn)
     )
   };
+}
+
+function branchPrefixFromConfig(element: HTMLElement, remote: RemoteWidgetConfig): number {
+  const remoteLegacyCurrent = numberValue(remote.currentShape?.cachedPrefixTokens, Number.NaN);
+  const remoteLegacyCandidate = numberValue(remote.candidateShape?.cachedPrefixTokens, Number.NaN);
+  const remoteFallback = numberValue(
+    remote.branchPrefixTokens,
+    Number.isFinite(remoteLegacyCurrent)
+      ? remoteLegacyCurrent
+      : Number.isFinite(remoteLegacyCandidate)
+        ? remoteLegacyCandidate
+        : DEFAULT_SCENARIO.branchPrefixTokens
+  );
+  const legacyCandidate = numberAttr(element, "candidate-cached-prefix-tokens", remoteFallback);
+  const legacyCurrent = numberAttr(element, "current-cached-prefix-tokens", legacyCandidate);
+  return numberAttr(element, "branch-prefix-tokens", legacyCurrent);
 }
 
 function pricingAttrs(element: HTMLElement, side: "current" | "candidate"): Partial<ModelPricing> {
