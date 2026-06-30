@@ -2,10 +2,33 @@ import uPlot from "uplot";
 
 import type { CurveResult, CurveSeriesKey } from "./core/types";
 import { formatTokens, formatUsd } from "./core/calculator";
+import { shortModelLabel } from "./core/pricing";
+
+export type ScenarioLabels = {
+  stay: string;
+  switchWarm: string;
+  switchCold: string;
+  noCache: string;
+  switchColdStart: string;
+};
+
+// Scenario labels woven with the actual model names, shared by the legend, the
+// hover cards, and the first-turn breakdown so they always read consistently.
+export function scenarioLabels(result: CurveResult): ScenarioLabels {
+  const current = shortModelLabel(result.currentModel);
+  const candidate = shortModelLabel(result.candidateModel);
+  return {
+    stay: `Stay on ${current}, Cached`,
+    switchWarm: `Switch to ${candidate}, Becomes Warm`,
+    switchCold: `Switch to ${candidate}, Always Cold`,
+    noCache: `Stay on ${current}, Never Cached`,
+    switchColdStart: `Switch to ${candidate}, Cold Start`
+  };
+}
 
 type SeriesDef = {
   key: CurveSeriesKey;
-  label: string;
+  labelKey: keyof ScenarioLabels;
   color: string;
   desc: string;
 };
@@ -13,25 +36,25 @@ type SeriesDef = {
 const SERIES: SeriesDef[] = [
   {
     key: "stayCumulative",
-    label: "Stay Cached",
+    labelKey: "stay",
     color: "#f6b342",
     desc: "Keep the current model. Its cached prefix stays warm, so the stable tokens read at the cheaper cached rate every turn — your status-quo cost."
   },
   {
     key: "switchWarmCumulative",
-    label: "Switch Then Warm",
+    labelKey: "switchWarm",
     color: "#67c587",
     desc: "Switch to the candidate now. Turn 1 is a cold start (the whole prefix is ingested), then its cache warms up and later turns read cached — the realistic cost of switching."
   },
   {
     key: "switchColdCumulative",
-    label: "Switch Always Cold",
+    labelKey: "switchCold",
     color: "#ef6f6c",
     desc: "Switch to the candidate but it never gets a cache hit (e.g. cross-provider). The pessimistic upper bound on the switch cost."
   },
   {
     key: "noCacheCumulative",
-    label: "No Cache",
+    labelKey: "noCache",
     color: "#6fb7d9",
     desc: "Prompt caching disabled entirely — every turn pays the full uncached input rate. The baseline that shows how much caching saves."
   }
@@ -54,6 +77,7 @@ export type CurveChart = {
 // destroys and recreates via createCurveChart again.
 export function createCurveChart(container: HTMLElement, result: CurveResult): CurveChart {
   let current = result;
+  const labels = scenarioLabels(result);
   // Data extent used to clamp zoom-out/pan so the view can't drift past the data.
   let bounds = dataBounds(result);
   const spline = typeof uPlot.paths.spline === "function" ? uPlot.paths.spline() : undefined;
@@ -106,7 +130,7 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     series: [
       { label: result.xValueLabel, value: (_u, value) => (value == null ? "--" : formatCursorX(value, current)) },
       ...SERIES.map((def) => ({
-        label: def.label,
+        label: labels[def.labelKey],
         stroke: def.color,
         width: 2,
         paths: spline,
@@ -137,7 +161,7 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     const def = SERIES[idx - 1]; // row 0 is the x ("Turn"/"Tokens") series.
     if (!def) return;
     row.addEventListener("mouseenter", () => {
-      legendTip.innerHTML = `<strong>${def.label}</strong>${def.desc}`;
+      legendTip.innerHTML = `<strong>${scenarioLabels(current)[def.labelKey]}</strong>${def.desc}`;
       legendTip.hidden = false;
       const r = row.getBoundingClientRect();
       const c = container.getBoundingClientRect();
@@ -150,38 +174,46 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     });
   });
 
-  // Lay the legend out as a fixed grid (uPlot's bundled CSS wins over our
-  // stylesheet for `display`, same cascade quirk as .u-select, so set it inline):
-  //   row 1: Turn | Stay Cached      | No Cache
-  //   row 2:      | Switch Then Warm | Switch Always Cold
-  // so each switch scenario's marker sits directly under its baseline scenario.
+  // Lay the legend out as a fixed grid via inline styles (uPlot's bundled CSS wins
+  // over our stylesheet for `display`, same cascade quirk as .u-select). Labels can
+  // be long (they carry the model names), so use two columns that keep each switch
+  // scenario's marker under its baseline, with Turn centered on top:
+  //   row 1:  ·············· Turn ··············
+  //   row 2:  Stay …, Cached        | Stay …, Never Cached
+  //   row 3:  Switch …, Becomes Warm | Switch …, Always Cold
   const legend = chart.root.querySelector<HTMLElement>(".u-legend");
   if (legend) {
     Object.assign(legend.style, {
       display: "grid",
-      gridTemplateColumns: "auto auto auto",
+      gridTemplateColumns: "auto auto",
       justifyContent: "center",
       alignItems: "center",
-      columnGap: "22px",
-      rowGap: "6px"
+      columnGap: "26px",
+      rowGap: "5px"
     });
     const tbody = legend.querySelector<HTMLElement>("tbody");
     if (tbody) tbody.style.display = "contents";
+    const seriesEls = legend.querySelectorAll<HTMLElement>(".u-series");
+    seriesEls.forEach((row) => {
+      // Keep the marker, label, and the th::after colon on one line.
+      const th = row.querySelector<HTMLElement>("th");
+      if (th) th.style.whiteSpace = "nowrap";
+    });
     // [gridColumn, gridRow] per series in DOM order: Turn, Stay, Warm, Cold, NoCache.
     const cells: Array<[string, string]> = [
-      ["1", "1"],
-      ["2", "1"],
-      ["2", "2"],
-      ["3", "2"],
-      ["3", "1"]
+      ["1 / span 2", "1"],
+      ["1", "2"],
+      ["1", "3"],
+      ["2", "3"],
+      ["2", "2"]
     ];
-    const seriesEls = legend.querySelectorAll<HTMLElement>(".u-series");
     seriesEls.forEach((row, i) => {
       const cell = cells[i];
       if (!cell) return;
       row.style.gridColumn = cell[0];
       row.style.gridRow = cell[1];
       row.style.margin = "0";
+      if (i === 0) row.style.justifySelf = "center"; // center Turn across both columns
     });
     // Within each stacked column, pad the right of the shorter label's cell —
     // after its colon — up to the longest label's width, so the two values line
@@ -401,7 +433,7 @@ function updateTooltip(u: uPlot, el: HTMLElement | null, container: HTMLElement,
   const yVal = u.data[series][idx] as number;
   const def = SERIES[series - 1];
   el.innerHTML =
-    `<span class="chart-tooltip-row"><span class="chart-tooltip-dot" style="background:${def.color}"></span>${def.label}</span>` +
+    `<span class="chart-tooltip-row"><span class="chart-tooltip-dot" style="background:${def.color}"></span>${scenarioLabels(result)[def.labelKey]}</span>` +
     `<span class="chart-tooltip-meta">${formatCursorX(xVal, result)}</span>` +
     `<strong>${formatUsd(yVal)}</strong>`;
   el.hidden = false;

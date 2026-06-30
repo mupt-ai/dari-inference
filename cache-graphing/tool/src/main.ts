@@ -1,14 +1,15 @@
 import "./styles.css";
 import "uplot/dist/uPlot.min.css";
 
-import { createCurveChart, renderSummary, type CurveChart } from "./chart";
+import { createCurveChart, renderSummary, scenarioLabels, type CurveChart } from "./chart";
 import { calculateScenario, DEFAULT_SCENARIO, formatTokens, formatUsd } from "./core/calculator";
 import {
   clonePreset,
   defaultCacheHitProbabilityForModel,
   defaultModelIdForProvider,
   modelById,
-  modelsForProvider
+  modelsForProvider,
+  shortModelLabel
 } from "./core/pricing";
 import type { ChartBasis, CostBucket, CurveResult, ModelPreset, Provider, ScenarioInput, TokenShape } from "./core/types";
 
@@ -174,7 +175,7 @@ function renderProviderModelSelector(side: "current" | "candidate", title: strin
           <span>Model</span>
           ${customSelect(
             `${side}ModelId`,
-            modelsForProvider(provider).map((model) => ({ value: model.id, label: modelShortLabel(model) })),
+            modelsForProvider(provider).map((model) => ({ value: model.id, label: shortModelLabel(model) })),
             modelId,
             `${title} model`
           )}
@@ -294,12 +295,13 @@ function renderWarningItems(warnings: string[]): string {
 }
 
 function renderCostBreakdown(result: CurveResult): string {
-  // On the first turn the candidate cache is always cold, so "Switch Then Warm"
-  // and "Switch Always Cold" are identical here — collapse them into one row.
+  // On the first turn the candidate cache is always cold, so "Becomes Warm" and
+  // "Always Cold" are identical here — collapse them into one cold-start row.
+  const labels = scenarioLabels(result);
   const rows: Array<[string, CostBucket]> = [
-    ["Stay Cached", result.firstTurn.stay],
-    ["Switch (Cold Start)", result.firstTurn.switchCold],
-    ["No Cache", result.firstTurn.noCache]
+    [labels.stay, result.firstTurn.stay],
+    [labels.switchColdStart, result.firstTurn.switchCold],
+    [labels.noCache, result.firstTurn.noCache]
   ];
   return `
     <section class="breakdown">
@@ -936,15 +938,6 @@ function numberField(field: string, value: number, options: NumberFieldOptions =
   const unit = options.unit ? `<span class="unit">${escapeHtml(options.unit)}</span>` : "";
   const className = options.compact ? "field field-compact" : "field";
   return `<div class="${className}"><input ${attrs} />${unit}</div>`;
-}
-
-// The provider already has its own selector, so drop the redundant provider
-// prefix (e.g. "OpenAI GPT-5.4" -> "GPT-5.4") from the model dropdown.
-function modelShortLabel(model: ModelPreset): string {
-  const provider = PROVIDER_OPTIONS.find((option) => option.id === model.provider);
-  if (!provider) return model.label;
-  const prefix = `${provider.label} `;
-  return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
 }
 
 function isNumericScenarioField(field: string): field is "turns" | "tokenAxisMax" | "branchPrefixTokens" {

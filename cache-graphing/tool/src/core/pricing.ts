@@ -12,6 +12,18 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
   fireworks: "fireworks/glm-5p2"
 };
 
+export const PROVIDER_LABELS: Record<Provider, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  fireworks: "Fireworks"
+};
+
+// Model label without its leading provider name (e.g. "OpenAI GPT-5.4" → "GPT-5.4").
+export function shortModelLabel(model: ModelPreset): string {
+  const prefix = `${PROVIDER_LABELS[model.provider]} `;
+  return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
+}
+
 export const MODEL_PRESETS: ModelPreset[] = [
   {
     id: "openai/gpt-5.5",

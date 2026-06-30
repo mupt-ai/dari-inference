@@ -1141,7 +1141,7 @@ fieldset label {
   position: absolute;
   bottom: calc(100% + 8px);
   right: 0;
-  width: min(600px, 88vw);
+  width: min(720px, 92vw);
   padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border-strong);
