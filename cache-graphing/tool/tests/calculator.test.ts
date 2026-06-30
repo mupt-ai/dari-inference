@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { calculateScenario, costForTurn, estimateCachedTokens } from "../src/core/calculator";
-import { clonePreset } from "../src/core/pricing";
+import { clonePreset, modelById } from "../src/core/pricing";
 import type { ScenarioInput, TokenShape } from "../src/core/types";
 
 const MTOK = 1_000_000;
@@ -164,5 +164,27 @@ describe("Fireworks cache calculus", () => {
     for (const point of result.points) {
       expect(point.switchWarmCumulative).toBe(point.switchColdCumulative);
     }
+  });
+
+  test("fails explicitly for unknown model IDs", () => {
+    expect(() => modelById("openai/not-a-real-model")).toThrow("Unknown model preset");
+  });
+
+  test("warns using model-specific cache minimums", () => {
+    const result = calculateScenario(
+      scenario({
+        currentModelId: "anthropic/claude-haiku-4-5",
+        candidateModelId: "anthropic/claude-sonnet-4-6",
+        currentShape: shape(2_048),
+        candidateShape: shape(2_048)
+      })
+    );
+
+    expect(result.warnings).toContain(
+      "Current cached-prefix assumption is below Anthropic Claude Haiku 4.5's 4.1K cache minimum."
+    );
+    expect(result.warnings).not.toContain(
+      "Candidate cached-prefix assumption is below Anthropic Claude Sonnet 4.6's 1.0K cache minimum."
+    );
   });
 });

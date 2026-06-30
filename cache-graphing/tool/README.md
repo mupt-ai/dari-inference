@@ -93,7 +93,7 @@ FIREWORKS_PROMPT_CACHE_KEY=cache-bench-conversation
 FIREWORKS_X_SESSION_AFFINITY=0
 ```
 
-The benchmark uses growing multi-turn conversations. The default `conversation-key` scenario sends a stable OpenAI or Fireworks `prompt_cache_key`. Optional controls are available: `conversation-no-key` omits the key, and `dynamic-prefix-key` intentionally changes the leading prefix and should miss the substantial reusable prefix. Anthropic uses top-level automatic `cache_control`, not custom block breakpoints. Fireworks can report tiny cached prefixes even when the large conversation prefix misses, so `substantialRequestHitRate` is the better binary metric for calculator hit-probability defaults.
+The benchmark uses growing multi-turn conversations. The default `conversation-key` scenario sends a stable OpenAI or Fireworks `prompt_cache_key`. Optional controls are available for key-based providers: `conversation-no-key` omits the key, and `dynamic-prefix-key` intentionally changes the leading prefix and should miss the substantial reusable prefix. Anthropic uses top-level automatic `cache_control`, not provider keying, so the harness only runs Anthropic for `conversation-key`. Fireworks can report tiny cached prefixes even when the large conversation prefix misses, so `substantialRequestHitRate` is the better binary metric for calculator hit-probability defaults.
 
 ## Embed Shape
 
@@ -114,6 +114,15 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
   token-axis-max="80000"
   chart-basis="turns"
   current-hit-rate="0.95"
-  candidate-hit-rate="0.99">
+  candidate-hit-rate="0.99"
+  anthropic-write-mode="5m"
+  current-input-rate="2.5"
+  current-cached-input-rate="0.25"
+  current-output-rate="15"
+  candidate-input-rate="3"
+  candidate-cached-input-rate="0.3"
+  candidate-output-rate="15"
+  candidate-cache-write-5m-rate="3.75"
+  candidate-cache-write-1h-rate="6">
 </dari-cache-cost-curve>
 ```

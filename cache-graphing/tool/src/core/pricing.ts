@@ -176,7 +176,7 @@ export const MODEL_PRESETS: ModelPreset[] = [
 
 export function modelById(modelId: string): ModelPreset {
   const preset = MODEL_PRESETS.find((model) => model.id === modelId);
-  if (!preset) return MODEL_PRESETS[0];
+  if (!preset) throw new Error(`Unknown model preset: ${modelId}`);
   return preset;
 }
 

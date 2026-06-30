@@ -52,7 +52,13 @@ async function main(): Promise<void> {
       continue;
     }
 
-    for (const scenario of scenarioFilter) {
+    const providerScenarios = scenariosForProvider(provider, scenarioFilter);
+    if (provider === "anthropic" && providerScenarios.length < scenarioFilter.length) {
+      const skipped = scenarioFilter.filter((scenario) => !providerScenarios.includes(scenario));
+      console.error(`Skipping Anthropic scenarios without equivalent key semantics: ${skipped.join(", ")}.`);
+    }
+
+    for (const scenario of providerScenarios) {
       console.error(`Running ${provider}/${scenario}: ${warmups} warmups, ${samples} measured samples.`);
       try {
         const conversation = initialConversation(provider, scenario, prefixTokens);
@@ -95,7 +101,7 @@ async function sendTurn(
     provider === "openai"
       ? await callOpenAI(stableSystem, messages, scenario)
       : provider === "anthropic"
-        ? await callAnthropic(stableSystem, messages, scenario)
+        ? await callAnthropic(stableSystem, messages)
         : await callFireworks(stableSystem, messages, scenario);
   const elapsedMs = Math.round(performance.now() - started);
   conversation.messages.push({ role: "user", content: userMessage });
@@ -150,8 +156,7 @@ async function callOpenAI(
 
 async function callAnthropic(
   systemPrefix: string,
-  messages: Array<{ role: "user" | "assistant"; content: string }>,
-  scenario: ScenarioName
+  messages: Array<{ role: "user" | "assistant"; content: string }>
 ): Promise<{ inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens: number }> {
   const headers: Record<string, string> = {
     "x-api-key": process.env.ANTHROPIC_API_KEY ?? "",
@@ -353,6 +358,11 @@ function isProvider(value: string): value is Provider {
 
 function isScenario(value: string): value is ScenarioName {
   return value === "conversation-key" || value === "conversation-no-key" || value === "dynamic-prefix-key";
+}
+
+function scenariosForProvider(provider: Provider, scenarios: ScenarioName[]): ScenarioName[] {
+  if (provider !== "anthropic") return scenarios;
+  return scenarios.filter((scenario) => scenario === "conversation-key");
 }
 
 function record(value: unknown): Record<string, unknown> {
