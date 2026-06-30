@@ -24,7 +24,6 @@ export type ModelPreset = {
 };
 
 export type TokenShape = {
-  cachedPrefixTokens: number;
   newInputTokensPerTurn: number;
   billedOutputTokensPerTurn: number;
   serializedAssistantTokensPerTurn: number;
@@ -33,6 +32,7 @@ export type TokenShape = {
 export type ScenarioInput = {
   currentModelId: string;
   candidateModelId: string;
+  branchPrefixTokens: number;
   currentShape: TokenShape;
   candidateShape: TokenShape;
   turns: number;

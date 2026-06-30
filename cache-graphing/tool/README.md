@@ -21,9 +21,9 @@ The app has two entry points:
 - Switch to a candidate model and let that model warm from the second future turn onward.
 - Current-model no-cache baseline.
 
-Inputs are deliberately explicit. The current cached model and switch candidate each have their own cached prefix tokens, new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps tokenizer differences, reasoning-token billing, and hidden-vs-serialized thinking assumptions visible instead of forcing both models through one shared conversation shape.
+Inputs are deliberately explicit. The branch prefix is shared because both the current path and switched path send the same prior conversation at the branch point; the current model may read it from cache, while the switch candidate pays it cold on turn 1. The current cached model and switch candidate still have their own new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps model-specific reasoning-token billing and hidden-vs-serialized thinking assumptions visible without implying a separate candidate cache exists before the switch.
 
-The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the cached-prefix inputs and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting reusable-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
+The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the branch-prefix input and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting branch-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
 
 The cache hit sliders are request-level probabilities, not token-weighted cached fractions. A value like `95%` means the model expects about 95 of 100 similar warm requests to report a cache read. The calculator uses that probability to compute an expected cost:
 
@@ -38,14 +38,14 @@ For a single request, cache usage is discrete: if the provider misses a prefix e
 Each future generation request is modeled as sending the full serialized conversation prefix again. For each model-side shape and turn `t`, request input is:
 
 ```text
-cached_prefix_tokens + t * new_input_tokens + (t - 1) * serialized_assistant_tokens
+branch_prefix_tokens + t * new_input_tokens + (t - 1) * serialized_assistant_tokens
 ```
 
 The cache-readable prefix is more conservative:
 
 ```text
-turn 1: cached_prefix_tokens
-turn t > 1: cached_prefix_tokens + (t - 1) * new_input_tokens + (t - 2) * serialized_assistant_tokens
+turn 1: branch_prefix_tokens
+turn t > 1: branch_prefix_tokens + (t - 1) * new_input_tokens + (t - 2) * serialized_assistant_tokens
 ```
 
 That is intentional. A provider can only read cache entries for prefixes that appeared in earlier request inputs. The assistant output from the immediately previous request is present in the current request, but it was not present in the previous request input, so it is paid as fresh input on this request and can only become cached for later turns.
@@ -102,11 +102,10 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
 <dari-cache-cost-curve
   current-model="openai/gpt-5.4"
   candidate-model="anthropic/claude-sonnet-4-6"
-  current-cached-prefix-tokens="48000"
+  branch-prefix-tokens="48000"
   current-new-input-tokens="1200"
   current-output-tokens="1800"
   current-assistant-tokens="1800"
-  candidate-cached-prefix-tokens="48000"
   candidate-new-input-tokens="1200"
   candidate-output-tokens="1800"
   candidate-assistant-tokens="1800"

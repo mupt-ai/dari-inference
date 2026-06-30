@@ -689,6 +689,14 @@ fieldset label {
 
 /* ---- Token shape inputs (Shape tab) ---- */
 
+.branch-prefix-settings {
+  margin-bottom: 18px;
+}
+
+.branch-prefix-settings label {
+  margin-bottom: 0;
+}
+
 .token-shape-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

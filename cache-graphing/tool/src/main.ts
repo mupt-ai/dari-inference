@@ -192,13 +192,20 @@ function renderTokenControls(): string {
         ${infoMarker(
           "Conversation Shape Definitions",
           `
-            <span class="info-card-row"><strong>Cached Prefix</strong><span>Reusable tokens already in the conversation at the branch point.</span></span>
+            <span class="info-card-row"><strong>Branch Prefix</strong><span>Prior conversation tokens sent on the next request. The current model may read these from cache; the switch candidate pays them cold on turn 1.</span></span>
             <span class="info-card-row"><strong>New Input / Turn</strong><span>Expected fresh user, tool, or context tokens added by each future request.</span></span>
             <span class="info-card-row"><strong>Billed Output / Turn</strong><span>Expected generated tokens charged by the provider, including billed reasoning tokens.</span></span>
             <span class="info-card-row"><strong>Serialized Assistant / Turn</strong><span>Assistant tokens sent back in later prompts. This can be lower than billed output when hidden reasoning is not serialized.</span></span>
           `
         )}
       </h2>
+      <fieldset class="branch-prefix-settings">
+        <legend>Branch Point</legend>
+        <label>
+          <span>Branch Prefix</span>
+          ${numberField("branchPrefixTokens", state.branchPrefixTokens, { min: 0, step: 128, unit: "tok" })}
+        </label>
+      </fieldset>
       <div class="token-shape-grid">
         ${renderTokenShapeInputs("current", "Current Cached", state.currentShape)}
         ${renderTokenShapeInputs("candidate", "Switch Candidate", state.candidateShape)}
@@ -235,10 +242,6 @@ function renderTokenShapeInputs(side: "current" | "candidate", title: string, sh
   return `
     <fieldset class="token-shape-card">
       <legend>${title}</legend>
-      <label>
-        <span>Cached Prefix</span>
-        ${numberField(`${side}Shape.cachedPrefixTokens`, shape.cachedPrefixTokens, { min: 0, step: 128, unit: "tok" })}
-      </label>
       <label>
         <span>New Input / Turn</span>
         ${numberField(`${side}Shape.newInputTokensPerTurn`, shape.newInputTokensPerTurn, { min: 0, step: 100, unit: "tok" })}
@@ -797,11 +800,10 @@ async function copyEmbed(event: Event): Promise<void> {
   const attrs: Array<[string, string | number]> = [
     ["current-model", scenario.currentModelId],
     ["candidate-model", scenario.candidateModelId],
-    ["current-cached-prefix-tokens", scenario.currentShape.cachedPrefixTokens],
+    ["branch-prefix-tokens", scenario.branchPrefixTokens],
     ["current-new-input-tokens", scenario.currentShape.newInputTokensPerTurn],
     ["current-output-tokens", scenario.currentShape.billedOutputTokensPerTurn],
     ["current-assistant-tokens", scenario.currentShape.serializedAssistantTokensPerTurn],
-    ["candidate-cached-prefix-tokens", scenario.candidateShape.cachedPrefixTokens],
     ["candidate-new-input-tokens", scenario.candidateShape.newInputTokensPerTurn],
     ["candidate-output-tokens", scenario.candidateShape.billedOutputTokensPerTurn],
     ["candidate-assistant-tokens", scenario.candidateShape.serializedAssistantTokensPerTurn],
@@ -855,6 +857,7 @@ function scenarioFromState(): ScenarioInput {
   return {
     currentModelId: state.currentModelId,
     candidateModelId: state.candidateModelId,
+    branchPrefixTokens: state.branchPrefixTokens,
     currentShape: { ...state.currentShape },
     candidateShape: { ...state.candidateShape },
     turns: state.turns,
@@ -944,13 +947,12 @@ function modelShortLabel(model: ModelPreset): string {
   return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
 }
 
-function isNumericScenarioField(field: string): field is "turns" | "tokenAxisMax" {
-  return field === "turns" || field === "tokenAxisMax";
+function isNumericScenarioField(field: string): field is "turns" | "tokenAxisMax" | "branchPrefixTokens" {
+  return field === "turns" || field === "tokenAxisMax" || field === "branchPrefixTokens";
 }
 
 function isTokenShapeKey(value: string): value is keyof TokenShape {
   return (
-    value === "cachedPrefixTokens" ||
     value === "newInputTokensPerTurn" ||
     value === "billedOutputTokensPerTurn" ||
     value === "serializedAssistantTokensPerTurn"
