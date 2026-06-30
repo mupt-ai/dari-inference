@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
+
+OrganizationApiKeyType = Literal["management", "routing"]
+CreatableOrganizationApiKeyType = OrganizationApiKeyType
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +65,7 @@ class OrganizationApiKeySummary:
     label: str
     key_prefix: str
     key_kind: OrganizationApiKeyKind
-    scopes: tuple[str, ...]
+    key_type: OrganizationApiKeyType
     created_by_user_id: str
     created_for_user_id: str | None
     device_name: str | None
@@ -102,7 +106,7 @@ class CreateOrganizationApiKeyRequest:
     """Create a new manual organization API key."""
 
     label: str
-    scopes: tuple[str, ...] = ("platform",)
+    key_type: CreatableOrganizationApiKeyType = "management"
     expires_at: datetime | None = None
 
 

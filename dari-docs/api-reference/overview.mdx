@@ -10,8 +10,8 @@ Dari Router exposes an OpenAI-compatible HTTP endpoint for model traffic. The Pl
 
 | API | Base URL | Authentication |
 | --- | --- | --- |
-| Router Traffic | `https://routing.dari.dev` | Dari API key with the `routing` scope. |
-| Platform API | `https://api.dari.dev/v1` | Dari API key with the `platform` scope. |
+| Router Traffic | `https://routing.dari.dev` | Routing API key. |
+| Platform API | `https://api.dari.dev/v1` | Management API key. |
 
 ## Authentication
 
@@ -21,7 +21,7 @@ Send the key as a bearer token:
 Authorization: Bearer $DARI_API_KEY
 ```
 
-See [Authentication](/authentication) and [API Keys](/api-keys) for key types and scopes.
+See [Authentication](/authentication) and [API Keys](/api-keys) for key types.
 
 ## First Request
 

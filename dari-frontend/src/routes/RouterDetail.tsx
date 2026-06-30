@@ -423,7 +423,7 @@ export default function RouterDetail() {
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              Need a key? Create a Routing-scoped key in{" "}
+              Need a key? Create a Routing key in{" "}
               <Link to="/api-keys" className="text-foreground underline underline-offset-2">
                 API Keys
               </Link>

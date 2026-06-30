@@ -410,7 +410,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "expires_at",
         "revoked_at",
         "created_at",
-        "scopes",
+        "key_type",
     } == set(api_key_table.c.keys())
     assert {
         "ix_organization_api_keys_created_by_user_id",
@@ -418,6 +418,15 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_api_keys_organization_id",
         "ix_organization_api_keys_organization_id_created_at",
     } <= {index.name for index in api_key_table.indexes}
+    api_key_constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in api_key_table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    key_type_check = api_key_constraints["ck_organization_api_keys_key_type_valid"]
+    assert "management" in key_type_check
+    assert "routing" in key_type_check
+    assert "full_access" not in key_type_check
     assert {
         "id",
         "organization_id",

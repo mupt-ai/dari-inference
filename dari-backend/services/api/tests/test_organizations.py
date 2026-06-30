@@ -505,10 +505,13 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
 
     assert managed.status_code == 200
     assert managed.json()["key_kind"] == "managed_cli"
+    assert managed.json()["key_type"] == "management"
     assert managed.json()["api_key"].startswith("dari_")
 
     assert manual.status_code == 201
     assert manual.json()["key_kind"] == "manual"
+    assert manual.json()["key_type"] == "management"
+    assert "scopes" not in manual.json()
     assert manual.json()["api_key"].startswith("dari_")
 
     assert listed.status_code == 200

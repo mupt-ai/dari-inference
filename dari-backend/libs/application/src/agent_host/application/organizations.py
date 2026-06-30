@@ -70,9 +70,12 @@ from .invitation_emails import (
 )
 
 MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
-SUPPORTED_API_KEY_SCOPES = {"platform", "routing"}
-PLATFORM_API_KEY_SCOPES = ("platform",)
-ROUTING_API_KEY_SCOPE = "routing"
+API_KEY_TYPE_MANAGEMENT = "management"
+API_KEY_TYPE_ROUTING = "routing"
+SUPPORTED_API_KEY_TYPES = {
+    API_KEY_TYPE_MANAGEMENT,
+    API_KEY_TYPE_ROUTING,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +86,7 @@ class AuthenticatedOrganizationApiKey:
     api_key_id: str
     created_by_user_id: str
     created_for_user_id: str | None
-    scopes: tuple[str, ...]
+    key_type: str
 
     @property
     def effective_user_id(self) -> str:
@@ -567,7 +570,7 @@ class OrganizationService:
             created_for_user_id=None,
             device_name=None,
             expires_at=request.expires_at,
-            scopes=_normalize_api_key_scopes(request.scopes),
+            key_type=_validate_creatable_api_key_type(request.key_type),
         )
         session.add(issued.record)
         await session.commit()
@@ -615,7 +618,7 @@ class OrganizationService:
             created_for_user_id=user_id,
             device_name=device_name,
             expires_at=None,
-            scopes=PLATFORM_API_KEY_SCOPES,
+            key_type=API_KEY_TYPE_MANAGEMENT,
         )
         session.add(issued.record)
         await session.commit()
@@ -653,7 +656,7 @@ class OrganizationService:
         session: AsyncSession,
         *,
         plaintext_key: str,
-        required_scope: str | None = "platform",
+        required_key_type: str | None = API_KEY_TYPE_MANAGEMENT,
         organization_id: str | None = None,
     ) -> AuthenticatedOrganizationApiKey | None:
         """Resolve and mark usage for one presented org API key."""
@@ -669,8 +672,16 @@ class OrganizationService:
             return None
         if record.expires_at is not None and normalize_utc(record.expires_at) <= now:
             return None
-        scopes = _normalize_api_key_scopes(record.scopes)
-        if required_scope is not None and required_scope not in scopes:
+        try:
+            key_type = _validate_api_key_type(record.key_type)
+            required = (
+                None
+                if required_key_type is None
+                else _validate_api_key_type(required_key_type)
+            )
+        except ValueError:
+            return None
+        if required is not None and key_type != required:
             return None
         if organization_id is not None and record.organization_id != organization_id:
             return None
@@ -689,7 +700,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
-            scopes=scopes,
+            key_type=key_type,
         )
 
     async def ensure_test_api_key(
@@ -748,11 +759,11 @@ class OrganizationService:
                 key_prefix=plaintext_key[: min(len(plaintext_key), 16)],
                 key_hash=key_hash,
                 key_kind=OrganizationApiKeyKind.MANUAL,
-                scopes=["platform", "routing"],
+                key_type=API_KEY_TYPE_MANAGEMENT,
                 created_by_user_id=user.id,
             )
             session.add(record)
-        record.scopes = ["platform", "routing"]
+        record.key_type = API_KEY_TYPE_MANAGEMENT
         record.revoked_at = None
         record.expires_at = None
         record.last_used_at = datetime.now(tz=UTC)
@@ -771,7 +782,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
-            scopes=tuple(record.scopes),
+            key_type=record.key_type,
         )
 
     async def _ensure_user_has_initial_organization(
@@ -1009,7 +1020,7 @@ class OrganizationService:
             label=record.label,
             key_prefix=record.key_prefix,
             key_kind=record.key_kind,
-            scopes=tuple(record.scopes),
+            key_type=_validate_api_key_type(record.key_type),
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
             device_name=record.device_name,
@@ -1029,7 +1040,7 @@ class OrganizationService:
         created_for_user_id: str | None,
         device_name: str | None,
         expires_at: datetime | None,
-        scopes: tuple[str, ...],
+        key_type: str,
     ) -> "_IssuedApiKeyRecord":
         token = secrets.token_urlsafe(32)
         plaintext_key = f"dari_{token}"
@@ -1042,7 +1053,7 @@ class OrganizationService:
                 key_prefix=plaintext_key[:16],
                 key_hash=hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest(),
                 key_kind=key_kind,
-                scopes=list(scopes),
+                key_type=_validate_api_key_type(key_type),
                 created_by_user_id=created_by_user_id,
                 created_for_user_id=created_for_user_id,
                 device_name=device_name,
@@ -1071,15 +1082,14 @@ def _email_domain(email: str) -> str | None:
     return domain if sep and domain else None
 
 
-def _normalize_api_key_scopes(scopes: tuple[str, ...] | list[str]) -> tuple[str, ...]:
-    normalized = tuple(dict.fromkeys(scope.strip().lower() for scope in scopes))
-    if not normalized:
-        raise ValueError("At least one API key scope is required.")
-    unsupported = [
-        scope for scope in normalized if scope not in SUPPORTED_API_KEY_SCOPES
-    ]
-    if unsupported:
-        raise ValueError(f"Unsupported API key scope {unsupported[0]!r}.")
+def _validate_creatable_api_key_type(key_type: str) -> str:
+    return _validate_api_key_type(key_type)
+
+
+def _validate_api_key_type(key_type: str) -> str:
+    normalized = key_type.strip().lower()
+    if normalized not in SUPPORTED_API_KEY_TYPES:
+        raise ValueError(f"Unsupported API key type {key_type!r}.")
     return normalized
 
 

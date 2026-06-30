@@ -29,8 +29,8 @@ from .credentials import CredentialCipher
 from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError, OrganizationNotFoundError
 from .organizations import (
+    API_KEY_TYPE_ROUTING,
     OrganizationService,
-    ROUTING_API_KEY_SCOPE,
     _require_admin_membership,
 )
 from .routing_model_catalog import (
@@ -566,7 +566,7 @@ class ModelRouterService:
         auth = await self._organization_service.authenticate_api_key(
             session,
             plaintext_key=plaintext_api_key,
-            required_scope=ROUTING_API_KEY_SCOPE,
+            required_key_type=API_KEY_TYPE_ROUTING,
             organization_id=router.organization_id,
         )
         if auth is None:

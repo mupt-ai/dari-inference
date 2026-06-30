@@ -11,7 +11,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -24,16 +23,30 @@ import {
   createApiKey,
   listApiKeys,
   revokeApiKey,
+  type CreatableOrganizationApiKeyType,
   type IssuedOrganizationApiKey,
   type OrganizationApiKey,
+  type OrganizationApiKeyType,
 } from "@/lib/auth";
 import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
-const API_KEY_SCOPES = [
-  { value: "platform", label: "Platform", description: "Dari API And CLI" },
-  { value: "routing", label: "Routing", description: "Router Endpoint" },
-] as const;
+const API_KEY_TYPES: Array<{
+  value: CreatableOrganizationApiKeyType;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "management",
+    label: "Management",
+    description: "Use for Dari API and CLI management.",
+  },
+  {
+    value: "routing",
+    label: "Routing",
+    description: "Use only for router traffic.",
+  },
+];
 
 export default function ApiKeys() {
   const ctx = useOutletContext<AppContext>();
@@ -42,7 +55,7 @@ export default function ApiKeys() {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [label, setLabel] = useState("");
-  const [scopes, setScopes] = useState<string[]>(["platform"]);
+  const [keyType, setKeyType] = useState<CreatableOrganizationApiKeyType>("management");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedOrganizationApiKey | null>(null);
@@ -74,15 +87,15 @@ export default function ApiKeys() {
   const handleCreate = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const trimmed = label.trim();
-    if (!trimmed || scopes.length === 0) return;
+    if (!trimmed) return;
     setCreating(true);
     setCreateError(null);
     try {
-      const result = await createApiKey(ctx.currentOrg.id, trimmed, scopes);
+      const result = await createApiKey(ctx.currentOrg.id, trimmed, keyType);
       setIssued(result);
       setKeys((prev) => (prev ? [result, ...prev] : [result]));
       setLabel("");
-      setScopes(["platform"]);
+      setKeyType("management");
       setShowCreateForm(false);
     } catch (err) {
       setCreateError(errorMessage(err));
@@ -95,7 +108,7 @@ export default function ApiKeys() {
     if (creating) return;
     setShowCreateForm(false);
     setLabel("");
-    setScopes(["platform"]);
+    setKeyType("management");
     setCreateError(null);
   };
 
@@ -155,9 +168,9 @@ export default function ApiKeys() {
         open={showCreateForm}
         onOpenChange={(open) => (open ? setShowCreateForm(true) : handleCancelCreate())}
         label={label}
-        scopes={scopes}
+        keyType={keyType}
         onLabelChange={setLabel}
-        onScopesChange={setScopes}
+        onKeyTypeChange={setKeyType}
         creating={creating}
         createError={createError}
         onSubmit={handleCreate}
@@ -251,7 +264,7 @@ export default function ApiKeys() {
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
                 <div><span className="uppercase tracking-widest">Prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
-                <div><span className="uppercase tracking-widest">Scopes</span> <span className="text-foreground">{key.scopes.join(", ")}</span></div>
+                <div><span className="uppercase tracking-widest">Type</span> <span className="text-foreground">{formatApiKeyType(key.key_type)}</span></div>
                 <div><span className="uppercase tracking-widest">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
               </CardContent>
             </Card>
@@ -266,9 +279,9 @@ function CreateKeyDialog({
   open,
   onOpenChange,
   label,
-  scopes,
+  keyType,
   onLabelChange,
-  onScopesChange,
+  onKeyTypeChange,
   creating,
   createError,
   onSubmit,
@@ -276,17 +289,13 @@ function CreateKeyDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   label: string;
-  scopes: string[];
+  keyType: CreatableOrganizationApiKeyType;
   onLabelChange: (value: string) => void;
-  onScopesChange: (value: string[]) => void;
+  onKeyTypeChange: (value: CreatableOrganizationApiKeyType) => void;
   creating: boolean;
   createError: string | null;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
-  const toggleScope = (scope: string) => {
-    onScopesChange(scopes.includes(scope) ? scopes.filter((item) => item !== scope) : [...scopes, scope]);
-  };
-
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -295,7 +304,6 @@ function CreateKeyDialog({
           <div className="mb-5 flex items-start justify-between gap-4">
             <div>
               <DialogPrimitive.Title className="text-base font-medium text-foreground">Create API Key</DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-2 text-sm text-muted-foreground">Issue a new key for programmatic clients.</DialogPrimitive.Description>
             </div>
             <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} disabled={creating} className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
               <X className="h-4 w-4" />
@@ -309,17 +317,38 @@ function CreateKeyDialog({
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium">Scopes</div>
+              <div className="text-sm font-medium">Key Type</div>
               <div className="space-y-2">
-                {API_KEY_SCOPES.map((scope) => (
-                  <label key={scope.value} className="flex items-start gap-3 border border-border p-3">
-                    <Checkbox checked={scopes.includes(scope.value)} onChange={() => toggleScope(scope.value)} disabled={creating} />
-                    <span className="min-w-0">
-                      <span className="block text-sm text-foreground">{scope.label}</span>
-                      <span className="block text-xs text-muted-foreground">{scope.description}</span>
-                    </span>
-                  </label>
-                ))}
+                {API_KEY_TYPES.map((option) => {
+                  const selected = keyType === option.value;
+                  return (
+                    <label
+                      key={option.value}
+                      className={`grid cursor-pointer grid-cols-[1rem_1fr] items-center gap-3 border p-3 transition-colors ${
+                        selected ? "border-foreground bg-accent/30" : "border-border"
+                      } ${creating ? "cursor-not-allowed opacity-60" : ""}`}
+                    >
+                      <span className="relative inline-flex h-4 w-4 shrink-0">
+                        <input
+                          type="radio"
+                          name="api-key-type"
+                          value={option.value}
+                          checked={selected}
+                          onChange={() => onKeyTypeChange(option.value)}
+                          disabled={creating}
+                          className="peer absolute inset-0 h-4 w-4 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                        />
+                        <span className="pointer-events-none flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background transition-colors peer-checked:border-neutral-500 peer-checked:bg-neutral-950 peer-checked:[&>span]:opacity-100 peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring">
+                          <span className="h-1.5 w-1.5 rounded-full bg-white opacity-0 transition-opacity" />
+                        </span>
+                      </span>
+                      <span className="flex min-w-0 flex-col justify-center gap-1">
+                        <span className="block text-sm leading-5 text-foreground">{option.label}</span>
+                        <span className="block text-xs leading-5 text-muted-foreground">{option.description}</span>
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             </div>
 
@@ -328,11 +357,20 @@ function CreateKeyDialog({
 
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={creating}>Cancel</Button>
-              <Button type="submit" disabled={creating || !label.trim() || scopes.length === 0}>{creating ? "Creating…" : "Create Key"}</Button>
+              <Button type="submit" disabled={creating || !label.trim()}>{creating ? "Creating…" : "Create Key"}</Button>
             </div>
           </form>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+function formatApiKeyType(keyType: OrganizationApiKeyType): string {
+  switch (keyType) {
+    case "management":
+      return "Management";
+    case "routing":
+      return "Routing";
+  }
 }

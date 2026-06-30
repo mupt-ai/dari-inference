@@ -6,6 +6,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent_host.contracts.organizations import (
+    CreatableOrganizationApiKeyType,
+    OrganizationApiKeyType,
+)
 from agent_host.domain import (
     OrganizationApiKeyKind,
     OrganizationRole,
@@ -91,7 +95,7 @@ class OrganizationApiKeyResponseBody(BaseModel):
     label: str
     key_prefix: str
     key_kind: OrganizationApiKeyKind
-    scopes: list[str]
+    key_type: OrganizationApiKeyType
     created_by_user_id: str
     created_for_user_id: str | None = None
     device_name: str | None = None
@@ -108,12 +112,15 @@ class OrganizationApiKeysResponseBody(BaseModel):
 
 
 class CreateOrganizationApiKeyPayload(BaseModel):
-    """Create-manual-key request payload."""
+    """Create-manual-key request payload.
+
+    The public contract is key_type-only; legacy scope payloads are rejected.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     label: str = Field(min_length=1)
-    scopes: list[str] = Field(default_factory=lambda: ["platform"])
+    key_type: CreatableOrganizationApiKeyType = "management"
     expires_at: datetime | None = None
 
 

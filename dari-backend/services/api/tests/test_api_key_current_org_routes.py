@@ -55,9 +55,14 @@ def test_current_org_routes_accept_platform_api_key() -> None:
         issued_key = client.post(
             "/v1/organizations/current/api-keys",
             headers=headers,
-            json={"label": "ci", "scopes": ["platform"]},
+            json={"label": "ci", "key_type": "management"},
         )
         assert issued_key.status_code == 201
+        legacy_scopes_key = client.post(
+            "/v1/organizations/current/api-keys",
+            headers=headers,
+            json={"label": "legacy router", "scopes": ["routing"]},
+        )
         api_keys = client.get("/v1/organizations/current/api-keys", headers=headers)
         revoked_key = client.delete(
             f"/v1/organizations/current/api-keys/{issued_key.json()['id']}",
@@ -120,6 +125,7 @@ def test_current_org_routes_accept_platform_api_key() -> None:
     assert invitation.status_code == 201
     assert invitation.json()["email"] == "teammate@example.test"
 
+    assert legacy_scopes_key.status_code == 422
     assert api_keys.status_code == 200
     assert any(
         item["id"] == issued_key.json()["id"] for item in api_keys.json()["api_keys"]

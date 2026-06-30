@@ -1,12 +1,12 @@
 ---
 title: "Authentication"
-description: "Understand CLI login, platform API keys, routing API keys, and provider keys."
+description: "Understand dashboard login, management keys, routing keys, and provider keys."
 icon: "user-lock"
 ---
 
 Dari resources belong to an organization. An organization owns routers, API keys, stored credentials, and billing usage.
 
-Dari uses three credential types. **Dashboard login** is for interactive dashboard access. **Platform API keys** authenticate requests to `https://api.dari.dev/v1` for router management, organizations, API keys, credentials, and billing. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Baseten keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
+Dari uses three credential types. **Dashboard login** is for interactive dashboard access. **Management API keys** authenticate requests to `https://api.dari.dev/v1` for router management, organizations, API keys, credentials, and billing. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Baseten keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
 
 ## Dashboard Login
 
@@ -23,9 +23,9 @@ dari org create team-blue
 dari org switch team-blue
 ```
 
-## Platform API Keys
+## Management API Keys
 
-Use a platform API key when you call the Dari Platform API directly or run non-interactive CLI commands in CI.
+Use a Management API key when you call the Dari Platform API directly or run non-interactive CLI commands in CI.
 
 ```bash
 dari api-keys create --name github-actions
@@ -41,7 +41,7 @@ When `DARI_API_KEY` is set, supported CLI commands use it instead of cached logi
 
 ## Routing API Keys
 
-Use a routing API key when your application sends requests to a Dari Router endpoint. Create one from a logged-in shell with `dari api-keys create --name router-client --scope routing`, or create a key with the **Routing** scope from the [Dari dashboard](https://app.dari.dev). Store it separately from platform keys and use a routing key from the same organization as the router.
+Use a Routing API key when your application sends requests to a Dari Router endpoint. Create one from a logged-in shell with `dari api-keys create --name router-client --type routing`, or create a key with the **Routing** type from the [Dari dashboard](https://app.dari.dev). Store it separately from Management keys and use a Routing key from the same organization as the router.
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
@@ -55,10 +55,10 @@ curl "https://routing.dari.dev/rtr_123/chat/completions" \
   }'
 ```
 
-A key can include both **Platform** and **Routing** scopes when one service needs both Platform API access and router traffic access.
+If one service needs both management access and router traffic access, create two keys and store them separately.
 
 ## Provider Keys
 
 Provider keys are not sent by your application on each request. When you create or edit a router, choose **Dari-managed** or **BYOK** for each OpenAI, Anthropic, or Baseten provider represented by the enabled models. Dari stores BYOK keys encrypted and uses the configured key source for the provider that owns the selected model.
 
-See [API Keys](/api-keys) for the scope model and [Configure Provider Keys](/router/configure-provider-keys) for router-specific setup.
+See [API Keys](/api-keys) for key types and [Configure Provider Keys](/router/configure-provider-keys) for router-specific setup.

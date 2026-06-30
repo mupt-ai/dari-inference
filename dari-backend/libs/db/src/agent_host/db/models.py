@@ -312,6 +312,10 @@ class OrganizationApiKey(Base):
     __table_args__ = (
         UniqueConstraint("key_hash", name="uq_organization_api_keys_key_hash"),
         UniqueConstraint("key_prefix", name="uq_organization_api_keys_key_prefix"),
+        CheckConstraint(
+            "key_type in ('management', 'routing')",
+            name="ck_organization_api_keys_key_type_valid",
+        ),
         Index(
             "ix_organization_api_keys_organization_id_created_at",
             "organization_id",
@@ -370,7 +374,7 @@ class OrganizationApiKey(Base):
         DateTime(timezone=True),
         nullable=True,
     )
-    scopes: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
+    key_type: Mapped[str] = mapped_column(Text, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

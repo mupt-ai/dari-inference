@@ -126,13 +126,15 @@ export type UpsertedOrganizationCredential = OrganizationCredential & {
 };
 
 export type OrganizationApiKeyKind = "manual" | "managed_cli";
+export type OrganizationApiKeyType = "management" | "routing";
+export type CreatableOrganizationApiKeyType = OrganizationApiKeyType;
 
 export type OrganizationApiKey = {
   id: string;
   label: string;
   key_prefix: string;
   key_kind: OrganizationApiKeyKind;
-  scopes: string[];
+  key_type: OrganizationApiKeyType;
   created_by_user_id: string;
   created_for_user_id: string | null;
   device_name: string | null;
@@ -370,11 +372,11 @@ export async function listApiKeys(
 export async function createApiKey(
   organizationId: string,
   label: string,
-  scopes: string[] = ["platform"]
+  keyType: CreatableOrganizationApiKeyType = "management"
 ): Promise<IssuedOrganizationApiKey> {
   return apiFetch<IssuedOrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys`,
-    { method: "POST", body: { label, scopes } }
+    { method: "POST", body: { label, key_type: keyType } }
   );
 }
 

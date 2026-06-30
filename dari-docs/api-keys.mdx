@@ -1,21 +1,21 @@
 ---
 title: "API Keys"
-description: "Create the right key for platform management or router traffic."
+description: "Create the right key for management or router traffic."
 icon: "key"
 ---
 
-Dari API keys are scoped and organization-bound. Use the narrowest scope that matches the work a client needs to perform, and use a key from the same organization as the router or resource you are calling.
+Dari API keys are organization-bound credentials. Create a **Management** key for the Dari API and CLI, and create a separate **Routing** key for applications that send traffic to a router. Keeping these keys separate limits the damage if a routing key leaks: it can send router requests, but it cannot manage your organization, credentials, or routers.
 
-## Scopes
+## Key Types
 
-| Scope | Use It For | Send It To |
+| Type | Use It For | Send It To |
 | --- | --- | --- |
-| `platform` | Managing routers, organizations, API keys, credentials, and billing. | `https://api.dari.dev/v1` |
-| `routing` | Sending OpenAI-compatible chat completion requests through a router. | `https://routing.dari.dev/{router_id}/chat/completions` |
+| Management | Managing routers, organizations, API keys, credentials, and billing. | `https://api.dari.dev/v1` |
+| Routing | Sending OpenAI-compatible chat completion requests through a router. | `https://routing.dari.dev/{router_id}/chat/completions` |
 
-A key can have both scopes. Use a dual-scope key only when the same backend service needs Platform API access and router traffic access.
+## Create A Management Key
 
-## Create A Platform Key With The CLI
+Use a Management key for CI jobs, scripts, and non-interactive CLI commands.
 
 ```bash
 dari auth login
@@ -28,18 +28,18 @@ Store the returned `api_key` as `DARI_API_KEY` in your environment or CI secret 
 export DARI_API_KEY="dari_..."
 ```
 
-`DARI_API_KEY` is the conventional variable for Platform API calls and non-interactive CLI calls in CI. Keep routing-only keys in `DARI_ROUTING_API_KEY`; platform management calls need the `platform` scope.
+When `DARI_API_KEY` is set, supported CLI commands use it instead of cached browser login state.
 
 ## Create A Routing Key
 
-Use the Dari CLI from a logged-in shell:
+Use a Routing key when your application calls a router endpoint.
 
 ```bash
-dari api-keys create --name router-client --scope routing
+dari api-keys create --name router-client --type routing
 export DARI_ROUTING_API_KEY="dari_..."
 ```
 
-You can also open the [Dari dashboard](https://app.dari.dev), go to **API Keys**, choose **Create Key**, select the **Routing** scope, and copy the key immediately. The full key is shown only once.
+You can also open the [Dari dashboard](https://app.dari.dev), go to **API Keys**, choose **Create Key**, select **Routing**, and copy the key immediately. The full key is shown only once.
 
 Use the key as a bearer token when calling a router endpoint:
 
@@ -53,13 +53,7 @@ curl "https://routing.dari.dev/rtr_123/chat/completions" \
   }'
 ```
 
-To create a dual-scope key, repeat `--scope` or pass a comma-separated list:
-
-```bash
-dari api-keys create --name backend-service --scope platform --scope routing
-```
-
-A dual-scope key can be exported as both `DARI_API_KEY` for Platform API calls and `DARI_ROUTING_API_KEY` for router traffic if the same backend service needs both.
+If one backend service both manages Dari resources and sends router traffic, create one Management key and one Routing key, then store them in separate environment variables.
 
 ## Provider Keys Are Different
 

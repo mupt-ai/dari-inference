@@ -42,7 +42,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
-            json={"label": "Router client", "scopes": ["routing"]},
+            json={"label": "Router client", "key_type": "routing"},
         )
         eval_card = client.post(
             f"/v1/organizations/{organization_id}/evals",
@@ -111,7 +111,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         model["display_name"] == "gpt-5.5-pro" for model in openai_group["models"]
     )
     assert api_key.status_code == 201
-    assert api_key.json()["scopes"] == ["routing"]
+    assert api_key.json()["key_type"] == "routing"
+    assert "scopes" not in api_key.json()
     assert eval_card.status_code == 201
     assert eval_card.json()["row_count"] == 2
     assert created.status_code == 201
@@ -261,7 +262,7 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(admin_token),
-            json={"label": "Router client", "scopes": ["routing"]},
+            json={"label": "Router client", "key_type": "routing"},
         )
         pruned_legacy_resolved = client.post(
             f"/internal/routing/routers/{legacy_router.json()['id']}/resolve",
@@ -516,7 +517,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
-            json={"label": "Router client", "scopes": ["routing"]},
+            json={"label": "Router client", "key_type": "routing"},
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -577,7 +578,7 @@ def test_router_rejects_managed_source_with_provider_key() -> None:
     assert "must be omitted" in created.json()["detail"]
 
 
-def test_managed_provider_keys_require_configured_platform_key() -> None:
+def test_managed_provider_keys_require_configured_managed_key() -> None:
     with build_test_client(openai_api_key=None) as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -600,13 +601,13 @@ def test_managed_provider_keys_require_configured_platform_key() -> None:
     assert "Dari-managed OpenAI" in created.json()["detail"]
 
 
-def test_internal_resolve_requires_routing_scope_and_router_org() -> None:
+def test_internal_resolve_requires_routing_key_and_router_org() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
-            token="header.routing.scope_user",
-            subject="sup_routing_scope_user",
-            email="routing-scope@example.test",
+            token="header.routing.key_user",
+            subject="sup_routing_key_user",
+            email="routing-key@example.test",
         )
         other_token, other_organization_id = _bootstrap_org(
             client,
@@ -614,29 +615,29 @@ def test_internal_resolve_requires_routing_scope_and_router_org() -> None:
             subject="sup_routing_other_user",
             email="routing-other@example.test",
         )
-        platform_key = client.post(
+        management_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
-            json={"label": "Platform only", "scopes": ["platform"]},
+            json={"label": "Management only", "key_type": "management"},
         )
         other_routing_key = client.post(
             f"/v1/organizations/{other_organization_id}/api-keys",
             headers=_auth_headers(other_token),
-            json={"label": "Other router client", "scopes": ["routing"]},
+            json={"label": "Other router client", "key_type": "routing"},
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
             headers=_auth_headers(token),
             json={
-                "name": "Scoped router",
+                "name": "Routing key router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
                 "provider_keys": {"openai": "sk-openai"},
             },
         )
-        resolved_with_platform_key = client.post(
+        resolved_with_management_key = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"api_key": platform_key.json()["api_key"]},
+            json={"api_key": management_key.json()["api_key"]},
         )
         resolved_with_other_org_key = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
@@ -648,10 +649,10 @@ def test_internal_resolve_requires_routing_scope_and_router_org() -> None:
             json={"api_key": other_routing_key.json()["api_key"]},
         )
 
-    assert platform_key.status_code == 201
+    assert management_key.status_code == 201
     assert other_routing_key.status_code == 201
     assert created.status_code == 201
-    assert resolved_with_platform_key.status_code == 401
+    assert resolved_with_management_key.status_code == 401
     assert resolved_with_other_org_key.status_code == 401
     assert resolved_without_internal_token.status_code == 401
 
@@ -722,7 +723,7 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
-            json={"label": "Router client", "scopes": ["routing"]},
+            json={"label": "Router client", "key_type": "routing"},
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -774,7 +775,7 @@ def test_internal_resolve_reports_credit_exhausted_for_managed_routers() -> None
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(token),
-            json={"label": "Router client", "scopes": ["routing"]},
+            json={"label": "Router client", "key_type": "routing"},
         )
         managed_router = client.post(
             f"/v1/organizations/{organization_id}/routers",
