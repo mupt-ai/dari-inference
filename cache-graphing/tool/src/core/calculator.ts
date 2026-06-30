@@ -46,6 +46,8 @@ type PointBuckets = {
   noCache: CostBucket;
 };
 
+type CacheMode = "attempt" | "none";
+
 export function calculateScenario(input: ScenarioInput, overrides: ScenarioPricingOverrides = {}): CurveResult {
   const currentModel = clonePreset(input.currentModelId);
   const candidateModel = clonePreset(input.candidateModelId);
@@ -69,12 +71,9 @@ function calculateByTurns(input: ScenarioInput, currentModel: ModelPreset, candi
     const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(input.currentShape, turn);
     const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(input.candidateShape, turn);
 
-    const currentCachedTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens, input.currentHitRate);
-    const candidateWarmCachedTokens = estimateCachedTokens(
-      candidateModel,
-      turn === 1 ? 0 : candidateReusablePrefixTokens,
-      turn === 1 ? 0 : input.candidateHitRate
-    );
+    const currentCacheableTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens);
+    const candidateCacheableTokens =
+      turn === 1 ? 0 : estimateCachedTokens(candidateModel, candidateReusablePrefixTokens);
 
     const buckets = bucketsForPoint({
       input,
@@ -82,8 +81,9 @@ function calculateByTurns(input: ScenarioInput, currentModel: ModelPreset, candi
       candidateModel,
       currentInputTokens,
       candidateInputTokens,
-      currentCachedTokens,
-      candidateWarmCachedTokens,
+      currentCacheableTokens,
+      candidateCacheableTokens,
+      candidateHitRate: turn === 1 ? 0 : input.candidateHitRate,
       currentOutputTokens: input.currentShape.billedOutputTokensPerTurn,
       candidateOutputTokens: input.candidateShape.billedOutputTokensPerTurn
     });
@@ -97,8 +97,8 @@ function calculateByTurns(input: ScenarioInput, currentModel: ModelPreset, candi
       tokenCount: 0,
       currentInputTokens,
       candidateInputTokens,
-      currentCachedTokens,
-      candidateCachedTokens: candidateWarmCachedTokens,
+      currentCachedTokens: expectedCachedTokens(currentCacheableTokens, input.currentHitRate),
+      candidateCachedTokens: expectedCachedTokens(candidateCacheableTokens, turn === 1 ? 0 : input.candidateHitRate),
       ...marginalsFromBuckets(buckets),
       ...totals
     });
@@ -126,8 +126,14 @@ function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, cand
   for (const tokenCount of tokenAxisPoints(maxTokens, currentModel, candidateModel)) {
     const currentShape = { ...input.currentShape, cachedPrefixTokens: tokenCount };
     const candidateShape = { ...input.candidateShape, cachedPrefixTokens: tokenCount };
-    const startingCurrentCachedTokens = estimateCachedTokens(currentModel, tokenCount, input.currentHitRate);
-    const startingCandidateCachedTokens = estimateCachedTokens(candidateModel, tokenCount, input.candidateHitRate);
+    const startingCurrentCachedTokens = expectedCachedTokens(
+      estimateCachedTokens(currentModel, tokenCount),
+      input.currentHitRate
+    );
+    const startingCandidateCachedTokens = expectedCachedTokens(
+      estimateCachedTokens(candidateModel, tokenCount),
+      input.candidateHitRate
+    );
     let totals = emptyTotals();
     let cumulativeBuckets = emptyPointBuckets();
 
@@ -137,12 +143,9 @@ function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, cand
       const currentReusablePrefixTokens = reusablePrefixFromPriorRequests(currentShape, turn);
       const candidateReusablePrefixTokens = reusablePrefixFromPriorRequests(candidateShape, turn);
 
-      const currentCachedTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens, input.currentHitRate);
-      const candidateWarmCachedTokens = estimateCachedTokens(
-        candidateModel,
-        turn === 1 ? 0 : candidateReusablePrefixTokens,
-        turn === 1 ? 0 : input.candidateHitRate
-      );
+      const currentCacheableTokens = estimateCachedTokens(currentModel, currentReusablePrefixTokens);
+      const candidateCacheableTokens =
+        turn === 1 ? 0 : estimateCachedTokens(candidateModel, candidateReusablePrefixTokens);
 
       const buckets = bucketsForPoint({
         input,
@@ -150,8 +153,9 @@ function calculateByTokens(input: ScenarioInput, currentModel: ModelPreset, cand
         candidateModel,
         currentInputTokens,
         candidateInputTokens,
-        currentCachedTokens,
-        candidateWarmCachedTokens,
+        currentCacheableTokens,
+        candidateCacheableTokens,
+        candidateHitRate: turn === 1 ? 0 : input.candidateHitRate,
         currentOutputTokens: input.currentShape.billedOutputTokensPerTurn,
         candidateOutputTokens: input.candidateShape.billedOutputTokensPerTurn
       });
@@ -193,8 +197,9 @@ function bucketsForPoint(args: {
   candidateModel: ModelPreset;
   currentInputTokens: number;
   candidateInputTokens: number;
-  currentCachedTokens: number;
-  candidateWarmCachedTokens: number;
+  currentCacheableTokens: number;
+  candidateCacheableTokens: number;
+  candidateHitRate: number;
   currentOutputTokens: number;
   candidateOutputTokens: number;
 }): PointBuckets {
@@ -202,19 +207,35 @@ function bucketsForPoint(args: {
     stay: costForTurn(
       args.currentModel,
       args.currentInputTokens,
-      args.currentCachedTokens,
+      args.currentCacheableTokens,
       args.currentOutputTokens,
-      args.input
+      args.input,
+      { hitProbability: args.input.currentHitRate }
     ),
-    switchCold: costForTurn(args.candidateModel, args.candidateInputTokens, 0, args.candidateOutputTokens, args.input),
+    switchCold: costForTurn(
+      args.candidateModel,
+      args.candidateInputTokens,
+      0,
+      args.candidateOutputTokens,
+      args.input,
+      { hitProbability: 0 }
+    ),
     switchWarm: costForTurn(
       args.candidateModel,
       args.candidateInputTokens,
-      args.candidateWarmCachedTokens,
+      args.candidateCacheableTokens,
       args.candidateOutputTokens,
-      args.input
+      args.input,
+      { hitProbability: args.candidateHitRate }
     ),
-    noCache: costForTurn(args.currentModel, args.currentInputTokens, 0, args.currentOutputTokens, args.input)
+    noCache: costForTurn(
+      args.currentModel,
+      args.currentInputTokens,
+      0,
+      args.currentOutputTokens,
+      args.input,
+      { cacheMode: "none", hitProbability: 0 }
+    )
   };
 }
 
@@ -400,8 +421,8 @@ function addTokenPoint(points: Set<number>, token: number, maxTokens: number): v
   points.add(clampInt(token, 0, maxTokens));
 }
 
-export function estimateCachedTokens(model: ModelPreset, prefixTokens: number, hitProbability: number): number {
-  if (prefixTokens <= 0 || hitProbability <= 0) return 0;
+export function estimateCachedTokens(model: ModelPreset, prefixTokens: number): number {
+  if (prefixTokens <= 0) return 0;
 
   if (model.provider === "openai") {
     if (prefixTokens < OPENAI_MIN_CACHE_TOKENS) return 0;
@@ -409,51 +430,115 @@ export function estimateCachedTokens(model: ModelPreset, prefixTokens: number, h
       OPENAI_MIN_CACHE_TOKENS +
       Math.floor((prefixTokens - OPENAI_MIN_CACHE_TOKENS) / OPENAI_CACHE_INCREMENT_TOKENS) *
         OPENAI_CACHE_INCREMENT_TOKENS;
-    return Math.floor(rounded * clamp(hitProbability, 0, 1));
+    return rounded;
   }
 
   if (model.provider === "anthropic") {
     const min = model.minCacheTokens ?? OPENAI_MIN_CACHE_TOKENS;
     if (prefixTokens < min) return 0;
-    return Math.floor(prefixTokens * clamp(hitProbability, 0, 1));
+    return Math.floor(prefixTokens);
   }
 
-  return Math.floor(prefixTokens * clamp(hitProbability, 0, 1));
+  return Math.floor(prefixTokens);
+}
+
+function expectedCachedTokens(cacheableTokens: number, hitProbability: number): number {
+  return cacheableTokens * clamp(hitProbability, 0, 1);
 }
 
 export function costForTurn(
   model: ModelPreset,
   inputTokens: number,
+  cacheablePrefixTokens: number,
+  outputTokens: number,
+  scenario: Pick<ScenarioInput, "anthropicWriteMode">,
+  options: { cacheMode?: CacheMode; hitProbability?: number } = {}
+): CostBucket {
+  const cacheMode = options.cacheMode ?? "attempt";
+  if (cacheMode === "none") {
+    return deterministicCostForTurn(model, inputTokens, 0, outputTokens, scenario, "none", false);
+  }
+
+  const hitProbability = clamp(options.hitProbability ?? 1, 0, 1);
+  const fullHitCachedTokens = Math.min(
+    estimateCachedTokens(model, cacheablePrefixTokens),
+    Math.max(0, Math.floor(inputTokens))
+  );
+  const hitBucket = deterministicCostForTurn(
+    model,
+    inputTokens,
+    fullHitCachedTokens,
+    outputTokens,
+    scenario,
+    "attempt",
+    fullHitCachedTokens > 0
+  );
+  const missBucket = deterministicCostForTurn(model, inputTokens, 0, outputTokens, scenario, "attempt", false);
+
+  if (hitProbability <= 0 || fullHitCachedTokens <= 0) return missBucket;
+  if (hitProbability >= 1) return hitBucket;
+  return weightedCostBucket(hitBucket, hitProbability, missBucket, 1 - hitProbability);
+}
+
+function deterministicCostForTurn(
+  model: ModelPreset,
+  inputTokens: number,
   cachedTokens: number,
   outputTokens: number,
-  scenario: Pick<ScenarioInput, "anthropicWriteMode">
+  scenario: Pick<ScenarioInput, "anthropicWriteMode">,
+  cacheMode: CacheMode,
+  hit: boolean
 ): CostBucket {
-  const boundedCached = Math.min(Math.max(0, Math.floor(cachedTokens)), Math.max(0, inputTokens));
-  const uncachedInputTokens = Math.max(0, Math.floor(inputTokens - boundedCached));
+  const inputTokenCount = Math.max(0, Math.floor(inputTokens));
+  const boundedCached = Math.min(Math.max(0, Math.floor(cachedTokens)), inputTokenCount);
   const outputTokenCount = Math.max(0, Math.floor(outputTokens));
   const cacheReadCost = (boundedCached * model.pricing.cachedInput) / MTOK;
   const outputCost = (outputTokenCount * model.pricing.output) / MTOK;
+
+  if (cacheMode === "none") {
+    const inputCost = (inputTokenCount * model.pricing.input) / MTOK;
+    return {
+      uncachedInputTokens: inputTokenCount,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: outputTokenCount,
+      inputCost,
+      cacheReadCost: 0,
+      cacheWriteCost: 0,
+      outputCost,
+      totalCost: inputCost + outputCost
+    };
+  }
 
   if (model.provider === "anthropic") {
     const writeRate =
       scenario.anthropicWriteMode === "1h"
         ? model.pricing.cacheWrite1h ?? model.pricing.input
         : model.pricing.cacheWrite5m ?? model.pricing.input;
-    const cacheWriteTokens = uncachedInputTokens;
+    const min = model.minCacheTokens ?? OPENAI_MIN_CACHE_TOKENS;
+    const cacheWriteTokens =
+      hit && boundedCached > 0
+        ? Math.max(0, inputTokenCount - boundedCached)
+        : inputTokenCount >= min
+          ? inputTokenCount
+          : 0;
+    const uncachedInputTokens = cacheWriteTokens > 0 ? 0 : inputTokenCount;
+    const inputCost = (uncachedInputTokens * model.pricing.input) / MTOK;
     const cacheWriteCost = (cacheWriteTokens * writeRate) / MTOK;
     return {
-      uncachedInputTokens: 0,
+      uncachedInputTokens,
       cachedInputTokens: boundedCached,
       cacheWriteTokens,
       outputTokens: outputTokenCount,
-      inputCost: 0,
+      inputCost,
       cacheReadCost,
       cacheWriteCost,
       outputCost,
-      totalCost: cacheReadCost + cacheWriteCost + outputCost
+      totalCost: inputCost + cacheReadCost + cacheWriteCost + outputCost
     };
   }
 
+  const uncachedInputTokens = Math.max(0, inputTokenCount - boundedCached);
   const inputCost = (uncachedInputTokens * model.pricing.input) / MTOK;
   return {
     uncachedInputTokens,
@@ -465,6 +550,20 @@ export function costForTurn(
     cacheWriteCost: 0,
     outputCost,
     totalCost: inputCost + cacheReadCost + outputCost
+  };
+}
+
+function weightedCostBucket(a: CostBucket, aWeight: number, b: CostBucket, bWeight: number): CostBucket {
+  return {
+    uncachedInputTokens: a.uncachedInputTokens * aWeight + b.uncachedInputTokens * bWeight,
+    cachedInputTokens: a.cachedInputTokens * aWeight + b.cachedInputTokens * bWeight,
+    cacheWriteTokens: a.cacheWriteTokens * aWeight + b.cacheWriteTokens * bWeight,
+    outputTokens: a.outputTokens * aWeight + b.outputTokens * bWeight,
+    inputCost: a.inputCost * aWeight + b.inputCost * bWeight,
+    cacheReadCost: a.cacheReadCost * aWeight + b.cacheReadCost * bWeight,
+    cacheWriteCost: a.cacheWriteCost * aWeight + b.cacheWriteCost * bWeight,
+    outputCost: a.outputCost * aWeight + b.outputCost * bWeight,
+    totalCost: a.totalCost * aWeight + b.totalCost * bWeight
   };
 }
 

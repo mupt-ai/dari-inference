@@ -12,7 +12,7 @@ Cache matching is prefix-based. Static content should come before variable conte
 
 The calculator treats cache portability across providers and models as undocumented. Switching from OpenAI to Anthropic, Anthropic to Fireworks, or one model ID to another is modeled as cold at the switch point unless measured separately.
 
-Hit probabilities are request-level probabilities. A `0.95` hit probability means roughly 95 out of 100 similar warm requests are expected to report a substantial cache read. It is not a token-weighted fraction. If the request misses the reusable prefix, the calculator charges that prefix as uncached for that request, subject to each provider's documented partial-prefix behavior.
+Hit probabilities are request-level probabilities. A `0.95` hit probability means roughly 95 out of 100 similar warm requests are expected to report a substantial cache read. It is not a token-weighted fraction. The calculator estimates cost as `P(hit) * cost(full hit) + P(miss) * cost(full miss)`, subject to each provider's documented partial-prefix behavior.
 
 For future turns, the readable cached prefix deliberately lags the full request by one request. A provider can read only a prefix that appeared in an earlier request input. The assistant output from the immediately previous generation appears in the current request, but it was not part of the previous request input, so it is fresh input on this request and becomes cacheable only for later requests.
 
@@ -96,7 +96,7 @@ The Anthropic preset policy models automatic multi-turn caching, not custom brea
 - Cache write price: 1.25x base input price for 5-minute mode, or 2x for 1-hour mode.
 - Hit probability default: `0.99` for serialized warm conversations above the model threshold.
 
-On a warm hit, the calculator charges the readable prefix at the cache-read price and charges the uncached tail at normal input price. On a miss, it charges the eligible prefix as a cache write, because Anthropic misses create the cache entry for later requests once the response begins. [A1]
+On a warm hit, the calculator charges the readable prefix at the cache-read price and charges the new request tail as cache creation under automatic caching, because that tail is written forward for later turns. On a miss, it charges the current cacheable request as cache creation when the request is above the model threshold. The explicit `No Cache` baseline uses standard input pricing instead of cache-write pricing. [A1]
 
 The calculator avoids custom breakpoint controls on purpose. For the intended chat-switching use case, the useful approximation is "everything up to the previous request input is attempted as cacheable," with the hit slider covering TTL gaps, eviction, changed prefixes, and concurrency.
 

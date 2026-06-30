@@ -33,8 +33,8 @@ describe("Fireworks cache calculus", () => {
   test("estimates Fireworks cached tokens without a documented minimum or rounding increment", () => {
     const model = clonePreset("fireworks/glm-5p2");
 
-    expect(estimateCachedTokens(model, 100, 0.88)).toBe(88);
-    expect(estimateCachedTokens(model, 1_001, 0.88)).toBe(880);
+    expect(estimateCachedTokens(model, 100)).toBe(100);
+    expect(estimateCachedTokens(model, 1_001)).toBe(1_001);
   });
 
   test("prices Fireworks cache reads as discounted input with no cache-write surcharge", () => {
@@ -50,6 +50,67 @@ describe("Fireworks cache calculus", () => {
     expect(bucket.totalCost).toBeCloseTo(
       (600 * model.pricing.input + 400 * model.pricing.cachedInput + 10 * model.pricing.output) / MTOK
     );
+  });
+
+  test("uses expected-value branches for request-level hit probability", () => {
+    const model = clonePreset("fireworks/glm-5p2");
+    const bucket = costForTurn(model, 1_000, 400, 10, { anthropicWriteMode: "5m" }, { hitProbability: 0.25 });
+    const hitCost = (600 * model.pricing.input + 400 * model.pricing.cachedInput + 10 * model.pricing.output) / MTOK;
+    const missCost = (1_000 * model.pricing.input + 10 * model.pricing.output) / MTOK;
+
+    expect(bucket.cachedInputTokens).toBe(100);
+    expect(bucket.uncachedInputTokens).toBe(900);
+    expect(bucket.cacheWriteTokens).toBe(0);
+    expect(bucket.totalCost).toBeCloseTo(0.25 * hitCost + 0.75 * missCost);
+  });
+
+  test("prices Anthropic automatic-cache hits as read prefix plus write tail", () => {
+    const model = clonePreset("anthropic/claude-haiku-4-5");
+    const bucket = costForTurn(model, 5_000, 4_096, 0, { anthropicWriteMode: "5m" });
+
+    expect(bucket.cachedInputTokens).toBe(4_096);
+    expect(bucket.cacheWriteTokens).toBe(904);
+    expect(bucket.uncachedInputTokens).toBe(0);
+    expect(bucket.cacheReadCost).toBeCloseTo((4_096 * model.pricing.cachedInput) / MTOK);
+    expect(bucket.cacheWriteCost).toBeCloseTo((904 * (model.pricing.cacheWrite5m ?? 0)) / MTOK);
+  });
+
+  test("prices Anthropic no-cache baseline as standard input", () => {
+    const model = clonePreset("anthropic/claude-haiku-4-5");
+    const bucket = costForTurn(
+      model,
+      5_000,
+      0,
+      0,
+      { anthropicWriteMode: "5m" },
+      { cacheMode: "none", hitProbability: 0 }
+    );
+
+    expect(bucket.uncachedInputTokens).toBe(5_000);
+    expect(bucket.cachedInputTokens).toBe(0);
+    expect(bucket.cacheWriteTokens).toBe(0);
+    expect(bucket.inputCost).toBeCloseTo((5_000 * model.pricing.input) / MTOK);
+    expect(bucket.totalCost).toBeCloseTo((5_000 * model.pricing.input) / MTOK);
+  });
+
+  test("uses expected-value branches for Anthropic hit and miss outcomes", () => {
+    const model = clonePreset("anthropic/claude-haiku-4-5");
+    const bucket = costForTurn(
+      model,
+      5_000,
+      4_096,
+      0,
+      { anthropicWriteMode: "5m" },
+      { hitProbability: 0.5 }
+    );
+    const writeRate = model.pricing.cacheWrite5m ?? 0;
+    const hitCost = (4_096 * model.pricing.cachedInput + 904 * writeRate) / MTOK;
+    const missCost = (5_000 * writeRate) / MTOK;
+
+    expect(bucket.cachedInputTokens).toBe(2_048);
+    expect(bucket.cacheWriteTokens).toBe(2_952);
+    expect(bucket.uncachedInputTokens).toBe(0);
+    expect(bucket.totalCost).toBeCloseTo(0.5 * hitCost + 0.5 * missCost);
   });
 
   test("keeps a Fireworks current model warm while switching to a non-Fireworks candidate starts cold", () => {
