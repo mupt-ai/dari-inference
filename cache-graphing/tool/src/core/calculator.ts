@@ -299,12 +299,13 @@ function switchWinRanges(points: CurvePoint[]): TokenWinRange[] {
       continue;
     }
 
+    // Use sampled boundaries rather than interpolating. Provider cache minimums
+    // and OpenAI's 128-token increments can make deltas discontinuous.
     if (leftWins && !rightWins) {
-      const boundary = crossingX(left, right, leftDelta, rightDelta);
-      ranges.push({ start: activeStart ?? left.x, end: boundary });
+      ranges.push({ start: activeStart ?? left.x, end: left.x });
       activeStart = null;
     } else if (!leftWins && rightWins) {
-      activeStart = crossingX(left, right, leftDelta, rightDelta);
+      activeStart = right.x;
     }
   }
 
@@ -318,12 +319,6 @@ function switchWinRanges(points: CurvePoint[]): TokenWinRange[] {
 
 function switchDelta(point: CurvePoint): number {
   return point.switchWarmCumulative - point.stayCumulative;
-}
-
-function crossingX(left: CurvePoint, right: CurvePoint, leftDelta: number, rightDelta: number): number {
-  if (leftDelta === rightDelta) return left.x;
-  const fraction = clamp(-leftDelta / (rightDelta - leftDelta), 0, 1);
-  return left.x + (right.x - left.x) * fraction;
 }
 
 function mergeTokenRanges(ranges: TokenWinRange[]): TokenWinRange[] {
@@ -593,17 +588,31 @@ function warningsFor(input: ScenarioInput, currentModel: ModelPreset, candidateM
   if (currentModel.provider === "fireworks" || candidateModel.provider === "fireworks") {
     warnings.push("Fireworks uses Standard serverless cached-input pricing. Hits depend on stable cache affinity and replica-local cache state; no write fee, minimum, or rounding rule is documented.");
   }
-  if (
-    input.chartBasis === "turns" &&
-    input.currentShape.cachedPrefixTokens < 1024 &&
-    input.candidateShape.cachedPrefixTokens < 1024
-  ) {
-    warnings.push("Both cached-prefix assumptions are below common cache minimums. Most providers will show little or no cache benefit.");
+  if (input.chartBasis === "turns") {
+    appendCacheMinimumWarning(warnings, "Current", currentModel, input.currentShape.cachedPrefixTokens);
+    appendCacheMinimumWarning(warnings, "Candidate", candidateModel, input.candidateShape.cachedPrefixTokens);
   }
-  if (input.chartBasis === "tokens" && input.tokenAxisMax < 1024) {
-    warnings.push("The token-axis maximum is below common cache minimums. Most providers will show little or no cache benefit.");
+  if (input.chartBasis === "tokens") {
+    appendCacheMinimumWarning(warnings, "Token-axis maximum", currentModel, input.tokenAxisMax);
+    appendCacheMinimumWarning(warnings, "Token-axis maximum", candidateModel, input.tokenAxisMax);
   }
   return warnings;
+}
+
+function appendCacheMinimumWarning(
+  warnings: string[],
+  label: "Current" | "Candidate" | "Token-axis maximum",
+  model: ModelPreset,
+  tokens: number
+): void {
+  const min = providerMinCacheTokens(model);
+  if (min <= 0 || tokens >= min) return;
+
+  if (label === "Token-axis maximum") {
+    warnings.push(`${label} is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
+  } else {
+    warnings.push(`${label} cached-prefix assumption is below ${model.label}'s ${formatTokens(min)} cache minimum.`);
+  }
 }
 
 function addBuckets(totals: Pick<CurvePoint, CurveSeriesKey>, buckets: PointBuckets): Pick<CurvePoint, CurveSeriesKey> {

@@ -2,7 +2,20 @@ import uPlotCss from "uplot/dist/uPlot.min.css?inline";
 
 import { createCurveChart, renderSummary, type CurveChart } from "./chart";
 import { calculateScenario, DEFAULT_SCENARIO } from "./core/calculator";
-import type { ScenarioInput } from "./core/types";
+import { clonePreset } from "./core/pricing";
+import type { ModelPricing, ScenarioInput, ScenarioPricingOverrides, TokenShape } from "./core/types";
+
+type WidgetConfig = {
+  scenario: ScenarioInput;
+  pricingOverrides: ScenarioPricingOverrides;
+};
+
+type RemoteWidgetConfig = Partial<Omit<ScenarioInput, "currentShape" | "candidateShape">> & {
+  currentShape?: Partial<TokenShape>;
+  candidateShape?: Partial<TokenShape>;
+  currentPricing?: Partial<ModelPricing>;
+  candidatePricing?: Partial<ModelPricing>;
+};
 
 class DariCacheCostCurveElement extends HTMLElement {
   static observedAttributes = [
@@ -21,11 +34,23 @@ class DariCacheCostCurveElement extends HTMLElement {
     "chart-basis",
     "current-hit-rate",
     "candidate-hit-rate",
+    "anthropic-write-mode",
+    "current-input-rate",
+    "current-cached-input-rate",
+    "current-output-rate",
+    "current-cache-write-5m-rate",
+    "current-cache-write-1h-rate",
+    "candidate-input-rate",
+    "candidate-cached-input-rate",
+    "candidate-output-rate",
+    "candidate-cache-write-5m-rate",
+    "candidate-cache-write-1h-rate",
     "config-url"
   ];
 
   private shadow: ShadowRoot;
   private chart: CurveChart | null = null;
+  private renderVersion = 0;
 
   constructor() {
     super();
@@ -41,93 +66,121 @@ class DariCacheCostCurveElement extends HTMLElement {
   }
 
   disconnectedCallback(): void {
+    this.renderVersion += 1;
     this.chart?.destroy();
     this.chart = null;
   }
 
   private async render(): Promise<void> {
-    const scenario = await this.scenario();
-    const result = calculateScenario(scenario);
+    const version = (this.renderVersion += 1);
+    try {
+      const config = await this.config();
+      if (this.isStaleRender(version)) return;
+
+      const result = calculateScenario(config.scenario, config.pricingOverrides);
+      if (this.isStaleRender(version)) return;
+
+      this.chart?.destroy();
+      this.chart = null;
+      this.shadow.innerHTML = `
+        <style>${uPlotCss}${widgetStyles()}</style>
+        <article class="widget">
+          <header>
+            <div>
+              <p>Cache Cost Curve</p>
+              <h2>${result.currentModel.label} vs ${result.candidateModel.label}</h2>
+            </div>
+            <span>${
+              config.scenario.chartBasis === "turns"
+                ? `${config.scenario.turns} Turns`
+                : `${config.scenario.tokenAxisMax} Tokens`
+            }</span>
+          </header>
+          ${renderSummary(result)}
+          <figure class="curve-figure" id="widget-chart" data-basis="${config.scenario.chartBasis}"></figure>
+        </article>
+      `;
+      const container = this.shadow.getElementById("widget-chart");
+      if (container) this.chart = createCurveChart(container, result);
+    } catch (error) {
+      if (this.isStaleRender(version)) return;
+      this.renderError(error);
+    }
+  }
+
+  private isStaleRender(version: number): boolean {
+    return version !== this.renderVersion || !this.isConnected;
+  }
+
+  private renderError(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
     this.chart?.destroy();
     this.chart = null;
     this.shadow.innerHTML = `
       <style>${uPlotCss}${widgetStyles()}</style>
-      <article class="widget">
+      <article class="widget widget-error">
         <header>
           <div>
             <p>Cache Cost Curve</p>
-            <h2>${result.currentModel.label} vs ${result.candidateModel.label}</h2>
+            <h2>Unable To Render Curve</h2>
           </div>
-          <span>${scenario.chartBasis === "turns" ? `${scenario.turns} Turns` : `${scenario.tokenAxisMax} Tokens`}</span>
         </header>
-        ${renderSummary(result)}
-        <figure class="curve-figure" id="widget-chart" data-basis="${scenario.chartBasis}"></figure>
+        <p class="error-message">${escapeHtml(message)}</p>
       </article>
     `;
-    const container = this.shadow.getElementById("widget-chart");
-    if (container) this.chart = createCurveChart(container, result);
   }
 
-  private async scenario(): Promise<ScenarioInput> {
-    const configUrl = this.getAttribute("config-url");
-    if (configUrl) {
-      const response = await fetch(configUrl);
-      return { ...DEFAULT_SCENARIO, ...(await response.json()) };
-    }
-    return {
+  private async config(): Promise<WidgetConfig> {
+    const remote = await this.remoteConfig();
+    const currentModelId =
+      this.getAttribute("current-model") ?? remote.currentModelId ?? DEFAULT_SCENARIO.currentModelId;
+    const candidateModelId =
+      this.getAttribute("candidate-model") ?? remote.candidateModelId ?? DEFAULT_SCENARIO.candidateModelId;
+    const scenario: ScenarioInput = {
       ...DEFAULT_SCENARIO,
-      currentModelId: this.getAttribute("current-model") ?? DEFAULT_SCENARIO.currentModelId,
-      candidateModelId: this.getAttribute("candidate-model") ?? DEFAULT_SCENARIO.candidateModelId,
-      currentShape: {
-        cachedPrefixTokens: numberAttr(
-          this,
-          "current-cached-prefix-tokens",
-          DEFAULT_SCENARIO.currentShape.cachedPrefixTokens
-        ),
-        newInputTokensPerTurn: numberAttr(
-          this,
-          "current-new-input-tokens",
-          DEFAULT_SCENARIO.currentShape.newInputTokensPerTurn
-        ),
-        billedOutputTokensPerTurn: numberAttr(
-          this,
-          "current-output-tokens",
-          DEFAULT_SCENARIO.currentShape.billedOutputTokensPerTurn
-        ),
-        serializedAssistantTokensPerTurn: numberAttr(
-          this,
-          "current-assistant-tokens",
-          DEFAULT_SCENARIO.currentShape.serializedAssistantTokensPerTurn
-        )
-      },
-      candidateShape: {
-        cachedPrefixTokens: numberAttr(
-          this,
-          "candidate-cached-prefix-tokens",
-          DEFAULT_SCENARIO.candidateShape.cachedPrefixTokens
-        ),
-        newInputTokensPerTurn: numberAttr(
-          this,
-          "candidate-new-input-tokens",
-          DEFAULT_SCENARIO.candidateShape.newInputTokensPerTurn
-        ),
-        billedOutputTokensPerTurn: numberAttr(
-          this,
-          "candidate-output-tokens",
-          DEFAULT_SCENARIO.candidateShape.billedOutputTokensPerTurn
-        ),
-        serializedAssistantTokensPerTurn: numberAttr(
-          this,
-          "candidate-assistant-tokens",
-          DEFAULT_SCENARIO.candidateShape.serializedAssistantTokensPerTurn
-        )
-      },
-      turns: numberAttr(this, "turns", DEFAULT_SCENARIO.turns),
-      tokenAxisMax: numberAttr(this, "token-axis-max", DEFAULT_SCENARIO.tokenAxisMax),
-      chartBasis: chartBasisAttr(this, "chart-basis", DEFAULT_SCENARIO.chartBasis),
-      currentHitRate: numberAttr(this, "current-hit-rate", DEFAULT_SCENARIO.currentHitRate),
-      candidateHitRate: numberAttr(this, "candidate-hit-rate", DEFAULT_SCENARIO.candidateHitRate)
+      currentModelId,
+      candidateModelId,
+      currentShape: shapeFromConfig(this, "current", remote.currentShape, DEFAULT_SCENARIO.currentShape),
+      candidateShape: shapeFromConfig(this, "candidate", remote.candidateShape, DEFAULT_SCENARIO.candidateShape),
+      turns: numberAttr(this, "turns", numberValue(remote.turns, DEFAULT_SCENARIO.turns)),
+      tokenAxisMax: numberAttr(this, "token-axis-max", numberValue(remote.tokenAxisMax, DEFAULT_SCENARIO.tokenAxisMax)),
+      chartBasis: chartBasisAttr(this, "chart-basis", chartBasisValue(remote.chartBasis, DEFAULT_SCENARIO.chartBasis)),
+      currentHitRate: numberAttr(
+        this,
+        "current-hit-rate",
+        numberValue(remote.currentHitRate, DEFAULT_SCENARIO.currentHitRate)
+      ),
+      candidateHitRate: numberAttr(
+        this,
+        "candidate-hit-rate",
+        numberValue(remote.candidateHitRate, DEFAULT_SCENARIO.candidateHitRate)
+      ),
+      anthropicWriteMode: writeModeAttr(
+        this,
+        "anthropic-write-mode",
+        writeModeValue(remote.anthropicWriteMode, DEFAULT_SCENARIO.anthropicWriteMode)
+      )
     };
+    const currentPricing: ModelPricing = {
+      ...clonePreset(currentModelId).pricing,
+      ...(remote.currentPricing ?? {}),
+      ...pricingAttrs(this, "current")
+    };
+    const candidatePricing: ModelPricing = {
+      ...clonePreset(candidateModelId).pricing,
+      ...(remote.candidatePricing ?? {}),
+      ...pricingAttrs(this, "candidate")
+    };
+    return { scenario, pricingOverrides: { currentPricing, candidatePricing } };
+  }
+
+  private async remoteConfig(): Promise<RemoteWidgetConfig> {
+    const configUrl = this.getAttribute("config-url");
+    if (!configUrl) return {};
+
+    const response = await fetch(configUrl);
+    if (!response.ok) throw new Error(`Config fetch failed: ${response.status} ${response.statusText}`);
+    return (await response.json()) as RemoteWidgetConfig;
   }
 }
 
@@ -135,14 +188,101 @@ if (!customElements.get("dari-cache-cost-curve")) {
   customElements.define("dari-cache-cost-curve", DariCacheCostCurveElement);
 }
 
+function shapeFromConfig(
+  element: HTMLElement,
+  side: "current" | "candidate",
+  remoteShape: Partial<TokenShape> | undefined,
+  fallback: TokenShape
+): TokenShape {
+  return {
+    cachedPrefixTokens: numberAttr(
+      element,
+      `${side}-cached-prefix-tokens`,
+      numberValue(remoteShape?.cachedPrefixTokens, fallback.cachedPrefixTokens)
+    ),
+    newInputTokensPerTurn: numberAttr(
+      element,
+      `${side}-new-input-tokens`,
+      numberValue(remoteShape?.newInputTokensPerTurn, fallback.newInputTokensPerTurn)
+    ),
+    billedOutputTokensPerTurn: numberAttr(
+      element,
+      `${side}-output-tokens`,
+      numberValue(remoteShape?.billedOutputTokensPerTurn, fallback.billedOutputTokensPerTurn)
+    ),
+    serializedAssistantTokensPerTurn: numberAttr(
+      element,
+      `${side}-assistant-tokens`,
+      numberValue(remoteShape?.serializedAssistantTokensPerTurn, fallback.serializedAssistantTokensPerTurn)
+    )
+  };
+}
+
+function pricingAttrs(element: HTMLElement, side: "current" | "candidate"): Partial<ModelPricing> {
+  const pricing: Partial<ModelPricing> = {};
+  setPricingAttr(pricing, "input", optionalNumberAttr(element, `${side}-input-rate`));
+  setPricingAttr(pricing, "cachedInput", optionalNumberAttr(element, `${side}-cached-input-rate`));
+  setPricingAttr(pricing, "output", optionalNumberAttr(element, `${side}-output-rate`));
+  setPricingAttr(pricing, "cacheWrite5m", optionalNumberAttr(element, `${side}-cache-write-5m-rate`));
+  setPricingAttr(pricing, "cacheWrite1h", optionalNumberAttr(element, `${side}-cache-write-1h-rate`));
+  return pricing;
+}
+
+function setPricingAttr<K extends keyof ModelPricing>(pricing: Partial<ModelPricing>, key: K, value: number | undefined): void {
+  if (value !== undefined) pricing[key] = value;
+}
+
 function numberAttr(element: HTMLElement, name: string, fallback: number): number {
-  const value = Number(element.getAttribute(name));
-  return Number.isFinite(value) ? value : fallback;
+  return optionalNumberAttr(element, name) ?? fallback;
+}
+
+function optionalNumberAttr(element: HTMLElement, name: string): number | undefined {
+  const rawValue = element.getAttribute(name);
+  if (rawValue === null || rawValue.trim() === "") return undefined;
+  const value = Number(rawValue);
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function numberValue(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function chartBasisAttr(element: HTMLElement, name: string, fallback: ScenarioInput["chartBasis"]): ScenarioInput["chartBasis"] {
   const value = element.getAttribute(name);
+  return chartBasisValue(value, fallback);
+}
+
+function chartBasisValue(value: unknown, fallback: ScenarioInput["chartBasis"]): ScenarioInput["chartBasis"] {
   return value === "tokens" || value === "turns" ? value : fallback;
+}
+
+function writeModeAttr(
+  element: HTMLElement,
+  name: string,
+  fallback: ScenarioInput["anthropicWriteMode"]
+): ScenarioInput["anthropicWriteMode"] {
+  return writeModeValue(element.getAttribute(name), fallback);
+}
+
+function writeModeValue(value: unknown, fallback: ScenarioInput["anthropicWriteMode"]): ScenarioInput["anthropicWriteMode"] {
+  return value === "1h" || value === "5m" ? value : fallback;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      default:
+        return "&#039;";
+    }
+  });
 }
 
 function widgetStyles(): string {
@@ -177,6 +317,14 @@ function widgetStyles(): string {
       font-size: 11px;
       letter-spacing: 0.06em;
       text-transform: uppercase;
+    }
+    .error-message {
+      margin: 0;
+      color: #f0eeeb;
+      font-size: 12px;
+      letter-spacing: 0;
+      line-height: 1.5;
+      text-transform: none;
     }
     header > span {
       border: 1px solid #423b33;

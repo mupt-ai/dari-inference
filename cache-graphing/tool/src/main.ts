@@ -279,11 +279,15 @@ function renderAssumptionControls(warnings: string[]): string {
           "Anthropic write price tier"
         )}
       </label>
-      <ul class="warning-list">
-        ${warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("")}
+      <ul class="warning-list" id="warning-list">
+        ${renderWarningItems(warnings)}
       </ul>
     </section>
   `;
+}
+
+function renderWarningItems(warnings: string[]): string {
+  return warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("");
 }
 
 function renderCostBreakdown(result: CurveResult): string {
@@ -432,6 +436,8 @@ function updateVisual(): void {
   if (details) details.innerHTML = renderResultDetailsInner(result);
   const subtitle = document.getElementById("visual-subtitle");
   if (subtitle) subtitle.textContent = subtitleText();
+  const warningList = document.getElementById("warning-list");
+  if (warningList) warningList.innerHTML = renderWarningItems(result.warnings);
 }
 
 function renderTabButton<T extends string>(scope: "control", id: T, label: string, active: T): string {
@@ -788,23 +794,30 @@ function updateTokenShapeField(field: string, value: number): boolean {
 async function copyEmbed(event: Event): Promise<void> {
   const button = event.currentTarget as HTMLButtonElement;
   const scenario = scenarioFromState();
+  const attrs: Array<[string, string | number]> = [
+    ["current-model", scenario.currentModelId],
+    ["candidate-model", scenario.candidateModelId],
+    ["current-cached-prefix-tokens", scenario.currentShape.cachedPrefixTokens],
+    ["current-new-input-tokens", scenario.currentShape.newInputTokensPerTurn],
+    ["current-output-tokens", scenario.currentShape.billedOutputTokensPerTurn],
+    ["current-assistant-tokens", scenario.currentShape.serializedAssistantTokensPerTurn],
+    ["candidate-cached-prefix-tokens", scenario.candidateShape.cachedPrefixTokens],
+    ["candidate-new-input-tokens", scenario.candidateShape.newInputTokensPerTurn],
+    ["candidate-output-tokens", scenario.candidateShape.billedOutputTokensPerTurn],
+    ["candidate-assistant-tokens", scenario.candidateShape.serializedAssistantTokensPerTurn],
+    ["turns", scenario.turns],
+    ["token-axis-max", scenario.tokenAxisMax],
+    ["chart-basis", scenario.chartBasis],
+    ["current-hit-rate", scenario.currentHitRate],
+    ["candidate-hit-rate", scenario.candidateHitRate],
+    ["anthropic-write-mode", scenario.anthropicWriteMode],
+    ...pricingEmbedAttrs("current", state.currentPricing),
+    ...pricingEmbedAttrs("candidate", state.candidatePricing)
+  ];
+  const attrLines = attrs.map(([name, value]) => `  ${name}="${escapeHtml(String(value))}"`).join("\n");
   const snippet = `<script type="module" src="/path/to/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve
-  current-model="${scenario.currentModelId}"
-  candidate-model="${scenario.candidateModelId}"
-  current-cached-prefix-tokens="${scenario.currentShape.cachedPrefixTokens}"
-  current-new-input-tokens="${scenario.currentShape.newInputTokensPerTurn}"
-  current-output-tokens="${scenario.currentShape.billedOutputTokensPerTurn}"
-  current-assistant-tokens="${scenario.currentShape.serializedAssistantTokensPerTurn}"
-  candidate-cached-prefix-tokens="${scenario.candidateShape.cachedPrefixTokens}"
-  candidate-new-input-tokens="${scenario.candidateShape.newInputTokensPerTurn}"
-  candidate-output-tokens="${scenario.candidateShape.billedOutputTokensPerTurn}"
-  candidate-assistant-tokens="${scenario.candidateShape.serializedAssistantTokensPerTurn}"
-  turns="${scenario.turns}"
-  token-axis-max="${scenario.tokenAxisMax}"
-  chart-basis="${scenario.chartBasis}"
-  current-hit-rate="${scenario.currentHitRate}"
-  candidate-hit-rate="${scenario.candidateHitRate}">
+${attrLines}>
 </dari-cache-cost-curve>`;
   let label = "Embed Copied";
   try {
@@ -822,6 +835,20 @@ async function copyEmbed(event: Event): Promise<void> {
   };
   button.addEventListener("mouseleave", revert);
   button.addEventListener("blur", revert);
+}
+
+function pricingEmbedAttrs(
+  side: "current" | "candidate",
+  pricing: ModelPreset["pricing"]
+): Array<[string, string | number]> {
+  const attrs: Array<[string, string | number]> = [
+    [`${side}-input-rate`, pricing.input],
+    [`${side}-cached-input-rate`, pricing.cachedInput],
+    [`${side}-output-rate`, pricing.output]
+  ];
+  if (pricing.cacheWrite5m !== undefined) attrs.push([`${side}-cache-write-5m-rate`, pricing.cacheWrite5m]);
+  if (pricing.cacheWrite1h !== undefined) attrs.push([`${side}-cache-write-1h-rate`, pricing.cacheWrite1h]);
+  return attrs;
 }
 
 function scenarioFromState(): ScenarioInput {
