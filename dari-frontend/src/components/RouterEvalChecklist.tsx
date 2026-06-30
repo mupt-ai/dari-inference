@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 
+import { TabButton } from "@/components/TabButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
@@ -10,6 +11,8 @@ import { formatScoreRange } from "@/lib/evalScoreRange";
 import { buildEvalGroups, type EvalGroup } from "@/lib/routerEvalGroups";
 
 const ROUTER_EVAL_IMPORTS_MAX_COUNT = 10;
+
+type EvalTab = "your" | "public";
 
 export function RouterEvalChecklist({
   evals,
@@ -23,9 +26,21 @@ export function RouterEvalChecklist({
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
+  const [activeTab, setActiveTab] = useState<EvalTab>("your");
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
   const groups = useMemo(() => buildEvalGroups(evals, query), [evals, query]);
+
+  const yourGroup = groups.find((group) => group.kind === "organization")!;
+  const publicGroup = groups.find((group) => group.kind === "global")!;
+
+  useEffect(() => {
+    if (yourGroup.totalItems === 0 && publicGroup.totalItems > 0) {
+      setActiveTab("public");
+    }
+  }, [yourGroup.totalItems, publicGroup.totalItems]);
+
+  const activeGroup = activeTab === "your" ? yourGroup : publicGroup;
 
   const toggle = (evalId: string) => {
     const next = new Set(selected);
@@ -39,92 +54,89 @@ export function RouterEvalChecklist({
 
   return (
     <div className="space-y-3">
-      {evals.length > 0 ? (
-        <>
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-sm font-medium">Evals</div>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} Selected
-            </span>
-          </div>
-          <div className="relative max-w-sm">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter Evals…"
-              aria-label="Filter Evals"
-              className="h-8 pl-8 text-sm"
-              disabled={disabled}
-            />
-          </div>
-        </>
-      ) : null}
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-sm font-medium">Evals</div>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} Selected
+        </span>
+      </div>
+      <div className="relative max-w-sm">
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter Evals…"
+          aria-label="Filter Evals"
+          className="h-8 pl-8 text-sm"
+          disabled={disabled}
+        />
+      </div>
+
+      <div className="flex gap-6 border-b border-border">
+        <TabButton
+          active={activeTab === "your"}
+          onClick={() => setActiveTab("your")}
+        >
+          {yourGroup.label}
+        </TabButton>
+        <TabButton
+          active={activeTab === "public"}
+          onClick={() => setActiveTab("public")}
+        >
+          {publicGroup.label}
+        </TabButton>
+      </div>
+
       {importLimitReached ? (
         <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
           Selection limit reached. Remove an eval before attaching another.
         </p>
       ) : null}
 
-      <div className="space-y-4">
-        {groups.map((group) => {
-          const emptyReason = emptyGroupReason(group, query);
-          if (group.items.length === 0 && emptyReason === null) return null;
-          return (
-            <div key={group.label} className="space-y-2">
-              {group.kind === "organization" ? null : (
-                <div className="text-xs font-medium text-muted-foreground">
-                  {group.label}
-                </div>
-              )}
-              {emptyReason ? (
-                <p className="text-sm text-muted-foreground">
-                  {emptyReason === "no-user-evals" ? (
-                    <>
-                      No eval scorecards yet. Create one from{" "}
-                      <Link
-                        to="/evals"
-                        className="text-foreground underline underline-offset-2"
-                      >
-                        Evals
-                      </Link>{" "}
-                      and import it into this router.
-                    </>
-                  ) : (
-                    <>No matches for "{query.trim()}".</>
-                  )}
-                </p>
-              ) : (
-                <div className="grid gap-2 md:grid-cols-2">
-                  {group.items.map((item) => (
-                    <EvalChecklistItem
-                      key={item.id}
-                      item={item}
-                      selected={selected.has(item.id)}
-                      disabled={disabled}
-                      limitReached={importLimitReached}
-                      onToggle={toggle}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {activeGroup.items.length === 0 ? (
+        <EmptyGroup group={activeGroup} query={query} />
+      ) : (
+        <div className="grid gap-2 md:grid-cols-2">
+          {activeGroup.items.map((item) => (
+            <EvalChecklistItem
+              key={item.id}
+              item={item}
+              selected={selected.has(item.id)}
+              disabled={disabled}
+              limitReached={importLimitReached}
+              onToggle={toggle}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-type EmptyGroupReason = "no-user-evals" | "filtered" | null;
-
-function emptyGroupReason(group: EvalGroup, query: string): EmptyGroupReason {
-  if (group.items.length > 0) return null;
-  if (query.trim()) return group.totalItems > 0 ? "filtered" : null;
-  return group.kind === "organization" && group.totalItems === 0
-    ? "no-user-evals"
-    : null;
+function EmptyGroup({ group, query }: { group: EvalGroup; query: string }) {
+  const trimmed = query.trim();
+  if (trimmed && group.totalItems > 0) {
+    return (
+      <p className="text-sm text-muted-foreground">No matches for "{trimmed}".</p>
+    );
+  }
+  if (group.kind === "global") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No Public Evals are available yet.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground">
+      No evals yet.{" "}
+      <Link to="/evals" className="text-foreground underline underline-offset-2">
+        Create one
+      </Link>
+      .
+    </p>
+  );
 }
 
 function EvalChecklistItem({
