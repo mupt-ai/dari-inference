@@ -162,7 +162,7 @@ export function RouterRoutingSection({
               aria-pressed={strategy === option.value}
               onClick={() => onStrategyChange(option.value)}
               disabled={disabled}
-              className={`rounded-md border p-3 text-left transition-colors ${
+              className={`flex flex-col rounded-md border p-3 text-left transition-colors ${
                 strategy === option.value
                   ? "border-foreground/40 bg-foreground/5"
                   : "border-border hover:bg-foreground/5"
