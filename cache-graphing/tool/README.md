@@ -1,0 +1,119 @@
+# Cache Cost Curve Tool
+
+Browser calculator for comparing the cumulative cost of staying on a cached conversation versus switching to another model.
+
+## Run Locally
+
+```bash
+bun install
+bun run dev
+```
+
+The app has two entry points:
+
+- `index.html` is the full interactive calculator.
+- `embed.html` demonstrates the embeddable `<dari-cache-cost-curve>` custom element.
+
+## What It Models
+
+- Stay cached on the current model.
+- Switch Always Cold on a candidate model.
+- Switch to a candidate model and let that model warm from the second future turn onward.
+- Current-model no-cache baseline.
+
+Inputs are deliberately explicit. The current cached model and switch candidate each have their own cached prefix tokens, new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps tokenizer differences, reasoning-token billing, and hidden-vs-serialized thinking assumptions visible instead of forcing both models through one shared conversation shape.
+
+The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the cached-prefix inputs and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting reusable-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
+
+The cache hit sliders are request-level probabilities, not token-weighted cached fractions. A value like `95%` means the model expects about 95 of 100 similar warm requests to report a cache read. The calculator uses that probability to compute an expected cost:
+
+```text
+P(hit) * cost_if_prefix_hits + P(miss) * cost_if_prefix_misses
+```
+
+For a single request, cache usage is discrete: if the provider misses a prefix entirely, no cached-token discount is applied for that prefix. Partial hits can still happen when a shorter previously written prefix is found.
+
+## Conversation Turn Accounting
+
+Each future generation request is modeled as sending the full serialized conversation prefix again. For each model-side shape and turn `t`, request input is:
+
+```text
+cached_prefix_tokens + t * new_input_tokens + (t - 1) * serialized_assistant_tokens
+```
+
+The cache-readable prefix is more conservative:
+
+```text
+turn 1: cached_prefix_tokens
+turn t > 1: cached_prefix_tokens + (t - 1) * new_input_tokens + (t - 2) * serialized_assistant_tokens
+```
+
+That is intentional. A provider can only read cache entries for prefixes that appeared in earlier request inputs. The assistant output from the immediately previous request is present in the current request, but it was not present in the previous request input, so it is paid as fresh input on this request and can only become cached for later turns.
+
+Historical cost before the branching point is treated as sunk cost for the default switch-vs-stay comparison.
+
+## Provider Assumptions
+
+Detailed provider mechanics, calculator mapping, known uncertainty, and source links live in [CACHING.md](./CACHING.md).
+
+OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets use standard-tier, standard-context pricing for GPT-5.5, GPT-5.4, and GPT-5.4 Mini. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
+
+Anthropic estimates assume automatic prompt caching for multi-turn conversations, not custom breakpoint placement. Built-in Anthropic presets cover Claude Opus 4.8, Sonnet 4.6, and Haiku 4.5. Conceptually, the readable cache is the prefix that appeared in prior request inputs. Anthropic cache misses create cache writes at the current automatic breakpoint, and later turns can read those entries when the prefix remains identical. The calculator does not simulate expiry by future turn; fold eviction, stale-cache gaps, and cadence uncertainty into the request hit probability when needed. The default request hit probability is `99%` for serialized warm conversations above the model's cache threshold.
+
+Fireworks estimates assume Standard serverless cached-input pricing with stable cache-affinity routing. Fireworks cache hits are replica-local, so the default request hit probability is `88%`, based on a 400-request-per-model local benchmark across GLM 5.2 and DeepSeek V4-Pro. Fireworks does not document an Anthropic-style write surcharge, cache-token minimum, or rounding increment, so the calculator does not apply them.
+
+Reasoning or thinking strength is modeled through token counts, not a separate multiplier. Set `Billed Output Tokens Per Turn` to visible output plus any billed reasoning/thinking tokens expected for that effort level. Set `Serialized Assistant Tokens Per Turn` to the assistant tokens that will actually be sent back in later requests. If hidden reasoning is not serialized, this can be lower than billed output. If Anthropic thinking blocks are preserved in later context, include them here.
+
+## Cache Benchmark Harness
+
+`scripts/cache-benchmark.ts` runs cost-capped provider probes and reports request-level hit rate, substantial-prefix hit rate, and token-weighted cached fraction.
+
+```bash
+# Fill in .env first, then run:
+bun run bench:cache
+```
+
+Useful knobs:
+
+```bash
+CACHE_BENCH_PROVIDERS=openai,anthropic,fireworks
+CACHE_BENCH_SCENARIOS=conversation-key
+CACHE_BENCH_SAMPLES=30
+CACHE_BENCH_WARMUPS=2
+CACHE_BENCH_PREFIX_TOKENS=5000
+CACHE_BENCH_DELAY_MS=0
+CACHE_BENCH_HIT_FRACTION_THRESHOLD=0.5
+OPENAI_MODEL=gpt-4.1-mini
+OPENAI_PROMPT_CACHE_KEY=cache-bench-conversation
+OPENAI_PROMPT_CACHE_RETENTION=24h
+ANTHROPIC_MODEL=claude-sonnet-4-5
+ANTHROPIC_CACHE_TTL=5m
+FIREWORKS_MODEL=accounts/fireworks/models/glm-5p2
+FIREWORKS_PROMPT_CACHE_KEY=cache-bench-conversation
+FIREWORKS_X_SESSION_AFFINITY=0
+```
+
+The benchmark uses growing multi-turn conversations. The default `conversation-key` scenario sends a stable OpenAI or Fireworks `prompt_cache_key`. Optional controls are available: `conversation-no-key` omits the key, and `dynamic-prefix-key` intentionally changes the leading prefix and should miss the substantial reusable prefix. Anthropic uses top-level automatic `cache_control`, not custom block breakpoints. Fireworks can report tiny cached prefixes even when the large conversation prefix misses, so `substantialRequestHitRate` is the better binary metric for calculator hit-probability defaults.
+
+## Embed Shape
+
+```html
+<script type="module" src="/assets/dari-cache-cost-widget.js"></script>
+<dari-cache-cost-curve
+  current-model="openai/gpt-5.4"
+  candidate-model="anthropic/claude-sonnet-4-6"
+  current-cached-prefix-tokens="48000"
+  current-new-input-tokens="1200"
+  current-output-tokens="1800"
+  current-assistant-tokens="1800"
+  candidate-cached-prefix-tokens="48000"
+  candidate-new-input-tokens="1200"
+  candidate-output-tokens="1800"
+  candidate-assistant-tokens="1800"
+  turns="12"
+  token-axis-max="80000"
+  chart-basis="turns"
+  current-hit-rate="0.95"
+  candidate-hit-rate="0.99">
+</dari-cache-cost-curve>
+```
