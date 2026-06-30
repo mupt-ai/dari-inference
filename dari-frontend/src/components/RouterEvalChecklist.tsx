@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 
@@ -26,21 +26,38 @@ export function RouterEvalChecklist({
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const [activeTab, setActiveTab] = useState<EvalTab>("your");
+  const [activeTab, setActiveTab] = useState<EvalTab>(() => {
+    const hasYourEvals = evals.some(
+      (item) => item.visibility === "organization"
+    );
+    const hasPublicEvals = evals.some((item) => item.visibility === "global");
+    return hasYourEvals || !hasPublicEvals ? "your" : "public";
+  });
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
+  const evalsById = useMemo(
+    () => new Map(evals.map((item) => [item.id, item])),
+    [evals]
+  );
   const groups = useMemo(() => buildEvalGroups(evals, query), [evals, query]);
 
   const yourGroup = groups.find((group) => group.kind === "organization")!;
   const publicGroup = groups.find((group) => group.kind === "global")!;
 
-  useEffect(() => {
-    if (yourGroup.totalItems === 0 && publicGroup.totalItems > 0) {
-      setActiveTab("public");
-    }
-  }, [yourGroup.totalItems, publicGroup.totalItems]);
-
   const activeGroup = activeTab === "your" ? yourGroup : publicGroup;
+  const activeItemIds = useMemo(
+    () => new Set(activeGroup.items.map((item) => item.id)),
+    [activeGroup.items]
+  );
+  const hiddenSelectedItems = useMemo(() => {
+    const seen = new Set<string>();
+    return value.flatMap((evalId) => {
+      if (seen.has(evalId) || activeItemIds.has(evalId)) return [];
+      seen.add(evalId);
+      const item = evalsById.get(evalId);
+      return [{ id: evalId, name: item?.name ?? evalId }];
+    });
+  }, [activeItemIds, evalsById, value]);
 
   const toggle = (evalId: string) => {
     const next = new Set(selected);
@@ -50,6 +67,10 @@ export function RouterEvalChecklist({
       next.add(evalId);
     }
     onChange([...next]);
+  };
+
+  const removeSelected = (evalId: string) => {
+    onChange(value.filter((selectedEvalId) => selectedEvalId !== evalId));
   };
 
   return (
@@ -90,8 +111,17 @@ export function RouterEvalChecklist({
 
       {importLimitReached ? (
         <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
-          Selection limit reached. Remove an eval before attaching another.
+          Selection limit reached. Remove a selected eval before attaching
+          another.
         </p>
+      ) : null}
+
+      {hiddenSelectedItems.length > 0 ? (
+        <HiddenSelectedEvals
+          items={hiddenSelectedItems}
+          disabled={disabled}
+          onRemove={removeSelected}
+        />
       ) : null}
 
       {activeGroup.items.length === 0 ? (
@@ -110,6 +140,43 @@ export function RouterEvalChecklist({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function HiddenSelectedEvals({
+  items,
+  disabled,
+  onRemove,
+}: {
+  items: { id: string; name: string }[];
+  disabled?: boolean;
+  onRemove: (evalId: string) => void;
+}) {
+  return (
+    <div className="rounded border border-border bg-muted/20 p-2">
+      <div className="text-xs font-medium text-muted-foreground">
+        Selected Evals Not Shown
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {items.map((item) => (
+          <span
+            key={item.id}
+            className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-background px-2 py-1 text-xs text-muted-foreground"
+          >
+            <span className="truncate text-foreground">{item.name}</span>
+            <button
+              type="button"
+              onClick={() => onRemove(item.id)}
+              disabled={disabled}
+              className="font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label={`Remove ${item.name}`}
+            >
+              Remove
+            </button>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
