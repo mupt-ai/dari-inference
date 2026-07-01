@@ -213,6 +213,9 @@ function fixedTurnReasoningEffort(
   model: string,
   requested: ReasoningEffort | undefined
 ): ReasoningEffort {
+  if (requested === "off" && REASONING_REQUIRED_MODELS.has(model)) {
+    return DEFAULT_REQUIRED_REASONING;
+  }
   if (requested !== undefined) return requested;
   if (REASONING_REQUIRED_MODELS.has(model)) return DEFAULT_REQUIRED_REASONING;
   if (isOpenAiDefaultReasoningModel(model)) return "low";

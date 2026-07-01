@@ -179,6 +179,11 @@ test("fixed-turn estimates mirror model reasoning defaults when reasoning is omi
     hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
     reasoningEffort: "off",
   });
+  const [requiredExplicitOff] = estimates({
+    candidates: ["anthropic/claude-fable-5"],
+    hits: [hit({ model: "anthropic/claude-fable-5", prompt_tokens: 2006 })],
+    reasoningEffort: "off",
+  });
 
   expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.low,
@@ -191,6 +196,10 @@ test("fixed-turn estimates mirror model reasoning defaults when reasoning is omi
   expect(explicitOff.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
     assumed_reasoning_effort: "off",
+  });
+  expect(requiredExplicitOff.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+    assumed_reasoning_effort: "medium",
   });
 });
 
