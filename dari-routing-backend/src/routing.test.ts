@@ -405,6 +405,7 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   expect(systemText).toContain("capability is never traded away for cost");
   expect(systemText).toContain("Prefer previous_decision.model");
   expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  expect(systemText).toContain("preferred cost-comparison pool");
   expect(systemText).toContain("Do not discard those estimates just because some candidates lack them");
   expect(systemText).toContain("fallback cost evidence");
 
