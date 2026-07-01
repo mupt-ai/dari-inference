@@ -405,6 +405,7 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   expect(systemText).toContain("capability is never traded away for cost");
   expect(systemText).toContain("Prefer previous_decision.model");
   expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  expect(systemText).toContain("only when every candidate being compared has fixed_turn_cost_estimate");
 
   const payload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(payload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "prior turn" });

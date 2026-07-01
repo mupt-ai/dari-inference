@@ -325,7 +325,7 @@ function deterministicTurnCost(args: {
         : inputTokens >= anthropicMinCacheTokens(args.model)
           ? inputTokens
           : 0;
-    const uncachedInputTokens = cacheWriteTokens > 0 ? 0 : inputTokens;
+    const uncachedInputTokens = cachedTokens > 0 || cacheWriteTokens > 0 ? 0 : inputTokens;
     return (
       (cachedTokens * args.price.cacheRead) / MTOK +
       (cacheWriteTokens * args.price.cacheWrite) / MTOK +

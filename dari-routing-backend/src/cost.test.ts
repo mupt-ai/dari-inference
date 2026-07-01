@@ -9,6 +9,11 @@ import {
   openAiCachedPrefixTokens,
   type PricingLookup,
 } from "./cost";
+import {
+  FIXED_TURN_CACHE_HIT_PROBABILITY,
+  FIXED_TURN_COST_PROJECTED_TURNS,
+  FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
+} from "./fixed_turn_cost_config";
 import type { ResolvedRouterPrefixHit } from "./types";
 
 const TOOL_FP = "t".repeat(64);
@@ -95,6 +100,40 @@ test("warm anthropic candidate pays read on prefix and write on tail", () => {
   expect(gpt.est_prompt_tokens).toBe(3200);
   expect(gpt.est_input_cost_usd).toBeCloseTo((3200 * 1.75) / 1e6, 10);
   expect(gpt.output_cost_per_mtok).toBe(14);
+});
+
+test("anthropic fixed-turn full cache hits do not also pay standard input", () => {
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [hit({ prompt_tokens: 2000 })],
+    chain: ["h2"],
+    newTailChars: 0,
+    incomingBlockCount: 2,
+    reasoningEffort: "off",
+  });
+
+  const price = PRICING["anthropic/claude-sonnet-4-6"];
+  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  let expected = 0;
+  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+    const inputTokens = 2000 + (turn - 1) * outputTokens;
+    const outputCost = (outputTokens * price.output) / 1e6;
+    if (turn === 1) {
+      expected += (2000 * price.cacheRead) / 1e6 + outputCost;
+      continue;
+    }
+    const cachedTokens = 2000 + (turn - 2) * outputTokens;
+    const hitCost =
+      (cachedTokens * price.cacheRead) / 1e6 +
+      ((inputTokens - cachedTokens) * price.cacheWrite) / 1e6 +
+      outputCost;
+    const missCost = (inputTokens * price.cacheWrite) / 1e6 + outputCost;
+    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.anthropic;
+    expected += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * price.cacheRead) / 1e6, 10);
+  expect(sonnet.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(expected, 10);
 });
 
 test("fixed-turn estimates use reasoning output buckets and include output cost", () => {
