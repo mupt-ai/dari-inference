@@ -128,6 +128,13 @@ export type ChainHits = {
   perModel: Map<string, PrefixHit>;
 };
 
+export type FixedTurnCostEstimate = {
+  projected_turns: number;
+  output_tokens_per_turn: number;
+  assumed_reasoning_effort: ReasoningEffort;
+  total_cost_usd: number;
+};
+
 export type CandidateCostEstimate = {
   model: string;
   cache_state: "warm" | "cold";
@@ -136,6 +143,7 @@ export type CandidateCostEstimate = {
   est_input_cost_usd: number | null;
   output_cost_per_mtok: number | null;
   pricing_known: boolean;
+  fixed_turn_cost_estimate: FixedTurnCostEstimate | null;
 };
 
 export type PreviousDecision = {

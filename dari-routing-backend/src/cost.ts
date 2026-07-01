@@ -1,8 +1,16 @@
 import { nativeModelId, providerForModel } from "./model";
+import {
+  FIXED_TURN_CACHE_HIT_PROBABILITY,
+  FIXED_TURN_COST_PROJECTED_TURNS,
+  FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
+  type FixedTurnCacheProvider,
+} from "./fixed_turn_cost_config";
 import type {
   CandidateCostEstimate,
   ChainHits,
+  FixedTurnCostEstimate,
   PrefixHit,
+  ReasoningEffort,
   ResolvedRouterPrefixHit,
 } from "./types";
 
@@ -15,6 +23,7 @@ export const CROSS_TOKENIZER_RATIO = 1.1;
 export const CHARS_PER_TOKEN = 4;
 export const OPENAI_MIN_CACHE_TOKENS = 1024;
 export const OPENAI_CACHE_INCREMENT_TOKENS = 128;
+const MTOK = 1_000_000;
 
 export type ModelPricing = {
   input: number;
@@ -48,11 +57,15 @@ export function deriveChainHits(
 // Explicit cache_control breakpoints (and their write premium) apply to
 // direct Anthropic models.
 export function isAnthropicFamily(model: string): boolean {
-  return providerForModel(model) === "anthropic";
+  return model.startsWith("anthropic/");
 }
 
 export function isOpenAiFamily(model: string): boolean {
-  return providerForModel(model) === "openai";
+  return model.startsWith("openai/");
+}
+
+function isFireworksFamily(model: string): boolean {
+  return model.startsWith("fireworks/");
 }
 
 export function openAiCachedPrefixTokens(promptTokens: number): number {
@@ -99,6 +112,7 @@ export function anthropicMinCacheTokens(model: string): number {
 }
 
 function tokenizerFamily(model: string): string {
+  if (isFireworksFamily(model)) return "fireworks";
   const provider = providerForModel(model);
   if (provider === "baseten") {
     const native = nativeModelId(model);
@@ -116,9 +130,11 @@ export function estimateCandidateCosts(args: {
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
+  reasoningEffort?: ReasoningEffort;
 }): CandidateCostEstimate[] {
   const deepest = args.hits.deepest;
   const newTokens = Math.ceil(args.newTailChars / CHARS_PER_TOKEN);
+  const reasoningEffort = args.reasoningEffort ?? "off";
 
   return args.candidates.map((model) => {
     const price = args.pricing(model);
@@ -148,8 +164,7 @@ export function estimateCandidateCosts(args: {
       // candidate's own hit, counted by its own provider — not to the global
       // prompt estimate (which may anchor on another provider's deeper entry).
       const meetsMinimum =
-        hit.entry.prompt_tokens >=
-        (anthropicStyle ? anthropicMinCacheTokens(model) : OPENAI_MIN_CACHE_TOKENS);
+        hit.entry.prompt_tokens >= providerMinCacheTokens(model);
       if (fingerprintsMatch && withinLookback && meetsMinimum) {
         warmTokens = openAiStyle
           ? openAiCachedPrefixTokens(hit.entry.prompt_tokens)
@@ -174,6 +189,155 @@ export function estimateCandidateCosts(args: {
       est_input_cost_usd: estCost,
       output_cost_per_mtok: price?.output ?? null,
       pricing_known: price !== null,
+      fixed_turn_cost_estimate: price
+        ? fixedTurnCostEstimate({
+            model,
+            price,
+            estPromptTokens: estPrompt,
+            warmTokens,
+            reasoningEffort,
+          })
+        : null,
     } satisfies CandidateCostEstimate;
   });
+}
+
+function providerMinCacheTokens(model: string): number {
+  if (isAnthropicFamily(model)) return anthropicMinCacheTokens(model);
+  if (isFireworksFamily(model)) return 0;
+  return OPENAI_MIN_CACHE_TOKENS;
+}
+
+function fixedTurnCostEstimate(args: {
+  model: string;
+  price: ModelPricing;
+  estPromptTokens: number;
+  warmTokens: number;
+  reasoningEffort: ReasoningEffort;
+}): FixedTurnCostEstimate | null {
+  const provider = fixedTurnCacheProvider(args.model);
+  if (!provider) return null;
+
+  const projectedTurns = FIXED_TURN_COST_PROJECTED_TURNS;
+  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING[args.reasoningEffort];
+  let totalCost = 0;
+
+  for (let turn = 1; turn <= projectedTurns; turn += 1) {
+    const inputTokens = args.estPromptTokens + (turn - 1) * outputTokens;
+    if (turn === 1) {
+      totalCost += deterministicTurnCost({
+        model: args.model,
+        provider,
+        price: args.price,
+        inputTokens,
+        cachedTokens: args.warmTokens,
+        outputTokens,
+        hit: args.warmTokens > 0,
+      });
+      continue;
+    }
+
+    // Mirrors cache-graphing/tool/src/core/calculator.ts:
+    // later requests can only read prefixes that appeared in prior request
+    // inputs. The immediately previous output is fresh on the next request.
+    const reusablePrefix = args.estPromptTokens + (turn - 2) * outputTokens;
+    const cacheableTokens = providerCacheableTokens(args.model, provider, reusablePrefix);
+    if (cacheableTokens <= 0) {
+      totalCost += deterministicTurnCost({
+        model: args.model,
+        provider,
+        price: args.price,
+        inputTokens,
+        cachedTokens: 0,
+        outputTokens,
+        hit: false,
+      });
+      continue;
+    }
+
+    const hitCost = deterministicTurnCost({
+      model: args.model,
+      provider,
+      price: args.price,
+      inputTokens,
+      cachedTokens: cacheableTokens,
+      outputTokens,
+      hit: true,
+    });
+    const missCost = deterministicTurnCost({
+      model: args.model,
+      provider,
+      price: args.price,
+      inputTokens,
+      cachedTokens: 0,
+      outputTokens,
+      hit: false,
+    });
+    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY[provider];
+    totalCost += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+
+  return {
+    projected_turns: projectedTurns,
+    output_tokens_per_turn: outputTokens,
+    assumed_reasoning_effort: args.reasoningEffort,
+    total_cost_usd: totalCost,
+  };
+}
+
+function fixedTurnCacheProvider(model: string): FixedTurnCacheProvider | null {
+  if (isOpenAiFamily(model)) return "openai";
+  if (isAnthropicFamily(model)) return "anthropic";
+  if (isFireworksFamily(model)) return "fireworks";
+  return null;
+}
+
+function providerCacheableTokens(
+  model: string,
+  provider: FixedTurnCacheProvider,
+  prefixTokens: number
+): number {
+  if (prefixTokens <= 0) return 0;
+  if (provider === "openai") return openAiCachedPrefixTokens(prefixTokens);
+  if (provider === "anthropic") {
+    return prefixTokens >= anthropicMinCacheTokens(model) ? Math.floor(prefixTokens) : 0;
+  }
+  return Math.floor(prefixTokens);
+}
+
+function deterministicTurnCost(args: {
+  model: string;
+  provider: FixedTurnCacheProvider;
+  price: ModelPricing;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  hit: boolean;
+}): number {
+  const inputTokens = Math.max(0, Math.floor(args.inputTokens));
+  const cachedTokens = Math.min(Math.max(0, Math.floor(args.cachedTokens)), inputTokens);
+  const outputCost = (Math.max(0, Math.floor(args.outputTokens)) * args.price.output) / MTOK;
+
+  if (args.provider === "anthropic") {
+    const cacheWriteTokens =
+      args.hit && cachedTokens > 0
+        ? Math.max(0, inputTokens - cachedTokens)
+        : inputTokens >= anthropicMinCacheTokens(args.model)
+          ? inputTokens
+          : 0;
+    const uncachedInputTokens = cacheWriteTokens > 0 ? 0 : inputTokens;
+    return (
+      (cachedTokens * args.price.cacheRead) / MTOK +
+      (cacheWriteTokens * args.price.cacheWrite) / MTOK +
+      (uncachedInputTokens * args.price.input) / MTOK +
+      outputCost
+    );
+  }
+
+  const uncachedInputTokens = Math.max(0, inputTokens - cachedTokens);
+  return (
+    (cachedTokens * args.price.cacheRead) / MTOK +
+    (uncachedInputTokens * args.price.input) / MTOK +
+    outputCost
+  );
 }

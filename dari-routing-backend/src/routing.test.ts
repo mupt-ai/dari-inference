@@ -391,17 +391,28 @@ test("selector payload carries previous decision, cost estimates, and the cost d
         est_input_cost_usd: 0.0012,
         output_cost_per_mtok: 14,
         pricing_known: true,
+        fixed_turn_cost_estimate: {
+          projected_turns: 10,
+          output_tokens_per_turn: 1800,
+          assumed_reasoning_effort: "low",
+          total_cost_usd: 0.014,
+        },
       },
     ],
   });
 
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
-  expect(systemText).toContain("prefer previous_decision.model");
+  expect(systemText).toContain("Prefer previous_decision.model");
+  expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
 
   const payload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(payload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "prior turn" });
-  expect(payload.cost_estimates[0]).toMatchObject({ cache_state: "warm", output_cost_per_mtok: 14 });
+  expect(payload.cost_estimates[0]).toMatchObject({
+    cache_state: "warm",
+    output_cost_per_mtok: 14,
+    fixed_turn_cost_estimate: { projected_turns: 10, total_cost_usd: 0.014 },
+  });
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
 });
 

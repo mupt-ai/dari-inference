@@ -18,6 +18,7 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
+  "fireworks/glm-5p2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
   "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
 };
 
@@ -50,6 +51,7 @@ function estimates(args: {
   newTailChars?: number;
   toolChoiceFp?: string;
   responseFormatFp?: string;
+  reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 }) {
   return estimateCandidateCosts({
     candidates: args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"],
@@ -59,6 +61,7 @@ function estimates(args: {
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
+    reasoningEffort: args.reasoningEffort,
   });
 }
 
@@ -66,6 +69,7 @@ test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);
   expect(isAnthropicFamily("baseten/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
+  expect(isAnthropicFamily("fireworks/glm-5p2")).toBe(false);
 });
 
 test("tracks provider-specific cache token minimums", () => {
@@ -91,6 +95,54 @@ test("warm anthropic candidate pays read on prefix and write on tail", () => {
   expect(gpt.est_prompt_tokens).toBe(3200);
   expect(gpt.est_input_cost_usd).toBeCloseTo((3200 * 1.75) / 1e6, 10);
   expect(gpt.output_cost_per_mtok).toBe(14);
+});
+
+test("fixed-turn estimates use reasoning output buckets and include output cost", () => {
+  const [low] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "low",
+  });
+  const [high] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "high",
+  });
+
+  expect(low.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 1800,
+    assumed_reasoning_effort: "low",
+  });
+  expect(high.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 4000,
+    assumed_reasoning_effort: "high",
+  });
+  expect(high.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(
+    low.fixed_turn_cost_estimate?.total_cost_usd ?? 0
+  );
+  expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+});
+
+test("fireworks fixed-turn estimates use cached-input pricing without write fees", () => {
+  const [fireworks] = estimates({
+    candidates: ["fireworks/glm-5p2"],
+    hits: [hit({ model: "fireworks/glm-5p2", prompt_tokens: 2000 })],
+    newTailChars: 4000,
+    reasoningEffort: "off",
+  });
+
+  expect(fireworks.cache_state).toBe("warm");
+  expect(fireworks.warm_tokens).toBe(2000);
+  expect(fireworks.est_prompt_tokens).toBe(3000);
+  expect(fireworks.est_input_cost_usd).toBeCloseTo((2000 * 0.14 + 1000 * 1.4) / 1e6, 10);
+  expect(fireworks.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 1200,
+    assumed_reasoning_effort: "off",
+  });
+  expect(fireworks.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(0);
 });
 
 test("switch-back uses per-model deepest hits", () => {
@@ -218,6 +270,7 @@ test("unknown pricing yields null cost and pricing_known false", () => {
   expect(mystery.pricing_known).toBe(false);
   expect(mystery.est_input_cost_usd).toBeNull();
   expect(mystery.output_cost_per_mtok).toBeNull();
+  expect(mystery.fixed_turn_cost_estimate).toBeNull();
 });
 
 test("no hits estimates from raw characters", () => {

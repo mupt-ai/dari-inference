@@ -17,6 +17,7 @@ import {
   validateRoutingRequest,
   type SelectorRun,
 } from "./routing";
+import { normalizeRequestedReasoning } from "./reasoning";
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, modelPricingLookup, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
@@ -69,6 +70,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     // Dari-managed provider key bill org credits here.
     const billable = resolveRequest.organizationId === undefined;
     const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const reasoningEffort = normalizeRequestedReasoning(payload) ?? "off";
     const zdr = credentials.zdr === true;
     const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
@@ -107,6 +109,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         toolChoiceFp: fingerprints.tool_choice_fp,
         responseFormatFp: fingerprints.response_format_fp,
         pricing,
+        reasoningEffort,
       });
     } catch (error) {
       console.error("cache cost estimation failed", error);
