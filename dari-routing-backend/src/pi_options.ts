@@ -1,10 +1,14 @@
 import { HttpError } from "./errors";
 import { providerForModel } from "./model";
-import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
+import {
+  DEFAULT_REQUIRED_REASONING,
+  effectiveReasoningForModel,
+  normalizeRequestedReasoning,
+} from "./reasoning";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort, ResponseFormat } from "./types";
 
-const DEFAULT_OPENAI_RESPONSES_REASONING = "low";
+const DEFAULT_OPENAI_RESPONSES_REASONING: ReasoningEffort = DEFAULT_REQUIRED_REASONING;
 const BASETEN_REASONING_MIN_COMPLETION_TOKENS: Partial<Record<ReasoningEffort, number>> = {
   high: 192,
   xhigh: 256,

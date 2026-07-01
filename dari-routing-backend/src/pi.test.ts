@@ -48,6 +48,14 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
     supportedThinkingLevels: ["medium", "high", "xhigh"],
   },
+  "openai/o3": {
+    id: "o3",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
   "openai/gpt-4.1-mini": {
     id: "gpt-4.1-mini",
     provider: "openai",
@@ -167,6 +175,13 @@ test("defaults reasoning-required models to medium", async () => {
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
   expect(buildReasoningOptions(
     "anthropic/claude-fable-5",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+});
+
+test("defaults OpenAI Responses models without an off mapping to medium", async () => {
+  expect(buildReasoningOptions(
+    "openai/o3",
     requestWithReasoning({})
   ).reasoning).toBe("medium");
 });

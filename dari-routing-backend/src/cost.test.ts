@@ -186,8 +186,8 @@ test("fixed-turn estimates mirror model reasoning defaults when reasoning is omi
   });
 
   expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.low,
-    assumed_reasoning_effort: "low",
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+    assumed_reasoning_effort: "medium",
   });
   expect(requiredDefault.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,

@@ -218,7 +218,7 @@ function fixedTurnReasoningEffort(
   }
   if (requested !== undefined) return requested;
   if (REASONING_REQUIRED_MODELS.has(model)) return DEFAULT_REQUIRED_REASONING;
-  if (isOpenAiDefaultReasoningModel(model)) return "low";
+  if (isOpenAiDefaultReasoningModel(model)) return DEFAULT_REQUIRED_REASONING;
   return "off";
 }
 

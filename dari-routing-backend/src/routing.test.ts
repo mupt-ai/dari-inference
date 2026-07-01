@@ -393,8 +393,8 @@ test("selector payload carries previous decision, cost estimates, and the cost d
         pricing_known: true,
         fixed_turn_cost_estimate: {
           projected_turns: 10,
-          output_tokens_per_turn: 1800,
-          assumed_reasoning_effort: "low",
+          output_tokens_per_turn: 2500,
+          assumed_reasoning_effort: "medium",
           total_cost_usd: 0.014,
         },
       },
