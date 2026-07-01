@@ -2,10 +2,33 @@ import uPlot from "uplot";
 
 import type { CurveResult, CurveSeriesKey } from "./core/types";
 import { formatTokens, formatUsd } from "./core/calculator";
+import { shortModelLabel } from "./core/pricing";
+
+export type ScenarioLabels = {
+  stay: string;
+  switchWarm: string;
+  switchCold: string;
+  noCache: string;
+  switchColdStart: string;
+};
+
+// Scenario labels woven with the actual model names, shared by the legend, the
+// hover cards, and the first-turn breakdown so they always read consistently.
+export function scenarioLabels(result: CurveResult): ScenarioLabels {
+  const current = shortModelLabel(result.currentModel);
+  const candidate = shortModelLabel(result.candidateModel);
+  return {
+    stay: `Stay on ${current}, Cached`,
+    switchWarm: `Switch to ${candidate}, Becomes Warm`,
+    switchCold: `Switch to ${candidate}, Always Cold`,
+    noCache: `Stay on ${current}, Never Cached`,
+    switchColdStart: `Switch to ${candidate}, Cold Start`
+  };
+}
 
 type SeriesDef = {
   key: CurveSeriesKey;
-  label: string;
+  labelKey: keyof ScenarioLabels;
   color: string;
   desc: string;
 };
@@ -13,25 +36,25 @@ type SeriesDef = {
 const SERIES: SeriesDef[] = [
   {
     key: "stayCumulative",
-    label: "Stay Cached",
+    labelKey: "stay",
     color: "#f6b342",
     desc: "Keep the current model. Its cached prefix stays warm, so the stable tokens read at the cheaper cached rate every turn — your status-quo cost."
   },
   {
     key: "switchWarmCumulative",
-    label: "Switch Then Warm",
+    labelKey: "switchWarm",
     color: "#67c587",
     desc: "Switch to the candidate now. Turn 1 is a cold start (the whole prefix is ingested), then its cache warms up and later turns read cached — the realistic cost of switching."
   },
   {
     key: "switchColdCumulative",
-    label: "Switch Always Cold",
+    labelKey: "switchCold",
     color: "#ef6f6c",
     desc: "Switch to the candidate but it never gets a cache hit (e.g. cross-provider). The pessimistic upper bound on the switch cost."
   },
   {
     key: "noCacheCumulative",
-    label: "No Cache",
+    labelKey: "noCache",
     color: "#6fb7d9",
     desc: "Prompt caching disabled entirely — every turn pays the full uncached input rate. The baseline that shows how much caching saves."
   }
@@ -54,6 +77,7 @@ export type CurveChart = {
 // destroys and recreates via createCurveChart again.
 export function createCurveChart(container: HTMLElement, result: CurveResult): CurveChart {
   let current = result;
+  const labels = scenarioLabels(result);
   // Data extent used to clamp zoom-out/pan so the view can't drift past the data.
   let bounds = dataBounds(result);
   const spline = typeof uPlot.paths.spline === "function" ? uPlot.paths.spline() : undefined;
@@ -106,7 +130,7 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     series: [
       { label: result.xValueLabel, value: (_u, value) => (value == null ? "--" : formatCursorX(value, current)) },
       ...SERIES.map((def) => ({
-        label: def.label,
+        label: labels[def.labelKey],
         stroke: def.color,
         width: 2,
         paths: spline,
@@ -137,7 +161,7 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     const def = SERIES[idx - 1]; // row 0 is the x ("Turn"/"Tokens") series.
     if (!def) return;
     row.addEventListener("mouseenter", () => {
-      legendTip.innerHTML = `<strong>${def.label}</strong>${def.desc}`;
+      legendTip.innerHTML = `<strong>${scenarioLabels(current)[def.labelKey]}</strong>${def.desc}`;
       legendTip.hidden = false;
       const r = row.getBoundingClientRect();
       const c = container.getBoundingClientRect();
@@ -150,55 +174,12 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     });
   });
 
-  // Lay the legend out as a fixed grid (uPlot's bundled CSS wins over our
-  // stylesheet for `display`, same cascade quirk as .u-select, so set it inline):
-  //   row 1: Turn | Stay Cached      | No Cache
-  //   row 2:      | Switch Then Warm | Switch Always Cold
-  // so each switch scenario's marker sits directly under its baseline scenario.
   const legend = chart.root.querySelector<HTMLElement>(".u-legend");
-  if (legend) {
-    Object.assign(legend.style, {
-      display: "grid",
-      gridTemplateColumns: "auto auto auto",
-      justifyContent: "center",
-      alignItems: "center",
-      columnGap: "22px",
-      rowGap: "6px"
-    });
-    const tbody = legend.querySelector<HTMLElement>("tbody");
-    if (tbody) tbody.style.display = "contents";
-    // [gridColumn, gridRow] per series in DOM order: Turn, Stay, Warm, Cold, NoCache.
-    const cells: Array<[string, string]> = [
-      ["1", "1"],
-      ["2", "1"],
-      ["2", "2"],
-      ["3", "2"],
-      ["3", "1"]
-    ];
-    const seriesEls = legend.querySelectorAll<HTMLElement>(".u-series");
-    seriesEls.forEach((row, i) => {
-      const cell = cells[i];
-      if (!cell) return;
-      row.style.gridColumn = cell[0];
-      row.style.gridRow = cell[1];
-      row.style.margin = "0";
-    });
-    // Within each stacked column, pad the right of the shorter label's cell —
-    // after its colon — up to the longest label's width, so the two values line
-    // up while the labels and colons stay tight (monospace → 1 char == 1ch).
-    for (const [a, b] of [[1, 2], [3, 4]]) {
-      const ta = seriesEls[a]?.querySelector<HTMLElement>("th");
-      const tb = seriesEls[b]?.querySelector<HTMLElement>("th");
-      const lenA = seriesEls[a]?.querySelector(".u-label")?.textContent?.length ?? 0;
-      const lenB = seriesEls[b]?.querySelector(".u-label")?.textContent?.length ?? 0;
-      const max = Math.max(lenA, lenB);
-      if (ta) ta.style.paddingRight = `${max - lenA}ch`;
-      if (tb) tb.style.paddingRight = `${max - lenB}ch`;
-    }
-  }
+  if (legend) layoutLegend(legend, chartWidth(container));
 
   const resizeObserver = new ResizeObserver(() => {
     chart.setSize({ width: chartWidth(container), height: CHART_HEIGHT });
+    if (legend) layoutLegend(legend, chartWidth(container));
   });
   resizeObserver.observe(container);
 
@@ -401,8 +382,8 @@ function updateTooltip(u: uPlot, el: HTMLElement | null, container: HTMLElement,
   const yVal = u.data[series][idx] as number;
   const def = SERIES[series - 1];
   el.innerHTML =
-    `<span class="chart-tooltip-row"><span class="chart-tooltip-dot" style="background:${def.color}"></span>${def.label}</span>` +
-    `<span class="chart-tooltip-meta">${formatCursorX(xVal, result)}</span>` +
+    `<span class="chart-tooltip-row"><span class="chart-tooltip-dot" style="background:${def.color}"></span>${scenarioLabels(result)[def.labelKey]}</span>` +
+    `<span class="chart-tooltip-meta">${result.xValueLabel} ${formatCursorX(xVal, result)}</span>` +
     `<strong>${formatUsd(yVal)}</strong>`;
   el.hidden = false;
   const overRect = u.over.getBoundingClientRect();
@@ -472,6 +453,74 @@ function drawNodes(u: uPlot, nodes: Set<string>): void {
 
 function clampNum(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+// Lay the legend out as a grid via inline styles (uPlot's bundled CSS wins over our
+// stylesheet for `display`, same cascade quirk as .u-select). The model-name labels
+// are long, so pick the widest of three arrangements that fits the current width —
+// re-run on resize so a narrow window stacks instead of overflowing:
+//   3 cols: Turn | Stay/Warm | NeverCached/AlwaysCold  (marker under its baseline)
+//   2 cols: Turn centered on top, then the two pairs
+//   1 col:  everything stacked
+function layoutLegend(legend: HTMLElement, avail: number): void {
+  legend.style.display = "grid";
+  legend.style.justifyContent = "center";
+  legend.style.alignItems = "center";
+  legend.style.columnGap = "20px";
+  legend.style.rowGap = "5px";
+  legend.style.fontSize = "10.5px";
+  const tbody = legend.querySelector<HTMLElement>("tbody");
+  if (tbody) tbody.style.display = "contents";
+  const rows = Array.from(legend.querySelectorAll<HTMLElement>(".u-series"));
+  rows.forEach((row) => {
+    // Keep the marker, label, and the th::after colon on one line.
+    const th = row.querySelector<HTMLElement>("th");
+    if (th) th.style.whiteSpace = "nowrap";
+  });
+
+  type Arrangement = {
+    cols: string;
+    // [gridColumn, gridRow, justifySelf?] per series (DOM order: Turn, Stay, Warm, Cold, NoCache).
+    cells: Array<[string, string, string?]>;
+    // Groups of series indices whose value cells should line up.
+    groups: number[][];
+  };
+  const ARRANGEMENTS: Arrangement[] = [
+    { cols: "auto auto auto", cells: [["1", "1"], ["2", "1"], ["2", "2"], ["3", "2"], ["3", "1"]], groups: [[1, 2], [3, 4]] },
+    { cols: "auto auto", cells: [["1 / span 2", "1", "center"], ["1", "2"], ["1", "3"], ["2", "3"], ["2", "2"]], groups: [[1, 2], [3, 4]] },
+    { cols: "auto", cells: [["1", "1"], ["1", "2"], ["1", "3"], ["1", "4"], ["1", "5"]], groups: [] }
+  ];
+
+  const apply = (arrangement: Arrangement): void => {
+    legend.style.gridTemplateColumns = arrangement.cols;
+    rows.forEach((row, i) => {
+      const th = row.querySelector<HTMLElement>("th");
+      if (th) th.style.paddingRight = "0";
+      const cell = arrangement.cells[i];
+      if (!cell) return;
+      row.style.gridColumn = cell[0];
+      row.style.gridRow = cell[1];
+      row.style.justifySelf = cell[2] ?? "";
+      row.style.margin = "0";
+    });
+    // Pad each shorter label's cell (after its colon) up to the longest in its
+    // group so the values line up (monospace → 1 char == 1ch).
+    for (const group of arrangement.groups) {
+      const lens = group.map((gi) => rows[gi]?.querySelector(".u-label")?.textContent?.length ?? 0);
+      const max = Math.max(...lens);
+      group.forEach((gi, k) => {
+        const th = rows[gi]?.querySelector<HTMLElement>("th");
+        if (th) th.style.paddingRight = `${max - lens[k]}ch`;
+      });
+    }
+  };
+
+  for (let i = 0; i < ARRANGEMENTS.length; i += 1) {
+    apply(ARRANGEMENTS[i]);
+    // Keep the first arrangement that fits the plot width (or the last, most compact).
+    // The legend <table> shrink-wraps its content, so scrollWidth is that content width.
+    if (i === ARRANGEMENTS.length - 1 || legend.scrollWidth <= avail + 1) break;
+  }
 }
 
 // Shift [min,max] back inside [lo,hi] without changing its size (for panning).
