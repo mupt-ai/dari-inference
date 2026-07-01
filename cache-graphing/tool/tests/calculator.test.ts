@@ -75,6 +75,20 @@ describe("Fireworks cache calculus", () => {
     expect(bucket.cacheWriteCost).toBeCloseTo((904 * (model.pricing.cacheWrite5m ?? 0)) / MTOK);
   });
 
+  test("prices Anthropic full cache hits without standard input billing", () => {
+    const model = clonePreset("anthropic/claude-haiku-4-5");
+    const bucket = costForTurn(model, 4_096, 4_096, 100, { anthropicWriteMode: "5m" });
+
+    expect(bucket.cachedInputTokens).toBe(4_096);
+    expect(bucket.cacheWriteTokens).toBe(0);
+    expect(bucket.uncachedInputTokens).toBe(0);
+    expect(bucket.inputCost).toBe(0);
+    expect(bucket.cacheReadCost).toBeCloseTo((4_096 * model.pricing.cachedInput) / MTOK);
+    expect(bucket.totalCost).toBeCloseTo(
+      (4_096 * model.pricing.cachedInput + 100 * model.pricing.output) / MTOK
+    );
+  });
+
   test("prices Anthropic no-cache baseline as standard input", () => {
     const model = clonePreset("anthropic/claude-haiku-4-5");
     const bucket = costForTurn(
