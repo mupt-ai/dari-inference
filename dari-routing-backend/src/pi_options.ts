@@ -3,7 +3,6 @@ import { providerForModel } from "./model";
 import {
   DEFAULT_REQUIRED_REASONING,
   effectiveReasoningForModel,
-  normalizeRequestedReasoning,
 } from "./reasoning";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort, ResponseFormat } from "./types";
@@ -53,17 +52,17 @@ export function buildOptions(
     options.onPayload = (payload: unknown) => payloadWithResponseFormat(payload, requestedResponseFormat, model);
   }
 
-  const explicitReasoning = normalizeRequestedReasoning(request);
   const requestedReasoning = effectiveReasoningForModel({
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
+    implicitReasoningEffort: needsDefaultReasoning(model)
+      ? DEFAULT_OPENAI_RESPONSES_REASONING
+      : undefined,
   });
   validateBasetenReasoningBudget(request, selectedModel, requestedReasoning);
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
-  } else if (explicitReasoning !== "off" && needsDefaultReasoning(model)) {
-    options.reasoning = DEFAULT_OPENAI_RESPONSES_REASONING;
   }
   return options;
 }
@@ -138,7 +137,7 @@ function providerResponseFormat(
   return format;
 }
 
-function needsDefaultReasoning(model: Record<string, unknown>): boolean {
+export function needsDefaultReasoning(model: Record<string, unknown>): boolean {
   if (model.api !== "openai-responses" || model.reasoning !== true) return false;
   const thinkingLevelMap = isRecord(model.thinkingLevelMap)
     ? model.thinkingLevelMap
@@ -146,7 +145,7 @@ function needsDefaultReasoning(model: Record<string, unknown>): boolean {
   return !("off" in thinkingLevelMap);
 }
 
-function supportedThinkingLevels(
+export function supportedThinkingLevels(
   model: Record<string, unknown>,
   pi: PiOptionsSupport
 ): string[] {

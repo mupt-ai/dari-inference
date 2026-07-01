@@ -1,6 +1,6 @@
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
-import { buildOptions } from "./pi_options";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing, PricingLookup } from "./cost";
 import type { ChatCompletionRequest } from "./types";
 
@@ -60,6 +60,13 @@ type PiAi = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
+export type ModelRuntimeMetadata = {
+  model: Record<string, unknown>;
+  supportedThinkingLevels: string[];
+};
+
+export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | null) => ModelRuntimeMetadata;
+
 let piAiPromise: Promise<PiAi> | null = null;
 
 async function piAi(): Promise<PiAi> {
@@ -105,6 +112,17 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   const nativeId = nativeModelId(modelId);
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   return contextWindowForModel(modelId, registered);
+}
+
+export async function modelMetadataLookup(): Promise<ModelMetadataLookup> {
+  const pi = await piAi();
+  return (modelId: string, pricing?: ModelPricing | null) => {
+    const model = buildModel(pi, modelId, pricing);
+    return {
+      model,
+      supportedThinkingLevels: supportedThinkingLevels(model, pi),
+    };
+  };
 }
 
 // Registry or verified Baseten metadata pricing: unknown models yield null,

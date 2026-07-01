@@ -14,6 +14,10 @@ let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
 let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
 let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
+let modelMetadataById: Record<string, {
+  model: Record<string, unknown>;
+  supportedThinkingLevels: string[];
+}>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -78,6 +82,11 @@ mock.module("./pi", () => ({
     };
   },
   modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelMetadataLookup: async () => (modelId: string) =>
+    modelMetadataById[modelId] ?? {
+      model: { id: modelId, reasoning: false },
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+    },
   modelPricingLookup: async () => (modelId: string) =>
     modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
 }));
@@ -159,6 +168,26 @@ beforeEach(() => {
   ingestPayloads = [];
   usageCalls = [];
   streamEvents = null;
+  modelMetadataById = {
+    "openai/gpt-4.1-mini": {
+      model: {
+        id: "gpt-4.1-mini",
+        provider: "openai",
+        api: "openai-responses",
+        reasoning: false,
+      },
+      supportedThinkingLevels: ["off"],
+    },
+    "baseten/deepseek-ai/DeepSeek-V4-Pro": {
+      model: {
+        id: "deepseek-ai/DeepSeek-V4-Pro",
+        provider: "baseten",
+        api: "openai-completions",
+        reasoning: true,
+      },
+      supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+    },
+  };
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
@@ -270,6 +299,68 @@ test("passes resolved eval scorecards to the selector", async () => {
       ],
     },
   ]);
+});
+
+test("filters reasoning-incompatible candidates before selector routing", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+          reason: "supports requested reasoning",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        baseten: "sk-baseten",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        baseten: "user",
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "use deep reasoning" }],
+    reasoning_effort: "xhigh",
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["baseten/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(providerCalls[1]).toMatchObject({
+    model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-baseten",
+  });
+});
+
+test("rejects before selector when no enabled model supports requested reasoning", async () => {
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    reasoning_effort: "low",
+  });
+
+  expect(response.status).toBe(400);
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
+  const body = await response.json();
+  expect(body.error).toMatchObject({
+    code: "unsupported_reasoning_effort",
+    param: "reasoning_effort",
+  });
 });
 
 test("heuristic routers select deterministically without calling the selector", async () => {

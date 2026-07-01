@@ -14,7 +14,7 @@ import {
   FIXED_TURN_COST_PROJECTED_TURNS,
   FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
 } from "./fixed_turn_cost_config";
-import type { ResolvedRouterPrefixHit } from "./types";
+import type { ReasoningEffort, ResolvedRouterPrefixHit } from "./types";
 
 const TOOL_FP = "t".repeat(64);
 const FORMAT_FP = "r".repeat(64);
@@ -58,6 +58,7 @@ function estimates(args: {
   toolChoiceFp?: string;
   responseFormatFp?: string;
   reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
 }) {
   return estimateCandidateCosts({
     candidates: args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"],
@@ -68,6 +69,7 @@ function estimates(args: {
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
     requestedReasoningEffort: args.reasoningEffort,
+    reasoningEffortByModel: args.reasoningEffortByModel,
   });
 }
 
@@ -200,6 +202,19 @@ test("fixed-turn estimates mirror model reasoning defaults when reasoning is omi
   expect(requiredExplicitOff.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
     assumed_reasoning_effort: "medium",
+  });
+});
+
+test("fixed-turn estimates prefer metadata-derived candidate reasoning", () => {
+  const [openAi] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffortByModel: new Map([["openai/gpt-5.2", undefined]]),
+  });
+
+  expect(openAi.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    assumed_reasoning_effort: "off",
   });
 });
 

@@ -43,6 +43,7 @@ export function effectiveReasoningForModel(args: {
   request: ChatCompletionRequest;
   selectedModel: string;
   supportedLevels: string[];
+  implicitReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
   const requested = normalizeRequestedReasoning(args.request);
   if (requested === "off" && REASONING_REQUIRED_MODELS.has(args.selectedModel)) {
@@ -54,7 +55,11 @@ export function effectiveReasoningForModel(args: {
     );
   }
 
-  const effective = requested ?? (REASONING_REQUIRED_MODELS.has(args.selectedModel) ? DEFAULT_REQUIRED_REASONING : undefined);
+  const effective =
+    requested ??
+    (REASONING_REQUIRED_MODELS.has(args.selectedModel)
+      ? DEFAULT_REQUIRED_REASONING
+      : args.implicitReasoningEffort);
   if (effective === undefined || effective === "off") return undefined;
 
   if (!args.supportedLevels.includes(effective)) {

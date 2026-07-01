@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
+import { resolveReasoningCompatibleCandidates } from "./compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
 import {
@@ -19,7 +20,7 @@ import {
 } from "./routing";
 import { normalizeRequestedReasoning } from "./reasoning";
 import { chatCompletionResponse, sseStream } from "./openai";
-import { completeModel, modelPricingLookup, streamModel } from "./pi";
+import { completeModel, modelMetadataLookup, modelPricingLookup, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
 import { assertCreditAvailableBeforeRouting, reportRoutingUsage, usageContextFor } from "./usage";
 import type {
@@ -69,7 +70,13 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     // billed by the session worker; only direct API-key calls on a
     // Dari-managed provider key bill org credits here.
     const billable = resolveRequest.organizationId === undefined;
-    const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const configuredCandidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const compatibleCandidates = resolveReasoningCompatibleCandidates({
+      request: payload,
+      candidateModels: configuredCandidateModels,
+      metadataLookup: await modelMetadataLookup(),
+    });
+    const candidateModels = compatibleCandidates.candidateModels;
     const requestedReasoningEffort = normalizeRequestedReasoning(payload);
     const zdr = credentials.zdr === true;
     const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
@@ -110,6 +117,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         responseFormatFp: fingerprints.response_format_fp,
         pricing,
         requestedReasoningEffort,
+        reasoningEffortByModel: compatibleCandidates.reasoningEffortByModel,
       });
     } catch (error) {
       console.error("cache cost estimation failed", error);

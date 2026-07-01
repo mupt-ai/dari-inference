@@ -18,6 +18,10 @@ mock.module("./pi", () => ({
     throw new Error("streamModel should not be called in routing tests");
   },
   modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelMetadataLookup: async () => (modelId: string) => ({
+    model: { id: modelId, reasoning: false },
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+  }),
   modelPricingLookup: async () => (modelId: string) =>
     modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
 }));
