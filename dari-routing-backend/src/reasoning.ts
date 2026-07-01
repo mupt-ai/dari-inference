@@ -3,9 +3,9 @@ import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
-const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
+export const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
-const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
+export const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
   "anthropic/claude-fable-5",
   "baseten/deepseek-ai/DeepSeek-V4-Pro",
   "baseten/openai/gpt-oss-120b",

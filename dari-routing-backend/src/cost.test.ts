@@ -22,6 +22,7 @@ const FORMAT_FP = "r".repeat(64);
 const PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
+  "anthropic/claude-fable-5": { input: 0.8, output: 4, cacheRead: 0.08, cacheWrite: 1 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
   "fireworks/glm-5p2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
   "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
@@ -66,7 +67,7 @@ function estimates(args: {
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
-    reasoningEffort: args.reasoningEffort,
+    requestedReasoningEffort: args.reasoningEffort,
   });
 }
 
@@ -162,6 +163,35 @@ test("fixed-turn estimates use reasoning output buckets and include output cost"
     low.fixed_turn_cost_estimate?.total_cost_usd ?? 0
   );
   expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+});
+
+test("fixed-turn estimates mirror model reasoning defaults when reasoning is omitted", () => {
+  const [openAiDefault] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+  });
+  const [requiredDefault] = estimates({
+    candidates: ["anthropic/claude-fable-5"],
+    hits: [hit({ model: "anthropic/claude-fable-5", prompt_tokens: 2006 })],
+  });
+  const [explicitOff] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "off",
+  });
+
+  expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.low,
+    assumed_reasoning_effort: "low",
+  });
+  expect(requiredDefault.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+    assumed_reasoning_effort: "medium",
+  });
+  expect(explicitOff.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    assumed_reasoning_effort: "off",
+  });
 });
 
 test("fireworks fixed-turn estimates use cached-input pricing without write fees", () => {

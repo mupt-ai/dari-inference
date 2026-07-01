@@ -5,6 +5,7 @@ import {
   FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
   type FixedTurnCacheProvider,
 } from "./fixed_turn_cost_config";
+import { DEFAULT_REQUIRED_REASONING, REASONING_REQUIRED_MODELS } from "./reasoning";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -130,16 +131,16 @@ export function estimateCandidateCosts(args: {
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
-  reasoningEffort?: ReasoningEffort;
+  requestedReasoningEffort?: ReasoningEffort;
 }): CandidateCostEstimate[] {
   const deepest = args.hits.deepest;
   const newTokens = Math.ceil(args.newTailChars / CHARS_PER_TOKEN);
-  const reasoningEffort = args.reasoningEffort ?? "off";
 
   return args.candidates.map((model) => {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
+    const reasoningEffort = fixedTurnReasoningEffort(model, args.requestedReasoningEffort);
 
     let estPrompt = newTokens;
     if (deepest) {
@@ -206,6 +207,27 @@ function providerMinCacheTokens(model: string): number {
   if (isAnthropicFamily(model)) return anthropicMinCacheTokens(model);
   if (isFireworksFamily(model)) return 0;
   return OPENAI_MIN_CACHE_TOKENS;
+}
+
+function fixedTurnReasoningEffort(
+  model: string,
+  requested: ReasoningEffort | undefined
+): ReasoningEffort {
+  if (requested !== undefined) return requested;
+  if (REASONING_REQUIRED_MODELS.has(model)) return DEFAULT_REQUIRED_REASONING;
+  if (isOpenAiDefaultReasoningModel(model)) return "low";
+  return "off";
+}
+
+function isOpenAiDefaultReasoningModel(model: string): boolean {
+  if (!isOpenAiFamily(model)) return false;
+  const native = model.slice("openai/".length).toLowerCase();
+  return (
+    native.includes("gpt-5") ||
+    native.startsWith("o1") ||
+    native.startsWith("o3") ||
+    native.startsWith("o4")
+  );
 }
 
 function fixedTurnCostEstimate(args: {
