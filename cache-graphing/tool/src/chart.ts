@@ -175,20 +175,19 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
   });
 
   // Lay the legend out as a fixed grid via inline styles (uPlot's bundled CSS wins
-  // over our stylesheet for `display`, same cascade quirk as .u-select). Labels can
-  // be long (they carry the model names), so use two columns that keep each switch
-  // scenario's marker under its baseline, with Turn centered on top:
-  //   row 1:  ·············· Turn ··············
-  //   row 2:  Stay …, Cached        | Stay …, Never Cached
-  //   row 3:  Switch …, Becomes Warm | Switch …, Always Cold
+  // over our stylesheet for `display`, same cascade quirk as .u-select). The small
+  // font keeps the long model-name labels narrow enough for three columns:
+  //   row 1:  Turn | Stay …, Cached        | Stay …, Never Cached
+  //   row 2:       | Switch …, Becomes Warm | Switch …, Always Cold
+  // so each switch scenario's marker sits directly under its baseline scenario.
   const legend = chart.root.querySelector<HTMLElement>(".u-legend");
   if (legend) {
     Object.assign(legend.style, {
       display: "grid",
-      gridTemplateColumns: "auto auto",
+      gridTemplateColumns: "auto auto auto",
       justifyContent: "center",
       alignItems: "center",
-      columnGap: "22px",
+      columnGap: "20px",
       rowGap: "5px",
       // Smaller than the axes so the long model-name labels read as compact.
       fontSize: "10.5px"
@@ -203,11 +202,11 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
     });
     // [gridColumn, gridRow] per series in DOM order: Turn, Stay, Warm, Cold, NoCache.
     const cells: Array<[string, string]> = [
-      ["1 / span 2", "1"],
-      ["1", "2"],
-      ["1", "3"],
-      ["2", "3"],
-      ["2", "2"]
+      ["1", "1"],
+      ["2", "1"],
+      ["2", "2"],
+      ["3", "2"],
+      ["3", "1"]
     ];
     seriesEls.forEach((row, i) => {
       const cell = cells[i];
@@ -215,7 +214,6 @@ export function createCurveChart(container: HTMLElement, result: CurveResult): C
       row.style.gridColumn = cell[0];
       row.style.gridRow = cell[1];
       row.style.margin = "0";
-      if (i === 0) row.style.justifySelf = "center"; // center Turn across both columns
     });
     // Within each stacked column, pad the right of the shorter label's cell —
     // after its colon — up to the longest label's width, so the two values line
