@@ -5,6 +5,7 @@ export function providerForModel(model: string): Provider {
   if (model.startsWith("openai/")) return "openai";
   if (model.startsWith("anthropic/")) return "anthropic";
   if (model.startsWith("baseten/")) return "baseten";
+  if (model.startsWith("fireworks/")) return "fireworks";
   throw new HttpError(400, `Unsupported model provider for ${model}`, "unsupported_model", "model");
 }
 

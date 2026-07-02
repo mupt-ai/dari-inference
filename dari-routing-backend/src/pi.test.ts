@@ -345,6 +345,34 @@ test("Baseten metadata overrides missing or stale Pi registry entries", async ()
   ]);
 });
 
+test("Fireworks GLM metadata is available to routing", async () => {
+  expect(await modelContextWindow("fireworks/glm-5p2")).toBe(1_000_000);
+  expect(await modelContextWindow("fireworks/accounts/fireworks/models/glm-5p2")).toBe(1_000_000);
+
+  const pricing = await modelPricingLookup();
+  expect(pricing("fireworks/glm-5p2")).toEqual({
+    input: 1.4,
+    output: 4.4,
+    cacheRead: 0.26,
+    cacheWrite: 0,
+  });
+
+  const metadata = await modelMetadataLookup();
+  expect(metadata("fireworks/glm-5p2").model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+  });
+  expect(metadata("fireworks/glm-5p2").supportedThinkingLevels).toEqual([
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+  ]);
+});
+
 function buildReasoningOptions(
   selectedModel: string,
   request: ChatCompletionRequest

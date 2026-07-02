@@ -5,6 +5,7 @@ import type { ModelPricing, PricingLookup } from "./cost";
 import type { ChatCompletionRequest } from "./types";
 
 const BASETEN_BASE_URL = "https://inference.baseten.co/v1";
+const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
@@ -34,6 +35,11 @@ const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
   "openai/gpt-oss-120b": basetenModel("openai/gpt-oss-120b", "OpenAI GPT OSS 120B", 0.1, 0.5, 0, 128_000, ["text"], ["low", "medium", "high"]),
 };
 
+const FIREWORKS_MODEL_METADATA: Record<string, Record<string, unknown>> = {
+  "glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.26, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
+  "accounts/fireworks/models/glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.26, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
+};
+
 function basetenModel(
   id: string,
   name: string,
@@ -50,6 +56,31 @@ function basetenModel(
     provider: "baseten",
     api: "openai-completions",
     baseUrl: BASETEN_BASE_URL,
+    reasoning: true,
+    input,
+    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
+    contextWindow,
+    maxTokens: contextWindow,
+    supportedThinkingLevels,
+  };
+}
+
+function fireworksModel(
+  id: string,
+  name: string,
+  inputCost: number,
+  outputCost: number,
+  cacheReadCost: number,
+  contextWindow: number,
+  input: string[],
+  supportedThinkingLevels: string[]
+): Record<string, unknown> {
+  return {
+    id,
+    name,
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: FIREWORKS_BASE_URL,
     reasoning: true,
     input,
     cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
@@ -179,12 +210,13 @@ function resolveModelMetadata(
   modelId: string,
   nativeId: string
 ): Record<string, unknown> | undefined {
-  return basetenModelMetadata(provider, nativeId) ?? pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  return providerModelMetadata(provider, nativeId) ?? pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
 }
 
-function basetenModelMetadata(provider: string, nativeId: string): Record<string, unknown> | undefined {
-  if (provider !== "baseten") return undefined;
-  return BASETEN_MODEL_METADATA[nativeId];
+function providerModelMetadata(provider: string, nativeId: string): Record<string, unknown> | undefined {
+  if (provider === "baseten") return BASETEN_MODEL_METADATA[nativeId];
+  if (provider === "fireworks") return FIREWORKS_MODEL_METADATA[nativeId];
+  return undefined;
 }
 
 function contextWindowForModel(modelId: string, registered: Record<string, unknown> | undefined): number | null {
@@ -203,5 +235,6 @@ function defaultApi(provider: string): string {
 function defaultBaseUrl(provider: string): string {
   if (provider === "openai") return OPENAI_BASE_URL;
   if (provider === "anthropic") return ANTHROPIC_BASE_URL;
+  if (provider === "fireworks") return FIREWORKS_BASE_URL;
   return BASETEN_BASE_URL;
 }

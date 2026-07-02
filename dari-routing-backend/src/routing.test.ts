@@ -357,6 +357,18 @@ test("requires a stored provider key for the selected model", () => {
     }),
   ).toBe("sk-baseten");
 
+  expect(
+    providerKeyForSelectedModel({
+      selectedModel: "fireworks/glm-5p2",
+      credentials: {
+        organization_id: "org_1",
+        enabled_models: ["fireworks/glm-5p2"],
+        provider_keys: { fireworks: " sk-fireworks " },
+        provider_key_sources: { fireworks: "managed" },
+      },
+    }),
+  ).toBe("sk-fireworks");
+
   expect(() =>
     providerKeyForSelectedModel({
       selectedModel: "anthropic/claude-sonnet-4-6",

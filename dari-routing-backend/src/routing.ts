@@ -448,5 +448,6 @@ function providerLabel(provider: string): string {
   if (provider === "openai") return "OpenAI";
   if (provider === "anthropic") return "Anthropic";
   if (provider === "baseten") return "Baseten";
+  if (provider === "fireworks") return "Fireworks";
   return provider;
 }
