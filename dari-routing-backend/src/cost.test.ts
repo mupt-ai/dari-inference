@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
-  CROSS_TOKENIZER_RATIO,
   anthropicMinCacheTokens,
   deriveChainHits,
   estimateCandidateCosts,
@@ -410,12 +409,12 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   expect(openai).toMatchObject({
     cache_state: "warm",
     warm_tokens: 2048,
-    est_prompt_tokens: Math.round(1200 * CROSS_TOKENIZER_RATIO) + 1000,
+    est_prompt_tokens: 2048 + 1000,
   });
   expect(anthropic).toMatchObject({
     cache_state: "warm",
     warm_tokens: 5000,
-    est_prompt_tokens: 5000,
+    est_prompt_tokens: 5000 + 1000,
   });
   expect(fireworks).toMatchObject({
     cache_state: "warm",

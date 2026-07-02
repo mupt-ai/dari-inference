@@ -786,7 +786,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   expect(byModel.get("openai/gpt-5.2")).toMatchObject({
     cache_state: "warm",
     warm_tokens: 2048,
-    est_prompt_tokens: 2048,
+    est_prompt_tokens: 2048 + newTailTokens,
     fixed_turn_cost_estimate: {
       projected_turns: 10,
       output_tokens_per_turn: 1200,
@@ -796,7 +796,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
     cache_state: "warm",
     warm_tokens: 5000,
-    est_prompt_tokens: 5000,
+    est_prompt_tokens: 5000 + newTailTokens,
     fixed_turn_cost_estimate: {
       projected_turns: 10,
       output_tokens_per_turn: 1200,
