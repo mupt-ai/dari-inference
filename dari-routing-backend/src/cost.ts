@@ -171,6 +171,11 @@ export function estimateCandidateCosts(args: {
           : hit.entry.prompt_tokens;
       }
     }
+    // Cross-tokenizer switch-backs can make the deepest global estimate
+    // smaller than this candidate's own provider-counted warm prefix. Never
+    // expose an impossible estimate where the readable prefix exceeds the
+    // prompt.
+    estPrompt = Math.max(estPrompt, warmTokens);
 
     let estCost: number | null = null;
     if (price) {

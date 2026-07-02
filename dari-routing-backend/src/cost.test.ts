@@ -329,6 +329,33 @@ test("openai minimum gates on the candidate's own prefix, not the global estimat
   expect(gpt.cache_state).toBe("cold");
 });
 
+test("cross-tokenizer switch-back never estimates prompt below warm prefix", () => {
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [
+      hit({
+        hash: "h2",
+        model: "anthropic/claude-sonnet-4-6",
+        message_depth: 2,
+        prompt_tokens: 5000,
+      }),
+      hit({
+        hash: "h4",
+        model: "openai/gpt-5.2",
+        message_depth: 4,
+        prompt_tokens: 1000,
+      }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    newTailChars: 0,
+  });
+
+  expect(sonnet.cache_state).toBe("warm");
+  expect(sonnet.warm_tokens).toBe(5000);
+  expect(sonnet.est_prompt_tokens).toBe(5000);
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((5000 * 0.3) / 1e6, 10);
+});
+
 test("anthropic model-specific minimum gates cache read and write estimates", () => {
   const [shortOpus] = estimates({
     candidates: ["anthropic/claude-opus-4-6"],
