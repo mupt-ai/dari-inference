@@ -185,7 +185,7 @@ beforeEach(() => {
         api: "openai-completions",
         reasoning: true,
       },
-      supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
     },
   };
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";

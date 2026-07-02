@@ -16,7 +16,7 @@ test("filters candidates that do not support explicit reasoning effort", () => {
     candidateModels: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
     metadataLookup: metadataLookup({
       "openai/gpt-4.1-mini": metadata(["off"]),
-      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "low", "medium", "high", "xhigh"]),
+      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "minimal", "low", "medium", "high", "xhigh"]),
     }),
   });
 

@@ -16,11 +16,11 @@ const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
 };
 
 const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
-  "deepseek-ai/DeepSeek-V4-Pro": basetenModel("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", 1.74, 3.48, 0.145, 131_000, ["text"], ["low", "medium", "high", "xhigh"]),
-  "zai-org/GLM-5.2": basetenModel("zai-org/GLM-5.2", "GLM 5.2", 1.5, 4.5, 0.3, 131_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
-  "zai-org/GLM-5.1": basetenModel("zai-org/GLM-5.1", "GLM 5.1", 1.3, 4.3, 0.26, 202_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
-  "moonshotai/Kimi-K2.7-Code": basetenModel("moonshotai/Kimi-K2.7-Code", "Kimi K2.7 Code", 0.95, 4, 0.16, 262_000, ["text"], ["off", "low", "medium", "high"]),
-  "moonshotai/Kimi-K2.6": basetenModel("moonshotai/Kimi-K2.6", "Kimi K2.6", 0.95, 4, 0.16, 262_000, ["text", "image"], ["off", "low", "medium", "high"]),
+  "deepseek-ai/DeepSeek-V4-Pro": basetenModel("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", 1.74, 3.48, 0.145, 131_000, ["text"], ["off", "minimal", "low", "medium", "high", "xhigh"]),
+  "zai-org/GLM-5.2": basetenModel("zai-org/GLM-5.2", "GLM 5.2", 1.5, 4.5, 0.3, 131_000, ["text"], ["off", "high"]),
+  "zai-org/GLM-5.1": basetenModel("zai-org/GLM-5.1", "GLM 5.1", 1.3, 4.3, 0.26, 202_000, ["text"], ["off"]),
+  "moonshotai/Kimi-K2.7-Code": basetenModel("moonshotai/Kimi-K2.7-Code", "Kimi K2.7 Code", 0.95, 4, 0.16, 262_000, ["text"], ["off"]),
+  "moonshotai/Kimi-K2.6": basetenModel("moonshotai/Kimi-K2.6", "Kimi K2.6", 0.95, 4, 0.16, 262_000, ["text", "image"], ["off"]),
   "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": basetenModel(
     "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
     "Nemotron Ultra",
@@ -29,10 +29,10 @@ const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
     0.12,
     202_000,
     ["text"],
-    ["off", "low", "medium", "high"]
+    ["off"]
   ),
-  "nvidia/Nemotron-120B-A12B": basetenModel("nvidia/Nemotron-120B-A12B", "Nemotron Super", 0.3, 0.75, 0.06, 202_000, ["text"], ["off", "low", "medium", "high"]),
-  "openai/gpt-oss-120b": basetenModel("openai/gpt-oss-120b", "OpenAI GPT OSS 120B", 0.1, 0.5, 0, 128_000, ["text"], ["low", "medium", "high"]),
+  "nvidia/Nemotron-120B-A12B": basetenModel("nvidia/Nemotron-120B-A12B", "Nemotron Super", 0.3, 0.75, 0.06, 202_000, ["text"], ["off"]),
+  "openai/gpt-oss-120b": basetenModel("openai/gpt-oss-120b", "OpenAI GPT OSS 120B", 0.1, 0.5, 0, 128_000, ["text"], ["off", "minimal", "low", "medium", "high", "xhigh"]),
 };
 
 const FIREWORKS_MODEL_METADATA: Record<string, Record<string, unknown>> = {
