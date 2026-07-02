@@ -29,7 +29,7 @@ test("filters required-reasoning models when request explicitly asks for off", (
     request: { ...BASE_REQUEST, reasoning_effort: "off" },
     candidateModels: ["baseten/deepseek-ai/DeepSeek-V4-Pro", "openai/gpt-4.1-mini"],
     metadataLookup: metadataLookup({
-      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "medium"]),
+      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["medium", "high", "xhigh"]),
       "openai/gpt-4.1-mini": metadata(["off"]),
     }),
   });
@@ -43,8 +43,8 @@ test("filters OpenAI Responses candidates that cannot satisfy implicit medium re
     request: BASE_REQUEST,
     candidateModels: ["openai/o3-mini", "openai/o3"],
     metadataLookup: metadataLookup({
-      "openai/o3-mini": metadata(["low", "high"], openAiResponsesReasoningModel()),
-      "openai/o3": metadata(["low", "medium", "high"], openAiResponsesReasoningModel()),
+      "openai/o3-mini": metadata(["low", "high"]),
+      "openai/o3": metadata(["low", "medium", "high"]),
     }),
   });
 
@@ -74,11 +74,4 @@ function metadata(
   model: Record<string, unknown> = { reasoning: false }
 ): ModelRuntimeMetadata {
   return { model, supportedThinkingLevels };
-}
-
-function openAiResponsesReasoningModel(): Record<string, unknown> {
-  return {
-    api: "openai-responses",
-    reasoning: true,
-  };
 }

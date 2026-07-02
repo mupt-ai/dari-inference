@@ -5,7 +5,6 @@ import {
   FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
   type FixedTurnCacheProvider,
 } from "./fixed_turn_cost_config";
-import { DEFAULT_REQUIRED_REASONING, REASONING_REQUIRED_MODELS } from "./reasoning";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -131,8 +130,7 @@ export function estimateCandidateCosts(args: {
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
-  requestedReasoningEffort?: ReasoningEffort;
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): CandidateCostEstimate[] {
   const deepest = args.hits.deepest;
   const newTokens = Math.ceil(args.newTailChars / CHARS_PER_TOKEN);
@@ -141,11 +139,7 @@ export function estimateCandidateCosts(args: {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
-    const reasoningEffort = fixedTurnReasoningEffort(
-      model,
-      args.requestedReasoningEffort,
-      args.reasoningEffortByModel
-    );
+    const reasoningEffort = fixedTurnReasoningEffort(model, args.reasoningEffortByModel);
 
     let estPrompt = newTokens;
     if (deepest) {
@@ -216,28 +210,12 @@ function providerMinCacheTokens(model: string): number {
 
 function fixedTurnReasoningEffort(
   model: string,
-  requested: ReasoningEffort | undefined,
-  effectiveByModel?: ReadonlyMap<string, ReasoningEffort | undefined>
+  effectiveByModel: ReadonlyMap<string, ReasoningEffort | undefined>
 ): ReasoningEffort {
-  if (effectiveByModel?.has(model)) return effectiveByModel.get(model) ?? "off";
-  if (requested === "off" && REASONING_REQUIRED_MODELS.has(model)) {
-    return DEFAULT_REQUIRED_REASONING;
+  if (!effectiveByModel.has(model)) {
+    throw new Error(`missing metadata-derived reasoning effort for ${model}`);
   }
-  if (requested !== undefined) return requested;
-  if (REASONING_REQUIRED_MODELS.has(model)) return DEFAULT_REQUIRED_REASONING;
-  if (isOpenAiDefaultReasoningModel(model)) return DEFAULT_REQUIRED_REASONING;
-  return "off";
-}
-
-function isOpenAiDefaultReasoningModel(model: string): boolean {
-  if (!isOpenAiFamily(model)) return false;
-  const native = model.slice("openai/".length).toLowerCase();
-  return (
-    native.includes("gpt-5") ||
-    native.startsWith("o1") ||
-    native.startsWith("o3") ||
-    native.startsWith("o4")
-  );
+  return effectiveByModel.get(model) ?? "off";
 }
 
 function fixedTurnCostEstimate(args: {

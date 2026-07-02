@@ -5,12 +5,6 @@ import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
 export const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
-export const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
-  "anthropic/claude-fable-5",
-  "baseten/deepseek-ai/DeepSeek-V4-Pro",
-  "baseten/openai/gpt-oss-120b",
-]);
-
 export function validateReasoningOptions(request: ChatCompletionRequest): void {
   normalizeRequestedReasoning(request);
 }
@@ -43,24 +37,10 @@ export function effectiveReasoningForModel(args: {
   request: ChatCompletionRequest;
   selectedModel: string;
   supportedLevels: string[];
-  implicitReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
   const requested = normalizeRequestedReasoning(args.request);
-  if (requested === "off" && REASONING_REQUIRED_MODELS.has(args.selectedModel)) {
-    throw new HttpError(
-      400,
-      `reasoning_effort 'off' is not supported by ${args.selectedModel} because the model requires reasoning.`,
-      "unsupported_reasoning_effort",
-      "reasoning_effort"
-    );
-  }
-
-  const effective =
-    requested ??
-    (REASONING_REQUIRED_MODELS.has(args.selectedModel)
-      ? DEFAULT_REQUIRED_REASONING
-      : args.implicitReasoningEffort);
-  if (effective === undefined || effective === "off") return undefined;
+  const effective = requested ?? (args.supportedLevels.includes("off") ? undefined : DEFAULT_REQUIRED_REASONING);
+  if (effective === undefined) return undefined;
 
   if (!args.supportedLevels.includes(effective)) {
     throw new HttpError(
@@ -70,7 +50,7 @@ export function effectiveReasoningForModel(args: {
       "reasoning_effort"
     );
   }
-  return effective;
+  return effective === "off" ? undefined : effective;
 }
 
 function isReasoningEffort(value: string): value is ReasoningEffort {

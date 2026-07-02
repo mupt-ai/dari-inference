@@ -1,8 +1,6 @@
 import { HttpError } from "./errors";
 import type { ModelRuntimeMetadata } from "./pi";
-import { needsDefaultReasoning } from "./pi_options";
 import {
-  DEFAULT_REQUIRED_REASONING,
   effectiveReasoningForModel,
   normalizeRequestedReasoning,
 } from "./reasoning";
@@ -30,9 +28,6 @@ export function resolveReasoningCompatibleCandidates(args: {
         request: args.request,
         selectedModel: model,
         supportedLevels: metadata.supportedThinkingLevels,
-        implicitReasoningEffort: needsDefaultReasoning(metadata.model)
-          ? DEFAULT_REQUIRED_REASONING
-          : undefined,
       });
       compatible.push(model);
       reasoningEffortByModel.set(model, reasoningEffort);

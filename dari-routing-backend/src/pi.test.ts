@@ -9,7 +9,7 @@ import type { ChatCompletionRequest } from "./types";
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { modelContextWindow, modelPricingLookup } = (await import(
+const { modelContextWindow, modelMetadataLookup, modelPricingLookup } = (await import(
   piModulePath
 )) as typeof import("./pi");
 
@@ -21,7 +21,7 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     baseUrl: "https://inference.baseten.co/v1",
     reasoning: true,
     thinkingLevelMap: { low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
-    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+    supportedThinkingLevels: ["low", "medium", "high", "xhigh"],
   },
   "baseten/moonshotai/Kimi-K2.6": {
     id: "moonshotai/Kimi-K2.6",
@@ -71,7 +71,7 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     baseUrl: "https://api.anthropic.com",
     reasoning: true,
     thinkingLevelMap: { xhigh: "xhigh" },
-    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
   },
 };
 
@@ -181,7 +181,7 @@ test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it"
 
 test("defaults OpenAI Responses models without an off mapping to medium", async () => {
   expect(buildReasoningOptions(
-    "openai/o3",
+    "openai/gpt-5.5-pro",
     requestWithReasoning({})
   ).reasoning).toBe("medium");
 });
@@ -192,7 +192,7 @@ test("rejects unsupported or forced-off reasoning before provider execution", as
       "baseten/deepseek-ai/DeepSeek-V4-Pro",
       requestWithReasoning({ reasoning_effort: "off" })
     )
-  ).toThrow("because the model requires reasoning");
+  ).toThrow("Supported values: low, medium, high, xhigh");
 
   expect(() =>
     buildReasoningOptions(
@@ -209,13 +209,11 @@ test("rejects unsupported or forced-off reasoning before provider execution", as
   ).toThrow("Supported values: off");
 });
 
-test("explicit off suppresses model defaults", async () => {
-  const options = buildReasoningOptions(
+test("explicit off is rejected when model metadata does not support off", async () => {
+  expect(() => buildReasoningOptions(
     "openai/gpt-5.5-pro",
     requestWithReasoning({ reasoning_effort: "off" })
-  );
-
-  expect(options.reasoning).toBeUndefined();
+  )).toThrow("Supported values: medium, high, xhigh");
 });
 
 test("rejects undersized Baseten high reasoning completion budgets", () => {
@@ -332,6 +330,19 @@ test("Baseten metadata overrides missing or stale Pi registry entries", async ()
     cacheRead: 0.16,
     cacheWrite: 0,
   });
+
+  const metadata = await modelMetadataLookup();
+  expect(metadata("baseten/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  expect(metadata("anthropic/claude-fable-5").supportedThinkingLevels).toEqual([
+    "medium",
+    "high",
+    "xhigh",
+  ]);
 });
 
 function buildReasoningOptions(

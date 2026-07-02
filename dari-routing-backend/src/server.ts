@@ -18,7 +18,6 @@ import {
   validateRoutingRequest,
   type SelectorRun,
 } from "./routing";
-import { normalizeRequestedReasoning } from "./reasoning";
 import { chatCompletionResponse, sseStream } from "./openai";
 import { completeModel, modelMetadataLookup, modelPricingLookup, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
@@ -77,7 +76,6 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       metadataLookup: await modelMetadataLookup(),
     });
     const candidateModels = compatibleCandidates.candidateModels;
-    const requestedReasoningEffort = normalizeRequestedReasoning(payload);
     const zdr = credentials.zdr === true;
     const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
@@ -116,7 +114,6 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         toolChoiceFp: fingerprints.tool_choice_fp,
         responseFormatFp: fingerprints.response_format_fp,
         pricing,
-        requestedReasoningEffort,
         reasoningEffortByModel: compatibleCandidates.reasoningEffortByModel,
       });
     } catch (error) {

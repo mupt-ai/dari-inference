@@ -1,13 +1,9 @@
 import { HttpError } from "./errors";
 import { providerForModel } from "./model";
-import {
-  DEFAULT_REQUIRED_REASONING,
-  effectiveReasoningForModel,
-} from "./reasoning";
+import { effectiveReasoningForModel } from "./reasoning";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort, ResponseFormat } from "./types";
 
-const DEFAULT_OPENAI_RESPONSES_REASONING: ReasoningEffort = DEFAULT_REQUIRED_REASONING;
 const BASETEN_REASONING_MIN_COMPLETION_TOKENS: Partial<Record<ReasoningEffort, number>> = {
   high: 192,
   xhigh: 256,
@@ -56,9 +52,6 @@ export function buildOptions(
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
-    implicitReasoningEffort: needsDefaultReasoning(model)
-      ? DEFAULT_OPENAI_RESPONSES_REASONING
-      : undefined,
   });
   validateBasetenReasoningBudget(request, selectedModel, requestedReasoning);
   if (requestedReasoning !== undefined) {
@@ -137,18 +130,14 @@ function providerResponseFormat(
   return format;
 }
 
-export function needsDefaultReasoning(model: Record<string, unknown>): boolean {
-  if (model.api !== "openai-responses" || model.reasoning !== true) return false;
-  const thinkingLevelMap = isRecord(model.thinkingLevelMap)
-    ? model.thinkingLevelMap
-    : {};
-  return !("off" in thinkingLevelMap);
-}
-
 export function supportedThinkingLevels(
   model: Record<string, unknown>,
   pi: PiOptionsSupport
 ): string[] {
+  const explicitLevels = model.supportedThinkingLevels;
+  if (Array.isArray(explicitLevels)) {
+    return explicitLevels.filter((level) => typeof level === "string");
+  }
   const levels = pi.getSupportedThinkingLevels?.(model);
   if (Array.isArray(levels)) {
     return levels.filter((level) => typeof level === "string");
