@@ -91,13 +91,15 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       hits = deriveChainHits(chain, credentials.prefix_hits);
       if (hits.deepest) {
         conversationId = hits.deepest.entry.conversation_id;
-        previousDecision = {
-          model: hits.deepest.entry.model,
-          // Stored reasons can paraphrase user content. The backend already
-          // serves NULL reasons for ZDR routers; this guards the same
-          // invariant runtime-side.
-          reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
-        };
+        if (candidateModels.includes(hits.deepest.entry.model)) {
+          previousDecision = {
+            model: hits.deepest.entry.model,
+            // Stored reasons can paraphrase user content. The backend already
+            // serves NULL reasons for ZDR routers; this guards the same
+            // invariant runtime-side.
+            reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
+          };
+        }
       }
       pricing = pricingLookupWithRouterCatalog(await modelPricingLookup(), credentials);
       const conversation = conversationMessages(payload);

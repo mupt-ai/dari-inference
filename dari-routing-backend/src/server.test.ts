@@ -352,6 +352,78 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   });
 });
 
+test("drops previous decision when reasoning filter removes its model", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "use deep reasoning" },
+    ],
+    reasoning_effort: "xhigh" as const,
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+          reason: "supports requested reasoning",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        baseten: "sk-baseten",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        baseten: "user",
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-openai",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior OpenAI turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["baseten/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.previous_decision).toBeNull();
+  expect(providerCalls[1]).toMatchObject({
+    model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-baseten",
+    sessionId: "c-openai",
+  });
+});
+
 test("rejects before selector when no enabled model supports requested reasoning", async () => {
   const response = await postChat({
     model: "dari/routing",
