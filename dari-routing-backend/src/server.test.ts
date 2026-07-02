@@ -20,6 +20,11 @@ let modelMetadataById: Record<string, {
 }>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const MODEL_PRICING_BY_ID: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
+  "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "fireworks/glm-5p2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+};
 
 mock.module("./pi", () => ({
   completeModel: async (args: {
@@ -88,7 +93,8 @@ mock.module("./pi", () => ({
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
     },
   modelPricingLookup: async () => (modelId: string) =>
-    modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
+    MODEL_PRICING_BY_ID[modelId] ??
+    (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null),
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -699,6 +705,119 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.conversation_id).toBe("c-abc");
   expect(prefixEntry.message_depth).toBe(4);
+});
+
+test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const turn = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "start" },
+      { role: "assistant", content: "ready" },
+      { role: "user", content: "continue with analysis" },
+      { role: "assistant", content: "analysis done" },
+      { role: "user", content: "run another step" },
+      { role: "assistant", content: "step done" },
+      { role: "user", content: "finish this workflow" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn);
+  const fps = optionsFingerprints(turn);
+  const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
+    hash,
+    conversation_id: "c-three-provider",
+    model,
+    message_depth: depth,
+    block_depth: depth,
+    prompt_tokens: promptTokens,
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    tool_choice_fp: fps.tool_choice_fp,
+    response_format_fp: fps.response_format_fp,
+    reason: `prior ${model}`,
+    updated_at: new Date().toISOString(),
+  });
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/glm-5p2", reason: "best fit" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: candidates,
+      provider_keys: {
+        openai: "sk-openai",
+        anthropic: "sk-anthropic",
+        fireworks: "sk-fireworks",
+      },
+      provider_key_sources: {
+        openai: "user",
+        anthropic: "user",
+        fireworks: "user",
+      },
+      prefix_hits: [
+        prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
+        prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
+        prefixHit(chain[5], "fireworks/glm-5p2", 6, 1200),
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: "fireworks/glm-5p2", apiKey: "sk-fireworks" });
+
+  const selectorMessages = selectorRequests[0].messages as Array<Record<string, unknown>>;
+  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  const selectorPayload = JSON.parse(String(selectorMessages[1].content));
+  expect(selectorPayload.candidate_models).toEqual(candidates);
+  expect(selectorPayload.previous_decision).toEqual({ model: "fireworks/glm-5p2", reason: "prior fireworks/glm-5p2" });
+
+  const newTailTokens = Math.ceil(JSON.stringify([turn.messages[6]]).length / 4);
+  const byModel = new Map(
+    (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
+  );
+  expect(byModel.get("openai/gpt-5.2")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 2048,
+    est_prompt_tokens: 2048,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 1200,
+      assumed_reasoning_effort: "off",
+    },
+  });
+  expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 5000,
+    est_prompt_tokens: 5000,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 1200,
+      assumed_reasoning_effort: "off",
+    },
+  });
+  expect(byModel.get("fireworks/glm-5p2")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 1200,
+    est_prompt_tokens: 1200 + newTailTokens,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 1200,
+      assumed_reasoning_effort: "off",
+    },
+  });
+  for (const estimate of byModel.values()) {
+    const fixed = estimate.fixed_turn_cost_estimate as Record<string, unknown>;
+    expect(typeof fixed.total_cost_usd).toBe("number");
+    expect(fixed.total_cost_usd as number).toBeGreaterThan(0);
+  }
 });
 
 test("zdr routers report metadata but never content", async () => {

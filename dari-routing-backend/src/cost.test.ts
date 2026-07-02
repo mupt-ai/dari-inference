@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
+  CROSS_TOKENIZER_RATIO,
   anthropicMinCacheTokens,
   deriveChainHits,
   estimateCandidateCosts,
@@ -79,6 +80,40 @@ function resolvedReasoning(
 ): ReadonlyMap<string, ReasoningEffort | undefined> {
   const value = effort === "off" ? undefined : effort;
   return new Map(candidates.map((candidate) => [candidate, value]));
+}
+
+function expectedOpenAiFixedTurnCost(args: {
+  price: { input: number; output: number; cacheRead: number };
+  estPromptTokens: number;
+  warmTokens: number;
+  outputTokens: number;
+}): number {
+  let expected = 0;
+  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+    const inputTokens = args.estPromptTokens + (turn - 1) * args.outputTokens;
+    const outputCost = (args.outputTokens * args.price.output) / 1e6;
+    if (turn === 1) {
+      expected +=
+        (args.warmTokens * args.price.cacheRead) / 1e6 +
+        ((inputTokens - args.warmTokens) * args.price.input) / 1e6 +
+        outputCost;
+      continue;
+    }
+    const reusablePrefix = args.estPromptTokens + (turn - 2) * args.outputTokens;
+    const cachedTokens = openAiCachedPrefixTokens(reusablePrefix);
+    if (cachedTokens <= 0) {
+      expected += (inputTokens * args.price.input) / 1e6 + outputCost;
+      continue;
+    }
+    const hitCost =
+      (cachedTokens * args.price.cacheRead) / 1e6 +
+      ((inputTokens - cachedTokens) * args.price.input) / 1e6 +
+      outputCost;
+    const missCost = (inputTokens * args.price.input) / 1e6 + outputCost;
+    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.openai;
+    expected += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+  return expected;
 }
 
 test("classifies anthropic family for direct Anthropic only", () => {
@@ -173,6 +208,64 @@ test("fixed-turn estimates use reasoning output buckets and include output cost"
     low.fixed_turn_cost_estimate?.total_cost_usd ?? 0
   );
   expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+});
+
+test("openai fixed-turn estimates cross the cache threshold after short prompts", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 400, // 100 estimated tokens, below OpenAI's first cache chunk.
+    reasoningEffort: "off",
+  });
+
+  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  expect(gpt.cache_state).toBe("cold");
+  expect(gpt.warm_tokens).toBe(0);
+  expect(gpt.est_prompt_tokens).toBe(100);
+  expect(openAiCachedPrefixTokens(100)).toBe(0);
+  expect(openAiCachedPrefixTokens(100 + outputTokens)).toBe(1280);
+  expect(gpt.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+    output_tokens_per_turn: outputTokens,
+    assumed_reasoning_effort: "off",
+  });
+  expect(gpt.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(
+    expectedOpenAiFixedTurnCost({
+      price: PRICING["openai/gpt-5.2"],
+      estPromptTokens: 100,
+      warmTokens: 0,
+      outputTokens,
+    }),
+    10
+  );
+});
+
+test("fixed-turn estimates stay finite for very long prompts across cache providers", () => {
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const results = estimates({
+    candidates,
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 400_000, // 100k estimated tokens.
+    reasoningEffort: "high",
+  });
+
+  for (const estimate of results) {
+    expect(estimate.cache_state).toBe("cold");
+    expect(estimate.warm_tokens).toBe(0);
+    expect(estimate.est_prompt_tokens).toBe(100_000);
+    expect(estimate.fixed_turn_cost_estimate).toMatchObject({
+      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.high,
+      assumed_reasoning_effort: "high",
+    });
+    expect(Number.isFinite(estimate.fixed_turn_cost_estimate?.total_cost_usd)).toBe(true);
+    expect(estimate.fixed_turn_cost_estimate?.total_cost_usd ?? 0).toBeGreaterThan(estimate.est_input_cost_usd ?? 0);
+  }
+
+  const anthropic = results.find((item) => item.model === "anthropic/claude-sonnet-4-6");
+  expect(anthropic?.est_input_cost_usd).toBeCloseTo((100_000 * PRICING["anthropic/claude-sonnet-4-6"].cacheWrite) / 1e6, 10);
 });
 
 test("fixed-turn estimates mirror model reasoning defaults when reasoning is omitted", () => {
@@ -274,6 +367,68 @@ test("switch-back uses per-model deepest hits", () => {
   expect(sonnet.warm_tokens).toBe(2000);
   // est prompt anchored on the deepest overall hit (gpt, 2600) cross-tokenizer.
   expect(sonnet.est_prompt_tokens).toBe(Math.round(2600 * 1.1) + 1000);
+});
+
+test("three-provider switch history keeps fixed-turn estimates provider-scoped", () => {
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const results = estimates({
+    candidates,
+    hits: [
+      hit({
+        hash: "h2",
+        model: "openai/gpt-5.2",
+        message_depth: 2,
+        block_depth: 2,
+        prompt_tokens: 2048,
+      }),
+      hit({
+        hash: "h4",
+        model: "anthropic/claude-sonnet-4-6",
+        message_depth: 4,
+        block_depth: 4,
+        prompt_tokens: 5000,
+      }),
+      hit({
+        hash: "h6",
+        model: "fireworks/glm-5p2",
+        message_depth: 6,
+        block_depth: 6,
+        prompt_tokens: 1200,
+      }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5", "h6", "h7"],
+    incomingBlockCount: 7,
+    newTailChars: 4000,
+    reasoningEffort: "medium",
+  });
+
+  const byModel = new Map(results.map((item) => [item.model, item]));
+  const openai = byModel.get("openai/gpt-5.2");
+  const anthropic = byModel.get("anthropic/claude-sonnet-4-6");
+  const fireworks = byModel.get("fireworks/glm-5p2");
+
+  expect(openai).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 2048,
+    est_prompt_tokens: Math.round(1200 * CROSS_TOKENIZER_RATIO) + 1000,
+  });
+  expect(anthropic).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 5000,
+    est_prompt_tokens: 5000,
+  });
+  expect(fireworks).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 1200,
+    est_prompt_tokens: 2200,
+  });
+  for (const estimate of results) {
+    expect(estimate.fixed_turn_cost_estimate).toMatchObject({
+      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+      assumed_reasoning_effort: "medium",
+    });
+  }
 });
 
 test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
