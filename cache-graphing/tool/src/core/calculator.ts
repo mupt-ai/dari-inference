@@ -22,13 +22,13 @@ export const DEFAULT_SCENARIO: ScenarioInput = {
   branchPrefixTokens: 48000,
   currentShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 1800,
-    serializedAssistantTokensPerTurn: 1800
+    billedOutputTokensPerTurn: 300,
+    serializedAssistantTokensPerTurn: 150
   },
   candidateShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 1800,
-    serializedAssistantTokensPerTurn: 1800
+    billedOutputTokensPerTurn: 300,
+    serializedAssistantTokensPerTurn: 150
   },
   turns: 12,
   tokenAxisMax: 80000,

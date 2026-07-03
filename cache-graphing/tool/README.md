@@ -62,7 +62,7 @@ Anthropic estimates assume automatic prompt caching for multi-turn conversations
 
 Fireworks estimates assume Standard serverless cached-input pricing with stable cache-affinity routing. Built-in Fireworks presets include GLM 5.2, DeepSeek V4-Pro, DeepSeek V4 Flash, and Nemotron 3 Ultra. Fireworks cache hits are replica-local, so the default request hit probability is `88%`, based on a 400-request-per-model local benchmark across GLM 5.2 and DeepSeek V4-Pro. Fireworks does not document an Anthropic-style write surcharge, cache-token minimum, or rounding increment, so the calculator does not apply them.
 
-Reasoning or thinking strength is modeled through token counts, not a separate multiplier. Set `Billed Output Tokens Per Turn` to visible output plus any billed reasoning/thinking tokens expected for that effort level. Set `Serialized Assistant Tokens Per Turn` to the assistant tokens that will actually be sent back in later requests. If hidden reasoning is not serialized, this can be lower than billed output. If Anthropic thinking blocks are preserved in later context, include them here.
+Reasoning or thinking strength is modeled through token counts, not a separate multiplier. The built-in turn-shape defaults use a rough xhigh Pi tool-turn average: `1200` new input tokens, `300` billed output tokens, and `150` serialized assistant/thinking tokens per turn. Set `Billed Output Tokens Per Turn` to visible output plus any billed reasoning/thinking tokens expected for that effort level. Set `Serialized Assistant Tokens Per Turn` to the assistant tokens that will actually be sent back in later requests. If hidden reasoning is not serialized, this can be lower than billed output. If Anthropic thinking blocks are preserved in later context, include them here.
 
 ## Cache Benchmark Harness
 
@@ -104,11 +104,11 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
   candidate-model="anthropic/claude-sonnet-4-6"
   branch-prefix-tokens="48000"
   current-new-input-tokens="1200"
-  current-output-tokens="1800"
-  current-assistant-tokens="1800"
+  current-output-tokens="300"
+  current-assistant-tokens="150"
   candidate-new-input-tokens="1200"
-  candidate-output-tokens="1800"
-  candidate-assistant-tokens="1800"
+  candidate-output-tokens="300"
+  candidate-assistant-tokens="150"
   turns="12"
   token-axis-max="80000"
   chart-basis="turns"

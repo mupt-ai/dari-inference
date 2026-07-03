@@ -170,6 +170,12 @@ describe("Fireworks cache calculus", () => {
     expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/glm-5p2");
     expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.5");
     expect(DEFAULT_SCENARIO.candidateModelId).toBe("anthropic/claude-fable-5");
+    expect(DEFAULT_SCENARIO.currentShape).toEqual({
+      newInputTokensPerTurn: 1200,
+      billedOutputTokensPerTurn: 300,
+      serializedAssistantTokensPerTurn: 150
+    });
+    expect(DEFAULT_SCENARIO.candidateShape).toEqual(DEFAULT_SCENARIO.currentShape);
   });
 
   test("includes Claude Fable 5 pricing and cache threshold", () => {
