@@ -18,6 +18,7 @@ on:
       - "dari-routing-backend/**"
       - "dari-frontend/**"
       - "dari-landing-page/**"
+      - "cache-graphing/**"
       - ".github/workflows/**"
 
 permissions:

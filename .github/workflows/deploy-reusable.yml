@@ -670,6 +670,7 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
+      CACHE_GRAPHING_PREFIX: cache-cost-curve
 
     steps:
       - name: Check out repository
@@ -768,7 +769,30 @@ jobs:
           gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/index.html" \
             --cache-control="no-cache, must-revalidate"
 
-      - name: Invalidate CDN cache for entry HTML
+      - name: Install cache graphing dependencies
+        working-directory: cache-graphing/tool
+        run: bun install --frozen-lockfile
+
+      - name: Test cache graphing calculator
+        working-directory: cache-graphing/tool
+        run: bun test tests
+
+      - name: Build cache graphing bundle
+        working-directory: cache-graphing/tool
+        run: bun run build -- --base=/${CACHE_GRAPHING_PREFIX}/
+
+      - name: Sync cache graphing build output to GCS bucket
+        env:
+          BUCKET: ${{ steps.targets.outputs.landing_bucket }}
+        run: |
+          set -euo pipefail
+          gcloud storage rsync cache-graphing/tool/dist "gs://${BUCKET}/${CACHE_GRAPHING_PREFIX}" \
+            --recursive
+
+          gcloud storage objects update "gs://${BUCKET}/${CACHE_GRAPHING_PREFIX}/**" \
+            --cache-control="no-cache, must-revalidate"
+
+      - name: Invalidate CDN cache for entry HTML and cache graphing
         env:
           URL_MAP: ${{ steps.targets.outputs.url_map }}
         run: |
@@ -779,6 +803,14 @@ jobs:
             --async
           gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
             --path "/index.html" \
+            --project "${GCP_PROJECT_ID}" \
+            --async
+          gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+            --path "/${CACHE_GRAPHING_PREFIX}" \
+            --project "${GCP_PROJECT_ID}" \
+            --async
+          gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+            --path "/${CACHE_GRAPHING_PREFIX}/*" \
             --project "${GCP_PROJECT_ID}" \
             --async
 

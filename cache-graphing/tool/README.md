@@ -14,6 +14,12 @@ The app has two entry points:
 - `index.html` is the full interactive calculator.
 - `embed.html` demonstrates the embeddable `<dari-cache-cost-curve>` custom element.
 
+## Deployment
+
+CI builds this app with `--base=/cache-cost-curve/` and deploys `dist/` to the existing landing-page GCS bucket under `cache-cost-curve/`. The prod URL is:
+
+https://dari.dev/cache-cost-curve/
+
 ## What It Models
 
 - Stay cached on the current model.
