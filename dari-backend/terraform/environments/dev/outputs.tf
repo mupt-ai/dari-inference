@@ -71,6 +71,26 @@ output "app_data_bucket_name" {
   value = module.agent_host_stack.app_data_bucket_name
 }
 
+output "router_trace_artifacts_bucket_name" {
+  value = google_storage_bucket.router_trace_artifacts.name
+}
+
+output "router_trace_artifacts_bucket_uri" {
+  value = "gs://${google_storage_bucket.router_trace_artifacts.name}"
+}
+
+output "router_trace_artifacts_object_prefixes" {
+  value = {
+    run_root                 = "runs/<run_id>/"
+    turns                    = "runs/<run_id>/turns/"
+    trajectories             = "runs/<run_id>/trajectories/"
+    materialized_contexts    = "runs/<run_id>/materialized-contexts/"
+    sandbox_trajectories     = "runs/<run_id>/swebench/sandbox-trajectories/"
+    raw_swebench_eval_logs   = "runs/<run_id>/swebench/eval-logs/"
+    raw_swebench_predictions = "runs/<run_id>/swebench/predictions/"
+  }
+}
+
 output "database_password_secret_name" {
   value = module.agent_host_stack.database_password_secret_name
 }
