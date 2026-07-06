@@ -353,7 +353,7 @@ test("Fireworks GLM metadata is available to routing", async () => {
   expect(pricing("fireworks/glm-5p2")).toEqual({
     input: 1.4,
     output: 4.4,
-    cacheRead: 0.26,
+    cacheRead: 0.14,
     cacheWrite: 0,
   });
 

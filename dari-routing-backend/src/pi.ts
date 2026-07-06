@@ -36,8 +36,8 @@ const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
 };
 
 const FIREWORKS_MODEL_METADATA: Record<string, Record<string, unknown>> = {
-  "glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.26, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
-  "accounts/fireworks/models/glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.26, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
+  "glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.14, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
+  "accounts/fireworks/models/glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.14, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
 };
 
 function basetenModel(
