@@ -1,28 +1,19 @@
 import { HttpError } from "./errors";
+import {
+  contextWindowOverride,
+  pricingOverride,
+  runtimeCompat,
+  supportedThinkingLevelsOverride,
+} from "./model_runtime_overrides";
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing, PricingLookup } from "./cost";
-import { isRecord } from "./types";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
-const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
-  "anthropic/claude-fable-5": 1_000_000,
-};
-const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
-  "anthropic/claude-fable-5": ["medium", "high", "xhigh"],
-  "fireworks/zai-org/GLM-5.2": ["off", "minimal", "low", "medium", "high"],
-};
-
-const FIREWORKS_GLM_5_2_PRICING: ModelPricing = {
-  input: 1.4,
-  output: 4.4,
-  cacheRead: 0.14,
-  cacheWrite: 0,
-};
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -138,26 +129,14 @@ export function buildModel(
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
   const price = pricing ?? modelPricingFromConfig(modelId, config) ?? null;
-  const supportedThinkingLevels = MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[modelId];
+  const supportedThinkingLevels = supportedThinkingLevelsOverride(modelId);
   const api = config?.api ?? registered?.api ?? defaultApi(provider);
   const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
   if (!baseUrl) {
     throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
   }
   const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
-  // Fireworks needs two compat defaults pi-ai does not detect for it:
-  // serverless cache hits ride on session-affinity headers pi-ai only sends
-  // when compat asks for them, and several Fireworks chat templates (e.g.
-  // DeepSeek) silently drop developer-role messages, so system prompts must
-  // go out under the system role. Registry-declared compat keys still win.
-  const compat =
-    provider === "fireworks"
-      ? {
-          sendSessionAffinityHeaders: true,
-          supportsDeveloperRole: false,
-          ...(isRecord(registered?.compat) ? registered.compat : {}),
-        }
-      : registered?.compat;
+  const compat = runtimeCompat(provider, registered);
   return {
     ...(registered ?? {}),
     ...(compat !== undefined ? { compat } : {}),
@@ -191,7 +170,7 @@ function contextWindowForModel(
 ): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
   const configWindow = typeof config?.context_window === "number" ? config.context_window : null;
-  const override = MODEL_CONTEXT_OVERRIDES[modelId];
+  const override = contextWindowOverride(modelId);
   const configured = configWindow ?? registeredWindow;
   if (override === undefined) return configured;
   return Math.max(configured ?? 0, override);
@@ -211,17 +190,6 @@ function modelPricingFromConfig(
     cacheRead: override?.cacheRead ?? registryCost?.cacheRead ?? config.cost.input,
     cacheWrite: override?.cacheWrite ?? registryCost?.cacheWrite ?? config.cost.input,
   };
-}
-
-function pricingOverride(modelId: string, nativeId?: string): ModelPricing | null {
-  if (
-    modelId === "fireworks/zai-org/GLM-5.2" ||
-    nativeId === "accounts/fireworks/models/glm-5p2" ||
-    nativeId === "glm-5p2"
-  ) {
-    return FIREWORKS_GLM_5_2_PRICING;
-  }
-  return null;
 }
 
 function defaultApi(provider: string): string {
