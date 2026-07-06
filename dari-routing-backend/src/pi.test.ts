@@ -454,6 +454,40 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
   ]);
 });
 
+test("Fireworks DeepSeek pricing uses resolved native cache rates", async () => {
+  const configs: Record<string, ResolvedRouterModelConfig> = {
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48 },
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-flash",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 0.14, output: 0.28 },
+    },
+  };
+
+  const pricing = await modelPricingLookup(configs);
+  const pro = pricing("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  const flash = pricing("fireworks/deepseek-ai/DeepSeek-V4-Flash");
+
+  expect(pro).toMatchObject({ input: 1.74, output: 3.48, cacheWrite: 0 });
+  expect(flash).toMatchObject({ input: 0.14, output: 0.28, cacheWrite: 0 });
+  expect(pro?.cacheRead).toBeGreaterThan(0);
+  expect(pro?.cacheRead).toBeLessThan(1.74);
+  expect(flash?.cacheRead).toBeGreaterThan(0);
+  expect(flash?.cacheRead).toBeLessThan(0.14);
+});
+
 function buildReasoningOptions(
   selectedModel: string,
   request: ChatCompletionRequest

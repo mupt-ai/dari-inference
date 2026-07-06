@@ -101,7 +101,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
           };
         }
       }
-      pricing = pricingLookupWithRouterCatalog(await modelPricingLookup(), credentials);
+      pricing = pricingLookupWithRouterCatalog(await modelPricingLookup(credentials.model_configs), credentials);
       const conversation = conversationMessages(payload);
       // Cold starts (no hit) deliberately include system messages in the
       // tail: the provider charges for them, and warm estimates only omit

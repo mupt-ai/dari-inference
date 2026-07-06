@@ -103,14 +103,19 @@ export async function modelMetadataLookup(
 // Registry pricing only: unknown models yield null, never the zero-cost
 // fallback buildModel uses for execution. Router catalog prices are merged by
 // the server after resolving the selected router.
-export async function modelPricingLookup(): Promise<PricingLookup> {
+export async function modelPricingLookup(
+  configs?: Record<string, ResolvedRouterModelConfig>
+): Promise<PricingLookup> {
   const pi = await piAi();
   return (modelId: string): ModelPricing | null => {
-    const provider = providerForModel(modelId);
-    const nativeId = nativeModelId(modelId);
+    const config = configs?.[modelId];
+    const provider = config?.provider ?? providerForModel(modelId);
+    const nativeId = config?.native_model_id ?? nativeModelId(modelId);
     const override = pricingOverride(modelId, nativeId);
     if (override) return override;
     const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
+    const configured = modelPricingFromConfig(modelId, config, registered);
+    if (configured) return configured;
     const cost = registered?.cost as Partial<ModelPricing> | undefined;
     if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
     return {
@@ -192,14 +197,19 @@ function contextWindowForModel(
   return Math.max(configured ?? 0, override);
 }
 
-function modelPricingFromConfig(modelId: string, config: ResolvedRouterModelConfig | undefined): ModelPricing | null {
+function modelPricingFromConfig(
+  modelId: string,
+  config: ResolvedRouterModelConfig | undefined,
+  registered?: Record<string, unknown>
+): ModelPricing | null {
   if (!config?.cost || typeof config.cost.input !== "number" || typeof config.cost.output !== "number") return null;
   const override = pricingOverride(modelId, config.native_model_id);
+  const registryCost = registered?.cost as Partial<ModelPricing> | undefined;
   return {
     input: config.cost.input,
     output: config.cost.output,
-    cacheRead: override?.cacheRead ?? config.cost.input,
-    cacheWrite: override?.cacheWrite ?? config.cost.input,
+    cacheRead: override?.cacheRead ?? registryCost?.cacheRead ?? config.cost.input,
+    cacheWrite: override?.cacheWrite ?? registryCost?.cacheWrite ?? config.cost.input,
   };
 }
 
