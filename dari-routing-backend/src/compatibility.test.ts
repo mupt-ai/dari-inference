@@ -12,24 +12,24 @@ const BASE_REQUEST: ChatCompletionRequest = {
 
 test("filters candidates that do not support explicit reasoning effort", () => {
   const compatible = resolveReasoningCompatibleCandidates({
-    request: { ...BASE_REQUEST, reasoning_effort: "xhigh" },
-    candidateModels: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
+    request: { ...BASE_REQUEST, reasoning_effort: "high" },
+    candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
     metadataLookup: metadataLookup({
       "openai/gpt-4.1-mini": metadata(["off"]),
-      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "minimal", "low", "medium", "high", "xhigh"]),
+      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "minimal", "low", "medium", "high"]),
     }),
   });
 
-  expect(compatible.candidateModels).toEqual(["baseten/deepseek-ai/DeepSeek-V4-Pro"]);
-  expect(compatible.reasoningEffortByModel.get("baseten/deepseek-ai/DeepSeek-V4-Pro")).toBe("xhigh");
+  expect(compatible.candidateModels).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(compatible.reasoningEffortByModel.get("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe("high");
 });
 
 test("filters required-reasoning models when request explicitly asks for off", () => {
   const compatible = resolveReasoningCompatibleCandidates({
     request: { ...BASE_REQUEST, reasoning_effort: "off" },
-    candidateModels: ["baseten/deepseek-ai/DeepSeek-V4-Pro", "openai/gpt-4.1-mini"],
+    candidateModels: ["fireworks/zai-org/GLM-5.2", "openai/gpt-4.1-mini"],
     metadataLookup: metadataLookup({
-      "baseten/deepseek-ai/DeepSeek-V4-Pro": metadata(["medium", "high", "xhigh"]),
+      "fireworks/zai-org/GLM-5.2": metadata(["medium", "high"]),
       "openai/gpt-4.1-mini": metadata(["off"]),
     }),
   });

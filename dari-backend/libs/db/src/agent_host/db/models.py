@@ -396,7 +396,7 @@ class OrganizationApiKey(Base):
 
 
 class RoutingModelCatalogEntry(Base):
-    """One platform-configured model available to routers."""
+    """One platform model available to routers."""
 
     __tablename__ = "routing_model_catalog_entries"
     __table_args__ = (
@@ -412,7 +412,17 @@ class RoutingModelCatalogEntry(Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     provider: Mapped[str] = mapped_column(Text, nullable=False)
+    provider_label: Mapped[str | None] = mapped_column(Text, nullable=True)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    native_model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api: Mapped[str | None] = mapped_column(Text, nullable=True)
+    context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supports_managed_key: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("true"),
+    )
     input_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
     output_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

@@ -750,7 +750,8 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 29.1
     assert by_model["anthropic/claude-opus-4-8"].score == 22.33
-    assert by_model["baseten/moonshotai/Kimi-K2.6"].score == 14.67
+    # Kimi K2.6 left the router catalog, so its fixture row must be skipped.
+    assert "fireworks/moonshotai/Kimi-K2.6" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -971,7 +972,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         await engine.dispose()
 
     by_result = {result.eval_id: result for result in results}
-    assert by_result[HIL_EVAL_ID].score_count == 3
+    assert by_result[HIL_EVAL_ID].score_count == 2
     assert by_result[MCP_ATLAS_EVAL_ID].score_count == 6
     assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 0
     assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 2

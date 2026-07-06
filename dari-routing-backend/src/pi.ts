@@ -1,10 +1,11 @@
+import { HttpError } from "./errors";
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing, PricingLookup } from "./cost";
-import type { ChatCompletionRequest } from "./types";
+import { isRecord } from "./types";
+import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
-const BASETEN_BASE_URL = "https://inference.baseten.co/v1";
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
@@ -13,82 +14,15 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
 };
 const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
   "anthropic/claude-fable-5": ["medium", "high", "xhigh"],
+  "fireworks/zai-org/GLM-5.2": ["off", "minimal", "low", "medium", "high"],
 };
 
-const BASETEN_MODEL_METADATA: Record<string, Record<string, unknown>> = {
-  "deepseek-ai/DeepSeek-V4-Pro": basetenModel("deepseek-ai/DeepSeek-V4-Pro", "DeepSeek V4 Pro", 1.74, 3.48, 0.145, 131_000, ["text"], ["off", "minimal", "low", "medium", "high", "xhigh"]),
-  "zai-org/GLM-5.2": basetenModel("zai-org/GLM-5.2", "GLM 5.2", 1.5, 4.5, 0.3, 131_000, ["text"], ["off", "high"]),
-  "zai-org/GLM-5.1": basetenModel("zai-org/GLM-5.1", "GLM 5.1", 1.3, 4.3, 0.26, 202_000, ["text"], ["off"]),
-  "moonshotai/Kimi-K2.7-Code": basetenModel("moonshotai/Kimi-K2.7-Code", "Kimi K2.7 Code", 0.95, 4, 0.16, 262_000, ["text"], ["off"]),
-  "moonshotai/Kimi-K2.6": basetenModel("moonshotai/Kimi-K2.6", "Kimi K2.6", 0.95, 4, 0.16, 262_000, ["text", "image"], ["off"]),
-  "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B": basetenModel(
-    "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B",
-    "Nemotron Ultra",
-    0.6,
-    2.4,
-    0.12,
-    202_000,
-    ["text"],
-    ["off"]
-  ),
-  "nvidia/Nemotron-120B-A12B": basetenModel("nvidia/Nemotron-120B-A12B", "Nemotron Super", 0.3, 0.75, 0.06, 202_000, ["text"], ["off"]),
-  "openai/gpt-oss-120b": basetenModel("openai/gpt-oss-120b", "OpenAI GPT OSS 120B", 0.1, 0.5, 0, 128_000, ["text"], ["off", "minimal", "low", "medium", "high", "xhigh"]),
+const FIREWORKS_GLM_5_2_PRICING: ModelPricing = {
+  input: 1.4,
+  output: 4.4,
+  cacheRead: 0.14,
+  cacheWrite: 0,
 };
-
-const FIREWORKS_MODEL_METADATA: Record<string, Record<string, unknown>> = {
-  "glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.14, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
-  "accounts/fireworks/models/glm-5p2": fireworksModel("accounts/fireworks/models/glm-5p2", "GLM 5.2", 1.4, 4.4, 0.14, 1_000_000, ["text"], ["off", "minimal", "low", "medium", "high"]),
-};
-
-function basetenModel(
-  id: string,
-  name: string,
-  inputCost: number,
-  outputCost: number,
-  cacheReadCost: number,
-  contextWindow: number,
-  input: string[],
-  supportedThinkingLevels: string[]
-): Record<string, unknown> {
-  return {
-    id,
-    name,
-    provider: "baseten",
-    api: "openai-completions",
-    baseUrl: BASETEN_BASE_URL,
-    reasoning: true,
-    input,
-    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
-    contextWindow,
-    maxTokens: contextWindow,
-    supportedThinkingLevels,
-  };
-}
-
-function fireworksModel(
-  id: string,
-  name: string,
-  inputCost: number,
-  outputCost: number,
-  cacheReadCost: number,
-  contextWindow: number,
-  input: string[],
-  supportedThinkingLevels: string[]
-): Record<string, unknown> {
-  return {
-    id,
-    name,
-    provider: "fireworks",
-    api: "openai-completions",
-    baseUrl: FIREWORKS_BASE_URL,
-    reasoning: true,
-    input,
-    cost: { input: inputCost, output: outputCost, cacheRead: cacheReadCost, cacheWrite: 0 },
-    contextWindow,
-    maxTokens: contextWindow,
-    supportedThinkingLevels,
-  };
-}
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -116,10 +50,11 @@ export async function completeModel(args: {
   request: ChatCompletionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
+  config?: ResolvedRouterModelConfig;
   sessionId?: string;
 }): Promise<Record<string, unknown>> {
   const pi = await piAi();
-  const model = buildModel(pi, args.model, args.pricing);
+  const model = buildModel(pi, args.model, args.pricing, args.config);
   return await pi.completeSimple(
     model,
     buildContext(args.request),
@@ -132,10 +67,11 @@ export async function streamModel(args: {
   request: ChatCompletionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
+  config?: ResolvedRouterModelConfig;
   sessionId?: string;
 }): Promise<AsyncIterable<Record<string, unknown>>> {
   const pi = await piAi();
-  const model = buildModel(pi, args.model, args.pricing);
+  const model = buildModel(pi, args.model, args.pricing, args.config);
   return pi.streamSimple(
     model,
     buildContext(args.request),
@@ -151,10 +87,12 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   return contextWindowForModel(modelId, registered);
 }
 
-export async function modelMetadataLookup(): Promise<ModelMetadataLookup> {
+export async function modelMetadataLookup(
+  configs?: Record<string, ResolvedRouterModelConfig>
+): Promise<ModelMetadataLookup> {
   const pi = await piAi();
   return (modelId: string, pricing?: ModelPricing | null) => {
-    const model = buildModel(pi, modelId, pricing);
+    const model = buildModel(pi, modelId, pricing, configs?.[modelId]);
     return {
       model,
       supportedThinkingLevels: supportedThinkingLevels(model, pi),
@@ -162,13 +100,16 @@ export async function modelMetadataLookup(): Promise<ModelMetadataLookup> {
   };
 }
 
-// Registry or verified Baseten metadata pricing: unknown models yield null,
-// never the zero-cost fallback buildModel uses for execution.
+// Registry pricing only: unknown models yield null, never the zero-cost
+// fallback buildModel uses for execution. Router catalog prices are merged by
+// the server after resolving the selected router.
 export async function modelPricingLookup(): Promise<PricingLookup> {
   const pi = await piAi();
   return (modelId: string): ModelPricing | null => {
     const provider = providerForModel(modelId);
     const nativeId = nativeModelId(modelId);
+    const override = pricingOverride(modelId, nativeId);
+    if (override) return override;
     const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
     const cost = registered?.cost as Partial<ModelPricing> | undefined;
     if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
@@ -181,25 +122,50 @@ export async function modelPricingLookup(): Promise<PricingLookup> {
   };
 }
 
-function buildModel(pi: PiAi, modelId: string, pricing?: ModelPricing | null): Record<string, unknown> {
-  const provider = providerForModel(modelId);
-  const nativeId = nativeModelId(modelId);
+export function buildModel(
+  pi: PiAi,
+  modelId: string,
+  pricing?: ModelPricing | null,
+  config?: ResolvedRouterModelConfig
+): Record<string, unknown> {
+  const provider = config?.provider ?? providerForModel(modelId);
+  const nativeId = config?.native_model_id ?? nativeModelId(modelId);
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
-  const price = pricing ?? null;
+  const price = pricing ?? modelPricingFromConfig(modelId, config) ?? null;
   const supportedThinkingLevels = MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[modelId];
+  const api = config?.api ?? registered?.api ?? defaultApi(provider);
+  const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
+  if (!baseUrl) {
+    throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
+  }
+  const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
+  // Fireworks needs two compat defaults pi-ai does not detect for it:
+  // serverless cache hits ride on session-affinity headers pi-ai only sends
+  // when compat asks for them, and several Fireworks chat templates (e.g.
+  // DeepSeek) silently drop developer-role messages, so system prompts must
+  // go out under the system role. Registry-declared compat keys still win.
+  const compat =
+    provider === "fireworks"
+      ? {
+          sendSessionAffinityHeaders: true,
+          supportsDeveloperRole: false,
+          ...(isRecord(registered?.compat) ? registered.compat : {}),
+        }
+      : registered?.compat;
   return {
     ...(registered ?? {}),
+    ...(compat !== undefined ? { compat } : {}),
     id,
     name: registered?.name ?? id,
     provider,
-    api: registered?.api ?? defaultApi(provider),
-    baseUrl: registered?.baseUrl ?? defaultBaseUrl(provider),
+    api,
+    baseUrl,
     reasoning: registered?.reasoning ?? false,
     input: registered?.input ?? ["text"],
-    cost: registered?.cost ?? price ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: contextWindowForModel(modelId, registered) ?? 128000,
-    maxTokens: registered?.maxTokens ?? 16384,
+    cost: price ?? registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow,
+    maxTokens: registered?.maxTokens ?? contextWindow,
     ...(supportedThinkingLevels ? { supportedThinkingLevels } : {}),
   };
 }
@@ -210,20 +176,42 @@ function resolveModelMetadata(
   modelId: string,
   nativeId: string
 ): Record<string, unknown> | undefined {
-  return providerModelMetadata(provider, nativeId) ?? pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  return pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
 }
 
-function providerModelMetadata(provider: string, nativeId: string): Record<string, unknown> | undefined {
-  if (provider === "baseten") return BASETEN_MODEL_METADATA[nativeId];
-  if (provider === "fireworks") return FIREWORKS_MODEL_METADATA[nativeId];
-  return undefined;
-}
-
-function contextWindowForModel(modelId: string, registered: Record<string, unknown> | undefined): number | null {
+function contextWindowForModel(
+  modelId: string,
+  registered: Record<string, unknown> | undefined,
+  config?: ResolvedRouterModelConfig
+): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
+  const configWindow = typeof config?.context_window === "number" ? config.context_window : null;
   const override = MODEL_CONTEXT_OVERRIDES[modelId];
-  if (override === undefined) return registeredWindow;
-  return Math.max(registeredWindow ?? 0, override);
+  const configured = configWindow ?? registeredWindow;
+  if (override === undefined) return configured;
+  return Math.max(configured ?? 0, override);
+}
+
+function modelPricingFromConfig(modelId: string, config: ResolvedRouterModelConfig | undefined): ModelPricing | null {
+  if (!config?.cost || typeof config.cost.input !== "number" || typeof config.cost.output !== "number") return null;
+  const override = pricingOverride(modelId, config.native_model_id);
+  return {
+    input: config.cost.input,
+    output: config.cost.output,
+    cacheRead: override?.cacheRead ?? config.cost.input,
+    cacheWrite: override?.cacheWrite ?? config.cost.input,
+  };
+}
+
+function pricingOverride(modelId: string, nativeId?: string): ModelPricing | null {
+  if (
+    modelId === "fireworks/zai-org/GLM-5.2" ||
+    nativeId === "accounts/fireworks/models/glm-5p2" ||
+    nativeId === "glm-5p2"
+  ) {
+    return FIREWORKS_GLM_5_2_PRICING;
+  }
+  return null;
 }
 
 function defaultApi(provider: string): string {
@@ -232,9 +220,9 @@ function defaultApi(provider: string): string {
   return "openai-completions";
 }
 
-function defaultBaseUrl(provider: string): string {
+function defaultBaseUrl(provider: string): string | null {
   if (provider === "openai") return OPENAI_BASE_URL;
   if (provider === "anthropic") return ANTHROPIC_BASE_URL;
   if (provider === "fireworks") return FIREWORKS_BASE_URL;
-  return BASETEN_BASE_URL;
+  return null;
 }

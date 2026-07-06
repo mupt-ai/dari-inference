@@ -136,7 +136,7 @@ def test_agent_manifest_accepts_selectable_llm_options() -> None:
                 "default": "fast",
                 "options": {
                     "fast": {
-                        "provider": "baseten",
+                        "provider": "fireworks",
                         "model": "deepseek-ai/DeepSeek-V4-Pro",
                     },
                     "claude": {"provider": "anthropic", "model": "claude-sonnet-4-5"},
@@ -648,15 +648,15 @@ def test_manifest_low_level_instruction_retry_and_llm_validation() -> None:
 
     option = manifest_contracts.ManifestLlmOption.from_object(
         {
-            "provider": "Baseten",
+            "provider": "Fireworks",
             "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "base_url": "https://inference.baseten.co/v1",
-            "api_key_secret": "BASETEN_API_KEY",
+            "base_url": "https://inference.fireworks.co/v1",
+            "api_key_secret": "FIREWORKS_API_KEY",
         },
         option_id="fast",
         label="llm.option",
     )
-    assert option.to_dict()["provider"] == "baseten"
+    assert option.to_dict()["provider"] == "fireworks"
 
     with pytest.raises(ValueError, match="llm must be a mapping"):
         manifest_contracts.ManifestLlm.from_object("llm")
@@ -693,19 +693,19 @@ def test_manifest_low_level_instruction_retry_and_llm_validation() -> None:
             "default": "fast",
             "options": {
                 "fast": {
-                    "provider": "baseten",
+                    "provider": "fireworks",
                     "model": "deepseek-ai/DeepSeek-V4-Pro",
-                    "base_url": "https://inference.baseten.co/v1",
-                    "api_key_secret": "BASETEN_API_KEY",
+                    "base_url": "https://inference.fireworks.co/v1",
+                    "api_key_secret": "FIREWORKS_API_KEY",
                 }
             },
         }
     )
     assert llm is not None
     assert llm.model == "deepseek-ai/DeepSeek-V4-Pro"
-    assert llm.provider == "baseten"
-    assert llm.base_url == "https://inference.baseten.co/v1"
-    assert llm.api_key_secret == "BASETEN_API_KEY"
+    assert llm.provider == "fireworks"
+    assert llm.base_url == "https://inference.fireworks.co/v1"
+    assert llm.api_key_secret == "FIREWORKS_API_KEY"
     assert llm.retry_policy.maximum_attempts == 3
     with pytest.raises(ValueError, match="Unknown llm_id"):
         llm.resolve_option("missing")

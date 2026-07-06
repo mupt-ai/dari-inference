@@ -174,6 +174,28 @@ jobs:
       - name: build
         run: bun run build
 
+  cache-graphing:
+    name: cache-graphing
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: cache-graphing/tool
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: bun install
+        run: bun install --frozen-lockfile
+
+      - name: test
+        run: bun test tests
+
+      - name: build
+        run: bun run build -- --base=/cache-cost-curve/
+
   routing:
     name: dari-routing-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404

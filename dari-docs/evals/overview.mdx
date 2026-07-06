@@ -39,6 +39,6 @@ Dari can publish curated global scorecards, and your organization can upload pri
 
 Routers can import eval scorecards from the router create/edit pages. Imported evals become structured benchmark evidence for model selection. At request time, Dari only considers score rows whose `model_id` exactly matches one of the router's enabled models.
 
-For example, if a router enables `baseten/deepseek-ai/DeepSeek-V4-Pro`, an eval row for `deepseek-ai/DeepSeek-V4-Pro` will not match. Keep the same provider-prefixed model IDs in your router and your eval rows.
+For example, if a router enables `fireworks/deepseek-ai/DeepSeek-V4-Pro`, an eval row for `deepseek-ai/DeepSeek-V4-Pro` will not match. Keep the same provider-prefixed model IDs in your router and your eval rows.
 
 Use imported evals for stable benchmark facts, such as “SWE-bench Verified: `openai/gpt-5.5` scored `87`.” Use `routing.instructions` for request-specific tradeoffs like cost, latency, or when to prefer stronger reasoning.

@@ -17,24 +17,24 @@ const TOKEN_AXIS_TARGET_POINTS = 241;
 const TOKEN_AXIS_MAX_PROVIDER_POINTS = 1400;
 
 export const DEFAULT_SCENARIO: ScenarioInput = {
-  currentModelId: "openai/gpt-5.4",
-  candidateModelId: "anthropic/claude-sonnet-4-6",
+  currentModelId: "openai/gpt-5.5",
+  candidateModelId: "anthropic/claude-fable-5",
   branchPrefixTokens: 48000,
   currentShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 1800,
-    serializedAssistantTokensPerTurn: 1800
+    billedOutputTokensPerTurn: 300,
+    serializedAssistantTokensPerTurn: 150
   },
   candidateShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 1800,
-    serializedAssistantTokensPerTurn: 1800
+    billedOutputTokensPerTurn: 300,
+    serializedAssistantTokensPerTurn: 150
   },
   turns: 12,
   tokenAxisMax: 80000,
   chartBasis: "turns",
-  currentHitRate: defaultCacheHitProbabilityForModel("openai/gpt-5.4"),
-  candidateHitRate: defaultCacheHitProbabilityForModel("anthropic/claude-sonnet-4-6"),
+  currentHitRate: defaultCacheHitProbabilityForModel("openai/gpt-5.5"),
+  candidateHitRate: defaultCacheHitProbabilityForModel("anthropic/claude-fable-5"),
   anthropicWriteMode: "5m"
 };
 

@@ -20,6 +20,11 @@ provider "google" {
 
 provider "temporalcloud" {}
 
+locals {
+  router_trace_artifacts_bucket_name    = "${var.project_id}-router-trace-artifacts"
+  router_trace_artifacts_retention_days = 60
+}
+
 module "agent_host_stack" {
   source = "../../modules/agent_host_stack"
 
@@ -56,7 +61,7 @@ module "agent_host_stack" {
   resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "BASETEN_API_KEY", "INTERNAL_API_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "MODAL_TOKEN", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
@@ -67,7 +72,7 @@ module "agent_host_stack" {
   manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key
   modal_token                          = var.modal_token
-  baseten_api_key                      = var.baseten_api_key
+  fireworks_api_key                    = var.fireworks_api_key
   openai_api_key                       = var.openai_api_key
   anthropic_api_key                    = var.anthropic_api_key
   stripe_secret_key                    = var.stripe_secret_key
@@ -114,4 +119,47 @@ module "landing_page" {
   region      = var.region
   environment = var.environment
   hostnames   = var.landing_page_hostnames
+}
+
+resource "google_storage_bucket" "router_trace_artifacts" {
+  name                        = local.router_trace_artifacts_bucket_name
+  project                     = var.project_id
+  location                    = var.region
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  labels = {
+    env     = var.environment
+    purpose = "router_trace_artifacts"
+  }
+
+  versioning {
+    enabled = true
+  }
+
+  lifecycle_rule {
+    action {
+      type = "Delete"
+    }
+
+    condition {
+      age = local.router_trace_artifacts_retention_days
+    }
+  }
+
+  lifecycle_rule {
+    action {
+      type = "Delete"
+    }
+
+    condition {
+      num_newer_versions = 3
+    }
+  }
+
+  # The stack module enables storage.googleapis.com; keep this dev-only bucket
+  # in the dev root without declaring the same project service twice.
+  depends_on = [module.agent_host_stack]
 }

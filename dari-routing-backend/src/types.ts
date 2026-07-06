@@ -2,7 +2,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export type Provider = "openai" | "anthropic" | "baseten" | "fireworks";
+export type Provider = string;
 export type ProviderKeySource = "user" | "managed";
 
 export type ChatMessage = {
@@ -104,6 +104,16 @@ export type RouterModelPrice = {
   output: number;
 };
 
+export type ResolvedRouterModelConfig = {
+  provider: string;
+  native_model_id: string;
+  api: string;
+  base_url?: string | null;
+  context_window?: number | null;
+  cost: RouterModelPrice;
+  supports_managed_key?: boolean;
+};
+
 export type ResolvedRouter = {
   organization_id: string;
   enabled_models: string[];
@@ -115,6 +125,7 @@ export type ResolvedRouter = {
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   model_prices?: Record<string, RouterModelPrice>;
+  model_configs?: Record<string, ResolvedRouterModelConfig>;
   credit_exhausted?: boolean;
 };
 

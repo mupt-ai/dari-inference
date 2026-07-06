@@ -27,10 +27,5 @@ VALS_AI_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
         "anthropic/claude-haiku-4-5-20251001",
         "anthropic/claude-haiku-4-5-20251001-thinking",
     ),
-    "baseten/deepseek-ai/DeepSeek-V4-Pro": ("deepseek/deepseek-v4-pro",),
-    "baseten/moonshotai/Kimi-K2.6": (
-        "kimi/kimi-k2.6",
-        "kimi/kimi-k2.6-thinking",
-        "moonshotai/kimi-k2.6",
-    ),
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": ("deepseek/deepseek-v4-pro",),
 }

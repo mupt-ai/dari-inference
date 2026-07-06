@@ -92,6 +92,12 @@ class RouterModelResponseBody(BaseModel):
     provider: str
     display_name: str
     cost: RouterModelCostResponseBody
+    provider_label: str | None = None
+    native_model_id: str | None = None
+    base_url: str | None = None
+    api: str | None = None
+    context_window: int | None = None
+    supports_managed_key: bool = True
 
 
 class RouterModelGroupResponseBody(BaseModel):
@@ -100,6 +106,7 @@ class RouterModelGroupResponseBody(BaseModel):
     provider: str
     provider_label: str
     models: list[RouterModelResponseBody]
+    supports_managed_key: bool = True
 
 
 class RouterModelCatalogResponseBody(BaseModel):
@@ -265,6 +272,18 @@ class ResolveRouterEvalBody(BaseModel):
     scores: list[ResolveRouterEvalScoreBody]
 
 
+class ResolveRouterModelConfigBody(BaseModel):
+    """Execution metadata for one enabled model visible to the routing runtime."""
+
+    provider: str
+    native_model_id: str
+    api: str
+    base_url: str | None = None
+    context_window: int | None = None
+    cost: RouterModelCostResponseBody
+    supports_managed_key: bool = True
+
+
 class ResolveRouterPrefixHitBody(BaseModel):
     """One fresh stored conversation-prefix entry matching a resolve lookup."""
 
@@ -296,6 +315,7 @@ class ResolveRouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
+    model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     credit_exhausted: bool = False
 
 
@@ -432,7 +452,7 @@ class RecordRoutingUsagePayload(BaseModel):
 
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
-    provider: Literal["baseten", "openai", "anthropic"]
+    provider: Literal["fireworks", "openai", "anthropic"]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)
     input_tokens: int = Field(ge=0)

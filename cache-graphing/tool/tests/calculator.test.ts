@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { calculateScenario, costForTurn, estimateCachedTokens } from "../src/core/calculator";
-import { clonePreset, modelById } from "../src/core/pricing";
+import { calculateScenario, costForTurn, DEFAULT_SCENARIO, estimateCachedTokens } from "../src/core/calculator";
+import { clonePreset, defaultModelIdForProvider, modelById } from "../src/core/pricing";
 import type { ScenarioInput, TokenShape } from "../src/core/types";
 
 const MTOK = 1_000_000;
@@ -176,6 +176,45 @@ describe("Fireworks cache calculus", () => {
     for (const point of result.points) {
       expect(point.switchWarmCumulative).toBe(point.switchColdCumulative);
     }
+  });
+
+  test("uses requested provider defaults", () => {
+    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.5");
+    expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5");
+    expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/glm-5p2");
+    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.5");
+    expect(DEFAULT_SCENARIO.candidateModelId).toBe("anthropic/claude-fable-5");
+    expect(DEFAULT_SCENARIO.currentShape).toEqual({
+      newInputTokensPerTurn: 1200,
+      billedOutputTokensPerTurn: 300,
+      serializedAssistantTokensPerTurn: 150
+    });
+    expect(DEFAULT_SCENARIO.candidateShape).toEqual(DEFAULT_SCENARIO.currentShape);
+  });
+
+  test("includes Claude Fable 5 pricing and cache threshold", () => {
+    const fable = modelById("anthropic/claude-fable-5");
+
+    expect(fable.pricing).toEqual({
+      input: 10,
+      cachedInput: 1,
+      cacheWrite5m: 12.5,
+      cacheWrite1h: 20,
+      output: 50
+    });
+    expect(fable.minCacheTokens).toBe(512);
+    expect(fable.contextWindow).toBe(1_000_000);
+  });
+
+  test("includes Fireworks DeepSeek V4 Flash pricing", () => {
+    const flash = modelById("fireworks/deepseek-v4-flash");
+
+    expect(flash.pricing).toEqual({
+      input: 0.14,
+      cachedInput: 0.028,
+      output: 0.28
+    });
+    expect(flash.contextWindow).toBe(1_040_000);
   });
 
   test("fails explicitly for unknown model IDs", () => {

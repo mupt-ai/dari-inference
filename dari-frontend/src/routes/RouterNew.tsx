@@ -23,7 +23,10 @@ import {
 } from "@/lib/routerHeuristics";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import { providersForModels } from "@/routes/routerModels";
+import {
+  defaultProviderKeySource,
+  providersForModels,
+} from "@/routes/routerModels";
 
 const STEPS = [
   { key: "name", label: "Name" },
@@ -54,9 +57,14 @@ export default function RouterNew() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const providers = providersForModels(models);
-  const resolveProviderKeySource = (provider: string): ProviderKeySource =>
-    providerKeySources[provider] ?? "managed";
+  const providers = providersForModels(models, modelGroups);
+  const resolveProviderKeySource = (provider: string): ProviderKeySource => {
+    const fallback = defaultProviderKeySource(provider, modelGroups, models);
+    const selected = providerKeySources[provider];
+    return selected === "managed" && fallback === "user"
+      ? "user"
+      : selected ?? fallback;
+  };
   const resolvedProviderKeySources = Object.fromEntries(
     providers.map((provider) => [provider, resolveProviderKeySource(provider)])
   );

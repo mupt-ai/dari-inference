@@ -1,27 +1,84 @@
-import type { RouterModel } from "@/lib/auth";
+import type {
+  ProviderKeySource,
+  RouterModel,
+  RouterModelGroup,
+} from "@/lib/auth";
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
-  baseten: "Baseten",
+  fireworks: "Fireworks",
 };
 
-export function providersForModels(models: readonly string[]): string[] {
-  return [...new Set(models.map(providerForModel))];
+export function providersForModels(
+  models: readonly string[],
+  groups?: RouterModelGroup[] | null,
+): string[] {
+  const lookup = modelProviderLookup(groups);
+  return [...new Set(models.map((model) => providerForModel(model, lookup)))];
 }
 
-function providerForModel(model: string): string {
-  if (model.startsWith("openai/")) return "openai";
-  if (model.startsWith("anthropic/")) return "anthropic";
-  return "baseten";
+export function providerForModel(
+  model: string,
+  lookup?: Map<string, string>,
+): string {
+  const fromCatalog = lookup?.get(model);
+  if (fromCatalog) return fromCatalog;
+  const slash = model.indexOf("/");
+  return slash === -1 ? model : model.slice(0, slash);
 }
 
-export function providerLabel(provider: string): string {
-  return PROVIDER_LABELS[provider] ?? provider;
+function modelProviderLookup(
+  groups?: RouterModelGroup[] | null,
+): Map<string, string> | undefined {
+  if (!groups) return undefined;
+  const lookup = new Map<string, string>();
+  for (const group of groups) {
+    for (const model of group.models) {
+      lookup.set(model.id, model.provider);
+    }
+  }
+  return lookup;
+}
+
+export function providerLabel(
+  provider: string,
+  groups?: RouterModelGroup[] | null,
+): string {
+  const fromCatalog = groups?.find(
+    (group) => group.provider === provider,
+  )?.provider_label;
+  return fromCatalog ?? PROVIDER_LABELS[provider] ?? provider;
+}
+
+// Managed (Dari-held) keys only exist for catalog models that explicitly
+// support them. Unknown models land on "Use My Key" instead of "Managed".
+export function providerSupportsManagedKey(
+  provider: string,
+  groups?: RouterModelGroup[] | null,
+  selectedModels?: readonly string[],
+): boolean {
+  const group = groups?.find((item) => item.provider === provider);
+  if (!group) return false;
+  const selected = selectedModels ? new Set(selectedModels) : null;
+  const models = selected
+    ? group.models.filter((model) => selected.has(model.id))
+    : group.models;
+  return models.length > 0 && models.every((model) => model.supports_managed_key);
+}
+
+export function defaultProviderKeySource(
+  provider: string,
+  groups?: RouterModelGroup[] | null,
+  selectedModels?: readonly string[],
+): ProviderKeySource {
+  return providerSupportsManagedKey(provider, groups, selectedModels)
+    ? "managed"
+    : "user";
 }
 
 export function formatProviderNames(providers: string[]): string {
-  return providers.map(providerLabel).join(", ");
+  return providers.map((provider) => providerLabel(provider)).join(", ");
 }
 
 export function shortModelName(model: string): string {

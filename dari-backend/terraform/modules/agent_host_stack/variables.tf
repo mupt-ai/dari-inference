@@ -179,8 +179,8 @@ variable "modal_token" {
   sensitive   = true
 }
 
-variable "baseten_api_key" {
-  description = "Baseten API key exposed to the app as the Dari-managed Baseten fallback key."
+variable "fireworks_api_key" {
+  description = "Fireworks API key exposed to the app as the Dari-managed Fireworks fallback key."
   type        = string
   default     = null
   sensitive   = true

@@ -104,7 +104,7 @@ async def test_repository_persists_all_granular_columns(
             session_id=session_id,
         ),
         kind=CostEventKind.LLM_CALL,
-        provider=CostEventProvider.BASETEN,
+        provider=CostEventProvider.FIREWORKS,
         managed=True,
         provider_request_id="gen-123",
         model="anthropic/claude-sonnet-4.6",
@@ -130,7 +130,7 @@ async def test_repository_persists_all_granular_columns(
     assert row.agent_id == agent_id
     assert row.version_id == version_id
     assert row.session_id == session_id
-    assert row.provider == "baseten"
+    assert row.provider == "fireworks"
     assert row.event_kind == "llm_call"
     assert row.provider_request_id == "gen-123"
     assert row.model == "anthropic/claude-sonnet-4.6"
@@ -160,7 +160,7 @@ async def test_tracker_deduplicates_provider_request_id(
         session_id=session_id,
     )
     cost = RuntimeLlmCost(
-        provider="baseten",
+        provider="fireworks",
         provider_request_id="gen-duplicate",
         model="anthropic/claude-sonnet-4.6",
         input_tokens=100,
@@ -230,6 +230,48 @@ async def test_tracker_records_managed_native_llm_provider(
     assert row.provider_request_id == "resp_openai_1"
     assert row.model == "openai/gpt-5.5"
     assert as_decimal(row.total_cost_usd) == Decimal("0.00031")
+
+
+@pytest.mark.anyio
+async def test_tracker_records_custom_llm_provider(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    organization_id, agent_id, version_id, session_id = await _seed_minimal_fixtures(
+        session_factory
+    )
+    tracker = DatabaseCostTracker(
+        CostEventRepository(session_factory),
+        e2b_pricing=E2BPricing(),
+        modal_pricing=ModalPricing(),
+    )
+
+    event_id = await tracker.record_llm_call(
+        attribution=CostAttribution(
+            organization_id=organization_id,
+            agent_id=agent_id,
+            version_id=version_id,
+            session_id=session_id,
+        ),
+        cost=RuntimeLlmCost(
+            provider="acme",
+            provider_request_id="acme_1",
+            model="acme/qwen3-coder",
+            input_tokens=10,
+            cached_input_tokens=0,
+            reasoning_tokens=0,
+            output_tokens=5,
+            total_cost_usd="0.00031",
+            started_at="2026-04-29T00:00:00.000Z",
+            ended_at="2026-04-29T00:00:01.000Z",
+            managed=True,
+        ),
+    )
+
+    assert event_id is not None
+    async with session_factory() as session:
+        row = (await session.execute(select(CostEventRow))).scalar_one()
+    assert row.provider == "acme"
+    assert row.model == "acme/qwen3-coder"
 
 
 @pytest.mark.anyio
@@ -343,7 +385,7 @@ async def test_tracker_swallows_repository_failures() -> None:
         await tracker.record_llm_call(
             attribution=attribution,
             cost=RuntimeLlmCost(
-                provider="baseten",
+                provider="fireworks",
                 provider_request_id="gen-fail",
                 model="openai/gpt-5.5",
                 input_tokens=10,

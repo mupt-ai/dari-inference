@@ -58,7 +58,7 @@ CLI callback URLs in Supabase redirect settings.
 Store runtime credentials for the current org:
 
 ```bash
-dari credentials add BASETEN_API_KEY
+dari credentials add FIREWORKS_API_KEY
 dari credentials list
 ```
 

@@ -24,8 +24,8 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
   "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
   "anthropic/claude-fable-5": { input: 0.8, output: 4, cacheRead: 0.08, cacheWrite: 1 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
-  "fireworks/glm-5p2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
-  "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
+  "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
 };
 
 const pricing: PricingLookup = (model) => PRICING[model] ?? null;
@@ -117,9 +117,9 @@ function expectedOpenAiFixedTurnCost(args: {
 
 test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);
-  expect(isAnthropicFamily("baseten/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
+  expect(isAnthropicFamily("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
-  expect(isAnthropicFamily("fireworks/glm-5p2")).toBe(false);
+  expect(isAnthropicFamily("fireworks/zai-org/GLM-5.2")).toBe(false);
 });
 
 test("tracks provider-specific cache token minimums", () => {
@@ -241,7 +241,7 @@ test("openai fixed-turn estimates cross the cache threshold after short prompts"
 });
 
 test("fixed-turn estimates stay finite for very long prompts across cache providers", () => {
-  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
   const results = estimates({
     candidates,
     hits: [],
@@ -327,8 +327,8 @@ test("fixed-turn estimates require metadata-derived candidate reasoning", () => 
 
 test("fireworks fixed-turn estimates use cached-input pricing without write fees", () => {
   const [fireworks] = estimates({
-    candidates: ["fireworks/glm-5p2"],
-    hits: [hit({ model: "fireworks/glm-5p2", prompt_tokens: 2000 })],
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "fireworks/zai-org/GLM-5.2", prompt_tokens: 2000 })],
     newTailChars: 4000,
     reasoningEffort: "off",
   });
@@ -369,7 +369,7 @@ test("switch-back uses per-model deepest hits", () => {
 });
 
 test("three-provider switch history keeps fixed-turn estimates provider-scoped", () => {
-  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
   const results = estimates({
     candidates,
     hits: [
@@ -389,7 +389,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
       }),
       hit({
         hash: "h6",
-        model: "fireworks/glm-5p2",
+        model: "fireworks/zai-org/GLM-5.2",
         message_depth: 6,
         block_depth: 6,
         prompt_tokens: 1200,
@@ -404,7 +404,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   const byModel = new Map(results.map((item) => [item.model, item]));
   const openai = byModel.get("openai/gpt-5.2");
   const anthropic = byModel.get("anthropic/claude-sonnet-4-6");
-  const fireworks = byModel.get("fireworks/glm-5p2");
+  const fireworks = byModel.get("fireworks/zai-org/GLM-5.2");
 
   expect(openai).toMatchObject({
     cache_state: "warm",

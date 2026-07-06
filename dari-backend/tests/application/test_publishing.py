@@ -72,8 +72,8 @@ from agent_host.execution import (
 DEFAULT_ORG_ID = "org_principal_123"
 E2B_CREDENTIAL_NAME = "E2B_API_KEY"
 E2B_CREDENTIAL_VALUE = "e2b-secret"
-BASETEN_CREDENTIAL_NAME = "BASETEN_API_KEY"
-BASETEN_CREDENTIAL_VALUE = "baseten-secret"
+FIREWORKS_CREDENTIAL_NAME = "FIREWORKS_API_KEY"
+FIREWORKS_CREDENTIAL_VALUE = "fireworks-secret"
 MODAL_CREDENTIAL_NAME = "MODAL_TOKEN"
 MODAL_CREDENTIAL_VALUE = "ak-token:as-secret"
 
@@ -98,8 +98,8 @@ async def build_session() -> tuple[
     )
     await _seed_credential(
         session,
-        name=BASETEN_CREDENTIAL_NAME,
-        value=BASETEN_CREDENTIAL_VALUE,
+        name=FIREWORKS_CREDENTIAL_NAME,
+        value=FIREWORKS_CREDENTIAL_VALUE,
     )
     await _seed_credential(
         session,
@@ -224,7 +224,7 @@ def _manifest_yaml(**overrides: Any) -> bytes:
     payload: dict[str, Any] = {
         "name": "support-agent",
         "sandbox": {
-            "secrets": [E2B_CREDENTIAL_NAME, BASETEN_CREDENTIAL_NAME],
+            "secrets": [E2B_CREDENTIAL_NAME, FIREWORKS_CREDENTIAL_NAME],
         },
     }
     payload.update(overrides)
@@ -281,7 +281,7 @@ def _build_manifest() -> AgentManifest:
             "harness": "flue",
             "instructions": {"system": "prompts/system.md"},
             "llm": {
-                "provider": "baseten",
+                "provider": "fireworks",
                 "model": "deepseek-ai/DeepSeek-V4-Pro",
             },
             "sandbox": {
@@ -437,7 +437,7 @@ def test_model_backend_response_direct_model_body() -> None:
     body = _direct_model_body(_build_manifest().to_dict())
 
     assert body is not None
-    assert body.provider == "baseten"
+    assert body.provider == "fireworks"
     assert body.model == "deepseek-ai/DeepSeek-V4-Pro"
     assert body.llm_id == "default"
 
@@ -1238,8 +1238,8 @@ async def test_create_agent_allows_same_name_in_different_organizations() -> Non
         await _seed_credential(
             session,
             organization_id=other_org_id,
-            name=BASETEN_CREDENTIAL_NAME,
-            value=BASETEN_CREDENTIAL_VALUE,
+            name=FIREWORKS_CREDENTIAL_NAME,
+            value=FIREWORKS_CREDENTIAL_VALUE,
         )
         archive_bytes = _build_bundle_archive_bytes(MANIFEST_YAML, b"FROM alpine\n")
         first_snapshot = await _ingest_snapshot(

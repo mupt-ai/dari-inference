@@ -23,7 +23,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const MODEL_PRICING_BY_ID: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  "fireworks/glm-5p2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
 };
 
 mock.module("./pi", () => ({
@@ -86,7 +86,7 @@ mock.module("./pi", () => ({
       },
     };
   },
-  modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
   modelMetadataLookup: async () => (modelId: string) =>
     modelMetadataById[modelId] ?? {
       model: { id: modelId, reasoning: false },
@@ -94,7 +94,9 @@ mock.module("./pi", () => ({
     },
   modelPricingLookup: async () => (modelId: string) =>
     MODEL_PRICING_BY_ID[modelId] ??
-    (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null),
+    (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro"
+      ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 }
+      : null),
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -184,14 +186,14 @@ beforeEach(() => {
       },
       supportedThinkingLevels: ["off"],
     },
-    "baseten/deepseek-ai/DeepSeek-V4-Pro": {
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
       model: {
         id: "deepseek-ai/DeepSeek-V4-Pro",
-        provider: "baseten",
+        provider: "fireworks",
         api: "openai-completions",
         reasoning: true,
       },
-      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
     },
   };
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
@@ -314,7 +316,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
           reason: "supports requested reasoning",
         }),
       },
@@ -324,14 +326,14 @@ test("filters reasoning-incompatible candidates before selector routing", async 
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
       provider_keys: {
         openai: "sk-managed-openai",
-        baseten: "sk-baseten",
+        fireworks: "sk-fireworks",
       },
       provider_key_sources: {
         openai: "managed",
-        baseten: "user",
+        fireworks: "user",
       },
       evals: [],
     },
@@ -340,15 +342,15 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   const response = await postChat({
     model: "dari/routing",
     messages: [{ role: "user", content: "use deep reasoning" }],
-    reasoning_effort: "xhigh",
+    reasoning_effort: "high",
   });
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["baseten/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
   expect(providerCalls[1]).toMatchObject({
-    model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
-    apiKey: "sk-baseten",
+    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-fireworks",
   });
 });
 
@@ -361,7 +363,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
       { role: "assistant", content: "hi" },
       { role: "user", content: "use deep reasoning" },
     ],
-    reasoning_effort: "xhigh" as const,
+    reasoning_effort: "high" as const,
   };
   const chain = prefixChain("rtr_managed", turn2);
   const fps = optionsFingerprints(turn2);
@@ -371,7 +373,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
           reason: "supports requested reasoning",
         }),
       },
@@ -381,14 +383,14 @@ test("drops previous decision when reasoning filter removes its model", async ()
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "baseten/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
       provider_keys: {
         openai: "sk-managed-openai",
-        baseten: "sk-baseten",
+        fireworks: "sk-fireworks",
       },
       provider_key_sources: {
         openai: "managed",
-        baseten: "user",
+        fireworks: "user",
       },
       prefix_hits: [
         {
@@ -415,11 +417,11 @@ test("drops previous decision when reasoning filter removes its model", async ()
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["baseten/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
   expect(selectorPayload.previous_decision).toBeNull();
   expect(providerCalls[1]).toMatchObject({
-    model: "baseten/deepseek-ai/DeepSeek-V4-Pro",
-    apiKey: "sk-baseten",
+    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-fireworks",
     sessionId: "c-openai",
   });
 });
@@ -502,7 +504,7 @@ test("heuristic routers select deterministically without calling the selector", 
 
 test("catalog-only pricing uses input rates for cache buckets", async () => {
   const { optionsFingerprints, prefixChain } = await import("./fingerprint");
-  const model = "baseten/acme/custom-model";
+  const model = "fireworks/acme/custom-model";
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -522,8 +524,8 @@ test("catalog-only pricing uses input rates for cache buckets", async () => {
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: [model],
-      provider_keys: { baseten: "sk-baseten" },
-      provider_key_sources: { baseten: "managed" },
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "managed" },
       model_prices: { [model]: { input: 2, output: 8 } },
       prefix_hits: [
         {
@@ -551,7 +553,7 @@ test("catalog-only pricing uses input rates for cache buckets", async () => {
   expect(response.status).toBe(200);
   expect(providerCalls[1]).toMatchObject({
     model,
-    apiKey: "sk-baseten",
+    apiKey: "sk-fireworks",
     pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
   });
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
@@ -781,7 +783,7 @@ test("warm second turn reuses the conversation and reports the touched hash", as
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
   const { optionsFingerprints, prefixChain } = await import("./fingerprint");
-  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/glm-5p2"];
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
   const turn = {
     model: "dari/routing",
     messages: [
@@ -813,7 +815,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/glm-5p2", reason: "best fit" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reason: "best fit" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -832,7 +834,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       prefix_hits: [
         prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
         prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
-        prefixHit(chain[5], "fireworks/glm-5p2", 6, 1200),
+        prefixHit(chain[5], "fireworks/zai-org/GLM-5.2", 6, 1200),
       ],
       evals: [],
     },
@@ -843,13 +845,16 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
 
   expect(response.status).toBe(200);
   expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
-  expect(providerCalls[1]).toMatchObject({ model: "fireworks/glm-5p2", apiKey: "sk-fireworks" });
+  expect(providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
   const selectorMessages = selectorRequests[0].messages as Array<Record<string, unknown>>;
   expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
   const selectorPayload = JSON.parse(String(selectorMessages[1].content));
   expect(selectorPayload.candidate_models).toEqual(candidates);
-  expect(selectorPayload.previous_decision).toEqual({ model: "fireworks/glm-5p2", reason: "prior fireworks/glm-5p2" });
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "fireworks/zai-org/GLM-5.2",
+    reason: "prior fireworks/zai-org/GLM-5.2",
+  });
 
   const newTailTokens = Math.ceil(JSON.stringify([turn.messages[6]]).length / 4);
   const byModel = new Map(
@@ -875,7 +880,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       assumed_reasoning_effort: "off",
     },
   });
-  expect(byModel.get("fireworks/glm-5p2")).toMatchObject({
+  expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
     cache_state: "warm",
     warm_tokens: 1200,
     est_prompt_tokens: 1200 + newTailTokens,

@@ -73,7 +73,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     const compatibleCandidates = resolveReasoningCompatibleCandidates({
       request: payload,
       candidateModels: configuredCandidateModels,
-      metadataLookup: await modelMetadataLookup(),
+      metadataLookup: await modelMetadataLookup(credentials.model_configs),
     });
     const candidateModels = compatibleCandidates.candidateModels;
     const zdr = credentials.zdr === true;
@@ -189,7 +189,8 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         model: decision.selectedModel,
         request: payload,
         apiKey: selectedApiKey,
-        pricing: modelPricingOverride(credentials, decision.selectedModel),
+        pricing: selectedModelPricing(pricing, credentials, decision.selectedModel),
+        config: credentials.model_configs?.[decision.selectedModel],
         sessionId: conversationId,
       });
       return new Response(
@@ -235,7 +236,8 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       model: decision.selectedModel,
       request: payload,
       apiKey: selectedApiKey,
-      pricing: modelPricingOverride(credentials, decision.selectedModel),
+      pricing: selectedModelPricing(pricing, credentials, decision.selectedModel),
+      config: credentials.model_configs?.[decision.selectedModel],
       sessionId: conversationId,
     });
     const providerLatencyMs = Date.now() - providerStartedMs;
@@ -298,6 +300,14 @@ async function routeDecision(args: {
 
 function pricingLookupWithRouterCatalog(registryLookup: PricingLookup, credentials: ResolvedRouter): PricingLookup {
   return (model: string): ModelPricing | null => registryLookup(model) ?? modelPricingOverride(credentials, model);
+}
+
+function selectedModelPricing(
+  pricing: PricingLookup | null,
+  credentials: ResolvedRouter,
+  model: string
+): ModelPricing | null {
+  return pricing?.(model) ?? modelPricingOverride(credentials, model);
 }
 
 function modelPricingOverride(credentials: ResolvedRouter, model: string): ModelPricing | null {

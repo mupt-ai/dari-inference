@@ -48,6 +48,7 @@ def _router_model_catalog_body(
             RouterModelGroupResponseBody(
                 provider=group.provider,
                 provider_label=group.provider_label,
+                supports_managed_key=group.supports_managed_key,
                 models=[
                     RouterModelResponseBody.model_validate(model, from_attributes=True)
                     for model in group.models
@@ -82,7 +83,13 @@ async def update_admin_router_model_catalog(
                 RouterModelCatalogEntry(
                     id=model.id,
                     provider=model.provider,
+                    provider_label=model.provider_label,
                     display_name=model.display_name,
+                    native_model_id=model.native_model_id,
+                    base_url=model.base_url,
+                    api=model.api,
+                    context_window=model.context_window,
+                    supports_managed_key=model.supports_managed_key,
                     cost=RouterModelCost(
                         input=model.cost.input,
                         output=model.cost.output,

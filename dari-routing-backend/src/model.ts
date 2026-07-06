@@ -1,12 +1,18 @@
 import { HttpError } from "./errors";
 import type { Provider } from "./types";
 
+const PROVIDER_PATTERN = /^[a-z][a-z0-9_.-]{0,119}$/;
+
 export function providerForModel(model: string): Provider {
-  if (model.startsWith("openai/")) return "openai";
-  if (model.startsWith("anthropic/")) return "anthropic";
-  if (model.startsWith("baseten/")) return "baseten";
-  if (model.startsWith("fireworks/")) return "fireworks";
-  throw new HttpError(400, `Unsupported model provider for ${model}`, "unsupported_model", "model");
+  const slash = model.indexOf("/");
+  if (slash <= 0) {
+    throw new HttpError(400, `Unsupported model provider for ${model}`, "unsupported_model", "model");
+  }
+  const provider = model.slice(0, slash).toLowerCase();
+  if (!PROVIDER_PATTERN.test(provider)) {
+    throw new HttpError(400, `Unsupported model provider for ${model}`, "unsupported_model", "model");
+  }
+  return provider;
 }
 
 export function nativeModelId(model: string): string {

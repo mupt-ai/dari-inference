@@ -183,8 +183,8 @@ variable "modal_token" {
   sensitive   = true
 }
 
-variable "baseten_api_key" {
-  description = "Baseten API key for dev managed Baseten fallback."
+variable "fireworks_api_key" {
+  description = "Fireworks API key for dev managed Fireworks fallback."
   type        = string
   default     = null
   sensitive   = true

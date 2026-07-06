@@ -16,9 +16,9 @@ from agent_host.db import (
 
 
 class CostEventProvider(StrEnum):
-    """Upstream service we attribute the cost to."""
+    """Built-in provider slugs used by first-party cost producers."""
 
-    BASETEN = "baseten"
+    FIREWORKS = "fireworks"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     E2B = "e2b"
@@ -54,7 +54,7 @@ class CostEvent:
 
     attribution: CostAttribution
     kind: CostEventKind
-    provider: CostEventProvider
+    provider: str
     total_cost_usd: Decimal
     managed: bool = True
     provider_request_id: str | None = None

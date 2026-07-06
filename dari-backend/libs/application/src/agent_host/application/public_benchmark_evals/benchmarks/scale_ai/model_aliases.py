@@ -5,7 +5,6 @@ from __future__ import annotations
 HIL_MODEL_ALIASES: dict[str, tuple[str, ...]] = {
     "openai/gpt-5.5": ("GPT-5.5",),
     "anthropic/claude-opus-4-8": ("Claude Opus 4.8",),
-    "baseten/moonshotai/Kimi-K2.6": ("kimi-k2.6",),
 }
 
 MCP_ATLAS_MODEL_ALIASES: dict[str, tuple[str, ...]] = {

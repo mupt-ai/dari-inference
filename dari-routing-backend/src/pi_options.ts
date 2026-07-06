@@ -1,13 +1,6 @@
-import { HttpError } from "./errors";
-import { providerForModel } from "./model";
 import { effectiveReasoningForModel } from "./reasoning";
 import { isRecord } from "./types";
-import type { ChatCompletionRequest, ReasoningEffort, ResponseFormat } from "./types";
-
-const BASETEN_REASONING_MIN_COMPLETION_TOKENS: Partial<Record<ReasoningEffort, number>> = {
-  high: 192,
-  xhigh: 256,
-};
+import type { ChatCompletionRequest, ResponseFormat } from "./types";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -53,38 +46,10 @@ export function buildOptions(
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
   });
-  validateBasetenReasoningBudget(request, selectedModel, requestedReasoning);
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   }
   return options;
-}
-
-function validateBasetenReasoningBudget(
-  request: ChatCompletionRequest,
-  selectedModel: string,
-  reasoning: ReasoningEffort | undefined
-): void {
-  if (
-    reasoning === undefined ||
-    reasoning === "off" ||
-    providerForModel(selectedModel) !== "baseten"
-  ) {
-    return;
-  }
-  const minimum = BASETEN_REASONING_MIN_COMPLETION_TOKENS[reasoning];
-  if (minimum === undefined) return;
-  const requested = request.max_completion_tokens ?? request.max_tokens;
-  if (requested === undefined || requested >= minimum) return;
-
-  const param = request.max_completion_tokens !== undefined ? "max_completion_tokens" : "max_tokens";
-  throw new HttpError(
-    400,
-    `Baseten model ${selectedModel} with reasoning_effort '${reasoning}' requires ${param} >= ${minimum}; ` +
-      "lower reasoning_effort or increase the completion token budget.",
-    "invalid_request_error",
-    param
-  );
 }
 
 function responseFormat(format: ResponseFormat): Record<string, unknown> {

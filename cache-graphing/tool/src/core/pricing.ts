@@ -7,8 +7,8 @@ export const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
 };
 
 export const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
-  openai: "openai/gpt-5.4",
-  anthropic: "anthropic/claude-sonnet-4-6",
+  openai: "openai/gpt-5.5",
+  anthropic: "anthropic/claude-fable-5",
   fireworks: "fireworks/glm-5p2"
 };
 
@@ -66,6 +66,22 @@ export const MODEL_PRESETS: ModelPreset[] = [
     minCacheTokens: 1024,
     contextWindow: 400000,
     sourceNote: "OpenAI API pricing page, standard tier, checked 2026-06-23."
+  },
+  {
+    id: "anthropic/claude-fable-5",
+    label: "Anthropic Claude Fable 5",
+    provider: "anthropic",
+    policy: "anthropic-5m",
+    pricing: {
+      input: 10,
+      cachedInput: 1,
+      cacheWrite5m: 12.5,
+      cacheWrite1h: 20,
+      output: 50
+    },
+    minCacheTokens: 512,
+    contextWindow: 1000000,
+    sourceNote: "Anthropic pricing page and prompt caching docs, checked 2026-07-01."
   },
   {
     id: "anthropic/claude-opus-4-8",
@@ -170,6 +186,19 @@ export const MODEL_PRESETS: ModelPreset[] = [
     },
     contextWindow: 1040000,
     sourceNote: "Fireworks serverless pricing table, standard serving path, checked 2026-06-30."
+  },
+  {
+    id: "fireworks/deepseek-v4-flash",
+    label: "Fireworks DeepSeek V4 Flash",
+    provider: "fireworks",
+    policy: "fireworks-auto",
+    pricing: {
+      input: 0.14,
+      cachedInput: 0.028,
+      output: 0.28
+    },
+    contextWindow: 1040000,
+    sourceNote: "Fireworks serverless pricing table, standard serving path, checked 2026-07-01."
   },
   {
     id: "fireworks/nemotron-3-ultra-nvfp4",
