@@ -203,6 +203,122 @@ the whole field is `null` when pricing is unknown.
 
 ---
 
+## Formulas
+
+**Notation.** All prices are per-million-token rates, so every cost is divided by
+$M = 10^6$. For a candidate: base input $r_\text{in}$, cached read $r_\text{cr}$,
+cache write $r_\text{cw}$, output $r_\text{out}$; estimated prompt $p =
+\texttt{est\_prompt\_tokens}$, warm prefix $w = \texttt{warm\_tokens}$, new tail
+$n$, and per-turn output bucket $o$ (from the reasoning effort).
+
+### OpenAI cached-prefix rounding
+
+$$
+\operatorname{cachedPrefix}(x) =
+\begin{cases}
+0 & x < 1024 \\[2pt]
+1024 + 128\left\lfloor \dfrac{x - 1024}{128} \right\rfloor & x \ge 1024
+\end{cases}
+$$
+
+### Cacheable prefix of $\rho$ tokens, by provider
+
+$$
+\operatorname{cacheable}(\rho) =
+\begin{cases}
+\operatorname{cachedPrefix}(\rho) & \text{OpenAI} \\[2pt]
+\lfloor \rho \rfloor \;\text{if}\; \rho \ge \operatorname{min}(model),\; \text{else } 0 & \text{Anthropic} \\[2pt]
+\lfloor \rho \rfloor & \text{Fireworks}
+\end{cases}
+$$
+
+### Single-turn input cost — `est_input_cost_usd`
+
+With remainder rate $r_\text{rem} = r_\text{cw}$ when the model is Anthropic and
+$p \ge \operatorname{min}(model)$, otherwise $r_\text{rem} = r_\text{in}$:
+
+$$
+\texttt{est\_input} = \frac{w \cdot r_\text{cr} + \max(0,\; p - w)\cdot r_\text{rem}}{M}
+$$
+
+### One projected turn — `deterministicTurnCost`
+
+Given request input $I$, cached tokens $c$ (clamped to $0 \le c \le I$), output
+$o$. **OpenAI / Fireworks** (no write fee):
+
+$$
+C(I, c, o) = \frac{c\cdot r_\text{cr} + (I - c)\cdot r_\text{in} + o\cdot r_\text{out}}{M}
+$$
+
+**Anthropic** — write tokens $k$ and uncached tokens $u$ capture "a miss writes
+the whole prefix" and "a hit/​write is never also billed as standard input":
+
+$$
+k =
+\begin{cases}
+I - c & \text{hit and } c > 0 \\
+I & \text{no hit and } I \ge \operatorname{min}(model) \\
+0 & \text{otherwise}
+\end{cases}
+\qquad
+u = \begin{cases} 0 & c > 0 \text{ or } k > 0 \\ I & \text{otherwise} \end{cases}
+$$
+
+$$
+C_A(I, c, o) = \frac{c\cdot r_\text{cr} + k\cdot r_\text{cw} + u\cdot r_\text{in} + o\cdot r_\text{out}}{M}
+$$
+
+### Fixed-turn total — `fixed_turn_cost_estimate.total_cost_usd`
+
+Per turn $t$, request input and reusable prefix are
+
+$$
+I_t = p + (t-1)\,o, \qquad \rho_t = p + (t-2)\,o, \qquad c_t = \operatorname{cacheable}(\rho_t).
+$$
+
+The $(t-2)$ — not $(t-1)$ — encodes that the previous turn's output is in *this*
+request and was not yet in a prior request's input, so it isn't cacheable yet.
+With per-provider hit probability $\pi$:
+
+$$
+\texttt{total} =
+\underbrace{C(I_1, w, o)}_{\text{turn 1: measured warm}}
+\;+\;
+\sum_{t=2}^{10}
+\begin{cases}
+C(I_t, 0, o) & c_t = 0 \\[4pt]
+\pi\,C(I_t, c_t, o) + (1-\pi)\,C(I_t, 0, o) & c_t > 0
+\end{cases}
+$$
+
+(Turn 1 uses $C_A$ for Anthropic; the sum uses $C_A$ likewise.)
+
+### Reasoning effort and caching
+
+Changing reasoning effort **does** change the projected cache amounts, but **not**
+the measured warm prefix:
+
+- The output bucket $o$ enters both $I_t$ and $\rho_t$, so a higher effort grows
+  the folded-output prefix faster ⇒ larger $c_t = \operatorname{cacheable}(\rho_t)$
+  (more cached-read tokens per turn) **and** a larger fresh remainder $I_t - c_t$.
+  Net projected cost rises with effort — through more output *and* a different
+  cache split.
+- `warm_tokens`, `est_prompt_tokens`, and `est_input_cost_usd` do **not** depend
+  on reasoning effort at all — they are derived from the measured prefix hit and
+  the request body, not from $o$.
+- Reasoning effort is **not** a cache-busting fingerprint. The warm-prefix gate
+  keys only on `tool_choice` (Anthropic) and `response_format`; a reasoning-effort
+  change between turns is assumed *not* to invalidate the provider prefix cache.
+  This matches how input-prefix-keyed caches (OpenAI, Fireworks) behave —
+  sampling/reasoning params don't bust a prompt-prefix cache — and is a close
+  approximation for Anthropic's prompt-prefix cache.
+- Effort is resolved **per candidate** (`reasoningEffortByModel`), so two
+  candidates in the same request can use different buckets (e.g. a
+  reasoning-required model defaults to `medium` while another uses `off`),
+  producing different `assumed_reasoning_effort` and cache math side by side.
+
+---
+
 ## Edge cases
 
 | Case | Behavior |
