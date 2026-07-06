@@ -1,3 +1,6 @@
+// Routing cost estimation for the SLM selector. See ./cost.md for a detailed
+// explanation of the OpenAI, Anthropic, and Fireworks cache/cost heuristics,
+// the fixed-turn projection, edge cases, and modeling caveats.
 import { nativeModelId, providerForModel } from "./model";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
