@@ -37,6 +37,24 @@ from app.dependencies import (
 router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["routing"])
 
 
+def _router_model_group_body(group) -> RouterModelGroupResponseBody:
+    return RouterModelGroupResponseBody(
+        provider=group.provider,
+        provider_label=group.provider_label,
+        supports_managed_key=group.supports_managed_key,
+        models=[
+            RouterModelResponseBody.model_validate(model, from_attributes=True)
+            for model in group.models
+        ],
+    )
+
+
+def _router_model_catalog_body(groups) -> RouterModelCatalogResponseBody:
+    return RouterModelCatalogResponseBody(
+        groups=[_router_model_group_body(group) for group in groups]
+    )
+
+
 @router.get("", response_model=RoutersResponseBody)
 async def list_routers(
     session: AsyncSession = Depends(get_db_session),
@@ -112,19 +130,7 @@ async def list_router_model_catalog(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return RouterModelCatalogResponseBody(
-        groups=[
-            RouterModelGroupResponseBody(
-                provider=group.provider,
-                provider_label=group.provider_label,
-                models=[
-                    RouterModelResponseBody.model_validate(model, from_attributes=True)
-                    for model in group.models
-                ],
-            )
-            for group in groups
-        ]
-    )
+    return _router_model_catalog_body(groups)
 
 
 @router.get("/{router_id}", response_model=RouterResponseBody)

@@ -53,7 +53,7 @@ def test_get_organization_cost_summary_aggregates_rows() -> None:
     assert body["sandbox"]["event_count"] == 1
     assert Decimal(body["sandbox"]["total_cost_usd"]) == Decimal("0.003")
     assert body["sandbox"]["duration_ms"] == 4000
-    assert Decimal(body["cost_by_provider"]["baseten"]) == Decimal("0.003")
+    assert Decimal(body["cost_by_provider"]["fireworks"]) == Decimal("0.003")
     assert Decimal(body["cost_by_provider"]["e2b"]) == Decimal("0.003")
     assert Decimal(body["credit_granted_usd"]) == Decimal("10.0000000000")
     assert Decimal(body["credit_used_usd"]) == Decimal("0.006")
@@ -340,7 +340,7 @@ def _llm_row(
 ) -> dict[str, object]:
     return {
         "event_kind": "llm_call",
-        "provider": "baseten",
+        "provider": "fireworks",
         "managed": True,
         "model": "openai/gpt-4o-mini",
         "input_tokens": input_tokens,
@@ -448,7 +448,7 @@ def _seed_org_only_cost(app, *, organization_id: str, total: Decimal) -> None:
                     id=f"cost_usage_{organization_id}",
                     organization_id=organization_id,
                     event_kind="llm_call",
-                    provider="baseten",
+                    provider="fireworks",
                     managed=True,
                     total_cost_usd=total,
                 )

@@ -56,7 +56,7 @@ module "agent_host_stack" {
   resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "BASETEN_API_KEY", "INTERNAL_API_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "INTERNAL_API_TOKEN"],
     ["E2B_API_KEY", "MODAL_TOKEN", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["POSTHOG_API_KEY"],
@@ -68,7 +68,7 @@ module "agent_host_stack" {
   manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key
   modal_token                          = var.modal_token
-  baseten_api_key                      = var.baseten_api_key
+  fireworks_api_key                    = var.fireworks_api_key
   openai_api_key                       = var.openai_api_key
   anthropic_api_key                    = var.anthropic_api_key
   posthog_api_key                      = var.posthog_api_key

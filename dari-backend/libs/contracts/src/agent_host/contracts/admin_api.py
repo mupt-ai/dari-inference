@@ -95,7 +95,13 @@ class AdminRouterModelPayload(BaseModel):
 
     id: str = Field(min_length=1, max_length=240)
     provider: str = Field(min_length=1, max_length=120)
+    provider_label: str | None = Field(default=None, max_length=120)
     display_name: str = Field(min_length=1, max_length=240)
+    native_model_id: str | None = Field(default=None, max_length=240)
+    base_url: str | None = Field(default=None, max_length=1000)
+    api: str | None = Field(default=None, max_length=120)
+    context_window: int | None = Field(default=None, gt=0)
+    supports_managed_key: bool = True
     cost: AdminRouterModelCostPayload
 
 

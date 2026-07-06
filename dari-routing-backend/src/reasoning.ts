@@ -7,8 +7,6 @@ const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
 const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
   "anthropic/claude-fable-5",
-  "baseten/deepseek-ai/DeepSeek-V4-Pro",
-  "baseten/openai/gpt-oss-120b",
 ]);
 
 export function validateReasoningOptions(request: ChatCompletionRequest): void {

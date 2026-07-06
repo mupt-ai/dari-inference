@@ -95,7 +95,7 @@ class DatabaseCostTracker:
         event = CostEvent(
             attribution=attribution,
             kind=CostEventKind.LLM_CALL,
-            provider=CostEventProvider(cost.provider),
+            provider=cost.provider,
             managed=cost.managed,
             provider_request_id=cost.provider_request_id,
             model=cost.model,
@@ -221,7 +221,7 @@ class DatabaseCostTracker:
         ended_at: datetime,
         metadata_json: dict[str, Any] | None,
         kind: CostEventKind,
-        provider: CostEventProvider,
+        provider: str,
         cpu_count: int,
         memory_mb: int,
         duration_ms: int,

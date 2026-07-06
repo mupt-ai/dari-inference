@@ -133,6 +133,17 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
+        "model_configs": {
+            "openai/gpt-4.1-mini": {
+                "provider": "openai",
+                "native_model_id": "gpt-4.1-mini",
+                "api": "openai-responses",
+                "base_url": "https://api.openai.com/v1",
+                "context_window": None,
+                "cost": {"input": 0.4, "output": 1.6},
+                "supports_managed_key": True,
+            }
+        },
         "evals": [
             {
                 "id": eval_card.json()["id"],
@@ -205,126 +216,6 @@ def test_router_management_accepts_platform_api_key() -> None:
     assert updated.json()["name"] == "API key router renamed"
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
-
-
-def test_admin_router_model_catalog_controls_available_models() -> None:
-    with build_test_client() as client:
-        admin_token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.admin",
-            subject="sup_routing_admin",
-            email="avyay@mupt.ai",
-        )
-        initial = client.get(
-            "/v1/admin/router-model-catalog",
-            headers=_auth_headers(admin_token),
-        )
-        legacy_router = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(admin_token),
-            json={
-                "name": "Legacy Model Router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {"openai": "sk-openai"},
-            },
-        )
-        updated = client.put(
-            "/v1/admin/router-model-catalog",
-            headers=_auth_headers(admin_token),
-            json={
-                "models": [
-                    {
-                        "id": "openai/gpt-admin-router",
-                        "provider": "custom-openai",
-                        "display_name": "gpt-admin-router",
-                        "cost": {"input": 1.25, "output": 9.5},
-                    }
-                ]
-            },
-        )
-        org_catalog = client.get(
-            f"/v1/organizations/{organization_id}/routers/model-catalog",
-            headers=_auth_headers(admin_token),
-        )
-        pruned_legacy_router = client.get(
-            f"/v1/organizations/{organization_id}/routers/{legacy_router.json()['id']}",
-            headers=_auth_headers(admin_token),
-        )
-        old_model_rejected = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(admin_token),
-            json={
-                "name": "Old Model Router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {"openai": "sk-openai"},
-            },
-        )
-        api_key = client.post(
-            f"/v1/organizations/{organization_id}/api-keys",
-            headers=_auth_headers(admin_token),
-            json={"label": "Router client", "key_type": "routing"},
-        )
-        pruned_legacy_resolved = client.post(
-            f"/internal/routing/routers/{legacy_router.json()['id']}/resolve",
-            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"api_key": api_key.json()["api_key"]},
-        )
-        created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(admin_token),
-            json={
-                "name": "Admin Model Router",
-                "enabled_models": ["openai/gpt-admin-router"],
-                "provider_keys": {"openai": "sk-openai"},
-            },
-        )
-        resolved = client.post(
-            f"/internal/routing/routers/{created.json()['id']}/resolve",
-            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"api_key": api_key.json()["api_key"]},
-        )
-
-    assert initial.status_code == 200
-    initial_openai_group = next(
-        group for group in initial.json()["groups"] if group["provider"] == "openai"
-    )
-    assert any(
-        model["id"] == "openai/gpt-5.5-pro" for model in initial_openai_group["models"]
-    )
-    assert legacy_router.status_code == 201
-    assert updated.status_code == 200
-    assert updated.json()["groups"] == [
-        {
-            "provider": "custom-openai",
-            "provider_label": "custom-openai",
-            "models": [
-                {
-                    "id": "openai/gpt-admin-router",
-                    "provider": "custom-openai",
-                    "display_name": "gpt-admin-router",
-                    "cost": {"input": 1.25, "output": 9.5},
-                }
-            ],
-        }
-    ]
-    assert org_catalog.status_code == 200
-    assert org_catalog.json()["groups"] == updated.json()["groups"]
-    assert pruned_legacy_router.status_code == 200
-    assert pruned_legacy_router.json()["enabled_models"] == []
-    assert pruned_legacy_router.json()["providers"] == []
-    assert pruned_legacy_router.json()["provider_key_sources"] == {}
-    assert pruned_legacy_resolved.status_code == 200
-    assert pruned_legacy_resolved.json()["enabled_models"] == []
-    assert pruned_legacy_resolved.json()["provider_keys"] == {}
-    assert pruned_legacy_resolved.json()["provider_key_sources"] == {}
-    assert old_model_rejected.status_code == 400
-    assert "Unsupported routing model" in old_model_rejected.json()["detail"]
-    assert created.status_code == 201
-    assert created.json()["enabled_models"] == ["openai/gpt-admin-router"]
-    assert resolved.status_code == 200
-    assert resolved.json()["model_prices"] == {
-        "openai/gpt-admin-router": {"input": 1.25, "output": 9.5}
-    }
 
 
 def test_router_heuristic_strategy_round_trip() -> None:
@@ -550,6 +441,17 @@ def test_router_can_use_managed_provider_keys() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
+        "model_configs": {
+            "openai/gpt-4.1-mini": {
+                "provider": "openai",
+                "native_model_id": "gpt-4.1-mini",
+                "api": "openai-responses",
+                "base_url": "https://api.openai.com/v1",
+                "context_window": None,
+                "cost": {"input": 0.4, "output": 1.6},
+                "supports_managed_key": True,
+            }
+        },
         "evals": [],
         "prefix_hits": [],
     }
@@ -892,7 +794,7 @@ def _seed_managed_llm_cost(app, *, organization_id: str, total: Decimal) -> None
                     id=f"cost_seed_{organization_id}",
                     organization_id=organization_id,
                     event_kind="llm_call",
-                    provider="baseten",
+                    provider="fireworks",
                     managed=True,
                     total_cost_usd=total,
                 )

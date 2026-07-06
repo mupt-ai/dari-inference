@@ -426,8 +426,9 @@ def test_provider_failure_and_cost_helpers_cover_edge_cases() -> None:
     assert parse_provider_cost(None) is None
     with pytest.raises(RuntimeError, match="cost_json to be an object"):
         parse_provider_cost("bad")
-    with pytest.raises(RuntimeError, match="Unsupported provider cost provider"):
-        parse_provider_cost({**_cost_json(), "provider": "other"})
+    custom_provider = parse_provider_cost({**_cost_json(), "provider": "other"})
+    assert custom_provider is not None
+    assert custom_provider.provider == "other"
 
     parsed = parse_provider_cost(_cost_json())
     assert parsed is not None

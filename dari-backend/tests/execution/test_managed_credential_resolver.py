@@ -55,12 +55,12 @@ class _FakeOrganizationResolver:
 @pytest.mark.anyio
 async def test_resolve_one_returns_org_credential_as_not_managed() -> None:
     resolver = ManagedCredentialResolver(
-        _FakeOrganizationResolver({"BASETEN_API_KEY": "user-key"}),
-        ManagedKeyConfig(baseten_api_key="managed-key"),
+        _FakeOrganizationResolver({"FIREWORKS_API_KEY": "user-key"}),
+        ManagedKeyConfig(fireworks_api_key="managed-key"),
     )
-    credential = await resolver.resolve_one("org_1", "BASETEN_API_KEY")
+    credential = await resolver.resolve_one("org_1", "FIREWORKS_API_KEY")
     assert credential == ResolvedCredential(
-        name="BASETEN_API_KEY",
+        name="FIREWORKS_API_KEY",
         value="user-key",
         managed=False,
     )
@@ -70,9 +70,9 @@ async def test_resolve_one_returns_org_credential_as_not_managed() -> None:
 async def test_resolve_one_falls_back_to_managed_for_known_slot() -> None:
     resolver = ManagedCredentialResolver(
         _FakeOrganizationResolver({}),
-        ManagedKeyConfig(baseten_api_key="managed-key"),
+        ManagedKeyConfig(fireworks_api_key="managed-key"),
     )
-    credential = await resolver.resolve_one("org_1", "BASETEN_API_KEY")
+    credential = await resolver.resolve_one("org_1", "FIREWORKS_API_KEY")
     assert credential.value == "managed-key"
     assert credential.managed is True
 
@@ -81,7 +81,7 @@ async def test_resolve_one_falls_back_to_managed_for_known_slot() -> None:
 async def test_resolve_one_raises_for_unknown_slot() -> None:
     resolver = ManagedCredentialResolver(
         _FakeOrganizationResolver({}),
-        ManagedKeyConfig(baseten_api_key="managed-key", e2b_api_key="managed-e2b"),
+        ManagedKeyConfig(fireworks_api_key="managed-key", e2b_api_key="managed-e2b"),
     )
     with pytest.raises(OrganizationCredentialNotFoundError):
         await resolver.resolve_one("org_1", "CUSTOM_USER_SECRET")
@@ -94,18 +94,18 @@ async def test_resolve_one_raises_when_managed_slot_not_configured() -> None:
         ManagedKeyConfig(),
     )
     with pytest.raises(OrganizationCredentialNotFoundError):
-        await resolver.resolve_one("org_1", "BASETEN_API_KEY")
+        await resolver.resolve_one("org_1", "FIREWORKS_API_KEY")
 
 
 @pytest.mark.anyio
 async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
     config = ManagedKeyConfig(
-        baseten_api_key="  ",
+        fireworks_api_key="  ",
         openai_api_key="",
         anthropic_api_key="  ",
         e2b_api_key="",
     )
-    assert config.managed_key_for("BASETEN_API_KEY") is None
+    assert config.managed_key_for("FIREWORKS_API_KEY") is None
     assert config.managed_key_for("OPENAI_API_KEY") is None
     assert config.managed_key_for("ANTHROPIC_API_KEY") is None
     assert config.managed_key_for("E2B_API_KEY") is None
@@ -115,7 +115,7 @@ async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
         config,
     )
     with pytest.raises(OrganizationCredentialNotFoundError):
-        await resolver.resolve_one("org_1", "BASETEN_API_KEY")
+        await resolver.resolve_one("org_1", "FIREWORKS_API_KEY")
 
 
 @pytest.mark.anyio
@@ -123,7 +123,7 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
     resolver = ManagedCredentialResolver(
         _FakeOrganizationResolver({"E2B_API_KEY": "user-e2b"}),
         ManagedKeyConfig(
-            baseten_api_key="managed-baseten",
+            fireworks_api_key="managed-fireworks",
             openai_api_key="managed-openai",
             anthropic_api_key="managed-anthropic",
             e2b_api_key="managed-e2b",
@@ -131,10 +131,10 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
     )
     resolved = await resolver.resolve_many(
         "org_1",
-        ["BASETEN_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "E2B_API_KEY"],
+        ["FIREWORKS_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "E2B_API_KEY"],
     )
-    assert resolved["BASETEN_API_KEY"].value == "managed-baseten"
-    assert resolved["BASETEN_API_KEY"].managed is True
+    assert resolved["FIREWORKS_API_KEY"].value == "managed-fireworks"
+    assert resolved["FIREWORKS_API_KEY"].managed is True
     assert resolved["OPENAI_API_KEY"].value == "managed-openai"
     assert resolved["OPENAI_API_KEY"].managed is True
     assert resolved["ANTHROPIC_API_KEY"].value == "managed-anthropic"

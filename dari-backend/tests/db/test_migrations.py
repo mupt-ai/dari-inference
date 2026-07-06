@@ -61,8 +61,17 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "jsonb_array_elements_text" in sql
     assert "ALTER TABLE model_routers DROP COLUMN enabled_models" in sql
     assert "UPDATE model_routers AS router" in sql
-    assert "jsonb_array_elements_text(router.provider_names)" in sql
-    assert "WHERE provider.name NOT IN ('openai', 'anthropic', 'baseten')" in sql
+    assert "FROM model_router_enabled_models AS enabled" in sql
+    assert "AND enabled.model_id LIKE 'baseten/%'" in sql
+    assert "DELETE FROM eval_scores AS score" in sql
+    assert "UPDATE eval_scores AS score" in sql
+    assert "baseten/deepseek-ai/DeepSeek-V4-Pro" in sql
+    assert "fireworks/deepseek-ai/DeepSeek-V4-Pro" in sql
+    assert "DELETE FROM routing_prefix_entries WHERE model LIKE 'baseten/%'" in sql
+    assert (
+        "DELETE FROM model_router_enabled_models WHERE model_id LIKE 'baseten/%'" in sql
+    )
+    assert "DELETE FROM routing_model_catalog_entries WHERE provider = 'baseten'" in sql
     assert "CREATE TABLE organization_billing_subscriptions" in sql
     assert "uq_organization_billing_subscriptions_provider_subscription_id" in sql
     assert "CREATE TABLE organization_invitations" in sql

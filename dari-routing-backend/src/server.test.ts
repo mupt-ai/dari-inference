@@ -77,9 +77,9 @@ mock.module("./pi", () => ({
       },
     };
   },
-  modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
   modelPricingLookup: async () => (modelId: string) =>
-    modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
+    modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 } : null,
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -333,7 +333,7 @@ test("heuristic routers select deterministically without calling the selector", 
 
 test("catalog-only pricing uses input rates for cache buckets", async () => {
   const { optionsFingerprints, prefixChain } = await import("./fingerprint");
-  const model = "baseten/acme/custom-model";
+  const model = "fireworks/acme/custom-model";
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -353,8 +353,8 @@ test("catalog-only pricing uses input rates for cache buckets", async () => {
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: [model],
-      provider_keys: { baseten: "sk-baseten" },
-      provider_key_sources: { baseten: "managed" },
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "managed" },
       model_prices: { [model]: { input: 2, output: 8 } },
       prefix_hits: [
         {
@@ -382,7 +382,7 @@ test("catalog-only pricing uses input rates for cache buckets", async () => {
   expect(response.status).toBe(200);
   expect(providerCalls[1]).toMatchObject({
     model,
-    apiKey: "sk-baseten",
+    apiKey: "sk-fireworks",
     pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
   });
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));

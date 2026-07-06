@@ -180,6 +180,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         request: payload,
         apiKey: selectedApiKey,
         pricing: modelPricingOverride(credentials, decision.selectedModel),
+        config: credentials.model_configs?.[decision.selectedModel],
         sessionId: conversationId,
       });
       return new Response(
@@ -226,6 +227,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       request: payload,
       apiKey: selectedApiKey,
       pricing: modelPricingOverride(credentials, decision.selectedModel),
+      config: credentials.model_configs?.[decision.selectedModel],
       sessionId: conversationId,
     });
     const providerLatencyMs = Date.now() - providerStartedMs;

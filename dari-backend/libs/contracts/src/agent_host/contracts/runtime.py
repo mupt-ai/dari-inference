@@ -138,7 +138,7 @@ class RuntimeLlmCallRequest:
 class RuntimeLlmCost:
     """Safe provider cost metadata returned by external provider execution."""
 
-    provider: Literal["baseten", "openai", "anthropic"]
+    provider: str
     model: str
     input_tokens: int
     cached_input_tokens: int

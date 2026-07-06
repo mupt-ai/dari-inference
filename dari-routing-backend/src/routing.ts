@@ -446,6 +446,10 @@ function parseDecision(text: string): RoutingDecision {
 function providerLabel(provider: string): string {
   if (provider === "openai") return "OpenAI";
   if (provider === "anthropic") return "Anthropic";
-  if (provider === "baseten") return "Baseten";
-  return provider;
+  if (provider === "fireworks") return "Fireworks";
+  return provider
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ") || provider;
 }

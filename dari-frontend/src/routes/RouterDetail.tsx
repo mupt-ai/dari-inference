@@ -41,7 +41,10 @@ import { ROUTING_URL } from "@/lib/env";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import { providersForModels } from "@/routes/routerModels";
+import {
+  defaultProviderKeySource,
+  providersForModels,
+} from "@/routes/routerModels";
 
 const TABS = [
   { key: "general", label: "General" },
@@ -144,11 +147,15 @@ export default function RouterDetail() {
     };
   }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
-  const providers = providersForModels(models);
-  const providerSource = (provider: string): ProviderKeySource =>
-    providerKeySources[provider] ??
-    router?.provider_key_sources[provider] ??
-    "managed";
+  const providers = providersForModels(models, modelGroups);
+  const providerSource = (provider: string): ProviderKeySource => {
+    const fallback = defaultProviderKeySource(provider, modelGroups, models);
+    const selected =
+      providerKeySources[provider] ?? router?.provider_key_sources[provider];
+    return selected === "managed" && fallback === "user"
+      ? "user"
+      : selected ?? fallback;
+  };
   const resolvedProviderKeySources = Object.fromEntries(
     providers.map((provider) => [provider, providerSource(provider)])
   );

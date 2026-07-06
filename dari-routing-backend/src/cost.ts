@@ -100,7 +100,7 @@ export function anthropicMinCacheTokens(model: string): number {
 
 function tokenizerFamily(model: string): string {
   const provider = providerForModel(model);
-  if (provider === "baseten") {
+  if (provider === "fireworks") {
     const native = nativeModelId(model);
     const slash = native.indexOf("/");
     return slash === -1 ? native : native.slice(0, slash);

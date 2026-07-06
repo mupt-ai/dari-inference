@@ -88,7 +88,7 @@ def _row_for_event(event_id: str, event: CostEvent) -> CostEventRow:
         session_id=event.attribution.session_id,
         message_id=event.attribution.message_id,
         event_kind=event.kind.value,
-        provider=event.provider.value,
+        provider=str(event.provider),
         managed=event.managed,
         provider_request_id=event.provider_request_id,
         model=event.model,

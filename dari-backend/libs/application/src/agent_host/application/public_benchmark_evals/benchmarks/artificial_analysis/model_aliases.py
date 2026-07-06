@@ -41,13 +41,9 @@ ARTIFICIAL_ANALYSIS_MODEL_ALIASES: Mapping[str, tuple[str, ...]] = {
         "claude-4-5-haiku-reasoning",
         "claude-4-5-haiku",
     ),
-    "baseten/deepseek-ai/DeepSeek-V4-Pro": (
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": (
         "deepseek-v4-pro",
         "deepseek-v4-pro-high",
         "deepseek-v4-pro-non-reasoning",
-    ),
-    "baseten/moonshotai/Kimi-K2.6": (
-        "kimi-k2-6",
-        "kimi-k2-6-non-reasoning",
     ),
 }

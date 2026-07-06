@@ -6,6 +6,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import math
+import re
+from urllib.parse import urlparse
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +28,12 @@ class RouterModelCatalogEntry:
     provider: str
     display_name: str
     cost: RouterModelCost
+    provider_label: str | None = None
+    native_model_id: str | None = None
+    base_url: str | None = None
+    api: str | None = None
+    context_window: int | None = None
+    supports_managed_key: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,13 +41,40 @@ class RouterModelCatalogGroup:
     provider: str
     provider_label: str
     models: tuple[RouterModelCatalogEntry, ...]
+    supports_managed_key: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class RouterModelExecutionConfig:
+    provider: str
+    native_model_id: str
+    api: str
+    base_url: str | None
+    context_window: int | None
+    cost: RouterModelCost
+    supports_managed_key: bool
 
 
 KNOWN_PROVIDER_LABELS: dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
-    "baseten": "Baseten",
+    "fireworks": "Fireworks",
 }
+
+OPENAI_BASE_URL = "https://api.openai.com/v1"
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1"
+_PROVIDER_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,119}$")
+
+
+def provider_label(provider: str) -> str:
+    normalized = provider.strip().lower()
+    if normalized in KNOWN_PROVIDER_LABELS:
+        return KNOWN_PROVIDER_LABELS[normalized]
+    return (
+        " ".join(part.capitalize() for part in re.split(r"[-_.]+", normalized) if part)
+        or normalized
+    )
 
 
 def _short_model_name(model_id: str) -> str:
@@ -48,12 +83,28 @@ def _short_model_name(model_id: str) -> str:
 
 
 def _model(
-    provider: str, model_id: str, input_cost: float, output_cost: float
+    provider: str,
+    model_id: str,
+    input_cost: float,
+    output_cost: float,
+    *,
+    display_name: str | None = None,
+    native_model_id: str | None = None,
+    base_url: str | None = None,
+    api: str | None = None,
+    context_window: int | None = None,
+    supports_managed_key: bool = True,
 ) -> RouterModelCatalogEntry:
     return RouterModelCatalogEntry(
         id=model_id,
         provider=provider,
-        display_name=_short_model_name(model_id),
+        provider_label=provider_label(provider),
+        display_name=display_name or _short_model_name(model_id),
+        native_model_id=native_model_id,
+        base_url=base_url,
+        api=api,
+        context_window=context_window,
+        supports_managed_key=supports_managed_key,
         cost=RouterModelCost(input=input_cost, output=output_cost),
     )
 
@@ -85,19 +136,53 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
         ),
     ),
     RouterModelCatalogGroup(
-        provider="baseten",
-        provider_label="Baseten",
+        provider="fireworks",
+        provider_label="Fireworks",
         models=(
-            _model("baseten", "baseten/deepseek-ai/DeepSeek-V4-Pro", 1.74, 3.48),
-            _model("baseten", "baseten/zai-org/GLM-5.2", 1.5, 4.5),
-            _model("baseten", "baseten/zai-org/GLM-5.1", 1.3, 4.3),
-            _model("baseten", "baseten/moonshotai/Kimi-K2.7-Code", 0.95, 4),
-            _model("baseten", "baseten/moonshotai/Kimi-K2.6", 0.95, 4),
             _model(
-                "baseten", "baseten/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B", 0.6, 2.4
+                "fireworks",
+                "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                1.74,
+                3.48,
+                display_name="DeepSeek V4 Pro",
+                native_model_id="accounts/fireworks/models/deepseek-v4-pro",
+                base_url=FIREWORKS_BASE_URL,
+                api="openai-completions",
+                context_window=131_000,
             ),
-            _model("baseten", "baseten/nvidia/Nemotron-120B-A12B", 0.3, 0.75),
-            _model("baseten", "baseten/openai/gpt-oss-120b", 0.1, 0.5),
+            _model(
+                "fireworks",
+                "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+                0.14,
+                0.28,
+                display_name="DeepSeek V4 Flash",
+                native_model_id="accounts/fireworks/models/deepseek-v4-flash",
+                base_url=FIREWORKS_BASE_URL,
+                api="openai-completions",
+                context_window=131_000,
+            ),
+            _model(
+                "fireworks",
+                "fireworks/zai-org/GLM-5.2",
+                1.4,
+                4.4,
+                display_name="GLM 5.2",
+                native_model_id="accounts/fireworks/models/glm-5p2",
+                base_url=FIREWORKS_BASE_URL,
+                api="openai-completions",
+                context_window=131_000,
+            ),
+            _model(
+                "fireworks",
+                "fireworks/nvidia/Nemotron-120B-A12B",
+                0.3,
+                0.75,
+                display_name="Nemotron Super",
+                native_model_id="accounts/fireworks/models/nemotron-120b-a12b",
+                base_url=FIREWORKS_BASE_URL,
+                api="openai-completions",
+                context_window=202_000,
+            ),
         ),
     ),
 )
@@ -111,17 +196,18 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
 
 def provider_for_model(model: str) -> str:
     normalized = model.strip()
-    if normalized.startswith("openai/"):
-        return "openai"
-    if normalized.startswith("anthropic/"):
-        return "anthropic"
-    if normalized.startswith("baseten/"):
-        return "baseten"
-    raise ValueError(f"Unsupported routing model {model!r}.")
+    slash = normalized.find("/")
+    if slash <= 0:
+        raise ValueError(f"Unsupported routing model {model!r}.")
+    provider = normalized[:slash].lower()
+    _validate_provider_name(provider, label="model provider")
+    return provider
 
 
-def provider_label(provider: str) -> str:
-    return KNOWN_PROVIDER_LABELS.get(provider, provider)
+def normalize_provider_name(provider: str) -> str:
+    name = provider.strip().lower()
+    _validate_provider_name(name, label="Routing provider")
+    return name
 
 
 async def bootstrap_default_router_model_catalog(session: AsyncSession) -> bool:
@@ -152,24 +238,35 @@ async def router_model_ids(session: AsyncSession) -> frozenset[str]:
     return frozenset(result)
 
 
-async def router_model_costs(
+async def router_model_execution_configs(
     session: AsyncSession, models: Sequence[str]
-) -> dict[str, RouterModelCost]:
+) -> dict[str, RouterModelExecutionConfig]:
     normalized = tuple(
         dict.fromkeys(model.strip() for model in models if model.strip())
     )
     if not normalized:
         return {}
-    result = await session.execute(
-        select(
-            RoutingModelCatalogRecord.id,
-            RoutingModelCatalogRecord.input_cost_per_mtok,
-            RoutingModelCatalogRecord.output_cost_per_mtok,
-        ).where(RoutingModelCatalogRecord.id.in_(normalized))
+    records = list(
+        await session.scalars(
+            select(RoutingModelCatalogRecord).where(
+                RoutingModelCatalogRecord.id.in_(normalized)
+            )
+        )
     )
     return {
-        model_id: RouterModelCost(input=input_cost, output=output_cost)
-        for model_id, input_cost, output_cost in result.all()
+        record.id: RouterModelExecutionConfig(
+            provider=record.provider,
+            native_model_id=_execution_native_model_id(record),
+            api=record.api or _default_api(record.provider),
+            base_url=record.base_url or _default_base_url(record.provider),
+            context_window=record.context_window,
+            cost=RouterModelCost(
+                input=record.input_cost_per_mtok,
+                output=record.output_cost_per_mtok,
+            ),
+            supports_managed_key=record.supports_managed_key,
+        )
+        for record in records
     }
 
 
@@ -198,14 +295,14 @@ async def replace_router_model_catalog(
     now = datetime.now(tz=UTC)
     for entry in entries:
         record = existing_records.get(entry.id)
+        effective_entry = (
+            entry if record is None else _entry_with_existing_metadata(entry, record)
+        )
+        _validate_platform_execution_metadata(effective_entry)
         if record is None:
-            session.add(_record_from_entry(entry, now=now))
+            session.add(_record_from_entry(effective_entry, now=now))
             continue
-        record.provider = entry.provider
-        record.display_name = entry.display_name
-        record.input_cost_per_mtok = entry.cost.input
-        record.output_cost_per_mtok = entry.cost.output
-        record.updated_at = now
+        _update_record(record, effective_entry, now=now)
 
     await session.commit()
     return await list_router_model_catalog(session)
@@ -224,7 +321,13 @@ def _record_from_entry(
     return RoutingModelCatalogRecord(
         id=entry.id,
         provider=entry.provider,
+        provider_label=entry.provider_label,
         display_name=entry.display_name,
+        native_model_id=entry.native_model_id,
+        base_url=entry.base_url,
+        api=entry.api,
+        context_window=entry.context_window,
+        supports_managed_key=entry.supports_managed_key,
         input_cost_per_mtok=entry.cost.input,
         output_cost_per_mtok=entry.cost.output,
         created_at=now,
@@ -232,11 +335,69 @@ def _record_from_entry(
     )
 
 
+def _entry_with_existing_metadata(
+    entry: RouterModelCatalogEntry, record: RoutingModelCatalogRecord
+) -> RouterModelCatalogEntry:
+    return RouterModelCatalogEntry(
+        id=entry.id,
+        provider=entry.provider,
+        provider_label=_preserved_provider_label(entry, record),
+        display_name=entry.display_name,
+        native_model_id=entry.native_model_id or record.native_model_id,
+        base_url=entry.base_url or record.base_url,
+        api=entry.api or record.api,
+        context_window=entry.context_window or record.context_window,
+        supports_managed_key=_preserved_supports_managed_key(entry, record),
+        cost=entry.cost,
+    )
+
+
+def _preserved_provider_label(
+    entry: RouterModelCatalogEntry, record: RoutingModelCatalogRecord
+) -> str | None:
+    if record.provider_label and entry.provider_label == provider_label(entry.provider):
+        return record.provider_label
+    return entry.provider_label
+
+
+def _preserved_supports_managed_key(
+    entry: RouterModelCatalogEntry, record: RoutingModelCatalogRecord
+) -> bool:
+    if record.supports_managed_key is False and entry.supports_managed_key is True:
+        return False
+    return entry.supports_managed_key
+
+
+def _update_record(
+    record: RoutingModelCatalogRecord,
+    entry: RouterModelCatalogEntry,
+    *,
+    now: datetime,
+) -> None:
+    record.provider = entry.provider
+    record.provider_label = entry.provider_label
+    record.display_name = entry.display_name
+    record.native_model_id = entry.native_model_id
+    record.base_url = entry.base_url
+    record.api = entry.api
+    record.context_window = entry.context_window
+    record.supports_managed_key = entry.supports_managed_key
+    record.input_cost_per_mtok = entry.cost.input
+    record.output_cost_per_mtok = entry.cost.output
+    record.updated_at = now
+
+
 def _entry_from_record(record: RoutingModelCatalogRecord) -> RouterModelCatalogEntry:
     return RouterModelCatalogEntry(
         id=record.id,
         provider=record.provider,
+        provider_label=record.provider_label,
         display_name=record.display_name,
+        native_model_id=record.native_model_id,
+        base_url=record.base_url,
+        api=record.api,
+        context_window=record.context_window,
+        supports_managed_key=record.supports_managed_key,
         cost=RouterModelCost(
             input=record.input_cost_per_mtok,
             output=record.output_cost_per_mtok,
@@ -253,11 +414,21 @@ def _groups_from_records(
     return tuple(
         RouterModelCatalogGroup(
             provider=provider,
-            provider_label=provider_label(provider),
+            provider_label=_provider_label_for_entries(provider, models),
             models=tuple(models),
+            supports_managed_key=any(model.supports_managed_key for model in models),
         )
         for provider, models in grouped.items()
     )
+
+
+def _provider_label_for_entries(
+    provider: str, models: Sequence[RouterModelCatalogEntry]
+) -> str:
+    for model in models:
+        if model.provider_label:
+            return model.provider_label
+    return provider_label(provider)
 
 
 def _normalize_catalog_entries(
@@ -268,23 +439,47 @@ def _normalize_catalog_entries(
     for index, item in enumerate(models):
         model_id = _required_string(item.id, f"models[{index}].id")
         provider = _required_string(item.provider, f"models[{index}].provider").lower()
-        try:
-            provider_for_model(model_id)
-        except ValueError as exc:
+        _validate_provider_name(provider, label=f"models[{index}].provider")
+        model_provider = provider_for_model(model_id)
+        if model_provider != provider:
             raise ValueError(
-                f"models[{index}].id must start with one of: openai/, anthropic/, baseten/."
-            ) from exc
+                f"models[{index}].id must start with provider prefix {provider}/."
+            )
         if model_id in seen:
             raise ValueError(f"Duplicate router model {model_id!r}.")
         display_name = _required_string(
             item.display_name, f"models[{index}].display_name"
         )
+        native_model_id = _optional_string(
+            item.native_model_id, f"models[{index}].native_model_id"
+        )
+        base_url = _optional_base_url(item.base_url, f"models[{index}].base_url")
+        api = _optional_string(item.api, f"models[{index}].api")
+        if api is not None and api not in {
+            "openai-completions",
+            "openai-responses",
+            "anthropic-messages",
+        }:
+            raise ValueError(
+                f"models[{index}].api must be 'openai-completions', 'openai-responses', or 'anthropic-messages'."
+            )
         seen.add(model_id)
         normalized.append(
             RouterModelCatalogEntry(
                 id=model_id,
                 provider=provider,
+                provider_label=_optional_string(
+                    item.provider_label, f"models[{index}].provider_label"
+                )
+                or provider_label(provider),
                 display_name=display_name,
+                native_model_id=native_model_id,
+                base_url=base_url,
+                api=api,
+                context_window=_optional_positive_int(
+                    item.context_window, f"models[{index}].context_window"
+                ),
+                supports_managed_key=item.supports_managed_key,
                 cost=RouterModelCost(
                     input=_nonnegative_float(
                         item.cost.input, f"models[{index}].cost.input"
@@ -300,10 +495,74 @@ def _normalize_catalog_entries(
     return tuple(normalized)
 
 
+def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> None:
+    if entry.provider == "fireworks" and entry.native_model_id is None:
+        raise ValueError(f"Router model {entry.id!r} is missing native_model_id.")
+    if _default_base_url(entry.provider) is None and entry.base_url is None:
+        raise ValueError(f"Router model {entry.id!r} is missing base_url.")
+
+
+def _execution_native_model_id(record: RoutingModelCatalogRecord) -> str:
+    if record.native_model_id:
+        return record.native_model_id
+    if record.provider == "fireworks":
+        raise ValueError(
+            f"Fireworks router model {record.id!r} is missing native_model_id."
+        )
+    return _short_model_name(record.id)
+
+
+def _default_api(provider: str) -> str:
+    if provider == "openai":
+        return "openai-responses"
+    if provider == "anthropic":
+        return "anthropic-messages"
+    return "openai-completions"
+
+
+def _default_base_url(provider: str) -> str | None:
+    if provider == "openai":
+        return OPENAI_BASE_URL
+    if provider == "anthropic":
+        return ANTHROPIC_BASE_URL
+    if provider == "fireworks":
+        return FIREWORKS_BASE_URL
+    return None
+
+
 def _required_string(value: object, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label} must be a non-empty string.")
     return value.strip()
+
+
+def _optional_string(value: object, label: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a string.")
+    normalized = value.strip()
+    return normalized or None
+
+
+def _optional_base_url(value: object, label: str) -> str | None:
+    normalized = _optional_string(value, label)
+    if normalized is None:
+        return None
+    parsed = urlparse(normalized)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(f"{label} must be an HTTPS URL.")
+    return normalized.rstrip("/")
+
+
+def _optional_positive_int(value: object, label: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{label} must be a positive integer.")
+    if value <= 0:
+        raise ValueError(f"{label} must be a positive integer.")
+    return value
 
 
 def _nonnegative_float(value: object, label: str) -> float:
@@ -313,3 +572,10 @@ def _nonnegative_float(value: object, label: str) -> float:
     if not math.isfinite(number) or number < 0:
         raise ValueError(f"{label} must be a non-negative number.")
     return number
+
+
+def _validate_provider_name(value: str, *, label: str) -> None:
+    if not _PROVIDER_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"{label} must start with a lowercase letter and contain only lowercase letters, numbers, '.', '_', or '-'."
+        )

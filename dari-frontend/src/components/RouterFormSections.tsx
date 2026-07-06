@@ -24,7 +24,12 @@ import {
   validateHeuristicForm,
   type HeuristicFormState,
 } from "@/lib/routerHeuristics";
-import { providerLabel, shortModelName } from "@/routes/routerModels";
+import {
+  defaultProviderKeySource,
+  providerLabel,
+  providerSupportsManagedKey,
+  shortModelName,
+} from "@/routes/routerModels";
 
 const SOURCE_OPTIONS: { value: ProviderKeySource; label: string }[] = [
   { value: "managed", label: "Managed" },
@@ -103,6 +108,8 @@ export function RouterModelsKeysSection({
       <Separator className="my-6" />
 
       <RouterProviderKeysFields
+        modelGroups={modelGroups}
+        selectedModels={models}
         providers={providers}
         providerKeys={providerKeys}
         providerKeySources={providerKeySources}
@@ -115,10 +122,13 @@ export function RouterModelsKeysSection({
       {missingUserKeyProviders.length > 0 ? (
         <p className="mt-3 text-xs text-destructive">
           Add keys for{" "}
-          {missingUserKeyProviders.map(providerLabel).join(", ")} to{" "}
-          {missingKeysAction}.
+          {missingUserKeyProviders
+            .map((provider) => providerLabel(provider, modelGroups))
+            .join(", ")}{" "}
+          to {missingKeysAction}.
         </p>
       ) : null}
+
     </div>
   );
 }
@@ -449,6 +459,8 @@ function RouterHeuristicConfigFields({
 }
 
 function RouterProviderKeysFields({
+  modelGroups,
+  selectedModels,
   providers,
   providerKeys,
   providerKeySources,
@@ -458,6 +470,8 @@ function RouterProviderKeysFields({
   configuredUserKeyProviders = [],
   formId,
 }: {
+  modelGroups: RouterModelGroup[] | null;
+  selectedModels: string[];
   providers: string[];
   providerKeys: Record<string, string>;
   providerKeySources: Record<string, ProviderKeySource>;
@@ -479,8 +493,22 @@ function RouterProviderKeysFields({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[max-content_max-content_minmax(0,1fr)] sm:items-center">
       {providers.map((provider) => {
         const hasStoredKey = configuredUserKeyProviders.includes(provider);
-        const label = providerLabel(provider);
-        const source = providerKeySources[provider] ?? "managed";
+        const label = providerLabel(provider, modelGroups);
+        const managedAvailable = providerSupportsManagedKey(
+          provider,
+          modelGroups,
+          selectedModels
+        );
+        const selectedSource = providerKeySources[provider];
+        const defaultSource = defaultProviderKeySource(
+          provider,
+          modelGroups,
+          selectedModels
+        );
+        const source =
+          selectedSource === "managed" && !managedAvailable
+            ? "user"
+            : selectedSource ?? defaultSource;
         return (
           <div key={provider} className="flex flex-col gap-2 sm:contents">
             <span className="shrink-0 text-sm text-foreground">{label}</span>
@@ -502,7 +530,9 @@ function RouterProviderKeysFields({
                   onClick={() =>
                     onProviderKeySourceChange(provider, option.value)
                   }
-                  disabled={disabled}
+                  disabled={
+                    disabled || (option.value === "managed" && !managedAvailable)
+                  }
                 >
                   {option.label}
                 </button>

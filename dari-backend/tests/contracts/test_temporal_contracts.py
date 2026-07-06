@@ -42,8 +42,8 @@ def test_runtime_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
         message_parts=[{"type": "text", "text": "hello"}],
         llm_config_json={
             "model": "deepseek-ai/DeepSeek-V4-Pro",
-            "base_url": "https://inference.baseten.co/v1",
-            "api_key_secret": "BASETEN_API_KEY",
+            "base_url": "https://inference.fireworks.co/v1",
+            "api_key_secret": "FIREWORKS_API_KEY",
             "retry_policy": {
                 "maximum_attempts": 5,
                 "initial_interval_seconds": 2,
@@ -70,7 +70,7 @@ def test_runtime_turn_prepared_turn_prunes_host_only_runtime_metadata() -> None:
 
     assert runtime_turn_prepared.llm_config_json == {
         "model": "deepseek-ai/DeepSeek-V4-Pro",
-        "base_url": "https://inference.baseten.co/v1",
+        "base_url": "https://inference.fireworks.co/v1",
     }
     assert runtime_turn_prepared.llm_retry_policy_json == {
         "maximum_attempts": 5,

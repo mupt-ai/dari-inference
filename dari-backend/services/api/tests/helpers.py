@@ -82,7 +82,7 @@ def build_settings(**overrides: Any) -> Settings:
         "file_upload_max_size_bytes": 50 * 1024 * 1024,
         "source_snapshot_max_size_bytes": 256 * 1024 * 1024,
         "openrouter_api_key": "test-managed-openrouter-key",
-        "baseten_api_key": "test-managed-baseten-key",
+        "fireworks_api_key": "test-managed-fireworks-key",
         "openai_api_key": "test-managed-openai-key",
         "anthropic_api_key": "test-managed-anthropic-key",
         "e2b_api_key": "test-managed-e2b-key",

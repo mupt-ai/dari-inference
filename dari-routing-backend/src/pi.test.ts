@@ -3,39 +3,39 @@ import { getModel } from "@mupt-ai/pi-ai";
 
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
-import type { ChatCompletionRequest } from "./types";
+import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 // routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { modelContextWindow, modelPricingLookup } = (await import(
+const { buildModel, modelContextWindow } = (await import(
   piModulePath
 )) as typeof import("./pi");
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
-  "baseten/deepseek-ai/DeepSeek-V4-Pro": {
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
     id: "deepseek-ai/DeepSeek-V4-Pro",
-    provider: "baseten",
+    provider: "fireworks",
     api: "openai-completions",
-    baseUrl: "https://inference.baseten.co/v1",
+    baseUrl: "https://inference.fireworks.co/v1",
     reasoning: true,
     thinkingLevelMap: { low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
     supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
   },
-  "baseten/moonshotai/Kimi-K2.6": {
+  "fireworks/moonshotai/Kimi-K2.6": {
     id: "moonshotai/Kimi-K2.6",
-    provider: "baseten",
+    provider: "fireworks",
     api: "openai-completions",
-    baseUrl: "https://inference.baseten.co/v1",
+    baseUrl: "https://inference.fireworks.co/v1",
     reasoning: true,
     supportedThinkingLevels: ["off", "low", "medium", "high"],
   },
-  "baseten/zai-org/GLM-5.2": {
+  "fireworks/zai-org/GLM-5.2": {
     id: "zai-org/GLM-5.2",
-    provider: "baseten",
+    provider: "fireworks",
     api: "openai-completions",
-    baseUrl: "https://inference.baseten.co/v1",
+    baseUrl: "https://inference.fireworks.co/v1",
     reasoning: true,
     supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
   },
@@ -141,27 +141,27 @@ test("maps tool results back to the original function name", () => {
   ]);
 });
 
-test("maps reasoning_effort and Baseten reasoning object to Pi reasoning", async () => {
+test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", async () => {
   const lowOptions = buildReasoningOptions(
-    "baseten/deepseek-ai/DeepSeek-V4-Pro",
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({ reasoning_effort: "low" })
   );
   expect(lowOptions.reasoning).toBe("low");
 
   const highOptions = buildReasoningOptions(
-    "baseten/deepseek-ai/DeepSeek-V4-Pro",
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({ reasoning: { effort: "high" } })
   );
   expect(highOptions.reasoning).toBe("high");
 });
 
-test("defaults reasoning-required models to medium", async () => {
+test("does not force reasoning defaults for Fireworks models", async () => {
   const options = buildReasoningOptions(
-    "baseten/deepseek-ai/DeepSeek-V4-Pro",
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({})
   );
 
-  expect(options.reasoning).toBe("medium");
+  expect(options.reasoning).toBeUndefined();
 });
 
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
@@ -174,14 +174,7 @@ test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it"
 test("rejects unsupported or forced-off reasoning before provider execution", async () => {
   expect(() =>
     buildReasoningOptions(
-      "baseten/deepseek-ai/DeepSeek-V4-Pro",
-      requestWithReasoning({ reasoning_effort: "off" })
-    )
-  ).toThrow("because the model requires reasoning");
-
-  expect(() =>
-    buildReasoningOptions(
-      "baseten/moonshotai/Kimi-K2.6",
+      "fireworks/moonshotai/Kimi-K2.6",
       requestWithReasoning({ reasoning_effort: "xhigh" })
     )
   ).toThrow("Supported values: off, low, medium, high");
@@ -203,25 +196,11 @@ test("explicit off suppresses model defaults", async () => {
   expect(options.reasoning).toBeUndefined();
 });
 
-test("rejects undersized Baseten high reasoning completion budgets", () => {
-  expect(() =>
-    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
+test("passes Fireworks reasoning without provider-specific token budget guards", () => {
+  expect(
+    buildReasoningOptions("fireworks/zai-org/GLM-5.2", {
       ...requestWithReasoning({ reasoning_effort: "high" }),
       max_completion_tokens: 128,
-    })
-  ).toThrow("requires max_completion_tokens >= 192");
-
-  expect(() =>
-    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
-      ...requestWithReasoning({ reasoning_effort: "high" }),
-      max_tokens: 128,
-    })
-  ).toThrow("requires max_tokens >= 192");
-
-  expect(
-    buildReasoningOptions("baseten/zai-org/GLM-5.2", {
-      ...requestWithReasoning({ reasoning_effort: "high" }),
-      max_completion_tokens: 192,
     }).reasoning
   ).toBe("high");
 });
@@ -240,7 +219,7 @@ test("injects response_format into OpenAI-compatible payloads", async () => {
       },
     },
   };
-  const options = buildModelOptions("baseten/deepseek-ai/DeepSeek-V4-Pro", {
+  const options = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],
     response_format: format,
@@ -307,15 +286,77 @@ test("Claude Fable 5 is available in the Pi model registry", () => {
   });
 });
 
-test("Baseten metadata overrides missing or stale Pi registry entries", async () => {
-  expect(await modelContextWindow("baseten/moonshotai/Kimi-K2.7-Code")).toBe(262000);
+test("unknown Fireworks registry metadata is not invented", async () => {
+  expect(await modelContextWindow("fireworks/acme/custom-model")).toBeNull();
+});
 
-  const pricing = await modelPricingLookup();
-  expect(pricing("baseten/moonshotai/Kimi-K2.7-Code")).toEqual({
-    input: 0.95,
-    output: 4,
-    cacheRead: 0.16,
-    cacheWrite: 0,
+test("resolved model config overrides Pi registry execution metadata", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/deepseek-v4-pro",
+      provider: "fireworks",
+      api: "anthropic-messages",
+      baseUrl: "https://api.fireworks.ai/inference",
+      cost: { input: 999, output: 999, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+    }),
+  };
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 131_000,
+    supports_managed_key: true,
+    cost: { input: 1.74, output: 3.48 },
+  };
+
+  const model = buildModel(
+    pi,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    { input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 },
+    config
+  );
+
+  expect(model.id).toBe("accounts/fireworks/models/deepseek-v4-pro");
+  expect(model.api).toBe("openai-completions");
+  expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
+  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 });
+  expect(model.contextWindow).toBe(131_000);
+});
+
+test("fireworks models get session affinity and system-role compat defaults", () => {
+  // Fireworks prompt caching is on by default but serverless cache hits ride
+  // on the affinity headers pi-ai sends only when compat requests them, and
+  // Fireworks chat templates can silently drop developer-role messages.
+  const model = buildModel(piFixture, "fireworks/acme/custom-model");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: false,
+  });
+
+  const openai = buildModel(piFixture, "openai/acme-custom");
+  expect(openai.compat).toBeUndefined();
+});
+
+test("registry compat keys win over the fireworks defaults", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/kimi-k2p6",
+      provider: "fireworks",
+      api: "openai-completions",
+      baseUrl: "https://api.fireworks.ai/inference/v1",
+      compat: { supportsDeveloperRole: true, supportsCacheControlOnTools: false },
+    }),
+  };
+
+  const model = buildModel(pi, "fireworks/moonshotai/Kimi-K2.6");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: true,
+    supportsCacheControlOnTools: false,
   });
 });
 

@@ -13,7 +13,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import ROUTER_EVAL_IMPORTS_MAX_COUNT
-from agent_host.contracts.managed_llm import managed_llm_credential_for
+from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
     Eval,
     ModelRouter,
@@ -36,13 +36,13 @@ from .organizations import (
 from .routing_model_catalog import (
     RouterModelCatalogGroup,
     RouterModelCost,
+    RouterModelExecutionConfig,
     list_router_model_catalog,
     provider_label,
-    router_model_costs,
+    router_model_execution_configs,
     router_model_ids,
 )
 
-ROUTING_KEY_PROVIDERS = frozenset({"openai", "anthropic", "baseten"})
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
 
@@ -145,6 +145,7 @@ class ResolvedModelRouter:
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
+    model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -421,10 +422,12 @@ class ModelRouterService:
             current_config=None,
             eval_ids=normalized_eval_ids,
         )
+        model_configs = await router_model_execution_configs(session, normalized_models)
         provider_credentials = self._build_provider_credentials(
             normalized_models,
             provider_keys,
             provider_key_sources,
+            managed_key_support=_provider_managed_key_support(model_configs),
             current_credentials=None,
         )
         now = datetime.now(tz=UTC)
@@ -499,10 +502,12 @@ class ModelRouterService:
             eval_ids=normalized_eval_ids,
         )
         current_provider_credentials = await self._provider_credentials(record)
+        model_configs = await router_model_execution_configs(session, normalized_models)
         provider_credentials = self._build_provider_credentials(
             normalized_models,
             provider_keys,
             provider_key_sources,
+            managed_key_support=_provider_managed_key_support(model_configs),
             current_credentials=current_provider_credentials,
         )
         record.name = _normalize_name(name)
@@ -597,6 +602,13 @@ class ModelRouterService:
         credentials = await self._provider_credentials(router)
         enabled_models = await _enabled_models_for(session, router.id)
         active_credentials = _credentials_for_models(credentials, enabled_models)
+        model_configs = await router_model_execution_configs(session, enabled_models)
+        missing_configs = [model for model in enabled_models if model not in model_configs]
+        if missing_configs:
+            raise ValueError(
+                f"Router model {missing_configs[0]!r} is no longer in the model catalog."
+            )
+        _validate_managed_key_sources_supported(active_credentials, model_configs)
         return ResolvedModelRouter(
             organization_id=router.organization_id,
             enabled_models=enabled_models,
@@ -616,7 +628,10 @@ class ModelRouterService:
             ),
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
-            model_prices=await _model_prices_for(session, enabled_models),
+            model_prices={
+                model_id: config.cost for model_id, config in model_configs.items()
+            },
+            model_configs=model_configs,
         )
 
     async def _fresh_prefix_hits(
@@ -676,7 +691,13 @@ class ModelRouterService:
     ) -> ModelRouterSummary:
         credentials = await self._provider_credentials(record)
         enabled_models = await _enabled_models_for(session, record.id)
-        active_credentials = _credentials_for_models(credentials, enabled_models)
+        # Summaries render stored state even when credentials have drifted from
+        # enabled models; only resolve enforces that every provider has a key.
+        active_credentials = {
+            provider: credentials[provider]
+            for provider in sorted(_providers_for_models(enabled_models))
+            if provider in credentials
+        }
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
@@ -855,6 +876,7 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None,
         *,
+        managed_key_support: dict[str, bool],
         current_credentials: dict[str, _StoredProviderCredential] | None,
     ) -> dict[str, _StoredProviderCredential]:
         provider_key_updates = _normalize_provider_key_updates(provider_keys)
@@ -866,13 +888,24 @@ class ModelRouterService:
         ):
             raise ValueError("At least one provider key is required.")
 
+        required_providers = _providers_for_models(models)
+        unused_providers = (
+            set(provider_key_updates) | set(source_updates)
+        ) - required_providers
+        if unused_providers:
+            provider = sorted(unused_providers)[0]
+            raise ValueError(
+                f"Provider credentials for {provider_label(provider)} do not match any enabled model."
+            )
+
         current = current_credentials or {}
         credentials: dict[str, _StoredProviderCredential] = {}
-        for provider in sorted(_providers_for_models(models)):
+        for provider in sorted(required_providers):
             credentials[provider] = self._credential_from_input(
                 provider,
                 key_update=provider_key_updates.get(provider),
                 source_update=source_updates.get(provider),
+                managed_key_supported=managed_key_support.get(provider, False),
                 current=current.get(provider),
             )
         return credentials
@@ -883,6 +916,7 @@ class ModelRouterService:
         *,
         key_update: str | None,
         source_update: ProviderKeySource | None,
+        managed_key_supported: bool,
         current: _StoredProviderCredential | None,
     ) -> _StoredProviderCredential:
         source = _selected_provider_key_source(
@@ -891,6 +925,10 @@ class ModelRouterService:
             current=current,
         )
         if source == "managed":
+            if not managed_key_supported:
+                raise ValueError(
+                    f"Dari-managed {provider_label(provider)} provider keys are not available for one or more enabled models."
+                )
             if key_update is not None:
                 raise ValueError(
                     f"Provider key for {provider_label(provider)} must be omitted "
@@ -942,7 +980,9 @@ class ModelRouterService:
     def _managed_provider_key(self, provider: str) -> str | None:
         if self._managed_key_resolver is None:
             return None
-        managed_credential = managed_llm_credential_for(provider, "")
+        managed_credential = managed_llm_credential_for_provider(provider)
+        if managed_credential is None:
+            return None
         value = self._managed_key_resolver.managed_key_for(managed_credential.name)
         if not isinstance(value, str) or not value.strip():
             return None
@@ -1181,12 +1221,6 @@ async def _replace_router_enabled_models(
         )
 
 
-async def _model_prices_for(
-    session: AsyncSession, models: tuple[str, ...]
-) -> dict[str, RouterModelCost]:
-    return await router_model_costs(session, models)
-
-
 def _resolve_routing_strategy_config(
     *,
     routing_strategy: str | None,
@@ -1347,9 +1381,7 @@ def _normalize_models(
 def _normalize_provider_key_updates(provider_keys: dict[str, object]) -> dict[str, str]:
     normalized: dict[str, str] = {}
     for provider, value in provider_keys.items():
-        name = provider.strip().lower()
-        if name not in ROUTING_KEY_PROVIDERS:
-            raise ValueError(f"Unsupported routing provider {provider!r}.")
+        name = _normalize_provider_name(provider)
         if value is None or (isinstance(value, str) and not value.strip()):
             continue
         if not isinstance(value, str):
@@ -1367,9 +1399,7 @@ def _normalize_provider_key_sources(
         return {}
     normalized: dict[str, ProviderKeySource] = {}
     for provider, value in provider_key_sources.items():
-        name = provider.strip().lower()
-        if name not in ROUTING_KEY_PROVIDERS:
-            raise ValueError(f"Unsupported routing provider {provider!r}.")
+        name = _normalize_provider_name(provider)
         if not isinstance(value, str):
             raise ValueError(
                 f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
@@ -1388,9 +1418,7 @@ def _normalize_stored_provider_credentials(
 ) -> dict[str, _StoredProviderCredential]:
     normalized: dict[str, _StoredProviderCredential] = {}
     for provider, value in stored.items():
-        name = provider.strip().lower()
-        if name not in ROUTING_KEY_PROVIDERS:
-            raise ValueError(f"Unsupported routing provider {provider!r}.")
+        name = _normalize_provider_name(provider)
         if isinstance(value, str):
             key = value.strip()
             if key:
@@ -1453,11 +1481,37 @@ def _provider_key_sources(
 def _credentials_for_models(
     credentials: dict[str, _StoredProviderCredential], models: tuple[str, ...]
 ) -> dict[str, _StoredProviderCredential]:
-    return {
-        provider: credentials[provider]
-        for provider in sorted(_providers_for_models(models))
-        if provider in credentials
-    }
+    required_providers = _providers_for_models(models)
+    missing = required_providers - set(credentials)
+    if missing:
+        provider = sorted(missing)[0]
+        raise ValueError(
+            f"Stored router provider credentials for {provider_label(provider)} are missing."
+        )
+    return {provider: credentials[provider] for provider in sorted(required_providers)}
+
+
+def _provider_managed_key_support(
+    model_configs: dict[str, RouterModelExecutionConfig],
+) -> dict[str, bool]:
+    support: dict[str, bool] = {}
+    for config in model_configs.values():
+        support[config.provider] = support.get(config.provider, True) and bool(
+            config.supports_managed_key
+        )
+    return support
+
+
+def _validate_managed_key_sources_supported(
+    credentials: dict[str, _StoredProviderCredential],
+    model_configs: dict[str, RouterModelExecutionConfig],
+) -> None:
+    support = _provider_managed_key_support(model_configs)
+    for provider, credential in credentials.items():
+        if credential.source == "managed" and not support.get(provider, False):
+            raise ValueError(
+                f"Dari-managed {provider_label(provider)} provider keys are not available for one or more enabled models."
+            )
 
 
 def _selected_provider_key_source(
@@ -1480,10 +1534,21 @@ def _providers_for_models(models: tuple[str, ...]) -> set[str]:
 
 
 def _provider_for_prefixed_model(model: str) -> str:
-    if model.startswith("openai/"):
-        return "openai"
-    if model.startswith("anthropic/"):
-        return "anthropic"
-    if model.startswith("baseten/"):
-        return "baseten"
-    raise ValueError(f"Unsupported routing model {model!r}.")
+    normalized = model.strip()
+    slash = normalized.find("/")
+    if slash <= 0:
+        raise ValueError(f"Unsupported routing model {model!r}.")
+    return _normalize_provider_name(normalized[:slash])
+
+
+def _normalize_provider_name(provider: str) -> str:
+    name = provider.strip().lower()
+    if not name:
+        raise ValueError("Routing provider must be non-empty.")
+    if not name[0].isalpha() or any(
+        character not in "abcdefghijklmnopqrstuvwxyz0123456789_.-" for character in name
+    ):
+        raise ValueError(
+            f"Unsupported routing provider {provider!r}; provider names must start with a letter and contain only lowercase letters, numbers, '.', '_', or '-'."
+        )
+    return name

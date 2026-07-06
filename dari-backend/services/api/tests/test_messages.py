@@ -225,7 +225,7 @@ def _seed_session_credit_usage(app, *, session_id: str, total: Decimal) -> None:
                     version_id=session_record.version_id,
                     session_id=session_id,
                     event_kind="llm_call",
-                    provider="baseten",
+                    provider="fireworks",
                     managed=True,
                     total_cost_usd=total,
                 )

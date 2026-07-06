@@ -48,14 +48,14 @@ def test_extract_llm_config_keeps_prefixed_anthropic_model_native() -> None:
     assert "base_url" not in config
 
 
-def test_extract_llm_config_adds_baseten_base_url_for_bare_models() -> None:
+def test_extract_llm_config_adds_fireworks_base_url_for_bare_models() -> None:
     config = _extract_llm_config_json({"llm": {"model": "gpt-5.1"}})
 
     assert config is not None
     assert config["base_url"] == DEFAULT_LLM_BASE_URL
 
 
-def test_extract_llm_config_adds_baseten_base_url_for_baseten_model_slugs() -> None:
+def test_extract_llm_config_adds_fireworks_base_url_for_fireworks_model_slugs() -> None:
     config = _extract_llm_config_json({"llm": {"model": "moonshotai/Kimi-K2.6"}})
 
     assert config is not None
@@ -79,7 +79,7 @@ def test_extract_llm_config_uses_router_backend_without_manifest_llm() -> None:
             "backoff_coefficient": 2.0,
             "maximum_interval_seconds": 30,
         },
-        "provider": "baseten",
+        "provider": "fireworks",
         "model": "dari/routing",
         "base_url": "https://routing.example/rtr_123",
         "headers": {"X-Dari-Organization-Id": "org_123"},

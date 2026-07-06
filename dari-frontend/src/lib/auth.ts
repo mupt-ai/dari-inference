@@ -156,13 +156,20 @@ export type RouterModelCost = {
 export type RouterModel = {
   id: string;
   provider: string;
+  provider_label?: string | null;
   display_name: string;
   cost: RouterModelCost;
+  native_model_id?: string | null;
+  base_url?: string | null;
+  context_window?: number | null;
+  api?: string | null;
+  supports_managed_key?: boolean;
 };
 
 export type RouterModelGroup = {
   provider: string;
   provider_label: string;
+  supports_managed_key?: boolean;
   models: RouterModel[];
 };
 

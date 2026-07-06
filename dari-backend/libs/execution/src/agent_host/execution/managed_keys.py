@@ -1,7 +1,7 @@
 """Dari-managed API-key fallbacks for well-known credential slots.
 
 When a user deploys an agent without uploading their own provider credentials,
-the runtime falls back to platform-managed OpenAI, Anthropic, Baseten, and
+the runtime falls back to platform-managed OpenAI, Anthropic, Fireworks, and
 E2B keys so the first-run experience stays `dari deploy` → working hosted agent
 with no external signup. Cost for every managed call is tracked separately and
 attributed back to the user via the `cost_events` table.
@@ -21,7 +21,7 @@ from agent_host.application import (
 from agent_host.contracts.managed_llm import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
     MANAGED_OPENAI_CREDENTIAL_NAME,
-    MANAGED_BASETEN_CREDENTIAL_NAME,
+    MANAGED_FIREWORKS_CREDENTIAL_NAME,
 )
 from agent_host.domain import ExecutionBackendProvider
 
@@ -66,7 +66,7 @@ def missing_managed_sandbox_credential_message(
 class ManagedKeyConfig:
     """Platform-managed keys the runtime can use as a fallback."""
 
-    baseten_api_key: str | None = None
+    fireworks_api_key: str | None = None
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     e2b_api_key: str | None = None
@@ -75,7 +75,7 @@ class ManagedKeyConfig:
     def __post_init__(self) -> None:
         """Normalize empty settings values so they do not count as configured keys."""
         object.__setattr__(
-            self, "baseten_api_key", _strip_or_none(self.baseten_api_key)
+            self, "fireworks_api_key", _strip_or_none(self.fireworks_api_key)
         )
         object.__setattr__(self, "openai_api_key", _strip_or_none(self.openai_api_key))
         object.__setattr__(
@@ -88,7 +88,7 @@ class ManagedKeyConfig:
     def from_env(cls) -> ManagedKeyConfig:
         """Read managed keys from the canonical env vars."""
         return cls(
-            baseten_api_key=_strip_or_none(os.environ.get("BASETEN_API_KEY")),
+            fireworks_api_key=_strip_or_none(os.environ.get("FIREWORKS_API_KEY")),
             openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
             anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
             e2b_api_key=_strip_or_none(os.environ.get("E2B_API_KEY")),
@@ -98,8 +98,8 @@ class ManagedKeyConfig:
     def managed_key_for(self, name: str) -> str | None:
         """Return the managed key matching one well-known credential slot."""
         normalized = normalize_environment_variable_name(name)
-        if normalized == MANAGED_BASETEN_CREDENTIAL_NAME:
-            return self.baseten_api_key
+        if normalized == MANAGED_FIREWORKS_CREDENTIAL_NAME:
+            return self.fireworks_api_key
         if normalized == MANAGED_OPENAI_CREDENTIAL_NAME:
             return self.openai_api_key
         if normalized == MANAGED_ANTHROPIC_CREDENTIAL_NAME:

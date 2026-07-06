@@ -74,7 +74,13 @@ export type AdminCreditGrant = {
 export type AdminRouterModelInput = {
   id: string;
   provider: string;
+  provider_label?: string | null;
   display_name: string;
+  native_model_id?: string | null;
+  base_url?: string | null;
+  api?: string | null;
+  context_window?: number | null;
+  supports_managed_key?: boolean;
   cost: {
     input: number;
     output: number;

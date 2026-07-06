@@ -140,7 +140,7 @@ export function RouterModelCatalogEditor({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-muted-foreground">
           Provider controls catalog grouping. Model IDs still need a routable
-          prefix such as openai/, anthropic/, or baseten/.
+          prefix such as openai/, anthropic/, or fireworks/.
         </p>
         <div className="flex shrink-0 gap-2">
           <Button type="button" variant="outline" onClick={addRow} disabled={saving}>

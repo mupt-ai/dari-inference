@@ -18,7 +18,7 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
   "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
   "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
-  "baseten/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
 };
 
 const pricing: PricingLookup = (model) => PRICING[model] ?? null;
@@ -64,7 +64,7 @@ function estimates(args: {
 
 test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);
-  expect(isAnthropicFamily("baseten/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
+  expect(isAnthropicFamily("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
 });
 

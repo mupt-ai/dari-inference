@@ -14,7 +14,7 @@ Dari Router uses provider-prefixed model IDs:
 | --- | --- | --- |
 | OpenAI | `openai/` | `openai/gpt-5.5` |
 | Anthropic | `anthropic/` | `anthropic/claude-sonnet-4-6` |
-| Baseten | `baseten/` | `baseten/moonshotai/Kimi-K2.7-Code` |
+| Fireworks | `fireworks/` | `fireworks/deepseek-ai/DeepSeek-V4-Pro` |
 
 The provider prefix determines which provider key source Dari uses after the router selects a model. That key source can be Dari-managed or a BYOK key stored on the router.
 
@@ -26,14 +26,14 @@ The provider prefix determines which provider key source Dari uses after the rou
   "openai/o4-mini",
   "anthropic/claude-sonnet-4-6",
   "anthropic/claude-haiku-4-5",
-  "baseten/deepseek-ai/DeepSeek-V4-Pro",
-  "baseten/moonshotai/Kimi-K2.7-Code",
-  "baseten/zai-org/GLM-5.2",
-  "baseten/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B"
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+  "fireworks/zai-org/GLM-5.2",
+  "fireworks/nvidia/Nemotron-120B-A12B"
 ]
 ```
 
-This set gives the router a mix of stronger and faster models across providers. The default Baseten catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, Kimi K2.7 Code for coding and tool-use, Kimi K2.6 for multimodal Kimi coverage, GLM 5.2 and GLM 5.1 for Z.ai coverage, Nemotron Ultra/Super for NVIDIA-hosted alternatives, and GPT OSS 120B for a low-cost open-weight option.
+This set gives the router a mix of stronger and faster models across providers. The default Fireworks catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, DeepSeek V4 Flash for a fast low-cost option, GLM 5.2 for Z.ai coverage, and Nemotron Super for an NVIDIA-hosted alternative.
 
 ## Update Models
 

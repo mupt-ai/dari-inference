@@ -112,6 +112,18 @@ async def resolve_model_router(
             model: {"input": cost.input, "output": cost.output}
             for model, cost in resolved.model_prices.items()
         },
+        model_configs={
+            model: {
+                "provider": config.provider,
+                "native_model_id": config.native_model_id,
+                "api": config.api,
+                "base_url": config.base_url,
+                "context_window": config.context_window,
+                "cost": {"input": config.cost.input, "output": config.cost.output},
+                "supports_managed_key": config.supports_managed_key,
+            }
+            for model, config in resolved.model_configs.items()
+        },
         evals=[
             {
                 "id": eval_record.id,

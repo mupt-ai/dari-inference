@@ -42,7 +42,7 @@ SANDBOX_PACKAGES_FIELDS = {"apt"}
 SANDBOX_SETUP_FIELDS = {"script"}
 LLM_OPTION_FIELDS = {"provider", "model", "base_url", "api_key_secret", "retry_policy"}
 LLM_FIELDS = LLM_OPTION_FIELDS | {"default", "options"}
-SUPPORTED_LLM_PROVIDERS = ("baseten", "openai", "anthropic")
+SUPPORTED_LLM_PROVIDERS = ("fireworks", "openai", "anthropic")
 RETRY_POLICY_FIELDS = {
     "maximum_attempts",
     "initial_interval_seconds",
@@ -79,7 +79,7 @@ EXECUTION_MODES = ("external", "main")
 BUILT_IN_EXECUTION_MODES = ("main",)
 SUPPORTED_BUILT_IN_TOOL_NAMES = ("read", "bash", "edit", "write", "grep", "find", "ls")
 
-DEFAULT_LLM_BASE_URL = "https://inference.baseten.co/v1"
+DEFAULT_LLM_BASE_URL = "https://api.fireworks.ai/inference/v1"
 DEFAULT_LLM_RETRY_POLICY_MAXIMUM_ATTEMPTS = 3
 DEFAULT_LLM_RETRY_POLICY_INITIAL_INTERVAL_SECONDS = 1
 DEFAULT_LLM_RETRY_POLICY_BACKOFF_COEFFICIENT = 2.0

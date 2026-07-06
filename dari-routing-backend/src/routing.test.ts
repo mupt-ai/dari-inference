@@ -17,9 +17,9 @@ mock.module("./pi", () => ({
   streamModel: async () => {
     throw new Error("streamModel should not be called in routing tests");
   },
-  modelContextWindow: async (modelId: string) => (modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? 262000 : 128000),
+  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
   modelPricingLookup: async () => (modelId: string) =>
-    modelId === "baseten/moonshotai/Kimi-K2.7-Code" ? { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0 } : null,
+    modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 } : null,
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
@@ -343,15 +343,15 @@ test("masks backend resolve errors before returning them to clients", async () =
 test("requires a stored provider key for the selected model", () => {
   expect(
     providerKeyForSelectedModel({
-      selectedModel: "baseten/deepseek-ai/DeepSeek-V4-Pro",
+      selectedModel: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
       credentials: {
         organization_id: "org_1",
-        enabled_models: ["baseten/deepseek-ai/DeepSeek-V4-Pro"],
-        provider_keys: { baseten: " sk-baseten " },
-        provider_key_sources: { baseten: "managed" },
+        enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+        provider_keys: { fireworks: " sk-fireworks " },
+        provider_key_sources: { fireworks: "managed" },
       },
     }),
-  ).toBe("sk-baseten");
+  ).toBe("sk-fireworks");
 
   expect(() =>
     providerKeyForSelectedModel({
