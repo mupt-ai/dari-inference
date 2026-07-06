@@ -38,7 +38,7 @@ test("filters required-reasoning models when request explicitly asks for off", (
   expect(compatible.reasoningEffortByModel.get("openai/gpt-4.1-mini")).toBeUndefined();
 });
 
-test("filters OpenAI Responses candidates that cannot satisfy implicit medium reasoning", () => {
+test("uses the lowest supported implicit reasoning level when medium is unavailable", () => {
   const compatible = resolveReasoningCompatibleCandidates({
     request: BASE_REQUEST,
     candidateModels: ["openai/o3-mini", "openai/o3"],
@@ -48,7 +48,8 @@ test("filters OpenAI Responses candidates that cannot satisfy implicit medium re
     }),
   });
 
-  expect(compatible.candidateModels).toEqual(["openai/o3"]);
+  expect(compatible.candidateModels).toEqual(["openai/o3-mini", "openai/o3"]);
+  expect(compatible.reasoningEffortByModel.get("openai/o3-mini")).toBe("low");
   expect(compatible.reasoningEffortByModel.get("openai/o3")).toBe("medium");
 });
 

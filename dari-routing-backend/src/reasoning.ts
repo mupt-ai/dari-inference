@@ -2,7 +2,8 @@ import { HttpError } from "./errors";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 
-const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
+const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
 export const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
 export function validateReasoningOptions(request: ChatCompletionRequest): void {
@@ -39,7 +40,7 @@ export function effectiveReasoningForModel(args: {
   supportedLevels: string[];
 }): ReasoningEffort | undefined {
   const requested = normalizeRequestedReasoning(args.request);
-  const effective = requested ?? (args.supportedLevels.includes("off") ? undefined : DEFAULT_REQUIRED_REASONING);
+  const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
   if (!args.supportedLevels.includes(effective)) {
@@ -51,6 +52,12 @@ export function effectiveReasoningForModel(args: {
     );
   }
   return effective === "off" ? undefined : effective;
+}
+
+function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {
+  if (supportedLevels.includes("off")) return undefined;
+  if (supportedLevels.includes(DEFAULT_REQUIRED_REASONING)) return DEFAULT_REQUIRED_REASONING;
+  return REASONING_EFFORT_ORDER.find((level) => level !== "off" && supportedLevels.includes(level)) ?? DEFAULT_REQUIRED_REASONING;
 }
 
 function isReasoningEffort(value: string): value is ReasoningEffort {
