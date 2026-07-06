@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
 import { buildContext } from "./pi_context";
-import { buildOptions } from "./pi_options";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 // routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
@@ -212,6 +212,10 @@ test("explicit off is rejected when model metadata does not support off", async 
     "openai/gpt-5.5-pro",
     requestWithReasoning({ reasoning_effort: "off" })
   )).toThrow("Supported values: medium, high, xhigh");
+});
+
+test("unknown reasoning metadata falls back to off only", () => {
+  expect(supportedThinkingLevels({ reasoning: true }, {})).toEqual(["off"]);
 });
 
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {

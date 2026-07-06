@@ -107,7 +107,5 @@ export function supportedThinkingLevels(
   if (Array.isArray(levels)) {
     return levels.filter((level) => typeof level === "string");
   }
-  return model.reasoning === true
-    ? ["off", "minimal", "low", "medium", "high", "xhigh"]
-    : ["off"];
+  return ["off"];
 }
