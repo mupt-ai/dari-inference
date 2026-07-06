@@ -112,12 +112,15 @@ export function anthropicMinCacheTokens(model: string): number {
 }
 
 function tokenizerFamily(model: string): string {
-  if (isFireworksFamily(model)) return "fireworks";
   const provider = providerForModel(model);
   if (provider === "fireworks") {
-    const native = nativeModelId(model);
-    const slash = native.indexOf("/");
-    return slash === -1 ? native : native.slice(0, slash);
+    const native = nativeModelId(model).toLowerCase();
+    const accountPrefix = "accounts/fireworks/models/";
+    const modelFamily = native.startsWith(accountPrefix)
+      ? native.slice(accountPrefix.length)
+      : native;
+    const slash = modelFamily.indexOf("/");
+    return `${provider}/${slash === -1 ? modelFamily : modelFamily.slice(0, slash)}`;
   }
   return provider;
 }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
+  CROSS_TOKENIZER_RATIO,
   anthropicMinCacheTokens,
   deriveChainHits,
   estimateCandidateCosts,
@@ -428,6 +429,28 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
       assumed_reasoning_effort: "medium",
     });
   }
+});
+
+test("fireworks model-family switches use cross-tokenizer prompt estimates", () => {
+  const [glm] = estimates({
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [
+      hit({
+        hash: "h2",
+        model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        message_depth: 2,
+        block_depth: 2,
+        prompt_tokens: 2000,
+      }),
+    ],
+    chain: ["h1", "h2", "h3"],
+    newTailChars: 4000,
+    reasoningEffort: "off",
+  });
+
+  expect(glm.cache_state).toBe("cold");
+  expect(glm.warm_tokens).toBe(0);
+  expect(glm.est_prompt_tokens).toBe(Math.round(2000 * CROSS_TOKENIZER_RATIO) + 1000);
 });
 
 test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
