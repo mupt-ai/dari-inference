@@ -83,6 +83,8 @@ class RouterModelCostResponseBody(BaseModel):
 
     input: float
     output: float
+    cached_input: float | None = None
+    cache_write: float | None = None
 
 
 class RouterModelResponseBody(BaseModel):

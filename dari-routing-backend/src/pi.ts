@@ -2,7 +2,7 @@ import { HttpError } from "./errors";
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
-import type { ModelPricing, PricingLookup } from "./cost";
+import type { ModelPricing } from "./cost";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
@@ -69,26 +69,6 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   return contextWindowForModel(modelId, registered);
 }
 
-// Registry pricing only: unknown models yield null, never the zero-cost
-// fallback buildModel uses for execution. Router catalog prices are merged by
-// the server after resolving the selected router.
-export async function modelPricingLookup(): Promise<PricingLookup> {
-  const pi = await piAi();
-  return (modelId: string): ModelPricing | null => {
-    const provider = providerForModel(modelId);
-    const nativeId = nativeModelId(modelId);
-    const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
-    const cost = registered?.cost as Partial<ModelPricing> | undefined;
-    if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
-    return {
-      input: cost.input,
-      output: cost.output,
-      cacheRead: typeof cost.cacheRead === "number" ? cost.cacheRead : 0,
-      cacheWrite: typeof cost.cacheWrite === "number" ? cost.cacheWrite : 0,
-    };
-  };
-}
-
 export function buildModel(
   pi: PiAi,
   modelId: string,
@@ -150,7 +130,7 @@ function contextWindowForModel(
   config?: ResolvedRouterModelConfig
 ): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
-  const configWindow = typeof config?.context_window === "number" ? config.context_window : null;
+  const configWindow = config?.context_window ?? null;
   const override = MODEL_CONTEXT_OVERRIDES[modelId];
   const configured = configWindow ?? registeredWindow;
   if (override === undefined) return configured;
@@ -159,7 +139,12 @@ function contextWindowForModel(
 
 function modelPricingFromConfig(config: ResolvedRouterModelConfig | undefined): ModelPricing | null {
   if (!config?.cost || typeof config.cost.input !== "number" || typeof config.cost.output !== "number") return null;
-  return { input: config.cost.input, output: config.cost.output, cacheRead: config.cost.input, cacheWrite: config.cost.input };
+  return {
+    input: config.cost.input,
+    output: config.cost.output,
+    cacheRead: config.cost.cached_input ?? config.cost.input,
+    cacheWrite: config.cost.cache_write ?? config.cost.input,
+  };
 }
 
 function defaultApi(provider: string): string {

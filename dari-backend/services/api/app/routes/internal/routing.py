@@ -109,7 +109,12 @@ async def resolve_model_router(
         routing_strategy=resolved.routing_strategy,
         heuristic_config=resolved.heuristic_config,
         model_prices={
-            model: {"input": cost.input, "output": cost.output}
+            model: {
+                "input": cost.input,
+                "output": cost.output,
+                "cached_input": cost.cached_input,
+                "cache_write": cost.cache_write,
+            }
             for model, cost in resolved.model_prices.items()
         },
         model_configs={
@@ -119,7 +124,12 @@ async def resolve_model_router(
                 "api": config.api,
                 "base_url": config.base_url,
                 "context_window": config.context_window,
-                "cost": {"input": config.cost.input, "output": config.cost.output},
+                "cost": {
+                    "input": config.cost.input,
+                    "output": config.cost.output,
+                    "cached_input": config.cost.cached_input,
+                    "cache_write": config.cost.cache_write,
+                },
                 "supports_managed_key": config.supports_managed_key,
             }
             for model, config in resolved.model_configs.items()

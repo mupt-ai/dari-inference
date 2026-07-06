@@ -132,7 +132,14 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
-        "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
+        "model_prices": {
+            "openai/gpt-4.1-mini": {
+                "input": 0.4,
+                "output": 1.6,
+                "cached_input": 0.1,
+                "cache_write": 0.0,
+            }
+        },
         "model_configs": {
             "openai/gpt-4.1-mini": {
                 "provider": "openai",
@@ -140,7 +147,12 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
-                "cost": {"input": 0.4, "output": 1.6},
+                "cost": {
+                    "input": 0.4,
+                    "output": 1.6,
+                    "cached_input": 0.1,
+                    "cache_write": 0.0,
+                },
                 "supports_managed_key": True,
             }
         },
@@ -319,6 +331,8 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert resolved.json()["model_prices"]["anthropic/claude-sonnet-4-6"] == {
         "input": 3,
         "output": 15,
+        "cached_input": 0.3,
+        "cache_write": 3.75,
     }
     assert invalid_weights.status_code == 400
     assert "must sum to 1" in invalid_weights.json()["detail"]
@@ -440,7 +454,14 @@ def test_router_can_use_managed_provider_keys() -> None:
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
-        "model_prices": {"openai/gpt-4.1-mini": {"input": 0.4, "output": 1.6}},
+        "model_prices": {
+            "openai/gpt-4.1-mini": {
+                "input": 0.4,
+                "output": 1.6,
+                "cached_input": 0.1,
+                "cache_write": 0.0,
+            }
+        },
         "model_configs": {
             "openai/gpt-4.1-mini": {
                 "provider": "openai",
@@ -448,7 +469,12 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
-                "cost": {"input": 0.4, "output": 1.6},
+                "cost": {
+                    "input": 0.4,
+                    "output": 1.6,
+                    "cached_input": 0.1,
+                    "cache_write": 0.0,
+                },
                 "supports_managed_key": True,
             }
         },

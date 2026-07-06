@@ -84,6 +84,8 @@ export type AdminRouterModelInput = {
   cost: {
     input: number;
     output: number;
+    cached_input?: number | null;
+    cache_write?: number | null;
   };
 };
 

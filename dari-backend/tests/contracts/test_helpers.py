@@ -13,6 +13,11 @@ from agent_host.contracts.external_custom_tools import (
 )
 from agent_host.contracts.helpers.decimals import as_decimal, optional_decimal
 from agent_host.contracts.helpers.event_payloads import _truncate_event_value
+from agent_host.contracts.helpers.numbers import (
+    normalize_nonnegative_float,
+    normalize_optional_nonnegative_float,
+    normalize_optional_positive_int,
+)
 from agent_host.contracts.helpers.payload_fields import (
     optional_bool,
     optional_dict,
@@ -95,6 +100,25 @@ def test_string_normalization_helpers_trim_and_validate_values() -> None:
         normalize_required_string("abcd", label="Name", max_chars=3)
     with pytest.raises(ValueError, match="Description must be a string"):
         normalize_optional_string(1, label="Description", max_chars=10)
+
+
+def test_number_normalization_helpers_validate_values() -> None:
+    assert normalize_nonnegative_float(1, label="Cost") == 1.0
+    assert normalize_nonnegative_float(1.25, label="Cost") == 1.25
+    assert normalize_optional_nonnegative_float(None, label="Cost") is None
+    assert normalize_optional_nonnegative_float(0, label="Cost") == 0.0
+    assert normalize_optional_positive_int(None, label="Context window") is None
+    assert normalize_optional_positive_int(1, label="Context window") == 1
+
+    for value in (True, "1", -1, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="Cost must be a non-negative number"):
+            normalize_nonnegative_float(value, label="Cost")
+
+    for value in (False, "1", 0, -1, 1.5):
+        with pytest.raises(
+            ValueError, match="Context window must be a positive integer"
+        ):
+            normalize_optional_positive_int(value, label="Context window")
 
 
 def test_decimal_helpers_coerce_and_default_values() -> None:

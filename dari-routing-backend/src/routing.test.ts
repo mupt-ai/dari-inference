@@ -18,8 +18,6 @@ mock.module("./pi", () => ({
     throw new Error("streamModel should not be called in routing tests");
   },
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
-  modelPricingLookup: async () => (modelId: string) =>
-    modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 } : null,
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");

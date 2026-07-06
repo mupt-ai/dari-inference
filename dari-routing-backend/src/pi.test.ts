@@ -309,20 +309,20 @@ test("resolved model config overrides Pi registry execution metadata", () => {
     base_url: "https://api.fireworks.ai/inference/v1",
     context_window: 131_000,
     supports_managed_key: true,
-    cost: { input: 1.74, output: 3.48 },
+    cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
   };
 
   const model = buildModel(
     pi,
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-    { input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 },
+    { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 },
     config
   );
 
   expect(model.id).toBe("accounts/fireworks/models/deepseek-v4-pro");
   expect(model.api).toBe("openai-completions");
   expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
-  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 });
+  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
   expect(model.contextWindow).toBe(131_000);
 });
 

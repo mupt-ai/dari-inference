@@ -18,7 +18,7 @@ import {
   type SelectorRun,
 } from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
-import { completeModel, modelPricingLookup, streamModel } from "./pi";
+import { completeModel, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
 import { assertCreditAvailableBeforeRouting, reportRoutingUsage, usageContextFor } from "./usage";
 import type {
@@ -92,7 +92,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
           reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
         };
       }
-      pricing = pricingLookupWithRouterCatalog(await modelPricingLookup(), credentials);
+      pricing = catalogPricingLookup(credentials);
       const conversation = conversationMessages(payload);
       // Cold starts (no hit) deliberately include system messages in the
       // tail: the provider charges for them, and warm estimates only omit
@@ -274,6 +274,7 @@ async function routeDecision(args: {
         evals: args.credentials.evals ?? [],
         config: args.credentials.heuristic_config,
         modelPrices: args.credentials.model_prices ?? {},
+        costEstimates: args.costEstimates,
       }),
     };
   }
@@ -288,17 +289,23 @@ async function routeDecision(args: {
   return { decision: run.decision, run };
 }
 
-function pricingLookupWithRouterCatalog(registryLookup: PricingLookup, credentials: ResolvedRouter): PricingLookup {
-  return (model: string): ModelPricing | null => registryLookup(model) ?? modelPricingOverride(credentials, model);
+// The router catalog is the single runtime pricing source for estimates and
+// billing alike; the pi-ai registry is only an offline verification reference.
+function catalogPricingLookup(credentials: ResolvedRouter): PricingLookup {
+  return (model: string): ModelPricing | null => modelPricingOverride(credentials, model);
 }
 
 function modelPricingOverride(credentials: ResolvedRouter, model: string): ModelPricing | null {
   const price = credentials.model_prices?.[model];
   if (!price || typeof price.input !== "number" || typeof price.output !== "number") return null;
-  // The persisted router catalog only stores input/output rates. If the pi-ai
-  // registry does not know this model, treat cached prompt buckets as normal
-  // input tokens instead of accidentally making cache reads/writes free.
-  return { input: price.input, output: price.output, cacheRead: price.input, cacheWrite: price.input };
+  // Null cached rates mean the provider publishes none: bill cached prompt
+  // buckets at the input rate, never for free.
+  return {
+    input: price.input,
+    output: price.output,
+    cacheRead: price.cached_input ?? price.input,
+    cacheWrite: price.cache_write ?? price.input,
+  };
 }
 
 function resolveArgs(args: { routerId: string; apiKey: string }): {

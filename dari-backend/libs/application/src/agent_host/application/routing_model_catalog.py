@@ -5,13 +5,17 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import math
 import re
 from urllib.parse import urlparse
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts.helpers.numbers import (
+    normalize_nonnegative_float,
+    normalize_optional_nonnegative_float,
+    normalize_optional_positive_int,
+)
 from agent_host.db import ModelRouterEnabledModel
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 
@@ -20,6 +24,12 @@ from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 class RouterModelCost:
     input: float
     output: float
+    # None means the provider publishes no cached prompt rate: cached tokens
+    # bill at the input rate, never for free.
+    cached_input: float | None = None
+    cache_write: float | None = None
+    cached_input_set: bool = True
+    cache_write_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +98,8 @@ def _model(
     input_cost: float,
     output_cost: float,
     *,
+    cached_input_cost: float | None = None,
+    cache_write_cost: float | None = None,
     display_name: str | None = None,
     native_model_id: str | None = None,
     base_url: str | None = None,
@@ -105,7 +117,12 @@ def _model(
         api=api,
         context_window=context_window,
         supports_managed_key=supports_managed_key,
-        cost=RouterModelCost(input=input_cost, output=output_cost),
+        cost=RouterModelCost(
+            input=input_cost,
+            output=output_cost,
+            cached_input=cached_input_cost,
+            cache_write=cache_write_cost,
+        ),
     )
 
 
@@ -113,26 +130,89 @@ def _model(
 # constant only gives migrations and sqlite test/dev bootstrap the pre-existing
 # model list.
 DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
+    # Cached rates verified against provider price lists and the pi-ai
+    # registry. gpt-5.5-pro has no prompt caching, so its cached rate stays
+    # None (bills at input rate).
     RouterModelCatalogGroup(
         provider="openai",
         provider_label="OpenAI",
         models=(
             _model("openai", "openai/gpt-5.5-pro", 30, 180),
-            _model("openai", "openai/gpt-5.5", 5, 30),
-            _model("openai", "openai/gpt-4.1-mini", 0.4, 1.6),
-            _model("openai", "openai/o3", 2, 8),
-            _model("openai", "openai/o4-mini", 1.1, 4.4),
-            _model("openai", "openai/gpt-5.4-mini", 0.75, 4.5),
-            _model("openai", "openai/gpt-5.4-nano", 0.2, 1.25),
+            _model(
+                "openai",
+                "openai/gpt-5.5",
+                5,
+                30,
+                cached_input_cost=0.5,
+                cache_write_cost=0,
+            ),
+            _model(
+                "openai",
+                "openai/gpt-4.1-mini",
+                0.4,
+                1.6,
+                cached_input_cost=0.1,
+                cache_write_cost=0,
+            ),
+            _model(
+                "openai", "openai/o3", 2, 8, cached_input_cost=0.5, cache_write_cost=0
+            ),
+            _model(
+                "openai",
+                "openai/o4-mini",
+                1.1,
+                4.4,
+                cached_input_cost=0.275,
+                cache_write_cost=0,
+            ),
+            _model(
+                "openai",
+                "openai/gpt-5.4-mini",
+                0.75,
+                4.5,
+                cached_input_cost=0.075,
+                cache_write_cost=0,
+            ),
+            _model(
+                "openai",
+                "openai/gpt-5.4-nano",
+                0.2,
+                1.25,
+                cached_input_cost=0.02,
+                cache_write_cost=0,
+            ),
         ),
     ),
+    # Anthropic cache writes seed the 5-minute-TTL premium (1.25x input);
+    # 1-hour writes are knowingly under-billed until pi-ai exposes TTLs.
     RouterModelCatalogGroup(
         provider="anthropic",
         provider_label="Anthropic",
         models=(
-            _model("anthropic", "anthropic/claude-opus-4-8", 5, 25),
-            _model("anthropic", "anthropic/claude-sonnet-4-6", 3, 15),
-            _model("anthropic", "anthropic/claude-haiku-4-5", 1, 5),
+            _model(
+                "anthropic",
+                "anthropic/claude-opus-4-8",
+                5,
+                25,
+                cached_input_cost=0.5,
+                cache_write_cost=6.25,
+            ),
+            _model(
+                "anthropic",
+                "anthropic/claude-sonnet-4-6",
+                3,
+                15,
+                cached_input_cost=0.3,
+                cache_write_cost=3.75,
+            ),
+            _model(
+                "anthropic",
+                "anthropic/claude-haiku-4-5",
+                1,
+                5,
+                cached_input_cost=0.1,
+                cache_write_cost=1.25,
+            ),
         ),
     ),
     RouterModelCatalogGroup(
@@ -144,6 +224,8 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
                 "fireworks/deepseek-ai/DeepSeek-V4-Pro",
                 1.74,
                 3.48,
+                cached_input_cost=0.145,
+                cache_write_cost=0,
                 display_name="DeepSeek V4 Pro",
                 native_model_id="accounts/fireworks/models/deepseek-v4-pro",
                 base_url=FIREWORKS_BASE_URL,
@@ -155,6 +237,8 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
                 "fireworks/deepseek-ai/DeepSeek-V4-Flash",
                 0.14,
                 0.28,
+                cached_input_cost=0.03,
+                cache_write_cost=0,
                 display_name="DeepSeek V4 Flash",
                 native_model_id="accounts/fireworks/models/deepseek-v4-flash",
                 base_url=FIREWORKS_BASE_URL,
@@ -166,6 +250,8 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
                 "fireworks/zai-org/GLM-5.2",
                 1.4,
                 4.4,
+                cached_input_cost=0.14,
+                cache_write_cost=0,
                 display_name="GLM 5.2",
                 native_model_id="accounts/fireworks/models/glm-5p2",
                 base_url=FIREWORKS_BASE_URL,
@@ -177,6 +263,10 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
                 "fireworks/nvidia/Nemotron-120B-A12B",
                 0.3,
                 0.75,
+                # Not on the Fireworks price page; their documented default is
+                # a 50% cached-input discount for all text models.
+                cached_input_cost=0.15,
+                cache_write_cost=0,
                 display_name="Nemotron Super",
                 native_model_id="accounts/fireworks/models/nemotron-120b-a12b",
                 base_url=FIREWORKS_BASE_URL,
@@ -263,6 +353,8 @@ async def router_model_execution_configs(
             cost=RouterModelCost(
                 input=record.input_cost_per_mtok,
                 output=record.output_cost_per_mtok,
+                cached_input=record.cached_input_cost_per_mtok,
+                cache_write=record.cache_write_cost_per_mtok,
             ),
             supports_managed_key=record.supports_managed_key,
         )
@@ -330,6 +422,8 @@ def _record_from_entry(
         supports_managed_key=entry.supports_managed_key,
         input_cost_per_mtok=entry.cost.input,
         output_cost_per_mtok=entry.cost.output,
+        cached_input_cost_per_mtok=entry.cost.cached_input,
+        cache_write_cost_per_mtok=entry.cost.cache_write,
         created_at=now,
         updated_at=now,
     )
@@ -348,7 +442,20 @@ def _entry_with_existing_metadata(
         api=entry.api or record.api,
         context_window=entry.context_window or record.context_window,
         supports_managed_key=_preserved_supports_managed_key(entry, record),
-        cost=entry.cost,
+        cost=RouterModelCost(
+            input=entry.cost.input,
+            output=entry.cost.output,
+            cached_input=(
+                entry.cost.cached_input
+                if entry.cost.cached_input_set
+                else record.cached_input_cost_per_mtok
+            ),
+            cache_write=(
+                entry.cost.cache_write
+                if entry.cost.cache_write_set
+                else record.cache_write_cost_per_mtok
+            ),
+        ),
     )
 
 
@@ -384,6 +491,8 @@ def _update_record(
     record.supports_managed_key = entry.supports_managed_key
     record.input_cost_per_mtok = entry.cost.input
     record.output_cost_per_mtok = entry.cost.output
+    record.cached_input_cost_per_mtok = entry.cost.cached_input
+    record.cache_write_cost_per_mtok = entry.cost.cache_write
     record.updated_at = now
 
 
@@ -401,6 +510,8 @@ def _entry_from_record(record: RoutingModelCatalogRecord) -> RouterModelCatalogE
         cost=RouterModelCost(
             input=record.input_cost_per_mtok,
             output=record.output_cost_per_mtok,
+            cached_input=record.cached_input_cost_per_mtok,
+            cache_write=record.cache_write_cost_per_mtok,
         ),
     )
 
@@ -476,17 +587,26 @@ def _normalize_catalog_entries(
                 native_model_id=native_model_id,
                 base_url=base_url,
                 api=api,
-                context_window=_optional_positive_int(
-                    item.context_window, f"models[{index}].context_window"
+                context_window=normalize_optional_positive_int(
+                    item.context_window, label=f"models[{index}].context_window"
                 ),
                 supports_managed_key=item.supports_managed_key,
                 cost=RouterModelCost(
-                    input=_nonnegative_float(
-                        item.cost.input, f"models[{index}].cost.input"
+                    input=normalize_nonnegative_float(
+                        item.cost.input, label=f"models[{index}].cost.input"
                     ),
-                    output=_nonnegative_float(
-                        item.cost.output, f"models[{index}].cost.output"
+                    output=normalize_nonnegative_float(
+                        item.cost.output, label=f"models[{index}].cost.output"
                     ),
+                    cached_input=normalize_optional_nonnegative_float(
+                        item.cost.cached_input,
+                        label=f"models[{index}].cost.cached_input",
+                    ),
+                    cache_write=normalize_optional_nonnegative_float(
+                        item.cost.cache_write, label=f"models[{index}].cost.cache_write"
+                    ),
+                    cached_input_set=item.cost.cached_input_set,
+                    cache_write_set=item.cost.cache_write_set,
                 ),
             )
         )
@@ -553,25 +673,6 @@ def _optional_base_url(value: object, label: str) -> str | None:
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(f"{label} must be an HTTPS URL.")
     return normalized.rstrip("/")
-
-
-def _optional_positive_int(value: object, label: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{label} must be a positive integer.")
-    if value <= 0:
-        raise ValueError(f"{label} must be a positive integer.")
-    return value
-
-
-def _nonnegative_float(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{label} must be a non-negative number.")
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        raise ValueError(f"{label} must be a non-negative number.")
-    return number
 
 
 def _validate_provider_name(value: str, *, label: str) -> None:

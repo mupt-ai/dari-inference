@@ -58,7 +58,7 @@ export function usageContextFor(args: {
 export async function reportRoutingUsage(context: RoutingUsageContext, message: Record<string, unknown>): Promise<void> {
   const payload = usagePayload(context, message);
   if (payload.total_cost_usd === "0") {
-    console.error("Routing usage billed at zero cost; upstream model pricing is missing.", usageLogFields(payload));
+    console.error("Routing usage billed at zero cost; model pricing may be missing.", usageLogFields(payload));
   }
   try {
     const response = await internalBackendFetch("/internal/routing/usage", payload);

@@ -78,8 +78,6 @@ mock.module("./pi", () => ({
     };
   },
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
-  modelPricingLookup: async () => (modelId: string) =>
-    modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 } : null,
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -331,7 +329,67 @@ test("heuristic routers select deterministically without calling the selector", 
   expect(ingest.prefix_entry).not.toBeNull();
 });
 
-test("catalog-only pricing uses input rates for cache buckets", async () => {
+test("heuristic price scoring uses cache-aware catalog estimates", async () => {
+  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const warmModel = "openai/high-input-cache-discount";
+  const coldModel = "openai/low-input-no-cache";
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [warmModel, coldModel],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "heuristic",
+      heuristic_config: { performance_weight: 0, price_weight: 1, eval_weights: {} },
+      model_prices: {
+        [warmModel]: { input: 10, output: 1, cached_input: 0.1, cache_write: 0 },
+        [coldModel]: { input: 1, output: 1 },
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-cache-aware-heuristic",
+          model: warmModel,
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 2000,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior warm model turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(warmModel);
+  expect(providerCalls).toHaveLength(1);
+  expect(providerCalls[0]).toMatchObject({
+    model: warmModel,
+    pricing: { input: 10, output: 1, cacheRead: 0.1, cacheWrite: 0 },
+  });
+});
+
+test("catalog prices without cached rates bill cache buckets at input rate", async () => {
   const { optionsFingerprints, prefixChain } = await import("./fingerprint");
   const model = "fireworks/acme/custom-model";
   const turn2 = {
@@ -383,12 +441,89 @@ test("catalog-only pricing uses input rates for cache buckets", async () => {
   expect(providerCalls[1]).toMatchObject({
     model,
     apiKey: "sk-fireworks",
+    // No published cached rate: cached buckets bill at the input rate,
+    // never for free.
     pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
   });
   const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
-  const tailOnlyCost = ((estimate.est_prompt_tokens - estimate.warm_tokens) * 2) / 1_000_000;
-  expect(estimate.est_input_cost_usd).toBeGreaterThan(tailOnlyCost);
+  expect(estimate.warm_tokens).toBe(2000);
+  expect(estimate.est_input_cost_usd).toBeCloseTo(
+    (estimate.est_prompt_tokens * 2) / 1_000_000,
+    12
+  );
+});
+
+test("catalog cached rates flow into estimates and provider pricing alike", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const model = "fireworks/deepseek-ai/DeepSeek-V4-Flash";
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reason: "warm fireworks" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [model],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "managed" },
+      model_prices: { [model]: { input: 0.14, output: 0.28, cached_input: 0.03, cache_write: 0 } },
+      model_configs: {
+        [model]: {
+          provider: "fireworks",
+          native_model_id: "accounts/fireworks/models/deepseek-v4-flash",
+          api: "openai-completions",
+          base_url: "https://api.fireworks.ai/inference/v1",
+          context_window: 262_000,
+          cost: { input: 0.95, output: 4 },
+        },
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-flash",
+          model,
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 2000,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior fireworks turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
+  expect(estimate.warm_tokens).toBe(2000);
+  expect(estimate.est_input_cost_usd).toBeCloseTo(
+    (2000 * 0.03 + (estimate.est_prompt_tokens - 2000) * 0.14) / 1_000_000,
+    12
+  );
+  // Billing uses the identical catalog rates the estimate was made with.
+  expect(providerCalls[1]).toMatchObject({
+    model,
+    pricing: { input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 },
+  });
 });
 
 test("heuristic routers without a config fail explicitly", async () => {

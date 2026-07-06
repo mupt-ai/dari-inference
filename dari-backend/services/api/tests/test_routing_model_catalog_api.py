@@ -49,7 +49,12 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
                         "id": "openai/gpt-admin-router",
                         "provider": "openai",
                         "display_name": "gpt-admin-router",
-                        "cost": {"input": 1.25, "output": 9.5},
+                        "cost": {
+                            "input": 1.25,
+                            "output": 9.5,
+                            "cached_input": 0.25,
+                            "cache_write": 0.75,
+                        },
                     }
                 ]
             },
@@ -115,7 +120,12 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
     assert updated_model["id"] == "openai/gpt-admin-router"
     assert updated_model["provider"] == "openai"
     assert updated_model["display_name"] == "gpt-admin-router"
-    assert updated_model["cost"] == {"input": 1.25, "output": 9.5}
+    assert updated_model["cost"] == {
+        "input": 1.25,
+        "output": 9.5,
+        "cached_input": 0.25,
+        "cache_write": 0.75,
+    }
     assert org_catalog.status_code == 200
     assert org_catalog.json()["groups"] == updated.json()["groups"]
     assert pruned_legacy_router.status_code == 200
@@ -132,7 +142,12 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
     assert created.json()["enabled_models"] == ["openai/gpt-admin-router"]
     assert resolved.status_code == 200
     assert resolved.json()["model_prices"] == {
-        "openai/gpt-admin-router": {"input": 1.25, "output": 9.5}
+        "openai/gpt-admin-router": {
+            "input": 1.25,
+            "output": 9.5,
+            "cached_input": 0.25,
+            "cache_write": 0.75,
+        }
     }
 
 
@@ -170,7 +185,12 @@ def test_admin_router_model_catalog_preserves_execution_metadata() -> None:
                         "id": model_id,
                         "provider": "fireworks",
                         "display_name": "DeepSeek V4 Pro Updated",
-                        "cost": {"input": 2.0, "output": 4.0},
+                        "cost": {
+                            "input": 2.0,
+                            "output": 4.0,
+                            "cached_input": 0.4,
+                            "cache_write": 1.2,
+                        },
                     }
                 ]
             },
@@ -188,6 +208,91 @@ def test_admin_router_model_catalog_preserves_execution_metadata() -> None:
     assert model["base_url"] == "https://api.fireworks.ai/inference/v1"
     assert model["api"] == "openai-completions"
     assert model["context_window"] == 131000
+    assert model["cost"] == {
+        "input": 2.0,
+        "output": 4.0,
+        "cached_input": 0.4,
+        "cache_write": 1.2,
+    }
+
+
+def test_admin_router_model_catalog_preserves_omitted_cached_rates() -> None:
+    model_id = "openai/gpt-4.1-mini"
+    with build_test_client() as client:
+        admin_token, _organization_id = _bootstrap_org(
+            client,
+            token="header.routing.admin.cached_rates",
+            subject="sup_routing_admin_cached_rates",
+            email="avyay@mupt.ai",
+        )
+        seeded = client.put(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+            json={
+                "models": [
+                    {
+                        "id": model_id,
+                        "provider": "openai",
+                        "display_name": "gpt-4.1-mini custom",
+                        "cost": {
+                            "input": 0.4,
+                            "output": 1.6,
+                            "cached_input": 0.12,
+                            "cache_write": 0.34,
+                        },
+                    }
+                ]
+            },
+        )
+        preserved = client.put(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+            json={
+                "models": [
+                    {
+                        "id": model_id,
+                        "provider": "openai",
+                        "display_name": "gpt-4.1-mini updated",
+                        "cost": {"input": 0.5, "output": 1.7},
+                    }
+                ]
+            },
+        )
+        cleared = client.put(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+            json={
+                "models": [
+                    {
+                        "id": model_id,
+                        "provider": "openai",
+                        "display_name": "gpt-4.1-mini updated",
+                        "cost": {
+                            "input": 0.5,
+                            "output": 1.7,
+                            "cached_input": None,
+                            "cache_write": None,
+                        },
+                    }
+                ]
+            },
+        )
+
+    assert seeded.status_code == 200
+    assert preserved.status_code == 200
+    assert preserved.json()["groups"][0]["models"][0]["cost"] == {
+        "input": 0.5,
+        "output": 1.7,
+        "cached_input": 0.12,
+        "cache_write": 0.34,
+    }
+    assert cleared.status_code == 200
+    assert cleared.json()["groups"][0]["models"][0]["cost"] == {
+        "input": 0.5,
+        "output": 1.7,
+        "cached_input": None,
+        "cache_write": None,
+    }
 
 
 def test_admin_router_model_catalog_requires_fireworks_native_model_id() -> None:

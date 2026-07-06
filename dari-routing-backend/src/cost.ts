@@ -23,8 +23,8 @@ export type ModelPricing = {
   cacheWrite: number;
 };
 
-// Registry-only lookup; a model missing from the pi-ai registry must surface
-// as null (pricing unknown), never as $0.
+// A model missing from the resolved catalog must surface as null (pricing
+// unknown), never as $0.
 export type PricingLookup = (model: string) => ModelPricing | null;
 
 export function deriveChainHits(

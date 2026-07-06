@@ -13,6 +13,13 @@ export type EditableRouterModel = {
   displayName: string;
   inputCost: string;
   outputCost: string;
+  cachedInputCost: string;
+  cacheWriteCost: string;
+  // Catalog values the row was loaded with. A blank cost cell only sends an
+  // explicit clear when it had a stored rate; otherwise the field is omitted
+  // so the backend preserves whatever is already persisted.
+  storedCachedInputCost: number | null;
+  storedCacheWriteCost: number | null;
 };
 
 export function RouterModelCatalogEditor({
@@ -49,7 +56,7 @@ export function RouterModelCatalogEditor({
   return (
     <div className="space-y-4">
       <div className="overflow-x-auto border border-border">
-        <table className="w-full min-w-[900px] text-left text-sm">
+        <table className="w-full min-w-[1100px] text-left text-sm">
           <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
             <tr>
               <th className="px-3 py-2 font-medium">Provider</th>
@@ -57,6 +64,8 @@ export function RouterModelCatalogEditor({
               <th className="px-3 py-2 font-medium">Display Name</th>
               <th className="px-3 py-2 font-medium">Input $/MTok</th>
               <th className="px-3 py-2 font-medium">Output $/MTok</th>
+              <th className="px-3 py-2 font-medium">Cached Input $/MTok</th>
+              <th className="px-3 py-2 font-medium">Cache Write $/MTok</th>
               <th className="w-12 px-3 py-2 font-medium" aria-label="Actions" />
             </tr>
           </thead>
@@ -119,6 +128,30 @@ export function RouterModelCatalogEditor({
                     aria-label="Output Cost Per MTok"
                   />
                 </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.cachedInputCost}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { cachedInputCost: e.target.value })
+                    }
+                    placeholder="Input Rate"
+                    inputMode="decimal"
+                    disabled={saving}
+                    aria-label="Cached Input Cost Per MTok"
+                  />
+                </td>
+                <td className="px-3 py-2 align-middle">
+                  <Input
+                    value={row.cacheWriteCost}
+                    onChange={(e) =>
+                      updateRow(row.rowId, { cacheWriteCost: e.target.value })
+                    }
+                    placeholder="Input Rate"
+                    inputMode="decimal"
+                    disabled={saving}
+                    aria-label="Cache Write Cost Per MTok"
+                  />
+                </td>
                 <td className="px-3 py-2 text-right align-middle">
                   <Button
                     type="button"
@@ -167,6 +200,10 @@ function newRouterModelRow(): EditableRouterModel {
     displayName: "",
     inputCost: "",
     outputCost: "",
+    cachedInputCost: "",
+    cacheWriteCost: "",
+    storedCachedInputCost: null,
+    storedCacheWriteCost: null,
   };
 }
 
@@ -182,6 +219,12 @@ export function flattenRouterModelGroups(
       displayName: model.display_name,
       inputCost: String(model.cost.input),
       outputCost: String(model.cost.output),
+      cachedInputCost:
+        model.cost.cached_input == null ? "" : String(model.cost.cached_input),
+      cacheWriteCost:
+        model.cost.cache_write == null ? "" : String(model.cost.cache_write),
+      storedCachedInputCost: model.cost.cached_input ?? null,
+      storedCacheWriteCost: model.cost.cache_write ?? null,
     })),
   );
 }
@@ -205,19 +248,55 @@ export function parseRouterModelRows(
     if (!row.outputCost.trim()) return `${label}: Output cost is required.`;
     const input = Number(row.inputCost);
     const output = Number(row.outputCost);
+    const cachedInput = parseOptionalCost(row.cachedInputCost);
+    const cacheWrite = parseOptionalCost(row.cacheWriteCost);
     if (!Number.isFinite(input) || input < 0) {
       return `${label}: Input cost must be a non-negative number.`;
     }
     if (!Number.isFinite(output) || output < 0) {
       return `${label}: Output cost must be a non-negative number.`;
     }
+    if (!cachedInput.ok) {
+      return `${label}: Cached Input cost must be a non-negative number.`;
+    }
+    if (!cacheWrite.ok) {
+      return `${label}: Cache Write cost must be a non-negative number.`;
+    }
     seen.add(id);
     parsed.push({
       id,
       provider,
       display_name: displayName,
-      cost: { input, output },
+      cost: {
+        input,
+        output,
+        cached_input: optionalCostField(cachedInput.value, row.storedCachedInputCost),
+        cache_write: optionalCostField(cacheWrite.value, row.storedCacheWriteCost),
+      },
     });
   }
   return parsed;
+}
+
+// Blank cells clear a rate only when one was stored; otherwise omit the field
+// entirely (undefined is dropped from the JSON body) so saves that never
+// touched a cached column cannot wipe rates persisted by other clients.
+function optionalCostField(
+  parsed: number | null,
+  stored: number | null,
+): number | null | undefined {
+  if (parsed !== null) return parsed;
+  return stored === null ? undefined : null;
+}
+
+type OptionalCostParseResult =
+  | { ok: true; value: number | null }
+  | { ok: false };
+
+function parseOptionalCost(value: string): OptionalCostParseResult {
+  const trimmed = value.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return { ok: false };
+  return { ok: true, value: parsed };
 }

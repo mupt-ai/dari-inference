@@ -93,6 +93,10 @@ async def update_admin_router_model_catalog(
                     cost=RouterModelCost(
                         input=model.cost.input,
                         output=model.cost.output,
+                        cached_input=model.cost.cached_input,
+                        cache_write=model.cost.cache_write,
+                        cached_input_set="cached_input" in model.cost.model_fields_set,
+                        cache_write_set="cache_write" in model.cost.model_fields_set,
                     ),
                 )
                 for model in payload.models
