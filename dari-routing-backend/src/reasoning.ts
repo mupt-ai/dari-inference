@@ -4,7 +4,6 @@ import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 
 const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
-export const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
 
 export function validateReasoningOptions(request: ChatCompletionRequest): void {
   normalizeRequestedReasoning(request);
@@ -54,10 +53,19 @@ export function effectiveReasoningForModel(args: {
   return effective === "off" ? undefined : effective;
 }
 
+// Omitted reasoning defaults to medium (or the closest supported level),
+// never to "off". This keeps Dari's default uniform across providers and
+// avoids provider-specific implicit behavior: live probes showed that
+// omitting the field means quiet on some models, default reasoning on
+// others, and a hard provider 400 on o-series (pi-ai injects effort "none",
+// which they reject). Explicit "off" remains available on models that
+// support a true non-reasoning mode.
+const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh"];
+
 function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {
-  if (supportedLevels.includes("off")) return undefined;
-  if (supportedLevels.includes(DEFAULT_REQUIRED_REASONING)) return DEFAULT_REQUIRED_REASONING;
-  return REASONING_EFFORT_ORDER.find((level) => level !== "off" && supportedLevels.includes(level)) ?? DEFAULT_REQUIRED_REASONING;
+  // Models with no non-off level (non-reasoning models) keep omitting the
+  // reasoning field entirely.
+  return IMPLICIT_REASONING_PREFERENCE.find((level) => supportedLevels.includes(level));
 }
 
 function isReasoningEffort(value: string): value is ReasoningEffort {

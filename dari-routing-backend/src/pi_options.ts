@@ -1,4 +1,5 @@
-import { effectiveReasoningForModel } from "./reasoning";
+import { offRequiresWireNone } from "./model_runtime_overrides";
+import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ResponseFormat } from "./types";
 
@@ -33,12 +34,13 @@ export function buildOptions(
   }
   if (request.stop !== undefined) options.stop = request.stop;
   if (request.tool_choice !== undefined) options.toolChoice = request.tool_choice;
+  const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
   const requestedResponseFormat = request.response_format;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
     // pi-ai 0.79 keeps responseFormat in options but does not serialize it in
     // simple OpenAI adapters, so patch the provider payload at the boundary.
-    options.onPayload = (payload: unknown) => payloadWithResponseFormat(payload, requestedResponseFormat, model);
+    payloadPatches.push((payload) => payloadWithResponseFormat(payload, requestedResponseFormat, model));
   }
 
   const requestedReasoning = effectiveReasoningForModel({
@@ -48,8 +50,40 @@ export function buildOptions(
   });
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
+  } else if (
+    normalizeRequestedReasoning(request) === "off" &&
+    offRequiresWireNone(selectedModel) &&
+    model.api === "openai-completions"
+  ) {
+    // These models only stop reasoning when the payload carries the
+    // provider-literal effort "none"; omitting the field (pi-ai's spelling of
+    // Dari's "off") leaves them thinking at the provider default.
+    payloadPatches.push((payload) => ({ ...payload, reasoning_effort: "none" }));
+  }
+
+  if (payloadPatches.length > 0) {
+    options.onPayload = (payload: unknown) => applyPayloadPatches(payload, payloadPatches);
   }
   return options;
+}
+
+// Chains payload patches, preserving each patch's "undefined means leave the
+// payload unchanged" contract for the combined result.
+function applyPayloadPatches(
+  payload: unknown,
+  patches: Array<(payload: Record<string, unknown>) => unknown>
+): unknown {
+  if (!isRecord(payload)) return undefined;
+  let current = payload;
+  let changed = false;
+  for (const patch of patches) {
+    const next = patch(current);
+    if (isRecord(next)) {
+      current = next;
+      changed = true;
+    }
+  }
+  return changed ? current : undefined;
 }
 
 function responseFormat(format: ResponseFormat): Record<string, unknown> {

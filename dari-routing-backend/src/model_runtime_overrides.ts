@@ -9,16 +9,38 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
 // reasoning_effort=minimal even though the Pi registry advertises it. Override
 // so the router filters `minimal` before provider execution instead of
 // surfacing a provider 400.
+// o3/o4-mini additionally drop "off": they have no non-reasoning mode at all
+// (explicit effort "none" is rejected live, and omitting the field still
+// reasons at the provider default), so advertising "off" only produced
+// provider 400s. Requests asking for off are filtered to models with a true
+// quiet mode instead.
 const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
   "anthropic/claude-fable-5": ["medium", "high", "xhigh"],
-  "openai/o3": ["off", "low", "medium", "high"],
-  "openai/o4-mini": ["off", "low", "medium", "high"],
+  "openai/o3": ["low", "medium", "high"],
+  "openai/o4-mini": ["low", "medium", "high"],
   "openai/gpt-5.4-mini": ["off", "low", "medium", "high", "xhigh"],
   "openai/gpt-5.4-nano": ["off", "low", "medium", "high", "xhigh"],
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["off", "low", "medium", "high"],
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["off", "low", "medium", "high"],
   "fireworks/zai-org/GLM-5.2": ["off", "low", "medium", "high"],
 };
+
+// Models whose true non-reasoning mode is the provider-literal effort "none"
+// rather than omitting the field. Live-validated: Fireworks DeepSeek thinks
+// by default when the request carries no reasoning_effort (and pi-ai's
+// completions path drops Dari's "off" before serializing), so a client's
+// explicit off must be injected into the provider payload as
+// reasoning_effort "none" (verified quiet: ~2 output tokens vs ~40 thinking).
+// OpenAI gpt-5.x models need no entry: the pi-ai registry already maps their
+// "off" to wire "none".
+const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+]);
+
+export function offRequiresWireNone(modelId: string): boolean {
+  return MODEL_OFF_WIRE_NONE.has(modelId);
+}
 
 export type ReasoningCacheScope = "effort_keyed" | "shared";
 

@@ -53,6 +53,38 @@ test("uses the lowest supported implicit reasoning level when medium is unavaila
   expect(compatible.reasoningEffortByModel.get("openai/o3")).toBe("medium");
 });
 
+test("implicit default prefers medium then the closest supported level", () => {
+  const lowHigh = resolveReasoningCompatibleCandidates({
+    request: BASE_REQUEST,
+    candidateModels: ["openai/o3-mini"],
+    metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["low", "high"]) }),
+  });
+  expect(lowHigh.reasoningEffortByModel.get("openai/o3-mini")).toBe("low");
+
+  const highOnly = resolveReasoningCompatibleCandidates({
+    request: BASE_REQUEST,
+    candidateModels: ["openai/o3-mini"],
+    metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["high", "xhigh"]) }),
+  });
+  expect(highOnly.reasoningEffortByModel.get("openai/o3-mini")).toBe("high");
+
+  // Off-capable models also default to medium now, not to omission.
+  const withOff = resolveReasoningCompatibleCandidates({
+    request: BASE_REQUEST,
+    candidateModels: ["openai/gpt-5.2"],
+    metadataLookup: metadataLookup({ "openai/gpt-5.2": metadata(["off", "low", "medium", "high"]) }),
+  });
+  expect(withOff.reasoningEffortByModel.get("openai/gpt-5.2")).toBe("medium");
+
+  // Non-reasoning models keep omitting the field.
+  const offOnly = resolveReasoningCompatibleCandidates({
+    request: BASE_REQUEST,
+    candidateModels: ["openai/gpt-4.1-mini"],
+    metadataLookup: metadataLookup({ "openai/gpt-4.1-mini": metadata(["off"]) }),
+  });
+  expect(offOnly.reasoningEffortByModel.get("openai/gpt-4.1-mini")).toBeUndefined();
+});
+
 test("fails before routing when no candidate can satisfy requested reasoning", () => {
   expect(() =>
     resolveReasoningCompatibleCandidates({

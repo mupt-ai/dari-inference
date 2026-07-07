@@ -163,13 +163,37 @@ test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", asy
   expect(highOptions.reasoning).toBe("high");
 });
 
-test("does not force reasoning defaults for Fireworks models", async () => {
+test("defaults omitted reasoning to medium for reasoning-capable models", async () => {
   const options = buildReasoningOptions(
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({})
   );
+  expect(options.reasoning).toBe("medium");
 
+  // Non-reasoning models (only "off" supported) keep omitting the field.
+  expect(buildReasoningOptions(
+    "openai/gpt-4.1-mini",
+    requestWithReasoning({})
+  ).reasoning).toBeUndefined();
+});
+
+test("explicit off injects wire none for models that keep thinking when the field is omitted", async () => {
+  const options = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
   expect(options.reasoning).toBeUndefined();
+  const onPayload = options.onPayload as (payload: unknown) => unknown;
+  expect(typeof onPayload).toBe("function");
+  expect(onPayload({ model: "deepseek" })).toEqual({ model: "deepseek", reasoning_effort: "none" });
+
+  // Models whose omission is a true off need no payload patch.
+  const glm = buildReasoningOptions(
+    "fireworks/zai-org/GLM-5.2",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+  expect(glm.reasoning).toBeUndefined();
+  expect(glm.onPayload).toBeUndefined();
 });
 
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
@@ -416,8 +440,14 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
     "high",
     "xhigh",
   ]);
+  // o3/o4-mini have no true non-reasoning mode (live: effort "none" is
+  // rejected and omission still reasons), so "off" is not advertised.
   expect(metadata("openai/o3").supportedThinkingLevels).toEqual([
-    "off",
+    "low",
+    "medium",
+    "high",
+  ]);
+  expect(metadata("openai/o4-mini").supportedThinkingLevels).toEqual([
     "low",
     "medium",
     "high",

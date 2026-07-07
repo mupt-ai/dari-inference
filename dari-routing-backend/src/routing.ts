@@ -345,6 +345,11 @@ function buildSelectorRequest(args: {
     ],
     temperature: 0,
     max_tokens: SELECTOR_MAX_OUTPUT_TOKENS,
+    // The selector is an internal fixed-purpose JSON pick with a tight output
+    // budget; it must not inherit the client-facing implicit-medium reasoning
+    // default (medium reasoning eats SELECTOR_MAX_OUTPUT_TOKENS before the
+    // decision is emitted). Selector models must support a true off mode.
+    reasoning_effort: "off",
     response_format: {
       type: "json_schema",
       json_schema: {

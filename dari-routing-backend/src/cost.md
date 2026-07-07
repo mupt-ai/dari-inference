@@ -76,8 +76,9 @@ payload, so each model carries a `reasoning_cache_scope`
   reasoning bucket.
 - `effort_keyed` (OpenAI reasoning models, all Anthropic, and the default for
   unlisted models): the deepest hit **in the candidate's current reasoning
-  bucket** — the resolved effective effort, with omitted/off grouped as one
-  `"off"` bucket. Bucket partitions coexist (`A -> B -> A` reuses A's still-warm
+  bucket** — the resolved effective effort (omitted requests resolve to
+  `medium` or the closest supported level; explicit off is the `"off"`
+  bucket). Bucket partitions coexist (`A -> B -> A` reuses A's still-warm
   entry), so a deeper cross-bucket entry never shadows a valid same-bucket one.
   Entries written before buckets existed (`reasoning_bucket = null`) match any
   effort so a rollout never cools a genuinely warm prefix.
@@ -337,32 +338,44 @@ Validated behavior, encoded as `reasoning_cache_scope` in
   shared — revalidate if pi-ai's Anthropic cache placement changes.
 - **`shared`** — one partition regardless of effort (Fireworks DeepSeek
   Pro/Flash, GLM 5.2).
-- Off-ish payloads (omitted / `off`) are byte-identical on the wire and share
-  one bucket everywhere.
+
+Reasoning resolution (`reasoning.ts`) feeding the buckets:
+
+- **Omitted** requests default to `medium` (or the closest supported level:
+  `medium → low → high → minimal → xhigh`) for every reasoning-capable model —
+  never to `off`. Live probes showed "send nothing" is provider-specific
+  (quiet on some models, default reasoning on others, and a hard provider 400
+  on o-series, where pi-ai injects effort `none` that they reject), so Dari
+  always resolves an explicit level. Only non-reasoning models (`gpt-4.1-mini`)
+  omit the field.
+- **Explicit `off`** is honored only by models with a true non-reasoning mode
+  (o3/o4-mini advertise none and are filtered for off requests). The wire form
+  is one per model: field omission where omission is genuinely quiet, or
+  provider-literal `reasoning_effort: "none"` injected at the payload boundary
+  for Fireworks DeepSeek, which otherwise keeps thinking when the field is
+  absent.
 
 How the estimator uses it:
 
 - Prefix entries record the serving request's **resolved** reasoning bucket
-  (`effectiveReasoningForModel` output; `"off"` for omitted payloads), threaded
-  runtime → ingest → `routing_prefix_entries.reasoning_bucket` → resolve →
-  `selectPrefixHit`. Bucketing on resolved values makes reasoning-required
-  models (omitted → explicit `medium` on the wire) land in the right bucket
-  automatically.
+  (`effectiveReasoningForModel` output; `"off"` for explicit-off payloads),
+  threaded runtime → ingest → `routing_prefix_entries.reasoning_bucket` →
+  resolve → `selectPrefixHit`. Because omitted resolves to an explicit level,
+  omitted traffic lands in that level's bucket (usually `medium`).
 - For `effort_keyed` candidates, `warm_tokens`/`est_input_cost_usd` and the
   fixed-turn turn-1 seed come from the **same-bucket** hit only; a cross-effort
   turn is priced as a full miss/write, and a switch-back is priced warm again.
   Legacy entries without a bucket match any effort (rollout default-open).
-- Distinct payloads are distinct partitions: omitted vs an explicit level equal
-  to the model's internal default was **not** proven to share, so it is not
-  assumed to.
+- Each model has exactly one wire form per bucket, so buckets map 1:1 to
+  distinct provider payloads.
 - The projected turns 2..10 use the per-turn bucket $o$ as before: higher effort
   grows the folded-output prefix faster ⇒ larger
   $c_t = \operatorname{cacheable}(\rho_t)$ and a larger fresh remainder
   $I_t - c_t$.
 - Effort is resolved **per candidate** (`reasoningEffortByModel`), so two
-  candidates in the same request can use different buckets (e.g. a
-  reasoning-required model defaults to `medium` while another uses `off`),
-  producing different `assumed_reasoning_effort` and cache math side by side.
+  candidates in the same request can use different buckets (e.g. one model's
+  closest-to-medium fallback differs from another's), producing different
+  `assumed_reasoning_effort` and cache math side by side.
 
 ---
 

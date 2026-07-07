@@ -1063,8 +1063,8 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     est_prompt_tokens: 2048 + newTailTokens,
     fixed_turn_cost_estimate: {
       projected_turns: 10,
-      output_tokens_per_turn: 1200,
-      assumed_reasoning_effort: "off",
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
     },
   });
   expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
@@ -1073,8 +1073,8 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     est_prompt_tokens: 5000 + newTailTokens,
     fixed_turn_cost_estimate: {
       projected_turns: 10,
-      output_tokens_per_turn: 1200,
-      assumed_reasoning_effort: "off",
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
     },
   });
   expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
@@ -1083,8 +1083,8 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     est_prompt_tokens: 1200 + newTailTokens,
     fixed_turn_cost_estimate: {
       projected_turns: 10,
-      output_tokens_per_turn: 1200,
-      assumed_reasoning_effort: "off",
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
     },
   });
   for (const estimate of byModel.values()) {
