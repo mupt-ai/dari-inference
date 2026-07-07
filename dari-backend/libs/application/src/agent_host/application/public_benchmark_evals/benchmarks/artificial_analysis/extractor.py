@@ -66,7 +66,7 @@ TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
     field=None,
-    json_ld_field="ITBench-AA Benchmark Leaderboard",
+    json_ld_field="ITBench-AA",
     multiplier=100,
 )
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(

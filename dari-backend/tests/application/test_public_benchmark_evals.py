@@ -406,7 +406,7 @@ def _aa_model_segment(
 def _aa_source_text(
     segments: list[str],
     *,
-    json_ld_field: str = "ITBench-AA Benchmark Leaderboard",
+    json_ld_field: str = "ITBench-AA",
     json_ld_rows: list[dict[str, object]] | None = None,
 ) -> str:
     json_ld = {
@@ -517,7 +517,7 @@ AA_SOURCE_TEXT = _aa_source_text(
     json_ld_rows=[
         {
             "label": "Claude Sonnet 4.6 (max)",
-            "ITBench-AA Benchmark Leaderboard": 0.466572504708098,
+            "ITBench-AA": 0.466572504708098,
             "detailsUrl": "/models/claude-sonnet-4-6-adaptive",
         },
         {
