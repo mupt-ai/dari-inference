@@ -451,6 +451,19 @@ test("entries without a bucket stay warm for any effort", () => {
   expect(sonnet.warm_tokens).toBe(2000);
 });
 
+test("override lookups normalize the provider prefix like providerForModel", () => {
+  // A mixed-case provider prefix routes as its provider, so scope and
+  // thinking-level overrides must resolve the same way.
+  const [glm] = estimates({
+    candidates: ["Fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "Fireworks/zai-org/GLM-5.2", prompt_tokens: 2000, reasoning_bucket: "off" })],
+    reasoningEffort: "high",
+  });
+  // shared scope applies despite the casing: warm across buckets.
+  expect(glm.cache_state).toBe("warm");
+  expect(glm.warm_tokens).toBe(2000);
+});
+
 test("shared-scope models reuse one warm prefix across reasoning buckets", () => {
   // Fireworks caching ignored reasoning entirely in live validation.
   const [glm] = estimates({

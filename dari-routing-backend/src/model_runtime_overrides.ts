@@ -39,7 +39,7 @@ const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
 ]);
 
 export function offRequiresWireNone(modelId: string): boolean {
-  return MODEL_OFF_WIRE_NONE.has(modelId);
+  return MODEL_OFF_WIRE_NONE.has(canonicalModelId(modelId));
 }
 
 export type ReasoningCacheScope = "effort_keyed" | "shared";
@@ -75,16 +75,25 @@ const REASONING_CACHE_SCOPE: Record<string, ReasoningCacheScope> = {
   "fireworks/zai-org/GLM-5.2": "shared",
 };
 
+// providerForModel() lowercases the provider prefix, so override lookups must
+// key on the same canonical spelling; the model segment stays case-sensitive
+// (native ids can be), matching providerForModel semantics exactly.
+function canonicalModelId(modelId: string): string {
+  const slash = modelId.indexOf("/");
+  if (slash <= 0) return modelId;
+  return modelId.slice(0, slash).toLowerCase() + modelId.slice(slash);
+}
+
 export function reasoningCacheScope(modelId: string): ReasoningCacheScope {
-  return REASONING_CACHE_SCOPE[modelId] ?? "effort_keyed";
+  return REASONING_CACHE_SCOPE[canonicalModelId(modelId)] ?? "effort_keyed";
 }
 
 export function contextWindowOverride(modelId: string): number | undefined {
-  return MODEL_CONTEXT_OVERRIDES[modelId];
+  return MODEL_CONTEXT_OVERRIDES[canonicalModelId(modelId)];
 }
 
 export function supportedThinkingLevelsOverride(modelId: string): string[] | undefined {
-  return MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[modelId];
+  return MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[canonicalModelId(modelId)];
 }
 
 export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined): unknown {
