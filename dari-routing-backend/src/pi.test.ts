@@ -394,9 +394,10 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
       cost: { input: 1.74, output: 3.48 },
     },
   });
+  // Live Fireworks rejects reasoning_effort=minimal; the override drops it so
+  // the router filters it before provider execution.
   expect(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
     "off",
-    "minimal",
     "low",
     "medium",
     "high",
@@ -405,6 +406,21 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
     "medium",
     "high",
     "xhigh",
+  ]);
+  // Live OpenAI rejects minimal for these models even though the Pi registry
+  // advertises it.
+  expect(metadata("openai/gpt-5.4-nano").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  expect(metadata("openai/o3").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
   ]);
 });
 
@@ -447,7 +463,6 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
   });
   expect(metadata("fireworks/zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
     "off",
-    "minimal",
     "low",
     "medium",
     "high",

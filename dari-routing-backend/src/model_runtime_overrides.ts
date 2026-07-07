@@ -5,9 +5,20 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   "anthropic/claude-fable-5": 1_000_000,
 };
 
+// Live-provider validation (investigations/provider-cache-confirmation-2026-07-07*
+// and router-path-cache-validation-2026-07-07) showed these providers reject
+// reasoning_effort=minimal even though the Pi registry advertises it. Override
+// so the router filters `minimal` before provider execution instead of
+// surfacing a provider 400.
 const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
   "anthropic/claude-fable-5": ["medium", "high", "xhigh"],
-  "fireworks/zai-org/GLM-5.2": ["off", "minimal", "low", "medium", "high"],
+  "openai/o3": ["off", "low", "medium", "high"],
+  "openai/o4-mini": ["off", "low", "medium", "high"],
+  "openai/gpt-5.4-mini": ["off", "low", "medium", "high", "xhigh"],
+  "openai/gpt-5.4-nano": ["off", "low", "medium", "high", "xhigh"],
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["off", "low", "medium", "high"],
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["off", "low", "medium", "high"],
+  "fireworks/zai-org/GLM-5.2": ["off", "low", "medium", "high"],
 };
 
 const FIREWORKS_GLM_5_2_PRICING: ModelPricing = {
