@@ -39,7 +39,8 @@ Extraction:
 1. Fetch the Vals AI benchmark HTML.
 2. Decode the embedded Astro island `props` payload containing `benchmarkView`.
 3. Read `benchmarkView.default.tasks.overall`.
-4. Match Dari model slugs through explicit aliases in `model_aliases.py`.
+4. Match Dari model slugs through admin-managed source-wide aliases in the
+   `public_benchmark_model_aliases` table.
 5. Use each matched row's `accuracy` field as the score.
 6. Use `metadata.updated` as the source row date when present.
 7. Skip models with no explicit alias, no matching upstream row, or no
@@ -62,5 +63,5 @@ Caveats:
   coverage because they list older or adjacent model variants. Keep those rows
   unmapped unless the upstream slug clearly identifies the same exposed router
   model.
-- Model aliases are code config, not database state. Adding a router model to a
-  benchmark requires adding a reviewed upstream alias here.
+- Model aliases are admin-managed database state. Adding a router model to a
+  benchmark means creating an alias via the admin API and running a sync.

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+
+AliasMapping = Mapping[str, tuple[str, ...]]
+"""Dari model slug -> upstream labels, ordered by preference (strongest first)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,7 +17,15 @@ class PublicBenchmarkResult:
     date: str | None
 
 
-PublicBenchmarkExtractor = Callable[[str], tuple[PublicBenchmarkResult, ...]]
+@dataclass(frozen=True, slots=True)
+class PublicBenchmarkExtraction:
+    """Mapped score rows plus upstream labels no alias claimed."""
+
+    results: tuple[PublicBenchmarkResult, ...]
+    unmapped_labels: tuple[str, ...] = ()
+
+
+PublicBenchmarkExtractor = Callable[[str, AliasMapping], PublicBenchmarkExtraction]
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +35,7 @@ class PublicBenchmarkEvalConfig:
     description: str
     min_score: float
     max_score: float
+    source_id: str
     source_name: str
     source_url: str
     harness: str
@@ -41,3 +53,4 @@ class PublicBenchmarkSyncResult:
     inactive_score_count: int
     skipped: bool
     error: str | None = None
+    unmapped_labels: tuple[str, ...] = field(default=())

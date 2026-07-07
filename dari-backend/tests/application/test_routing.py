@@ -1419,10 +1419,24 @@ async def test_model_router_service_validation_edges() -> None:
 
 def test_provider_for_model() -> None:
     assert provider_for_model("openai/gpt-4.1-mini") == "openai"
+    assert provider_for_model("anthropic/claude-fable-5") == "anthropic"
     assert provider_for_model("anthropic/claude-sonnet-4-6") == "anthropic"
     assert provider_for_model("fireworks/deepseek-ai/DeepSeek-V4-Pro") == "fireworks"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")
+
+
+def test_default_router_model_catalog_includes_claude_fable() -> None:
+    fable = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "anthropic/claude-fable-5"
+    ]
+
+    assert fable.provider == "anthropic"
+    assert fable.context_window == 1_000_000
+    assert fable.cost.input == 10
+    assert fable.cost.output == 50
+    assert fable.cost.cached_input == 1
+    assert fable.cost.cache_write == 12.5
 
 
 def test_normalize_heuristic_config_canonicalizes_valid_configs() -> None:

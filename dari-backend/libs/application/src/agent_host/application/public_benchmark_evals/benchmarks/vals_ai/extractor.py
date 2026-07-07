@@ -7,29 +7,33 @@ import html
 import json
 import re
 
-from agent_host.application.public_benchmark_evals.types import PublicBenchmarkResult
+from agent_host.application.public_benchmark_evals.label_matching import (
+    normalize_upstream_label,
+)
+from agent_host.application.public_benchmark_evals.types import (
+    AliasMapping,
+    PublicBenchmarkExtraction,
+    PublicBenchmarkResult,
+)
 
-from .model_aliases import VALS_AI_MODEL_ALIASES
-
+SOURCE_ID = "vals_ai"
 PROPS_PATTERN = re.compile(r'<astro-island[^>]+props="(?P<props>[^"]+)"')
 
 
-def extract_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_vals_ai_results(source_text, VALS_AI_MODEL_ALIASES)
-
-
 def extract_vals_ai_results(
-    source_text: str, model_aliases: Mapping[str, Sequence[str]]
-) -> tuple[PublicBenchmarkResult, ...]:
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
     overall_results, updated_at = _overall_results(source_text)
     if not overall_results:
-        return ()
+        return PublicBenchmarkExtraction(results=())
 
     results: list[PublicBenchmarkResult] = []
+    claimed_row_names: set[str] = set()
     for model_id, aliases in model_aliases.items():
         row_name = _matching_row_name(overall_results, aliases)
         if row_name is None:
             continue
+        claimed_row_names.add(row_name)
         score = _accuracy(overall_results[row_name])
         if score is None:
             continue
@@ -41,7 +45,12 @@ def extract_vals_ai_results(
                 date=_date(updated_at),
             )
         )
-    return tuple(results)
+    unmapped_labels = tuple(
+        row_name for row_name in overall_results if row_name not in claimed_row_names
+    )
+    return PublicBenchmarkExtraction(
+        results=tuple(results), unmapped_labels=unmapped_labels
+    )
 
 
 def _overall_results(
@@ -106,9 +115,13 @@ def _matching_row_name(
 ) -> str | None:
     rows_by_normalized_name: dict[str, str] = {}
     for row_name in overall_results:
-        rows_by_normalized_name.setdefault(_normalize_model_slug(row_name), row_name)
+        rows_by_normalized_name.setdefault(
+            normalize_upstream_label(SOURCE_ID, row_name), row_name
+        )
     for alias in aliases:
-        row_name = rows_by_normalized_name.get(_normalize_model_slug(alias))
+        row_name = rows_by_normalized_name.get(
+            normalize_upstream_label(SOURCE_ID, alias)
+        )
         if row_name is not None:
             return row_name
     return None
@@ -141,7 +154,3 @@ def _date(value: str | None) -> str | None:
     if not value:
         return None
     return value[:10]
-
-
-def _normalize_model_slug(value: str) -> str:
-    return value.strip().lower()

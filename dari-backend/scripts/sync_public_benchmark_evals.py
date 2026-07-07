@@ -27,6 +27,7 @@ async def _run(strict: bool) -> None:
                         "inactive_score_count": result.inactive_score_count,
                         "skipped": result.skipped,
                         "error": result.error,
+                        "unmapped_labels": list(result.unmapped_labels),
                     }
                     for result in results
                 ],

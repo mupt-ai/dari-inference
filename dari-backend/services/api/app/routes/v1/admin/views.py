@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+from threading import Lock
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import AdminService
+from agent_host.application import (
+    AdminService,
+    PublicBenchmarkAliasConflictError,
+    PublicBenchmarkAliasNotFoundError,
+    PublicBenchmarkEvalService,
+    create_public_benchmark_alias,
+    delete_public_benchmark_alias,
+    list_public_benchmark_aliases,
+    update_public_benchmark_alias,
+)
 from agent_host.contracts import (
     AdminAgentSummaryResponseBody,
+    AdminCreatePublicBenchmarkAliasPayload,
+    AdminPublicBenchmarkAliasListResponseBody,
+    AdminPublicBenchmarkAliasResponseBody,
+    AdminPublicBenchmarkSyncResponseBody,
+    AdminPublicBenchmarkSyncResultResponseBody,
+    AdminUpdatePublicBenchmarkAliasPayload,
     AdminCreditGrantResponseBody,
     AdminGrantCreditsPayload,
     AdminOrganizationDetailResponseBody,
@@ -231,4 +248,133 @@ async def grant_admin_credits(
         expires_at=grant.expires_at,
         created_at=grant.created_at,
         created_by_user_id=grant.created_by_user_id,
+    )
+
+
+_public_benchmark_sync_gate = Lock()
+
+
+@router.get(
+    "/public-benchmarks/aliases",
+    response_model=AdminPublicBenchmarkAliasListResponseBody,
+)
+async def list_admin_public_benchmark_aliases(
+    source_id: str | None = Query(default=None),
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminPublicBenchmarkAliasListResponseBody:
+    """Return admin-managed public benchmark model aliases."""
+    aliases = await list_public_benchmark_aliases(session, source_id=source_id)
+    return AdminPublicBenchmarkAliasListResponseBody(
+        aliases=[
+            AdminPublicBenchmarkAliasResponseBody.model_validate(
+                alias, from_attributes=True
+            )
+            for alias in aliases
+        ]
+    )
+
+
+@router.post(
+    "/public-benchmarks/aliases",
+    response_model=AdminPublicBenchmarkAliasResponseBody,
+    status_code=201,
+)
+async def create_admin_public_benchmark_alias(
+    payload: AdminCreatePublicBenchmarkAliasPayload,
+    admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminPublicBenchmarkAliasResponseBody:
+    """Create one public benchmark model alias."""
+    try:
+        alias = await create_public_benchmark_alias(
+            session,
+            source_id=payload.source_id,
+            eval_id=payload.eval_id,
+            upstream_label=payload.upstream_label,
+            dari_model_slug=payload.dari_model_slug,
+            priority=payload.priority,
+            notes=payload.notes,
+            admin_user_id=admin_user_id,
+        )
+    except PublicBenchmarkAliasConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return AdminPublicBenchmarkAliasResponseBody.model_validate(
+        alias, from_attributes=True
+    )
+
+
+@router.patch(
+    "/public-benchmarks/aliases/{alias_id}",
+    response_model=AdminPublicBenchmarkAliasResponseBody,
+)
+async def update_admin_public_benchmark_alias(
+    alias_id: str,
+    payload: AdminUpdatePublicBenchmarkAliasPayload,
+    admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminPublicBenchmarkAliasResponseBody:
+    """Update one public benchmark model alias."""
+    try:
+        alias = await update_public_benchmark_alias(
+            session,
+            alias_id,
+            dari_model_slug=payload.dari_model_slug,
+            priority=payload.priority,
+            notes=payload.notes,
+            admin_user_id=admin_user_id,
+        )
+    except PublicBenchmarkAliasNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return AdminPublicBenchmarkAliasResponseBody.model_validate(
+        alias, from_attributes=True
+    )
+
+
+@router.delete("/public-benchmarks/aliases/{alias_id}", status_code=204)
+async def delete_admin_public_benchmark_alias(
+    alias_id: str,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Delete one public benchmark model alias."""
+    try:
+        await delete_public_benchmark_alias(session, alias_id)
+    except PublicBenchmarkAliasNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/public-benchmarks/sync",
+    response_model=AdminPublicBenchmarkSyncResponseBody,
+)
+async def run_admin_public_benchmark_sync(
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminPublicBenchmarkSyncResponseBody:
+    """Run the public benchmark sync in-process."""
+    if not _public_benchmark_sync_gate.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409, detail="A public benchmark sync is already running."
+        )
+    try:
+        results = await PublicBenchmarkEvalService().sync_all(session, strict=True)
+    finally:
+        _public_benchmark_sync_gate.release()
+    return AdminPublicBenchmarkSyncResponseBody(
+        results=[
+            AdminPublicBenchmarkSyncResultResponseBody(
+                eval_id=result.eval_id,
+                score_count=result.score_count,
+                inactive_score_count=result.inactive_score_count,
+                skipped=result.skipped,
+                error=result.error,
+                unmapped_labels=list(result.unmapped_labels),
+            )
+            for result in results
+        ]
     )

@@ -2,16 +2,19 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import HTTPException
 import pytest
 
 from agent_host.contracts import (
+    AdminCreatePublicBenchmarkAliasPayload,
     AdminGrantCreditsPayload,
     AdminRouterModelCostPayload,
     AdminRouterModelPayload,
     AdminUpdateOrganizationLimitsPayload,
+    AdminUpdatePublicBenchmarkAliasPayload,
     AdminUpdateRouterModelCatalogPayload,
     AdminUpdateRouterRetentionPayload,
 )
@@ -141,3 +144,118 @@ async def test_grant_admin_credits_translates_lookup_errors() -> None:
         )
 
     assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_admin_public_benchmark_alias_translates_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = AdminCreatePublicBenchmarkAliasPayload(
+        source_id="scale_ai",
+        eval_id="evl_public_hil",
+        upstream_label="GPT-5.5",
+        dari_model_slug="openai/gpt-5.5",
+    )
+
+    async def raise_conflict(*args: Any, **kwargs: Any) -> object:
+        raise admin_views.PublicBenchmarkAliasConflictError("duplicate")
+
+    monkeypatch.setattr(admin_views, "create_public_benchmark_alias", raise_conflict)
+    with pytest.raises(HTTPException) as exc_info:
+        await admin_views.create_admin_public_benchmark_alias(
+            payload, admin_user_id="admin_123", session=object()
+        )
+    assert exc_info.value.status_code == 409
+
+    async def raise_value_error(*args: Any, **kwargs: Any) -> object:
+        raise ValueError("unknown slug")
+
+    monkeypatch.setattr(admin_views, "create_public_benchmark_alias", raise_value_error)
+    with pytest.raises(HTTPException) as exc_info:
+        await admin_views.create_admin_public_benchmark_alias(
+            payload, admin_user_id="admin_123", session=object()
+        )
+    assert exc_info.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_update_and_delete_admin_public_benchmark_alias_translate_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def raise_missing(*args: Any, **kwargs: Any) -> object:
+        raise admin_views.PublicBenchmarkAliasNotFoundError("missing")
+
+    monkeypatch.setattr(admin_views, "update_public_benchmark_alias", raise_missing)
+    with pytest.raises(HTTPException) as exc_info:
+        await admin_views.update_admin_public_benchmark_alias(
+            "pba_missing",
+            AdminUpdatePublicBenchmarkAliasPayload(
+                dari_model_slug="openai/gpt-5.5", priority=0
+            ),
+            admin_user_id="admin_123",
+            session=object(),
+        )
+    assert exc_info.value.status_code == 404
+
+    monkeypatch.setattr(admin_views, "delete_public_benchmark_alias", raise_missing)
+    with pytest.raises(HTTPException) as exc_info:
+        await admin_views.delete_admin_public_benchmark_alias(
+            "pba_missing", _admin_user_id="admin_123", session=object()
+        )
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_run_admin_public_benchmark_sync_uses_strict_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[object, bool]] = []
+
+    class FakePublicBenchmarkEvalService:
+        async def sync_all(
+            self,
+            session: object,
+            *,
+            strict: bool = False,
+        ) -> list[SimpleNamespace]:
+            calls.append((session, strict))
+            return [
+                SimpleNamespace(
+                    eval_id="evl_public_hil",
+                    score_count=2,
+                    inactive_score_count=1,
+                    skipped=False,
+                    error=None,
+                    unmapped_labels=("missing-model",),
+                )
+            ]
+
+    monkeypatch.setattr(
+        admin_views,
+        "PublicBenchmarkEvalService",
+        FakePublicBenchmarkEvalService,
+    )
+    session = object()
+
+    response = await admin_views.run_admin_public_benchmark_sync(
+        _admin_user_id="admin_123", session=session
+    )
+
+    assert calls == [(session, True)]
+    assert len(response.results) == 1
+    assert response.results[0].unmapped_labels == ["missing-model"]
+
+
+@pytest.mark.asyncio
+async def test_run_admin_public_benchmark_sync_rejects_concurrent_runs() -> None:
+    acquired = admin_views._public_benchmark_sync_gate.acquire(blocking=False)
+    assert acquired
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            await admin_views.run_admin_public_benchmark_sync(
+                _admin_user_id="admin_123", session=object()
+            )
+    finally:
+        admin_views._public_benchmark_sync_gate.release()
+
+    assert exc_info.value.status_code == 409

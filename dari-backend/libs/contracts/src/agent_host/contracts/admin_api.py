@@ -152,3 +152,65 @@ class AdminCreditGrantResponseBody(BaseModel):
     expires_at: datetime | None = None
     created_at: datetime
     created_by_user_id: str
+
+
+class AdminPublicBenchmarkAliasResponseBody(BaseModel):
+    """One admin-managed public benchmark model alias."""
+
+    id: str
+    source_id: str
+    eval_id: str | None = None
+    upstream_label: str
+    dari_model_slug: str
+    priority: int
+    notes: str | None = None
+    created_by_user_id: str | None = None
+    updated_by_user_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AdminPublicBenchmarkAliasListResponseBody(BaseModel):
+    """Admin-managed public benchmark model aliases."""
+
+    aliases: list[AdminPublicBenchmarkAliasResponseBody]
+
+
+class AdminCreatePublicBenchmarkAliasPayload(BaseModel):
+    """Create one public benchmark model alias."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_id: str = Field(min_length=1)
+    eval_id: str | None = Field(default=None, min_length=1)
+    upstream_label: str = Field(min_length=1, max_length=500)
+    dari_model_slug: str = Field(min_length=1)
+    priority: int = Field(default=0, ge=0)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class AdminUpdatePublicBenchmarkAliasPayload(BaseModel):
+    """Update one public benchmark model alias."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dari_model_slug: str = Field(min_length=1)
+    priority: int = Field(ge=0)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class AdminPublicBenchmarkSyncResultResponseBody(BaseModel):
+    """Outcome of one public benchmark sync run entry."""
+
+    eval_id: str
+    score_count: int
+    inactive_score_count: int
+    skipped: bool
+    error: str | None = None
+    unmapped_labels: list[str]
+
+
+class AdminPublicBenchmarkSyncResponseBody(BaseModel):
+    """Outcome of an admin-triggered public benchmark sync run."""
+
+    results: list[AdminPublicBenchmarkSyncResultResponseBody]
