@@ -40,6 +40,14 @@ export type ModelPricing = {
 // unknown), never as $0.
 export type PricingLookup = (model: string) => ModelPricing | null;
 
+// perModel/perModelBuckets key on raw model-id strings deliberately:
+// entry.model is a verbatim copy of the router's enabled_models entry that
+// served the turn, and candidate lookups use members of the same list, so
+// both sides are byte-identical by construction. Canonicalizing here could
+// merge two distinct custom model ids differing only in provider-prefix case
+// and cross-contaminate their warm prefixes (an unsafe over-claim), whereas
+// raw keying can at worst under-claim warmth if an id is ever re-spelled
+// mid-conversation.
 export function deriveChainHits(
   chain: string[],
   hits: ResolvedRouterPrefixHit[] | undefined
