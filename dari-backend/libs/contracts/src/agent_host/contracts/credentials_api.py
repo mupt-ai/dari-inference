@@ -7,6 +7,15 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class CreateOrganizationCredentialPayload(BaseModel):
+    """Create credential request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    value: str = Field(min_length=1)
+
+
 class UpsertOrganizationCredentialPayload(BaseModel):
     """Create-or-update credential request payload."""
 

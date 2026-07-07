@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
@@ -24,8 +24,10 @@ import {
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
-  defaultProviderKeySource,
+  providerRequiresRouterKey,
+  providerSupportsManagedKey,
   providersForModels,
+  resolveProviderKeySource,
 } from "@/routes/routerModels";
 
 const STEPS = [
@@ -57,27 +59,39 @@ export default function RouterNew() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const providers = providersForModels(models, modelGroups);
-  const resolveProviderKeySource = (provider: string): ProviderKeySource => {
-    const fallback = defaultProviderKeySource(provider, modelGroups, models);
-    const selected = providerKeySources[provider];
-    return selected === "managed" && fallback === "user"
-      ? "user"
-      : selected ?? fallback;
-  };
-  const resolvedProviderKeySources = Object.fromEntries(
-    providers.map((provider) => [provider, resolveProviderKeySource(provider)])
+  const providers = useMemo(
+    () => providersForModels(models, modelGroups),
+    [models, modelGroups]
   );
-  const missingUserKeyProviders = providers.filter(
+  const resolvedProviderKeySources = useMemo(
+    () =>
+      Object.fromEntries(
+        providers.map((provider) => [
+          provider,
+          resolveProviderKeySource(
+            providerKeySources[provider],
+            providerSupportsManagedKey(provider, modelGroups, models)
+          ),
+        ])
+      ),
+    [providers, providerKeySources, modelGroups, models]
+  );
+  const routerKeyProviders = providers.filter((provider) =>
+    providerRequiresRouterKey(provider, modelGroups, models)
+  );
+  const missingUserKeyProviders = routerKeyProviders.filter(
     (provider) =>
-      resolveProviderKeySource(provider) === "user" &&
+      resolvedProviderKeySources[provider] === "user" &&
       !providerKeys[provider]?.trim()
   );
 
   const stepIndex = STEPS.findIndex((item) => item.key === step);
   const stepValid: Record<StepKey, boolean> = {
     name: name.trim().length > 0,
-    models: models.length > 0 && missingUserKeyProviders.length === 0,
+    models:
+      modelGroups !== null &&
+      models.length > 0 &&
+      missingUserKeyProviders.length === 0,
     routing:
       strategy === "slm" || validateHeuristicForm(heuristic, evalIds) === null,
   };
@@ -123,10 +137,19 @@ export default function RouterNew() {
         enabled_models: models,
         provider_keys: Object.fromEntries(
           providers
-            .filter((provider) => resolveProviderKeySource(provider) === "user")
+            .filter(
+              (provider) =>
+                routerKeyProviders.includes(provider) &&
+                resolvedProviderKeySources[provider] === "user"
+            )
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
         ),
-        provider_key_sources: resolvedProviderKeySources,
+        provider_key_sources: Object.fromEntries(
+          routerKeyProviders.map((provider) => [
+            provider,
+            resolvedProviderKeySources[provider],
+          ])
+        ),
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,

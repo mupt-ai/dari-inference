@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -42,8 +42,10 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
-  defaultProviderKeySource,
+  providerRequiresRouterKey,
+  providerSupportsManagedKey,
   providersForModels,
+  resolveProviderKeySource,
 } from "@/routes/routerModels";
 
 const TABS = [
@@ -147,32 +149,43 @@ export default function RouterDetail() {
     };
   }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
-  const providers = providersForModels(models, modelGroups);
-  const providerSource = (provider: string): ProviderKeySource => {
-    const fallback = defaultProviderKeySource(provider, modelGroups, models);
-    const selected =
-      providerKeySources[provider] ?? router?.provider_key_sources[provider];
-    return selected === "managed" && fallback === "user"
-      ? "user"
-      : selected ?? fallback;
-  };
-  const resolvedProviderKeySources = Object.fromEntries(
-    providers.map((provider) => [provider, providerSource(provider)])
+  const providers = useMemo(
+    () => providersForModels(models, modelGroups),
+    [models, modelGroups]
+  );
+  const resolvedProviderKeySources = useMemo(
+    () =>
+      Object.fromEntries(
+        providers.map((provider) => [
+          provider,
+          resolveProviderKeySource(
+            providerKeySources[provider] ?? router?.provider_key_sources[provider],
+            modelGroups
+              ? providerSupportsManagedKey(provider, modelGroups, models)
+              : null
+          ),
+        ])
+      ),
+    [providers, providerKeySources, router, modelGroups, models]
+  );
+  const routerKeyProviders = providers.filter((provider) =>
+    providerRequiresRouterKey(provider, modelGroups, models)
   );
   const configuredUserKeyProviders = router
-    ? router.providers.filter(
+    ? routerKeyProviders.filter(
         (provider) => router.provider_key_sources[provider] === "user"
       )
     : [];
   const missingUserKeyProviders = router
-    ? providers.filter(
+    ? routerKeyProviders.filter(
         (provider) =>
-          providerSource(provider) === "user" &&
+          resolvedProviderKeySources[provider] === "user" &&
           router.provider_key_sources[provider] !== "user" &&
           !providerKeys[provider]?.trim()
       )
     : [];
-  const missingUserProviderKeys = missingUserKeyProviders.length > 0;
+  const missingUserProviderKeys =
+    modelGroups === null || missingUserKeyProviders.length > 0;
   const endpoint =
     router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
   const curlExample = endpoint
@@ -201,8 +214,10 @@ export default function RouterDetail() {
       strategy !== router.routing_strategy ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
-      providers.some(
-        (provider) => providerSource(provider) !== router.provider_key_sources[provider]
+      routerKeyProviders.some(
+        (provider) =>
+          resolvedProviderKeySources[provider] !==
+          router.provider_key_sources[provider]
       ) ||
       Object.values(providerKeys).some((key) => key.trim() !== "")
     : false;
@@ -218,15 +233,14 @@ export default function RouterDetail() {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
   }
 
-  async function handleCopy(
-    target: "curl" | "endpoint",
-    value: string
-  ) {
+  async function handleCopy(target: "curl" | "endpoint", value: string) {
     if (!value) return;
     setCopyError(null);
     const copied = await copyTextToClipboard(value);
     if (!copied) {
-      setCopyError("Could not copy to clipboard. Select the text and copy it manually.");
+      setCopyError(
+        "Could not copy to clipboard. Select the text and copy it manually."
+      );
       return;
     }
     setCopiedValue(target);
@@ -262,11 +276,20 @@ export default function RouterDetail() {
         enabled_models: models,
         provider_keys: Object.fromEntries(
           providers
-            .filter((provider) => providerSource(provider) === "user")
+            .filter(
+              (provider) =>
+                routerKeyProviders.includes(provider) &&
+                resolvedProviderKeySources[provider] === "user"
+            )
             .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
             .filter(([, key]) => key !== "")
         ),
-        provider_key_sources: resolvedProviderKeySources,
+        provider_key_sources: Object.fromEntries(
+          routerKeyProviders.map((provider) => [
+            provider,
+            resolvedProviderKeySources[provider],
+          ])
+        ),
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,

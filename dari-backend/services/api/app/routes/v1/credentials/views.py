@@ -13,6 +13,8 @@ from agent_host.application import (
     OrganizationPermissionError,
 )
 from agent_host.contracts import (
+    CreateOrganizationCredentialPayload,
+    CreateOrganizationCredentialRequest,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     UpsertOrganizationCredentialPayload,
@@ -59,6 +61,42 @@ async def list_credentials(
             )
             for item in credentials
         ]
+    )
+
+
+@router.post(
+    "",
+    response_model=OrganizationCredentialResponseBody,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_credential(
+    payload: CreateOrganizationCredentialPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> OrganizationCredentialResponseBody:
+    """Create one encrypted organization credential."""
+    try:
+        stored = await credential_service.create_credential(
+            session,
+            org.organization_id,
+            CreateOrganizationCredentialRequest(
+                name=payload.name,
+                value=payload.value,
+            ),
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationCredentialResponseBody.model_validate(
+        stored,
+        from_attributes=True,
     )
 
 

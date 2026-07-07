@@ -21,6 +21,14 @@ class OrganizationCredentialSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class CreateOrganizationCredentialRequest:
+    """Create one organization credential value."""
+
+    name: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
 class UpsertOrganizationCredentialRequest:
     """Create or replace one organization credential value."""
 

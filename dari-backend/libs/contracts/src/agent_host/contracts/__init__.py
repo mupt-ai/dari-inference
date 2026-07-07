@@ -68,11 +68,13 @@ from .cost_events_api import (
     CostSummaryResponseBody,
 )
 from .credentials import (
+    CreateOrganizationCredentialRequest,
     OrganizationCredentialSummary,
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
 )
 from .credentials_api import (
+    CreateOrganizationCredentialPayload,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     UpsertOrganizationCredentialPayload,
@@ -135,6 +137,7 @@ from .model_backend import (
     write_model_backend,
 )
 from .routing_api import (
+    CreateCustomRouterModelPayload,
     CreateRouterPayload,
     ProviderKeySource,
     ProviderKeySources,
@@ -386,6 +389,8 @@ __all__ = [
     "CreateOrganizationPayload",
     "CreateOrganizationRequest",
     "CreateInlineAgentRequest",
+    "CreateOrganizationCredentialPayload",
+    "CreateOrganizationCredentialRequest",
     "UpsertOrganizationCredentialPayload",
     "UpsertOrganizationCredentialRequest",
     "UpsertOrganizationCredentialResponseBody",
@@ -493,6 +498,7 @@ __all__ = [
     "read_model_backend",
     "router_model_backend",
     "write_model_backend",
+    "CreateCustomRouterModelPayload",
     "RecordRoutingUsagePayload",
     "RecordRoutingUsageResponseBody",
     "ResolveRouterEvalBody",

@@ -395,8 +395,15 @@ class OrganizationApiKey(Base):
     )
 
 
+def _routing_model_catalog_entry_id_default(context: Any) -> str:
+    params = context.get_current_parameters()
+    model_id = str(params["id"])
+    organization_id = params.get("organization_id")
+    return model_id if organization_id is None else f"{organization_id}:{model_id}"
+
+
 class RoutingModelCatalogEntry(Base):
-    """One platform model available to routers."""
+    """One platform or org-configured model available to routers."""
 
     __tablename__ = "routing_model_catalog_entries"
     __table_args__ = (
@@ -416,14 +423,51 @@ class RoutingModelCatalogEntry(Base):
             "cache_write_cost_per_mtok IS NULL OR cache_write_cost_per_mtok >= 0",
             name="ck_routing_model_catalog_entries_cache_write_cost_nonnegative",
         ),
+        Index(
+            "uq_routing_model_catalog_entries_global_id",
+            "id",
+            unique=True,
+            postgresql_where=text("organization_id IS NULL"),
+            sqlite_where=text("organization_id IS NULL"),
+        ),
+        UniqueConstraint(
+            "organization_id",
+            "id",
+            name="uq_routing_model_catalog_entries_organization_id_id",
+        ),
     )
 
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    catalog_entry_id: Mapped[str] = mapped_column(
+        Text,
+        primary_key=True,
+        default=_routing_model_catalog_entry_id_default,
+    )
+    id: Mapped[str] = mapped_column(Text, nullable=False)
+    organization_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_routing_model_catalog_entries_organization_id_organizations",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+        index=True,
+    )
     provider: Mapped[str] = mapped_column(Text, nullable=False)
     provider_label: Mapped[str | None] = mapped_column(Text, nullable=True)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     native_model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    credential_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_credentials.id",
+            name="fk_routing_model_catalog_entries_credential_id_org_credentials",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     api: Mapped[str | None] = mapped_column(Text, nullable=True)
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
     supports_managed_key: Mapped[bool] = mapped_column(
@@ -450,12 +494,6 @@ class RoutingModelCatalogEntry(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
-    )
-
-    router_links: Mapped[list["ModelRouterEnabledModel"]] = relationship(
-        back_populates="catalog_entry",
-        foreign_keys="ModelRouterEnabledModel.model_id",
-        passive_deletes=True,
     )
 
 
@@ -567,24 +605,12 @@ class ModelRouterEnabledModel(Base):
         ),
         primary_key=True,
     )
-    model_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "routing_model_catalog_entries.id",
-            name="fk_router_enabled_models_model_id_catalog",
-            ondelete="CASCADE",
-        ),
-        primary_key=True,
-    )
+    model_id: Mapped[str] = mapped_column(Text, primary_key=True)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
 
     router: Mapped[ModelRouter] = relationship(
         back_populates="enabled_model_links",
         foreign_keys=[router_id],
-    )
-    catalog_entry: Mapped[RoutingModelCatalogEntry] = relationship(
-        back_populates="router_links",
-        foreign_keys=[model_id],
     )
 
 

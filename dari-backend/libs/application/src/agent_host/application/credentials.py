@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    CreateOrganizationCredentialRequest,
     OrganizationCredentialSummary,
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
@@ -20,6 +21,7 @@ from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
 from agent_host.db import OrganizationCredential
+from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
@@ -84,6 +86,60 @@ class OrganizationCredentialService:
             )
         )
         return [self._build_summary(record) for record in result.scalars()]
+
+    async def create_credential(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: CreateOrganizationCredentialRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Create one encrypted organization credential."""
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        name = normalize_environment_variable_name(request.name)
+        if request.value == "":
+            raise ValueError("Credential value must be non-empty.")
+        existing = await session.scalar(
+            select(OrganizationCredential).where(
+                OrganizationCredential.organization_id == organization_id,
+                OrganizationCredential.name == name,
+            )
+        )
+        if existing is not None and existing.deleted_at is None:
+            raise ValueError(f"Credential {name!r} already exists.")
+        now = datetime.now(tz=UTC)
+        ciphertext = await self._cipher.encrypt(request.value)
+        if existing is None:
+            record = OrganizationCredential(
+                id=generate_prefixed_id("cred"),
+                organization_id=organization_id,
+                name=name,
+                ciphertext=ciphertext,
+                kms_key_name=self._cipher.key_name,
+                value_fingerprint=_value_fingerprint(request.value),
+                created_by_user_id=user_id,
+                updated_by_user_id=user_id,
+                created_at=now,
+                updated_at=now,
+                last_used_at=None,
+                deleted_at=None,
+            )
+            session.add(record)
+        else:
+            record = existing
+            record.ciphertext = ciphertext
+            record.kms_key_name = self._cipher.key_name
+            record.value_fingerprint = _value_fingerprint(request.value)
+            record.updated_by_user_id = user_id
+            record.updated_at = now
+            record.deleted_at = None
+        await session.commit()
+        return self._build_summary(record)
 
     async def upsert_credential(
         self,
@@ -162,6 +218,16 @@ class OrganizationCredentialService:
             organization_id=organization_id,
             name=name,
         )
+        referenced = await session.scalar(
+            select(RoutingModelCatalogRecord).where(
+                RoutingModelCatalogRecord.organization_id == organization_id,
+                RoutingModelCatalogRecord.credential_id == record.id,
+            )
+        )
+        if referenced is not None:
+            raise ValueError(
+                f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
+            )
         if record.deleted_at is None:
             now = datetime.now(tz=UTC)
             record.deleted_at = now

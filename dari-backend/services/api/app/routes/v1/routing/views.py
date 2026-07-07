@@ -10,6 +10,8 @@ from agent_host.application import (
     ROUTER_REQUESTS_DEFAULT_LIMIT,
     ROUTER_REQUESTS_MAX_LIMIT,
     EvalNotFoundError,
+    RouterModelCatalogEntry,
+    RouterModelCost,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
@@ -17,9 +19,9 @@ from agent_host.application import (
     RouterRequestSummary,
 )
 from agent_host.contracts import (
+    CreateCustomRouterModelPayload,
     CreateRouterPayload,
     RouterModelCatalogResponseBody,
-    RouterModelGroupResponseBody,
     RouterModelResponseBody,
     RouterRequestResponseBody,
     RouterRequestsResponseBody,
@@ -35,24 +37,6 @@ from app.dependencies import (
 )
 
 router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["routing"])
-
-
-def _router_model_group_body(group) -> RouterModelGroupResponseBody:
-    return RouterModelGroupResponseBody(
-        provider=group.provider,
-        provider_label=group.provider_label,
-        supports_managed_key=group.supports_managed_key,
-        models=[
-            RouterModelResponseBody.model_validate(model, from_attributes=True)
-            for model in group.models
-        ],
-    )
-
-
-def _router_model_catalog_body(groups) -> RouterModelCatalogResponseBody:
-    return RouterModelCatalogResponseBody(
-        groups=[_router_model_group_body(group) for group in groups]
-    )
 
 
 @router.get("", response_model=RoutersResponseBody)
@@ -130,7 +114,74 @@ async def list_router_model_catalog(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return _router_model_catalog_body(groups)
+    return RouterModelCatalogResponseBody.from_groups(groups)
+
+
+@router.post("/model-catalog/custom", response_model=RouterModelResponseBody)
+async def upsert_custom_router_model(
+    payload: CreateCustomRouterModelPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RouterModelResponseBody:
+    try:
+        group = await service.upsert_custom_model(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+            model=RouterModelCatalogEntry(
+                id=payload.id,
+                provider=payload.provider,
+                provider_label=payload.provider_label,
+                display_name=payload.display_name,
+                native_model_id=payload.native_model_id,
+                base_url=payload.base_url,
+                credential_id=payload.credential_id,
+                api="openai-completions",
+                context_window=payload.context_window,
+                supports_managed_key=False,
+                cost=RouterModelCost(
+                    input=payload.cost.input,
+                    output=payload.cost.output,
+                    cached_input=payload.cost.cached_input,
+                    cache_write=payload.cost.cache_write,
+                    cached_input_set="cached_input" in payload.cost.model_fields_set,
+                    cache_write_set="cache_write" in payload.cost.model_fields_set,
+                ),
+            ),
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RouterModelResponseBody.model_validate(group.models[0], from_attributes=True)
+
+
+@router.delete(
+    "/model-catalog/custom/{model_id:path}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_custom_router_model(
+    model_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> Response:
+    try:
+        await service.delete_custom_model(
+            session,
+            org.organization_id,
+            model_id,
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{router_id}", response_model=RouterResponseBody)

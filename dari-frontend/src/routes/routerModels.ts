@@ -51,30 +51,60 @@ export function providerLabel(
   return fromCatalog ?? PROVIDER_LABELS[provider] ?? provider;
 }
 
-// Managed (Dari-held) keys only exist for catalog models that explicitly
-// support them. Unknown models land on "Use My Key" instead of "Managed".
 export function providerSupportsManagedKey(
   provider: string,
   groups?: RouterModelGroup[] | null,
   selectedModels?: readonly string[],
 ): boolean {
-  const group = groups?.find((item) => item.provider === provider);
-  if (!group) return false;
-  const selected = selectedModels ? new Set(selectedModels) : null;
-  const models = selected
-    ? group.models.filter((model) => selected.has(model.id))
-    : group.models;
+  const models = providerModels(provider, groups, selectedModels);
   return models.length > 0 && models.every((model) => model.supports_managed_key);
 }
 
-export function defaultProviderKeySource(
+export function providerCredentialId(
   provider: string,
   groups?: RouterModelGroup[] | null,
   selectedModels?: readonly string[],
+): string | null {
+  const credentialIds = [
+    ...new Set(
+      providerModels(provider, groups, selectedModels)
+        .map((model) => model.credential_id)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ];
+  return credentialIds.length === 1 ? credentialIds[0] : null;
+}
+
+export function providerRequiresRouterKey(
+  provider: string,
+  groups?: RouterModelGroup[] | null,
+  selectedModels?: readonly string[],
+): boolean {
+  return providerCredentialId(provider, groups, selectedModels) === null;
+}
+
+function providerModels(
+  provider: string,
+  groups?: RouterModelGroup[] | null,
+  selectedModels?: readonly string[],
+): RouterModel[] {
+  const group = groups?.find((item) => item.provider === provider);
+  if (!group) return [];
+  const selected = selectedModels ? new Set(selectedModels) : null;
+  return selected
+    ? group.models.filter((model) => selected.has(model.id))
+    : group.models;
+}
+
+// Resolves the effective key source for a provider from the user's selection
+// and managed-key availability (null while the catalog is still loading, which
+// keeps a stored "managed" selection until availability is known).
+export function resolveProviderKeySource(
+  selected: ProviderKeySource | undefined,
+  managedSupported: boolean | null,
 ): ProviderKeySource {
-  return providerSupportsManagedKey(provider, groups, selectedModels)
-    ? "managed"
-    : "user";
+  if (selected === "managed" && managedSupported === false) return "user";
+  return selected ?? (managedSupported ? "managed" : "user");
 }
 
 export function formatProviderNames(providers: string[]): string {

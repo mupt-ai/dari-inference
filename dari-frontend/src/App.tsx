@@ -9,6 +9,8 @@ import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
 import Credentials from "@/routes/Credentials";
+import CustomModelNew, { CustomModelEdit } from "@/routes/CustomModelNew";
+import CustomModels from "@/routes/CustomModels";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
@@ -81,6 +83,9 @@ export default function App() {
           <Route path="/routers" element={<Router />} />
           <Route path="/routers/new" element={<RouterNew />} />
           <Route path="/routers/:routerId" element={<RouterDetail />} />
+          <Route path="/custom-models" element={<CustomModels />} />
+          <Route path="/custom-models/new" element={<CustomModelNew />} />
+          <Route path="/custom-models/edit" element={<CustomModelEdit />} />
           <Route path="/evals" element={<Evals />} />
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />
