@@ -1,12 +1,20 @@
 import { CHARS_PER_TOKEN } from "./cost";
-import type { ChatCompletionRequest, ChatMessage, HeuristicRouterConfig, RouterEval, RouterModelPrice, RoutingDecision } from "./types";
+import type {
+  CandidateCostEstimate,
+  ChatCompletionRequest,
+  ChatMessage,
+  HeuristicRouterConfig,
+  RouterEval,
+  RouterModelPrice,
+  RoutingDecision,
+} from "./types";
 
 // Deterministic weighted scoring over normalized eval scores and the estimated
-// cost of this request. Input tokens are counted from the request at routing
-// time, so the same request always routes the same way but the winner is not
-// predetermined by config alone. Candidates missing an eval score get 0 for
-// that eval; candidates without a known price get a price score of 0 so
-// unknown prices never look free.
+// cost of this request. Server-supplied cache-aware candidate estimates drive
+// price scores when available; standalone callers fall back to input tokens
+// counted from the request. Candidates missing an eval score get 0 for that
+// eval; candidates without a known price get a price score of 0 so unknown
+// prices never look free.
 
 // Output token budget assumed when the request does not cap completion tokens.
 const DEFAULT_OUTPUT_TOKEN_BUDGET = 1024;
@@ -17,11 +25,19 @@ export function selectModelHeuristic(args: {
   evals: RouterEval[];
   config: HeuristicRouterConfig;
   modelPrices: Record<string, RouterModelPrice>;
+  costEstimates?: CandidateCostEstimate[];
 }): RoutingDecision {
   const [performanceWeight, priceWeight] = normalizedPair(args.config.performance_weight, args.config.price_weight);
   const inputTokens = estimateInputTokens(args.request);
+  const outputTokens = outputTokenBudget(args.request);
   const performanceScores = performanceScoresByModel(args.candidateModels, args.evals, args.config.eval_weights ?? {});
-  const priceScores = priceScoresByModel(args.candidateModels, args.modelPrices, inputTokens, outputTokenBudget(args.request));
+  const priceScores = priceScoresByModel({
+    candidateModels: args.candidateModels,
+    modelPrices: args.modelPrices,
+    costEstimates: args.costEstimates,
+    inputTokens,
+    outputTokens,
+  });
 
   let selectedModel = args.candidateModels[0];
   let bestTotal = -Infinity;
@@ -108,28 +124,47 @@ function normalizedEvalScore(card: RouterEval, model: string): number {
   return Math.min(1, Math.max(0, normalized));
 }
 
-function priceScoresByModel(
-  candidateModels: string[],
-  modelPrices: Record<string, RouterModelPrice>,
-  inputTokens: number,
-  outputTokens: number,
-): Map<string, number> {
+function priceScoresByModel(args: {
+  candidateModels: string[];
+  modelPrices: Record<string, RouterModelPrice>;
+  costEstimates?: CandidateCostEstimate[];
+  inputTokens: number;
+  outputTokens: number;
+}): Map<string, number> {
   const estimatedCosts = new Map<string, number>();
-  for (const model of candidateModels) {
-    const price = modelPrices[model];
+  const costEstimates = new Map(args.costEstimates?.map((item) => [item.model, item]));
+  const useCacheAwareEstimates = costEstimates.size > 0;
+  for (const model of args.candidateModels) {
+    if (useCacheAwareEstimates) {
+      const estimate = costEstimates.get(model);
+      if (
+        estimate &&
+        isUsablePrice(estimate.est_input_cost_usd) &&
+        isUsablePrice(estimate.output_cost_per_mtok)
+      ) {
+        estimatedCosts.set(
+          model,
+          estimate.est_input_cost_usd * 1_000_000 +
+            args.outputTokens * estimate.output_cost_per_mtok,
+        );
+      }
+      continue;
+    }
+
+    const price = args.modelPrices[model];
     if (!price || !isUsablePrice(price.input) || !isUsablePrice(price.output)) continue;
-    estimatedCosts.set(model, inputTokens * price.input + outputTokens * price.output);
+    estimatedCosts.set(model, args.inputTokens * price.input + args.outputTokens * price.output);
   }
 
   const scores = new Map<string, number>();
   const known = [...estimatedCosts.values()];
   if (known.length === 0) {
-    for (const model of candidateModels) scores.set(model, 0);
+    for (const model of args.candidateModels) scores.set(model, 0);
     return scores;
   }
   const cheapest = Math.min(...known);
   const priciest = Math.max(...known);
-  for (const model of candidateModels) {
+  for (const model of args.candidateModels) {
     const cost = estimatedCosts.get(model);
     if (cost === undefined) {
       scores.set(model, 0);
@@ -140,7 +175,7 @@ function priceScoresByModel(
   return scores;
 }
 
-function isUsablePrice(value: unknown): boolean {
+function isUsablePrice(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 

@@ -1,14 +1,13 @@
 import { HttpError } from "./errors";
 import {
   contextWindowOverride,
-  pricingOverride,
   runtimeCompat,
   supportedThinkingLevelsOverride,
 } from "./model_runtime_overrides";
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
-import type { ModelPricing, PricingLookup } from "./cost";
+import type { ModelPricing } from "./cost";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
@@ -91,33 +90,6 @@ export async function modelMetadataLookup(
   };
 }
 
-// Registry pricing only: unknown models yield null, never the zero-cost
-// fallback buildModel uses for execution. Router catalog prices are merged by
-// the server after resolving the selected router.
-export async function modelPricingLookup(
-  configs?: Record<string, ResolvedRouterModelConfig>
-): Promise<PricingLookup> {
-  const pi = await piAi();
-  return (modelId: string): ModelPricing | null => {
-    const config = configs?.[modelId];
-    const provider = config?.provider ?? providerForModel(modelId);
-    const nativeId = config?.native_model_id ?? nativeModelId(modelId);
-    const override = pricingOverride(modelId, nativeId);
-    if (override) return override;
-    const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
-    const configured = modelPricingFromConfig(modelId, config, registered);
-    if (configured) return configured;
-    const cost = registered?.cost as Partial<ModelPricing> | undefined;
-    if (!cost || typeof cost.input !== "number" || typeof cost.output !== "number") return null;
-    return {
-      input: cost.input,
-      output: cost.output,
-      cacheRead: typeof cost.cacheRead === "number" ? cost.cacheRead : 0,
-      cacheWrite: typeof cost.cacheWrite === "number" ? cost.cacheWrite : 0,
-    };
-  };
-}
-
 export function buildModel(
   pi: PiAi,
   modelId: string,
@@ -128,7 +100,7 @@ export function buildModel(
   const nativeId = config?.native_model_id ?? nativeModelId(modelId);
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
-  const price = pricing ?? modelPricingFromConfig(modelId, config) ?? null;
+  const price = pricing ?? modelPricingFromConfig(config) ?? null;
   const supportedThinkingLevels = supportedThinkingLevelsOverride(modelId);
   const api = config?.api ?? registered?.api ?? defaultApi(provider);
   const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
@@ -176,19 +148,13 @@ function contextWindowForModel(
   return Math.max(configured ?? 0, override);
 }
 
-function modelPricingFromConfig(
-  modelId: string,
-  config: ResolvedRouterModelConfig | undefined,
-  registered?: Record<string, unknown>
-): ModelPricing | null {
+function modelPricingFromConfig(config: ResolvedRouterModelConfig | undefined): ModelPricing | null {
   if (!config?.cost || typeof config.cost.input !== "number" || typeof config.cost.output !== "number") return null;
-  const override = pricingOverride(modelId, config.native_model_id);
-  const registryCost = registered?.cost as Partial<ModelPricing> | undefined;
   return {
     input: config.cost.input,
     output: config.cost.output,
-    cacheRead: override?.cacheRead ?? registryCost?.cacheRead ?? config.cost.input,
-    cacheWrite: override?.cacheWrite ?? registryCost?.cacheWrite ?? config.cost.input,
+    cacheRead: config.cost.cached_input ?? config.cost.input,
+    cacheWrite: config.cost.cache_write ?? config.cost.input,
   };
 }
 

@@ -22,8 +22,6 @@ mock.module("./pi", () => ({
     model: { id: modelId, reasoning: false },
     supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
   }),
-  modelPricingLookup: async () => (modelId: string) =>
-    modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 } : null,
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");

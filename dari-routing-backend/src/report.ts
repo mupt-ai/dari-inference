@@ -384,7 +384,7 @@ export function reportRoutingRequest(payload: Record<string, unknown>): void {
 
 // pi-ai usage -> RoutingUsageIngest. Costs ride along as strings so the
 // backend's Decimal columns parse them exactly; pricing_known=false marks
-// registry-unknown models whose pi-ai cost would otherwise read as $0.
+// catalog-missing models whose pi-ai cost would otherwise read as $0.
 export function usageIngest(
   usage: Record<string, unknown> | null,
   pricingKnown: boolean

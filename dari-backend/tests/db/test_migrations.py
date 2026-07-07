@@ -55,6 +55,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "CREATE TABLE organization_api_keys" in sql
     assert "CREATE TABLE organization_credentials" in sql
     assert "CREATE TABLE routing_model_catalog_entries" in sql
+    assert "ALTER TABLE routing_model_catalog_entries ADD COLUMN cached_input_cost_per_mtok" in sql
+    assert "ALTER TABLE routing_model_catalog_entries ADD COLUMN cache_write_cost_per_mtok" in sql
     assert "openai/gpt-4.1-mini" in sql
     assert "CREATE TABLE model_router_enabled_models" in sql
     assert "fk_router_enabled_models_model_id_catalog" in sql

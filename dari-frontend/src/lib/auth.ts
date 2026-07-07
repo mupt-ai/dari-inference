@@ -151,6 +151,8 @@ export type ProviderKeySource = "user" | "managed";
 export type RouterModelCost = {
   input: number;
   output: number;
+  cached_input?: number | null;
+  cache_write?: number | null;
 };
 
 export type RouterModel = {

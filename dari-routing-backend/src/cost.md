@@ -387,11 +387,10 @@ How the estimator uses it:
 ## Pricing sources {#pricing-sources}
 
 `PricingLookup` resolves each model's `{input, output, cacheRead, cacheWrite}`
-from the router catalog config (`model_configs`, post-Fireworks-migration) merged
-with pi-ai registry metadata. Known cached-read discounts that the catalog does
-not carry are supplied by `pricingOverride` in `pi.ts` — e.g. Fireworks **GLM 5.2
-cached input = `$0.14`/MTok** (not `$0.26`, which is GLM 5.1). A model with no
-resolvable price returns `null` (never `$0`).
+from resolved router catalog `model_prices`. The catalog stores provider
+cached-input/cache-write rates directly; when a cached rate is `null`, cached
+prompt buckets bill at the normal input rate rather than `$0`. A model missing
+from resolved catalog prices returns `null` (never `$0`).
 
 ---
 

@@ -9,7 +9,7 @@ import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { buildModel, modelContextWindow, modelMetadataLookup, modelPricingLookup } = (await import(
+const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(
   piModulePath
 )) as typeof import("./pi");
 
@@ -331,20 +331,20 @@ test("resolved model config overrides Pi registry execution metadata", () => {
     base_url: "https://api.fireworks.ai/inference/v1",
     context_window: 131_000,
     supports_managed_key: true,
-    cost: { input: 1.74, output: 3.48 },
+    cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
   };
 
   const model = buildModel(
     pi,
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-    { input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 },
+    { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 },
     config
   );
 
   expect(model.id).toBe("accounts/fireworks/models/deepseek-v4-pro");
   expect(model.api).toBe("openai-completions");
   expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
-  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 1.74, cacheWrite: 1.74 });
+  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
   expect(model.contextWindow).toBe(131_000);
 });
 
@@ -432,7 +432,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     base_url: "https://api.fireworks.ai/inference/v1",
     context_window: 131_000,
     supports_managed_key: true,
-    cost: { input: 1.4, output: 4.4 },
+    cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
   };
 
   const model = buildModel(piFixture, "fireworks/zai-org/GLM-5.2", null, config);
@@ -443,14 +443,6 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     baseUrl: "https://api.fireworks.ai/inference/v1",
     contextWindow: 131_000,
     cost: { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
-  });
-
-  const pricing = await modelPricingLookup();
-  expect(pricing("fireworks/zai-org/GLM-5.2")).toEqual({
-    input: 1.4,
-    output: 4.4,
-    cacheRead: 0.14,
-    cacheWrite: 0,
   });
 
   const metadata = await modelMetadataLookup({ "fireworks/zai-org/GLM-5.2": config });
@@ -469,7 +461,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
   ]);
 });
 
-test("Fireworks DeepSeek pricing uses resolved native cache rates", async () => {
+test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () => {
   const configs: Record<string, ResolvedRouterModelConfig> = {
     "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
       provider: "fireworks",
@@ -478,7 +470,7 @@ test("Fireworks DeepSeek pricing uses resolved native cache rates", async () => 
       base_url: "https://api.fireworks.ai/inference/v1",
       context_window: 131_000,
       supports_managed_key: true,
-      cost: { input: 1.74, output: 3.48 },
+      cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
     },
     "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
       provider: "fireworks",
@@ -487,20 +479,25 @@ test("Fireworks DeepSeek pricing uses resolved native cache rates", async () => 
       base_url: "https://api.fireworks.ai/inference/v1",
       context_window: 131_000,
       supports_managed_key: true,
-      cost: { input: 0.14, output: 0.28 },
+      cost: { input: 0.14, output: 0.28, cached_input: 0.03, cache_write: 0 },
     },
   };
 
-  const pricing = await modelPricingLookup(configs);
-  const pro = pricing("fireworks/deepseek-ai/DeepSeek-V4-Pro");
-  const flash = pricing("fireworks/deepseek-ai/DeepSeek-V4-Flash");
+  const pro = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Pro"]
+  );
+  const flash = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Flash"]
+  );
 
-  expect(pro).toMatchObject({ input: 1.74, output: 3.48, cacheWrite: 0 });
-  expect(flash).toMatchObject({ input: 0.14, output: 0.28, cacheWrite: 0 });
-  expect(pro?.cacheRead).toBeGreaterThan(0);
-  expect(pro?.cacheRead).toBeLessThan(1.74);
-  expect(flash?.cacheRead).toBeGreaterThan(0);
-  expect(flash?.cacheRead).toBeLessThan(0.14);
+  expect(pro.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(flash.cost).toEqual({ input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });
 });
 
 function buildReasoningOptions(

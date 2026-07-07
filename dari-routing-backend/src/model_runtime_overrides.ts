@@ -1,4 +1,3 @@
-import type { ModelPricing } from "./cost";
 import { isRecord } from "./types";
 
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
@@ -19,13 +18,6 @@ const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["off", "low", "medium", "high"],
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["off", "low", "medium", "high"],
   "fireworks/zai-org/GLM-5.2": ["off", "low", "medium", "high"],
-};
-
-const FIREWORKS_GLM_5_2_PRICING: ModelPricing = {
-  input: 1.4,
-  output: 4.4,
-  cacheRead: 0.14,
-  cacheWrite: 0,
 };
 
 export type ReasoningCacheScope = "effort_keyed" | "shared";
@@ -71,17 +63,6 @@ export function contextWindowOverride(modelId: string): number | undefined {
 
 export function supportedThinkingLevelsOverride(modelId: string): string[] | undefined {
   return MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[modelId];
-}
-
-export function pricingOverride(modelId: string, nativeId?: string): ModelPricing | null {
-  if (
-    modelId === "fireworks/zai-org/GLM-5.2" ||
-    nativeId === "accounts/fireworks/models/glm-5p2" ||
-    nativeId === "glm-5p2"
-  ) {
-    return FIREWORKS_GLM_5_2_PRICING;
-  }
-  return null;
 }
 
 export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined): unknown {

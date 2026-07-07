@@ -408,6 +408,14 @@ class RoutingModelCatalogEntry(Base):
             "output_cost_per_mtok >= 0",
             name="ck_routing_model_catalog_entries_output_cost_nonnegative",
         ),
+        CheckConstraint(
+            "cached_input_cost_per_mtok IS NULL OR cached_input_cost_per_mtok >= 0",
+            name="ck_routing_model_catalog_entries_cached_input_cost_nonnegative",
+        ),
+        CheckConstraint(
+            "cache_write_cost_per_mtok IS NULL OR cache_write_cost_per_mtok >= 0",
+            name="ck_routing_model_catalog_entries_cache_write_cost_nonnegative",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -425,6 +433,14 @@ class RoutingModelCatalogEntry(Base):
     )
     input_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
     output_cost_per_mtok: Mapped[float] = mapped_column(Float, nullable=False)
+    # NULL means the provider publishes no cached prompt rate for this model:
+    # cached tokens bill at the input rate.
+    cached_input_cost_per_mtok: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
+    cache_write_cost_per_mtok: Mapped[float | None] = mapped_column(
+        Float, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
