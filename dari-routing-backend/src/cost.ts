@@ -88,18 +88,27 @@ export function selectPrefixHit(
   return matched ?? legacy;
 }
 
+// providerForModel() lowercases the provider prefix, so family checks must
+// compare case-insensitively too — a mixed-case id (e.g. "Anthropic/x")
+// routes as anthropic and must cost-estimate as anthropic. Unlike
+// providerForModel this never throws; malformed ids classify as no family.
+function providerPrefix(model: string): string {
+  const slash = model.indexOf("/");
+  return slash <= 0 ? "" : model.slice(0, slash).toLowerCase();
+}
+
 // Explicit cache_control breakpoints (and their write premium) apply to
 // direct Anthropic models.
 export function isAnthropicFamily(model: string): boolean {
-  return model.startsWith("anthropic/");
+  return providerPrefix(model) === "anthropic";
 }
 
 export function isOpenAiFamily(model: string): boolean {
-  return model.startsWith("openai/");
+  return providerPrefix(model) === "openai";
 }
 
 function isFireworksFamily(model: string): boolean {
-  return model.startsWith("fireworks/");
+  return providerPrefix(model) === "fireworks";
 }
 
 export function openAiCachedPrefixTokens(promptTokens: number): number {

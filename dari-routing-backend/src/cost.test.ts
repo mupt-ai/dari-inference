@@ -121,6 +121,12 @@ test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe(false);
   expect(isAnthropicFamily("openai/gpt-5.2")).toBe(false);
   expect(isAnthropicFamily("fireworks/zai-org/GLM-5.2")).toBe(false);
+  // providerForModel lowercases the provider prefix, so mixed-case ids route
+  // as their provider and must classify the same way here.
+  expect(isAnthropicFamily("Anthropic/claude-sonnet-4-6")).toBe(true);
+  expect(isAnthropicFamily("ANTHROPIC/claude-sonnet-4-6")).toBe(true);
+  expect(isAnthropicFamily("anthropic-proxy/claude")).toBe(false);
+  expect(isAnthropicFamily("claude-sonnet-4-6")).toBe(false);
 });
 
 test("tracks provider-specific cache token minimums", () => {
