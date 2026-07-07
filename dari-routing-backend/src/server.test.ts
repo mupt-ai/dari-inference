@@ -12,6 +12,7 @@ let selectorRequests: Array<Record<string, unknown>>;
 let selectorResponse: Record<string, unknown>;
 let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
+let providerUsageOverride: Record<string, unknown> | null;
 let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
 let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
 let modelMetadataById: Record<string, {
@@ -51,7 +52,14 @@ mock.module("./pi", () => ({
       stopReason: "stop",
       timestamp: 1_700_000_000_000,
       responseId: "resp_provider_1",
-      usage: { input: 4, output: 2, cacheRead: 1, totalTokens: 7, cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 } },
+      usage:
+        providerUsageOverride ?? {
+          input: 4,
+          output: 2,
+          cacheRead: 1,
+          totalTokens: 7,
+          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
+        },
       content: [{ type: "text", text: "hello" }],
     };
   },
@@ -163,6 +171,7 @@ beforeEach(() => {
   };
   selectorDelayMs = 0;
   streamGapMsByModel = {};
+  providerUsageOverride = null;
   ingestPayloads = [];
   usageCalls = [];
   streamEvents = null;
@@ -909,6 +918,59 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   // No reasoning_effort on the request and the model supports off, so the
   // entry records the omitted/off bucket.
   expect(prefixEntry.reasoning_bucket).toBe("off");
+});
+
+test("completed cache miss does not refresh a touched prefix hash", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  providerUsageOverride = {
+    input: 4,
+    output: 2,
+    cacheRead: 0,
+    totalTokens: 6,
+    cost: { input: 0.0004, output: 0.0002, cacheRead: 0, total: 0.0006 },
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-abc",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = ingestPayloads[0];
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.prefix_warm_tokens).toBe(1920);
+  expect(ingest.touched_prefix_hash).toBeNull();
+  expect((ingest.prefix_entry as Record<string, unknown>).cache_read_tokens).toBe(0);
 });
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {

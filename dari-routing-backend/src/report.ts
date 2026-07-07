@@ -195,6 +195,9 @@ export class RequestReporter {
         : null;
       const selectedEstimate = a.costEstimates.find((item) => item.model === selectedModel);
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+      const inputTokens = tokenCount(usage?.input) ?? 0;
+      const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
+      const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       // Effective reasoning bucket the selected model served under; "off"
       // groups omitted/off payloads (they are byte-identical on the wire).
       const reasoningBucket =
@@ -216,13 +219,10 @@ export class RequestReporter {
               model: selectedModel,
               message_depth: a.chain.length + 1,
               block_depth: a.blockDepth,
-              input_tokens: tokenCount(usage?.input) ?? 0,
-              cache_read_tokens: tokenCount(usage?.cacheRead) ?? 0,
-              cache_write_tokens: tokenCount(usage?.cacheWrite) ?? 0,
-              prompt_tokens:
-                (tokenCount(usage?.input) ?? 0) +
-                (tokenCount(usage?.cacheRead) ?? 0) +
-                (tokenCount(usage?.cacheWrite) ?? 0),
+              input_tokens: inputTokens,
+              cache_read_tokens: cacheReadTokens,
+              cache_write_tokens: cacheWriteTokens,
+              prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
               tool_choice_fp: a.fingerprints.tool_choice_fp,
               response_format_fp: a.fingerprints.response_format_fp,
               reasoning_bucket: reasoningBucket,
@@ -239,7 +239,7 @@ export class RequestReporter {
       // entry, and refreshing another bucket's entry would keep a partition
       // alive that the provider never touched.
       const touchedHash =
-        outcome.status === "completed" && selectedModel
+        outcome.status === "completed" && selectedModel && cacheReadTokens > 0
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 

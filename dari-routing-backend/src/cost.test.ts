@@ -420,6 +420,25 @@ test("switch-back reuses the candidate's own bucket entry (A -> B -> A)", () => 
   expect(highEstimate.warm_tokens).toBe(5000);
 });
 
+test("exact reasoning bucket beats deeper legacy bucketless entries", () => {
+  // Legacy bucketless entries are fallback-only. Once a model has an explicit
+  // same-bucket row, a deeper null-bucket row might have been written under a
+  // different effort and must not shadow the active partition.
+  const [highEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [
+      hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "high" }),
+      hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: null }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "high",
+  });
+
+  expect(highEstimate.cache_state).toBe("warm");
+  expect(highEstimate.warm_tokens).toBe(2000);
+});
+
 test("entries without a bucket stay warm for any effort", () => {
   // Rollout default: entries written before buckets existed carry null and
   // must not cool genuinely warm prefixes.

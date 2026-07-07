@@ -84,8 +84,8 @@ export function selectPrefixHit(
   if (!byBucket) return undefined;
   const matched = byBucket.get(reasoningBucket);
   const legacy = byBucket.get(null);
-  if (matched && legacy) return matched.depth >= legacy.depth ? matched : legacy;
-  return matched ?? legacy;
+  if (matched) return matched;
+  return legacy;
 }
 
 // providerForModel() lowercases the provider prefix, so family checks must
