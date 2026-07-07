@@ -2,6 +2,7 @@
 // explanation of the OpenAI, Anthropic, and Fireworks cache/cost heuristics,
 // the fixed-turn projection, edge cases, and modeling caveats.
 import { nativeModelId, providerForModel } from "./model";
+import { reasoningCacheScope } from "./model_runtime_overrides";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
@@ -46,6 +47,7 @@ export function deriveChainHits(
   const depthByHash = new Map(chain.map((hash, index) => [hash, index + 1]));
   let deepest: PrefixHit | undefined;
   const perModel = new Map<string, PrefixHit>();
+  const perModelBuckets = new Map<string, Map<string | null, PrefixHit>>();
   for (const entry of hits ?? []) {
     const depth = depthByHash.get(entry.hash);
     if (depth === undefined) continue;
@@ -53,8 +55,37 @@ export function deriveChainHits(
     if (!deepest || depth > deepest.depth) deepest = hit;
     const existing = perModel.get(entry.model);
     if (!existing || depth > existing.depth) perModel.set(entry.model, hit);
+    const bucket = entry.reasoning_bucket ?? null;
+    let byBucket = perModelBuckets.get(entry.model);
+    if (!byBucket) {
+      byBucket = new Map();
+      perModelBuckets.set(entry.model, byBucket);
+    }
+    const existingBucketHit = byBucket.get(bucket);
+    if (!existingBucketHit || depth > existingBucketHit.depth) byBucket.set(bucket, hit);
   }
-  return { deepest, perModel };
+  return { deepest, perModel, perModelBuckets };
+}
+
+// The warm-prefix hit a candidate can actually re-read, given how its
+// provider scopes cache identity across reasoning payloads. Shared-scope
+// providers reuse one partition regardless of effort; effort-keyed providers
+// only re-read the partition warmed under the same effective effort, so the
+// hit must come from the matching bucket. Entries written before buckets
+// existed (null) are accepted for any effort so a rollout never estimates a
+// genuinely warm prefix as cold.
+export function selectPrefixHit(
+  hits: ChainHits,
+  model: string,
+  reasoningBucket: string
+): PrefixHit | undefined {
+  if (reasoningCacheScope(model) === "shared") return hits.perModel.get(model);
+  const byBucket = hits.perModelBuckets.get(model);
+  if (!byBucket) return undefined;
+  const matched = byBucket.get(reasoningBucket);
+  const legacy = byBucket.get(null);
+  if (matched && legacy) return matched.depth >= legacy.depth ? matched : legacy;
+  return matched ?? legacy;
 }
 
 // Explicit cache_control breakpoints (and their write premium) apply to
@@ -154,7 +185,7 @@ export function estimateCandidateCosts(args: {
       estPrompt = (sameTokenizer ? knownTokens : Math.round(knownTokens * CROSS_TOKENIZER_RATIO)) + newTokens;
     }
 
-    const hit = args.hits.perModel.get(model);
+    const hit = selectPrefixHit(args.hits, model, reasoningEffort);
     let warmTokens = 0;
     if (hit) {
       // tool_choice flips bust Anthropic's message cache but not automatic

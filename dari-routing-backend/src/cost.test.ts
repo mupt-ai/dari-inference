@@ -369,6 +369,74 @@ test("switch-back uses per-model deepest hits", () => {
   expect(sonnet.est_prompt_tokens).toBe(Math.round(2600 * 1.1) + 1000);
 });
 
+test("effort-keyed candidates ignore warm prefixes from other reasoning buckets", () => {
+  // Live validation: OpenAI reasoning models and Anthropic (via pi-ai's
+  // message-block cache_control) partition provider caches by effective
+  // reasoning effort. A prefix warmed under "off" is cold for "high".
+  const hits = [
+    hit({ prompt_tokens: 2000, reasoning_bucket: "off" }),
+    hit({ model: "openai/gpt-5.2", prompt_tokens: 2000, reasoning_bucket: "off" }),
+  ];
+  const [sonnetHigh, gptHigh] = estimates({ hits, reasoningEffort: "high" });
+  expect(sonnetHigh.cache_state).toBe("cold");
+  expect(sonnetHigh.warm_tokens).toBe(0);
+  expect(gptHigh.cache_state).toBe("cold");
+  expect(gptHigh.warm_tokens).toBe(0);
+
+  const [sonnetOff, gptOff] = estimates({ hits, reasoningEffort: "off" });
+  expect(sonnetOff.warm_tokens).toBe(2000);
+  expect(gptOff.warm_tokens).toBe(1920);
+});
+
+test("switch-back reuses the candidate's own bucket entry (A -> B -> A)", () => {
+  // Bucket partitions coexist: a deeper cross-bucket entry must not shadow
+  // the candidate's still-warm same-bucket entry, and each effort selects
+  // its own partition's depth.
+  const hits = [
+    hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "off" }),
+    hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: "high" }),
+  ];
+  const [offEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits,
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "off",
+  });
+  const [highEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits,
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "high",
+  });
+  expect(offEstimate.warm_tokens).toBe(2000);
+  expect(highEstimate.warm_tokens).toBe(5000);
+});
+
+test("entries without a bucket stay warm for any effort", () => {
+  // Rollout default: entries written before buckets existed carry null and
+  // must not cool genuinely warm prefixes.
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [hit({ prompt_tokens: 2000 })],
+    reasoningEffort: "high",
+  });
+  expect(sonnet.cache_state).toBe("warm");
+  expect(sonnet.warm_tokens).toBe(2000);
+});
+
+test("shared-scope models reuse one warm prefix across reasoning buckets", () => {
+  // Fireworks caching ignored reasoning entirely in live validation.
+  const [glm] = estimates({
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "fireworks/zai-org/GLM-5.2", prompt_tokens: 2000, reasoning_bucket: "off" })],
+    reasoningEffort: "high",
+  });
+  expect(glm.cache_state).toBe("warm");
+  expect(glm.warm_tokens).toBe(2000);
+});
+
 test("three-provider switch history keeps fixed-turn estimates provider-scoped", () => {
   const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
   const results = estimates({

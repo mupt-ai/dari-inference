@@ -87,6 +87,9 @@ export type ResolvedRouterPrefixHit = {
   cache_write_tokens: number;
   tool_choice_fp: string;
   response_format_fp: string;
+  // Effective reasoning bucket the serving request ran with ("off" groups
+  // omitted/off payloads). Null on entries written before buckets existed.
+  reasoning_bucket?: string | null;
   reason: string | null;
   updated_at: string;
 };
@@ -137,6 +140,12 @@ export type PrefixHit = {
 export type ChainHits = {
   deepest?: PrefixHit;
   perModel: Map<string, PrefixHit>;
+  // Deepest hit per model per reasoning bucket. Effort-keyed provider caches
+  // keep one warm partition per effective effort (partitions coexist:
+  // A -> B -> A reuses A's still-warm entry), so warm-prefix selection must
+  // not let a deeper cross-bucket entry shadow a valid same-bucket one.
+  // Entries written before buckets existed live under null.
+  perModelBuckets: Map<string, Map<string | null, PrefixHit>>;
 };
 
 export type FixedTurnCostEstimate = {

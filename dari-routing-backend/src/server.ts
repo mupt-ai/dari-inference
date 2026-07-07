@@ -81,7 +81,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
 
     // Hit derivation and cost estimation also degrade to cold on any error.
-    let hits: ChainHits = { perModel: new Map() };
+    let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
     let costEstimates: CandidateCostEstimate[] = [];
     let previousDecision: PreviousDecision | undefined;
     let pricing: PricingLookup | null = null;
@@ -140,6 +140,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       pricing,
       chain,
       fingerprints,
+      reasoningEffortByModel: compatibleCandidates.reasoningEffortByModel,
     });
     const activeReporter = reporter;
 

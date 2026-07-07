@@ -298,6 +298,9 @@ class ResolveRouterPrefixHitBody(BaseModel):
     cache_write_tokens: int
     tool_choice_fp: str
     response_format_fp: str
+    # Effective reasoning bucket the entry was written under ("off" groups
+    # omitted/off payloads); None on entries stored before buckets existed.
+    reasoning_bucket: str | None = None
     reason: str | None
     updated_at: datetime
 
@@ -397,6 +400,9 @@ class RoutingPrefixEntryIngest(BaseModel):
     prompt_tokens: int
     tool_choice_fp: str
     response_format_fp: str
+    # Effective reasoning bucket the serving request ran with ("off" groups
+    # omitted/off payloads). Effort-keyed provider caches partition by this.
+    reasoning_bucket: str | None = None
     reason: str | None = None
 
 

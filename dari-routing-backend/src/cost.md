@@ -48,6 +48,9 @@ chain. From these we compute:
 - **`perModel`**: the deepest hit *for each specific model*. Used to derive that
   model's own warm prefix. This is what keeps warm prefixes **isolated per
   provider** — a candidate never borrows another provider's cache.
+- **`perModelBuckets`**: the deepest hit per model **per reasoning bucket**,
+  consumed by `selectPrefixHit` for effort-keyed models (see §3). Legacy
+  entries without a bucket live under `null`.
 
 ### 2. Prompt-size estimate: `est_prompt_tokens`
 
@@ -64,7 +67,22 @@ different tokenizers under one provider.
 
 ### 3. Warm prefix: gating a hit down to `warm_tokens`
 
-A candidate's `perModel` hit only counts as warm if it passes **three gates**:
+Hit **selection** is reasoning-scope aware (`selectPrefixHit`). Live validation
+showed most providers partition their prompt cache by the effective reasoning
+payload, so each model carries a `reasoning_cache_scope`
+(`model_runtime_overrides.ts`):
+
+- `shared` (Fireworks; `gpt-4.1-mini`): the deepest hit for the model, any
+  reasoning bucket.
+- `effort_keyed` (OpenAI reasoning models, all Anthropic, and the default for
+  unlisted models): the deepest hit **in the candidate's current reasoning
+  bucket** — the resolved effective effort, with omitted/off grouped as one
+  `"off"` bucket. Bucket partitions coexist (`A -> B -> A` reuses A's still-warm
+  entry), so a deeper cross-bucket entry never shadows a valid same-bucket one.
+  Entries written before buckets existed (`reasoning_bucket = null`) match any
+  effort so a rollout never cools a genuinely warm prefix.
+
+The selected hit then only counts as warm if it passes **three gates**:
 
 | Gate | OpenAI / Fireworks | Anthropic |
 | --- | --- | --- |
@@ -295,23 +313,52 @@ $$
 
 ### Reasoning effort and caching
 
-Changing reasoning effort **does** change the projected cache amounts, but **not**
-the measured warm prefix:
+Changing reasoning effort changes both the projected cache amounts **and**, on
+most models, the provider's cache identity. Live validation (decisive
+anchor-warm/first-ever-cross probes plus router-path E2E):
 
-- The output bucket $o$ enters both $I_t$ and $\rho_t$, so a higher effort grows
-  the folded-output prefix faster ⇒ larger $c_t = \operatorname{cacheable}(\rho_t)$
-  (more cached-read tokens per turn) **and** a larger fresh remainder $I_t - c_t$.
-  Net projected cost rises with effort — through more output *and* a different
-  cache split.
-- `warm_tokens`, `est_prompt_tokens`, and `est_input_cost_usd` do **not** depend
-  on reasoning effort at all — they are derived from the measured prefix hit and
-  the request body, not from $o$.
-- Reasoning effort is **not** a cache-busting fingerprint. The warm-prefix gate
-  keys only on `tool_choice` (Anthropic) and `response_format`; a reasoning-effort
-  change between turns is assumed *not* to invalidate the provider prefix cache.
-  This matches how input-prefix-keyed caches (OpenAI, Fireworks) behave —
-  sampling/reasoning params don't bust a prompt-prefix cache — and is a close
-  approximation for Anthropic's prompt-prefix cache.
+- Investigations: [`../investigations/reasoning-cache-2026-07-06/`](../investigations/reasoning-cache-2026-07-06/),
+  [`../investigations/provider-cache-confirmation-2026-07-07-rerun/`](../investigations/provider-cache-confirmation-2026-07-07-rerun/)
+  (provider-direct, replicated), and
+  [`../investigations/router-path-cache-validation-2026-07-07/`](../investigations/router-path-cache-validation-2026-07-07/)
+  (through the real router/Pi path).
+
+Validated behavior, encoded as `reasoning_cache_scope` in
+`model_runtime_overrides.ts`:
+
+- **`effort_keyed`** — each effective reasoning effort warms its own provider
+  cache partition. A first-ever effort **misses** a steady-warm prefix (OpenAI)
+  or **re-writes** the cache (Anthropic), and switching back reuses that
+  effort's still-warm partition (partitions coexist). Applies to all OpenAI
+  reasoning models (`gpt-5.5`, `gpt-5.4-mini/nano`, `o3`, `o4-mini`) and all
+  Anthropic models. Haiku is effort-keyed **because pi-ai places
+  `cache_control` on message blocks**, which Anthropic invalidates on thinking
+  changes; under a system-block breakpoint its budget-thinking cache would be
+  shared — revalidate if pi-ai's Anthropic cache placement changes.
+- **`shared`** — one partition regardless of effort (Fireworks DeepSeek
+  Pro/Flash, GLM 5.2).
+- Off-ish payloads (omitted / `off`) are byte-identical on the wire and share
+  one bucket everywhere.
+
+How the estimator uses it:
+
+- Prefix entries record the serving request's **resolved** reasoning bucket
+  (`effectiveReasoningForModel` output; `"off"` for omitted payloads), threaded
+  runtime → ingest → `routing_prefix_entries.reasoning_bucket` → resolve →
+  `selectPrefixHit`. Bucketing on resolved values makes reasoning-required
+  models (omitted → explicit `medium` on the wire) land in the right bucket
+  automatically.
+- For `effort_keyed` candidates, `warm_tokens`/`est_input_cost_usd` and the
+  fixed-turn turn-1 seed come from the **same-bucket** hit only; a cross-effort
+  turn is priced as a full miss/write, and a switch-back is priced warm again.
+  Legacy entries without a bucket match any effort (rollout default-open).
+- Distinct payloads are distinct partitions: omitted vs an explicit level equal
+  to the model's internal default was **not** proven to share, so it is not
+  assumed to.
+- The projected turns 2..10 use the per-turn bucket $o$ as before: higher effort
+  grows the folded-output prefix faster ⇒ larger
+  $c_t = \operatorname{cacheable}(\rho_t)$ and a larger fresh remainder
+  $I_t - c_t$.
 - Effort is resolved **per candidate** (`reasoningEffortByModel`), so two
   candidates in the same request can use different buckets (e.g. a
   reasoning-required model defaults to `medium` while another uses `off`),
@@ -328,6 +375,7 @@ the measured warm prefix:
 | **Super-long prompt (100k+)** | Finite; a cold candidate pays full input (Anthropic pays full cache-write). |
 | **Cross-tokenizer switch-back** | The clamp keeps `est_prompt ≥ warm + newTail`, so a candidate's own warm prefix is never under-counted by another provider's shallower deepest hit. |
 | **Anthropic lookback expiry** | Hit whose block is > 19 back → `warm = 0`, cold, pays full write. Models the 20-block window closing during long / switch-heavy conversations. |
+| **Reasoning effort change (effort-keyed model)** | Prefix warmed under `off` is cold for `high` → full miss/write price. Switch-back (`A -> B -> A`) reuses A's same-bucket entry → warm again. Legacy bucketless entries stay warm for any effort. |
 | **`tool_choice` / `response_format` change** | Busts Anthropic's warm prefix only; OpenAI/Fireworks keep their automatic-cache warmth (they only check `response_format`). |
 | **Never-used candidate** | No `perModel` hit → cold; prompt anchored on the cross-tokenizer deepest estimate. |
 | **Fireworks tiny prefix** | Warms anyway (no minimum). |

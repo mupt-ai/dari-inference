@@ -129,6 +129,7 @@ class ResolvedRoutingPrefixHit:
     cache_write_tokens: int
     tool_choice_fp: str
     response_format_fp: str
+    reasoning_bucket: str | None
     reason: str | None
     updated_at: datetime
 
@@ -603,7 +604,9 @@ class ModelRouterService:
         enabled_models = await _enabled_models_for(session, router.id)
         active_credentials = _credentials_for_models(credentials, enabled_models)
         model_configs = await router_model_execution_configs(session, enabled_models)
-        missing_configs = [model for model in enabled_models if model not in model_configs]
+        missing_configs = [
+            model for model in enabled_models if model not in model_configs
+        ]
         if missing_configs:
             raise ValueError(
                 f"Router model {missing_configs[0]!r} is no longer in the model catalog."
@@ -665,6 +668,7 @@ class ModelRouterService:
                 cache_write_tokens=entry.cache_write_tokens,
                 tool_choice_fp=entry.tool_choice_fp,
                 response_format_fp=entry.response_format_fp,
+                reasoning_bucket=entry.reasoning_bucket,
                 # ZDR ingest already stores NULL reasons, but entries written
                 # before a router toggled ZDR on may still carry one; never
                 # serve reasons for a ZDR router.

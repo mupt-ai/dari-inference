@@ -779,6 +779,9 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.conversation_id).toBe("c-abc");
   expect(prefixEntry.message_depth).toBe(4);
+  // No reasoning_effort on the request and the model supports off, so the
+  // entry records the omitted/off bucket.
+  expect(prefixEntry.reasoning_bucket).toBe("off");
 });
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
