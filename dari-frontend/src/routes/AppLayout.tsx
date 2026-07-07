@@ -307,6 +307,11 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
+                <SidebarNavItem
+                  to="/custom-models"
+                  label="Custom Models"
+                  icon={Cpu}
+                />
                 <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
               </SidebarMenu>
             </SidebarGroupContent>

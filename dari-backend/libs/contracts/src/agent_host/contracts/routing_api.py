@@ -79,7 +79,11 @@ class UpdateRouterPayload(BaseModel):
 
 
 class RouterModelCostResponseBody(BaseModel):
-    """Per-token-unit router model cost metadata."""
+    """Per-token-unit router model cost metadata.
+
+    Null cached rates mean the provider publishes none: cached prompt tokens
+    bill at the input rate (ADR-001 in dari-backend/docs/adr).
+    """
 
     input: float
     output: float
@@ -97,9 +101,11 @@ class RouterModelResponseBody(BaseModel):
     provider_label: str | None = None
     native_model_id: str | None = None
     base_url: str | None = None
+    credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
     supports_managed_key: bool = True
+    custom: bool = False
 
 
 class RouterModelGroupResponseBody(BaseModel):
@@ -109,12 +115,48 @@ class RouterModelGroupResponseBody(BaseModel):
     provider_label: str
     models: list[RouterModelResponseBody]
     supports_managed_key: bool = True
+    custom: bool = False
+
+    @classmethod
+    def from_group(cls, group: Any) -> RouterModelGroupResponseBody:
+        return cls(
+            provider=group.provider,
+            provider_label=group.provider_label,
+            supports_managed_key=group.supports_managed_key,
+            custom=group.custom,
+            models=[
+                RouterModelResponseBody.model_validate(model, from_attributes=True)
+                for model in group.models
+            ],
+        )
 
 
 class RouterModelCatalogResponseBody(BaseModel):
     """Models available for router selection."""
 
     groups: list[RouterModelGroupResponseBody]
+
+    @classmethod
+    def from_groups(cls, groups: Any) -> RouterModelCatalogResponseBody:
+        return cls(
+            groups=[RouterModelGroupResponseBody.from_group(group) for group in groups]
+        )
+
+
+class CreateCustomRouterModelPayload(BaseModel):
+    """Create or update one org-owned OpenAI-compatible router model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=240)
+    provider: str = Field(min_length=1, max_length=120)
+    provider_label: str | None = Field(default=None, max_length=120)
+    display_name: str = Field(min_length=1, max_length=240)
+    native_model_id: str = Field(min_length=1, max_length=240)
+    base_url: str = Field(min_length=1, max_length=1000)
+    credential_id: str = Field(min_length=1, max_length=255)
+    context_window: int | None = Field(default=None, gt=0)
+    cost: RouterModelCostResponseBody
 
 
 class RouterEvalSummaryResponseBody(BaseModel):

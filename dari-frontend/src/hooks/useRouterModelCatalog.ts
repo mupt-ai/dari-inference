@@ -20,7 +20,8 @@ export function useRouterModelCatalog(organizationId: string): {
     setError(null);
     listRouterModelCatalog(organizationId)
       .then((items) => {
-        if (!cancelled) setGroups(items);
+        if (cancelled) return;
+        setGroups(items);
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));

@@ -16,7 +16,10 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationPermissionError,
 )
-from agent_host.contracts import UpsertOrganizationCredentialRequest
+from agent_host.contracts import (
+    CreateOrganizationCredentialRequest,
+    UpsertOrganizationCredentialRequest,
+)
 from agent_host.db import (
     Organization,
     OrganizationCredential,
@@ -87,6 +90,12 @@ async def test_credential_service_upserts_lists_and_soft_deletes_credentials() -
     await seed_org(session)
     service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
 
+    created_by_id = await service.create_credential(
+        session,
+        "org_123",
+        CreateOrganizationCredentialRequest(name="ACME_API_KEY", value="sk-acme"),
+        user_id="usr_owner",
+    )
     created = await service.upsert_credential(
         session,
         "org_123",
@@ -101,16 +110,25 @@ async def test_credential_service_upserts_lists_and_soft_deletes_credentials() -
         "OPENAI_API_KEY",
         user_id="usr_owner",
     )
+    recreated = await service.create_credential(
+        session,
+        "org_123",
+        CreateOrganizationCredentialRequest(name="OPENAI_API_KEY", value="sk-next"),
+        user_id="usr_owner",
+    )
     relisted = await service.list_credentials(session, "org_123", user_id="usr_owner")
 
+    assert created_by_id.name == "ACME_API_KEY"
     assert created.created is True
     assert created.credential.name == "OPENAI_API_KEY"
-    assert [item.name for item in listed] == ["OPENAI_API_KEY"]
+    assert [item.name for item in listed] == ["ACME_API_KEY", "OPENAI_API_KEY"]
     assert stored is not None
     assert stored.ciphertext != "sk-test"
     assert stored.value_fingerprint
     assert deleted.deleted_at is not None
-    assert relisted == []
+    assert recreated.id == created.credential.id
+    assert recreated.deleted_at is None
+    assert [item.name for item in relisted] == ["ACME_API_KEY", "OPENAI_API_KEY"]
 
     await session.close()
     await engine.dispose()
@@ -124,6 +142,17 @@ async def test_credential_service_rejects_non_admin_members() -> None:
 
     with pytest.raises(OrganizationPermissionError):
         await service.list_credentials(session, "org_123", user_id="usr_member")
+
+    with pytest.raises(OrganizationPermissionError):
+        await service.create_credential(
+            session,
+            "org_123",
+            CreateOrganizationCredentialRequest(
+                name="ACME_API_KEY",
+                value="sk-test",
+            ),
+            user_id="usr_member",
+        )
 
     with pytest.raises(OrganizationPermissionError):
         await service.upsert_credential(

@@ -163,8 +163,10 @@ export type RouterModel = {
   cost: RouterModelCost;
   native_model_id?: string | null;
   base_url?: string | null;
+  credential_id?: string | null;
   context_window?: number | null;
   api?: string | null;
+  custom?: boolean;
   supports_managed_key?: boolean;
 };
 
@@ -172,6 +174,7 @@ export type RouterModelGroup = {
   provider: string;
   provider_label: string;
   supports_managed_key?: boolean;
+  custom?: boolean;
   models: RouterModel[];
 };
 
@@ -344,6 +347,16 @@ export async function listCredentials(
   return resp.credentials;
 }
 
+export async function createCredential(
+  organizationId: string,
+  payload: { name: string; value: string }
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials`,
+    { method: "POST", body: payload }
+  );
+}
+
 export async function upsertCredential(
   organizationId: string,
   name: string,
@@ -441,6 +454,41 @@ export async function listRouterModelCatalog(
     `/v1/organizations/${organizationId}/routers/model-catalog`
   );
   return resp.groups;
+}
+
+export type CreateCustomRouterModelInput = {
+  id: string;
+  provider: string;
+  provider_label?: string;
+  display_name: string;
+  native_model_id: string;
+  base_url: string;
+  credential_id: string;
+  context_window?: number;
+  cost: RouterModelCost;
+};
+
+export async function createCustomRouterModel(
+  organizationId: string,
+  payload: CreateCustomRouterModelInput
+): Promise<RouterModel> {
+  return apiFetch<RouterModel>(
+    `/v1/organizations/${organizationId}/routers/model-catalog/custom`,
+    {
+      method: "POST",
+      body: payload,
+    }
+  );
+}
+
+export async function deleteCustomRouterModel(
+  organizationId: string,
+  modelId: string
+): Promise<void> {
+  await apiFetch<void>(
+    `/v1/organizations/${organizationId}/routers/model-catalog/custom/${encodeURIComponent(modelId)}`,
+    { method: "DELETE" }
+  );
 }
 
 export async function createRouter(

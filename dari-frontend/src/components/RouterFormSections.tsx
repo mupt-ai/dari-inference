@@ -25,9 +25,10 @@ import {
   type HeuristicFormState,
 } from "@/lib/routerHeuristics";
 import {
-  defaultProviderKeySource,
+  providerCredentialId,
   providerLabel,
   providerSupportsManagedKey,
+  resolveProviderKeySource,
   shortModelName,
 } from "@/routes/routerModels";
 
@@ -128,7 +129,6 @@ export function RouterModelsKeysSection({
           to {missingKeysAction}.
         </p>
       ) : null}
-
     </div>
   );
 }
@@ -489,26 +489,44 @@ function RouterProviderKeysFields({
     );
   }
 
+  if (modelGroups === null) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Loading Provider Key Configuration…
+      </p>
+    );
+  }
+
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[max-content_max-content_minmax(0,1fr)] sm:items-center">
       {providers.map((provider) => {
         const hasStoredKey = configuredUserKeyProviders.includes(provider);
         const label = providerLabel(provider, modelGroups);
+        const credentialId = providerCredentialId(
+          provider,
+          modelGroups,
+          selectedModels
+        );
+        if (credentialId) {
+          return (
+            <div key={provider} className="flex flex-col gap-2 sm:contents">
+              <span className="shrink-0 text-sm text-foreground">{label}</span>
+              <span className="text-xs text-muted-foreground sm:col-span-2">
+                Uses Credential{" "}
+                <code className="text-foreground">{credentialId}</code>
+              </span>
+            </div>
+          );
+        }
         const managedAvailable = providerSupportsManagedKey(
           provider,
           modelGroups,
           selectedModels
         );
-        const selectedSource = providerKeySources[provider];
-        const defaultSource = defaultProviderKeySource(
-          provider,
-          modelGroups,
-          selectedModels
+        const source = resolveProviderKeySource(
+          providerKeySources[provider],
+          managedAvailable
         );
-        const source =
-          selectedSource === "managed" && !managedAvailable
-            ? "user"
-            : selectedSource ?? defaultSource;
         return (
           <div key={provider} className="flex flex-col gap-2 sm:contents">
             <span className="shrink-0 text-sm text-foreground">{label}</span>

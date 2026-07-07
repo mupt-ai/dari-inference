@@ -115,6 +115,7 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
     assert updated_group["provider"] == "openai"
     assert updated_group["provider_label"] == "OpenAI"
     assert updated_group["supports_managed_key"] is True
+    assert updated_group["custom"] is False
     assert len(updated_group["models"]) == 1
     updated_model = updated_group["models"][0]
     assert updated_model["id"] == "openai/gpt-admin-router"
@@ -149,6 +150,226 @@ def test_admin_router_model_catalog_controls_available_models() -> None:
             "cache_write": 0.75,
         }
     }
+
+
+def test_org_custom_router_model_catalog_is_scoped() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.custom",
+            subject="sup_routing_custom",
+            email="routing-custom@example.test",
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+            json={"name": "ACME_API_KEY", "value": "sk-acme"},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/qwen3-coder",
+                "provider": "acme",
+                "provider_label": "ACME Models",
+                "display_name": "Qwen3 Coder",
+                "native_model_id": "Qwen/Qwen3-Coder",
+                "base_url": "https://llm.acme.example/v1",
+                "credential_id": credential.json()["id"],
+                "context_window": 262000,
+                "cost": {
+                    "input": 0.2,
+                    "output": 0.8,
+                    "cached_input": 0.05,
+                    "cache_write": 0.1,
+                },
+            },
+        )
+        updated = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/qwen3-coder",
+                "provider": "acme",
+                "provider_label": "ACME Models",
+                "display_name": "Qwen3 Coder Updated",
+                "native_model_id": "Qwen/Qwen3-Coder",
+                "base_url": "https://llm.acme.example/v1",
+                "credential_id": credential.json()["id"],
+                "cost": {"input": 0.3, "output": 0.9},
+            },
+        )
+        http_rejected = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/http-model",
+                "provider": "acme",
+                "display_name": "HTTP Model",
+                "native_model_id": "http-model",
+                "base_url": "http://llm.acme.example/v1",
+                "credential_id": credential.json()["id"],
+                "cost": {"input": 0.2, "output": 0.8},
+            },
+        )
+        managed_rejected = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Managed Custom Router",
+                "enabled_models": ["acme/qwen3-coder"],
+                "provider_key_sources": {"acme": "managed"},
+            },
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Custom router", "key_type": "routing"},
+        )
+        router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Custom Router",
+                "enabled_models": ["acme/qwen3-coder"],
+                "provider_key_sources": {"acme": "user"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{router.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+        catalog = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            headers=_auth_headers(token),
+        )
+        delete_referenced_credential = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/ACME_API_KEY",
+            headers=_auth_headers(token),
+        )
+
+    assert credential.status_code == 201
+    assert created.status_code == 200
+    assert created.json()["custom"] is True
+    assert created.json()["supports_managed_key"] is False
+    assert created.json()["credential_id"] == credential.json()["id"]
+    assert created.json()["context_window"] == 262000
+    assert created.json()["cost"] == {
+        "input": 0.2,
+        "output": 0.8,
+        "cached_input": 0.05,
+        "cache_write": 0.1,
+    }
+    assert updated.status_code == 200
+    assert updated.json()["display_name"] == "Qwen3 Coder Updated"
+    assert updated.json()["context_window"] == 262000
+    assert updated.json()["cost"] == {
+        "input": 0.3,
+        "output": 0.9,
+        "cached_input": 0.05,
+        "cache_write": 0.1,
+    }
+    assert http_rejected.status_code == 400
+    assert "HTTPS URL" in http_rejected.json()["detail"]
+    assert managed_rejected.status_code == 400
+    assert "Acme" in managed_rejected.json()["detail"]
+    assert router.status_code == 201
+    assert router.json()["provider_key_sources"] == {"acme": "user"}
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {"acme": "sk-acme"}
+    assert resolved.json()["provider_key_sources"] == {"acme": "user"}
+    assert resolved.json()["credit_exhausted"] is False
+    assert delete_referenced_credential.status_code == 400
+    assert (
+        "used by custom router provider"
+        in delete_referenced_credential.json()["detail"]
+    )
+    assert resolved.json()["model_configs"] == {
+        "acme/qwen3-coder": {
+            "provider": "acme",
+            "native_model_id": "Qwen/Qwen3-Coder",
+            "api": "openai-completions",
+            "base_url": "https://llm.acme.example/v1",
+            "context_window": 262000,
+            "cost": {
+                "input": 0.3,
+                "output": 0.9,
+                "cached_input": 0.05,
+                "cache_write": 0.1,
+            },
+            "supports_managed_key": False,
+        }
+    }
+    acme_group = next(
+        group for group in catalog.json()["groups"] if group["provider"] == "acme"
+    )
+    assert acme_group["provider_label"] == "ACME Models"
+    assert acme_group["custom"] is True
+    assert acme_group["models"][0]["id"] == "acme/qwen3-coder"
+
+
+def test_delete_org_custom_router_model_prunes_routers() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing_custom_delete.signature",
+            subject="sup_routing_custom_delete",
+            email="routing-custom-delete@example.test",
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+            json={"name": "ACME_DELETE_API_KEY", "value": "sk-acme-delete"},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/qwen3-delete",
+                "provider": "acme",
+                "display_name": "Qwen3 Delete",
+                "native_model_id": "Qwen/Qwen3-Delete",
+                "base_url": "https://llm.acme.example/v1",
+                "credential_id": credential.json()["id"],
+                "cost": {"input": 0.2, "output": 0.8},
+            },
+        )
+        router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Custom Delete Router",
+                "enabled_models": ["acme/qwen3-delete"],
+                "provider_key_sources": {"acme": "user"},
+            },
+        )
+        deleted = client.delete(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom/acme/qwen3-delete",
+            headers=_auth_headers(token),
+        )
+        catalog = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            headers=_auth_headers(token),
+        )
+        pruned_router = client.get(
+            f"/v1/organizations/{organization_id}/routers/{router.json()['id']}",
+            headers=_auth_headers(token),
+        )
+        missing = client.delete(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom/acme/qwen3-delete",
+            headers=_auth_headers(token),
+        )
+
+    assert created.status_code == 200
+    assert router.status_code == 201
+    assert deleted.status_code == 204
+    assert all(group["provider"] != "acme" for group in catalog.json()["groups"])
+    assert pruned_router.status_code == 200
+    assert pruned_router.json()["enabled_models"] == []
+    assert pruned_router.json()["providers"] == []
+    assert pruned_router.json()["provider_key_sources"] == {}
+    assert missing.status_code == 404
 
 
 def test_admin_router_model_catalog_preserves_execution_metadata() -> None:
@@ -320,3 +541,30 @@ def test_admin_router_model_catalog_requires_fireworks_native_model_id() -> None
 
     assert rejected.status_code == 400
     assert "missing native_model_id" in rejected.json()["detail"]
+
+
+def test_admin_router_model_catalog_requires_unknown_provider_base_url() -> None:
+    with build_test_client() as client:
+        admin_token, _organization_id = _bootstrap_org(
+            client,
+            token="header.routing.admin.custom.baseurl",
+            subject="sup_routing_admin_custom_baseurl",
+            email="avyay@mupt.ai",
+        )
+        rejected = client.put(
+            "/v1/admin/router-model-catalog",
+            headers=_auth_headers(admin_token),
+            json={
+                "models": [
+                    {
+                        "id": "acme/qwen3-coder",
+                        "provider": "acme",
+                        "display_name": "Qwen3 Coder",
+                        "cost": {"input": 0.3, "output": 1.2},
+                    }
+                ]
+            },
+        )
+
+    assert rejected.status_code == 400
+    assert "missing base_url" in rejected.json()["detail"]

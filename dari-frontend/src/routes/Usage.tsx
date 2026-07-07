@@ -29,8 +29,6 @@ import {
 import type { AppContext } from "@/routes/AppLayout";
 
 const ENTERPRISE_BOOK_CALL_URL = "https://calendly.com/avyay-dari/30min";
-const FREE_CONCURRENT_RUN_LIMIT = 3;
-const PRO_CONCURRENT_RUN_LIMIT = 20;
 
 export default function Usage() {
   const ctx = useOutletContext<AppContext>();
@@ -73,8 +71,6 @@ export default function Usage() {
   const granted = usage ? moneyValue(usage.credit_granted_usd) : 0;
   const spent = usage ? moneyValue(usage.credit_used_usd) : 0;
   const remaining = usage ? moneyValue(usage.credit_remaining_usd) : 0;
-  const llmSpent = usage ? moneyValue(usage.llm.total_cost_usd) : 0;
-  const sandboxSpent = usage ? moneyValue(usage.sandbox.total_cost_usd) : 0;
   const usedPct =
     granted > 0 ? Math.min(100, Math.max(0, (spent / granted) * 100)) : 0;
   const exhausted = usage?.credit_exhausted ?? false;
@@ -278,10 +274,9 @@ export default function Usage() {
                     Trial credits and top-ups.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+                    <li>• All Router Types</li>
                     <li>• Trial Credits</li>
                     <li>• One-Off Top-Ups</li>
-                    <li>• {formatCount(FREE_CONCURRENT_RUN_LIMIT, "Concurrent Run")}</li>
-                    <li>• Usage Metering</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
                     {isPro ? "Available" : "Current Plan"}
@@ -305,8 +300,6 @@ export default function Usage() {
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
                     <li>• Monthly Credits</li>
-                    <li>• {formatCount(PRO_CONCURRENT_RUN_LIMIT, "Concurrent Run")}</li>
-                    <li>• Auto-Renews</li>
                     <li>• Usage Controls</li>
                   </ul>
                   <div className="mt-4 flex flex-col gap-3">
@@ -345,10 +338,8 @@ export default function Usage() {
                     Custom limits and support.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Custom Credits</li>
-                    <li>• Custom Concurrency</li>
-                    <li>• Team Support</li>
-                    <li>• Procurement</li>
+                    <li>• Custom Credit Terms</li>
+                    <li>• Procurement Support</li>
                   </ul>
                   <Button type="button" variant="outline" asChild>
                     <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
@@ -383,30 +374,6 @@ export default function Usage() {
             onCheckout={startCheckout}
           />
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Breakdown</CardTitle>
-              <CardDescription>Spend grouped by source.</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
-              <div className="flex justify-between">
-                <span className="uppercase tracking-widest">LLM</span>
-                <span className="text-foreground">{formatUsd(llmSpent, 4)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="uppercase tracking-widest">Compute</span>
-                <span className="text-foreground">
-                  {formatUsd(sandboxSpent, 4)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="uppercase tracking-widest">Events</span>
-                <span className="text-foreground">
-                  {usage.event_count.toLocaleString()}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       ) : null}
     </div>
@@ -614,8 +581,4 @@ function BuyCreditsDialog({
 function moneyValue(value: string | number | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatCount(value: number, label: string): string {
-  return `${value.toLocaleString()} ${label}${value === 1 ? "" : "s"}`;
 }

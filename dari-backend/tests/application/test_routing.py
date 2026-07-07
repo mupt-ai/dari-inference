@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -24,9 +24,14 @@ from agent_host.application.routing import (
     normalize_heuristic_config,
 )
 from agent_host.application.routing_model_catalog import (
+    RouterModelCatalogEntry,
+    RouterModelCost,
     default_router_model_catalog_entries,
+    delete_custom_router_model,
     provider_for_model,
     replace_router_model_catalog,
+    router_model_execution_configs,
+    upsert_custom_router_model,
 )
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
 from agent_host.db import (
@@ -35,6 +40,8 @@ from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
     OrganizationApiKey,
+    OrganizationCredential,
+    RoutingModelCatalogEntry as RoutingModelCatalogRecord,
     metadata,
 )
 from agent_host.execution import InsecureTestCredentialCipher
@@ -67,6 +74,35 @@ async def _build_sqlite_engine_and_factory() -> tuple[
         if seeded:
             await session.commit()
     return engine, session_factory
+
+
+async def _add_credential(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    user_id: str,
+    credential_id: str,
+    name: str,
+    value: str,
+) -> OrganizationCredential:
+    cipher = InsecureTestCredentialCipher()
+    record = OrganizationCredential(
+        id=credential_id,
+        organization_id=organization_id,
+        name=name,
+        ciphertext=await cipher.encrypt(value),
+        kms_key_name=cipher.key_name,
+        value_fingerprint="test-fingerprint",
+        created_by_user_id=user_id,
+        updated_by_user_id=user_id,
+        created_at=NOW,
+        updated_at=NOW,
+        last_used_at=None,
+        deleted_at=None,
+    )
+    session.add(record)
+    await session.flush()
+    return record
 
 
 def _services(
@@ -272,6 +308,412 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert missing_org_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_custom_models_are_org_scoped_and_resolvable() -> (
+    None
+):
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {"OPENAI_API_KEY": "managed-openai"}
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_custom",
+                    email="router-custom@example.test",
+                    display_name="Router Custom",
+                ),
+            )
+            other = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_custom_other",
+                    email="router-custom-other@example.test",
+                    display_name="Router Custom Other",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            other_organization_id = other.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme",
+                name="ACME_API_KEY",
+                value="sk-acme",
+            )
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme_alt",
+                name="ACME_ALT_API_KEY",
+                value="sk-acme-alt",
+            )
+            await _add_credential(
+                session,
+                organization_id=other_organization_id,
+                user_id=other.user_id,
+                credential_id="cred_other_acme",
+                name="OTHER_ACME_API_KEY",
+                value="sk-other-acme",
+            )
+            custom = await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="acme/qwen3-coder",
+                    provider="acme",
+                    provider_label="ACME Models",
+                    display_name="Qwen3 Coder",
+                    native_model_id="Qwen/Qwen3-Coder",
+                    base_url="https://llm.acme.example/v1",
+                    credential_id="cred_acme",
+                    context_window=128_000,
+                    supports_managed_key=True,
+                    cost=RouterModelCost(
+                        input=0.2,
+                        output=0.8,
+                        cached_input=0.05,
+                        cache_write=0.1,
+                    ),
+                ),
+            )
+            with pytest.raises(ValueError, match="already uses credential"):
+                await router_service.upsert_custom_model(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    model=RouterModelCatalogEntry(
+                        id="acme/qwen3-alt",
+                        provider="acme",
+                        display_name="Qwen3 Alt",
+                        native_model_id="Qwen/Qwen3-Alt",
+                        base_url="https://llm.acme.example/v1",
+                        credential_id="cred_acme_alt",
+                        cost=RouterModelCost(input=0.2, output=0.8),
+                    ),
+                )
+            with pytest.raises(ValueError, match="conflicts with a built-in provider"):
+                await router_service.upsert_custom_model(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    model=RouterModelCatalogEntry(
+                        id="openai/acme-proxy",
+                        provider="openai",
+                        display_name="ACME OpenAI Proxy",
+                        native_model_id="acme-proxy",
+                        base_url="https://llm.acme.example/openai/v1",
+                        credential_id="cred_acme",
+                        cost=RouterModelCost(input=0.2, output=0.8),
+                    ),
+                )
+            own_catalog = await router_service.list_model_catalog(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
+            other_catalog = await router_service.list_model_catalog(
+                session,
+                other_organization_id,
+                user_id=other.user_id,
+            )
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="custom", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Custom Router",
+                enabled_models=["acme/qwen3-coder"],
+                provider_keys={},
+                provider_key_sources={"acme": "user"},
+            )
+            resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            await router_service.upsert_custom_model(
+                session,
+                other_organization_id,
+                user_id=other.user_id,
+                model=RouterModelCatalogEntry(
+                    id="acme/qwen3-coder",
+                    provider="acme",
+                    provider_label="Other ACME Models",
+                    display_name="Other Qwen3 Coder",
+                    native_model_id="Qwen/Qwen3-Coder-Other",
+                    base_url="https://other-llm.acme.example/v1",
+                    credential_id="cred_other_acme",
+                    context_window=64_000,
+                    cost=RouterModelCost(input=0.3, output=0.9),
+                ),
+            )
+            other_routing_key = await organization_service.create_api_key(
+                session,
+                other_organization_id,
+                CreateOrganizationApiKeyRequest(label="custom", key_type="routing"),
+                user_id=other.user_id,
+            )
+            other_router = await router_service.create_router(
+                session,
+                other_organization_id,
+                user_id=other.user_id,
+                name="Other Custom Router",
+                enabled_models=["acme/qwen3-coder"],
+                provider_keys={},
+                provider_key_sources={"acme": "user"},
+            )
+            other_resolved = await router_service.resolve_router(
+                session,
+                router_id=other_router.id,
+                plaintext_api_key=other_routing_key.api_key,
+            )
+
+        assert custom.provider == "acme"
+        assert custom.models[0].credential_id == "cred_acme"
+        assert custom.supports_managed_key is False
+        assert any(
+            group.provider == "acme"
+            and group.provider_label == "ACME Models"
+            and group.models[0].id == "acme/qwen3-coder"
+            for group in own_catalog
+        )
+        assert all(group.provider != "acme" for group in other_catalog)
+        assert resolved is not None
+        assert resolved.provider_keys == {"acme": "sk-acme"}
+        assert resolved.provider_key_sources == {"acme": "user"}
+        assert resolved.model_configs["acme/qwen3-coder"].base_url == (
+            "https://llm.acme.example/v1"
+        )
+        assert resolved.model_configs["acme/qwen3-coder"].native_model_id == (
+            "Qwen/Qwen3-Coder"
+        )
+        assert resolved.model_configs["acme/qwen3-coder"].cost.cached_input == 0.05
+        assert resolved.model_configs["acme/qwen3-coder"].cost.cache_write == 0.1
+        assert other_resolved is not None
+        assert other_resolved.provider_keys == {"acme": "sk-other-acme"}
+        assert other_resolved.model_configs["acme/qwen3-coder"].base_url == (
+            "https://other-llm.acme.example/v1"
+        )
+        assert other_resolved.model_configs["acme/qwen3-coder"].native_model_id == (
+            "Qwen/Qwen3-Coder-Other"
+        )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_custom_model_edit_rebinds_provider_credentials() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_custom_rebind",
+                    email="router-custom-rebind@example.test",
+                    display_name="Router Custom Rebind",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme_old",
+                name="ACME_OLD_API_KEY",
+                value="sk-acme-old",
+            )
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme_new",
+                name="ACME_NEW_API_KEY",
+                value="sk-acme-new",
+            )
+            for model_id, display_name in (
+                ("acme/qwen3-coder", "Qwen3 Coder"),
+                ("acme/qwen3-fast", "Qwen3 Fast"),
+            ):
+                await router_service.upsert_custom_model(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    model=RouterModelCatalogEntry(
+                        id=model_id,
+                        provider="acme",
+                        display_name=display_name,
+                        native_model_id=model_id,
+                        base_url="https://llm.acme.example/v1",
+                        credential_id="cred_acme_old",
+                        cost=RouterModelCost(input=0.2, output=0.8),
+                    ),
+                )
+
+            updated = await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="acme/qwen3-coder",
+                    provider="acme",
+                    display_name="Qwen3 Coder",
+                    native_model_id="acme/qwen3-coder",
+                    base_url="https://llm.acme.example/v1",
+                    credential_id="cred_acme_new",
+                    cost=RouterModelCost(input=0.2, output=0.8),
+                ),
+            )
+            configs = await router_model_execution_configs(
+                session,
+                ["acme/qwen3-coder", "acme/qwen3-fast"],
+                organization_id=organization_id,
+            )
+
+        assert updated.models[0].credential_id == "cred_acme_new"
+        assert configs["acme/qwen3-coder"].credential_id == "cred_acme_new"
+        assert configs["acme/qwen3-fast"].credential_id == "cred_acme_new"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_delete_custom_router_model_prunes_org_router_links() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_custom_delete",
+                    email="router-custom-delete@example.test",
+                    display_name="Router Custom Delete",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme_delete",
+                name="ACME_DELETE_API_KEY",
+                value="sk-acme-delete",
+            )
+            await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="acme/qwen3-delete",
+                    provider="acme",
+                    display_name="Qwen3 Delete",
+                    native_model_id="Qwen/Qwen3-Delete",
+                    base_url="https://llm.acme.example/v1",
+                    credential_id="cred_acme_delete",
+                    cost=RouterModelCost(input=0.2, output=0.8),
+                ),
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Custom Delete Router",
+                enabled_models=["acme/qwen3-delete"],
+                provider_keys={},
+                provider_key_sources={"acme": "user"},
+            )
+
+            deleted = await delete_custom_router_model(
+                session, organization_id, "acme/qwen3-delete"
+            )
+            missing_deleted = await delete_custom_router_model(
+                session, organization_id, "acme/qwen3-delete"
+            )
+            summary = await router_service.get_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+            )
+
+        assert deleted is True
+        assert missing_deleted is False
+        assert summary.enabled_models == ()
+        assert summary.providers == ()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_catalog_ignores_custom_rows() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, _ = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_bootstrap_custom_only",
+                    email="router-bootstrap-custom-only@example.test",
+                    display_name="Router Bootstrap Custom Only",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_bootstrap_acme",
+                name="BOOTSTRAP_ACME_API_KEY",
+                value="sk-bootstrap-acme",
+            )
+            await upsert_custom_router_model(
+                session,
+                organization_id,
+                RouterModelCatalogEntry(
+                    id="acme/custom-bootstrap",
+                    provider="acme",
+                    display_name="Custom Bootstrap",
+                    base_url="https://llm.acme.example/v1",
+                    credential_id="cred_bootstrap_acme",
+                    cost=RouterModelCost(input=0.2, output=0.8),
+                ),
+            )
+            await session.execute(
+                delete(RoutingModelCatalogRecord).where(
+                    RoutingModelCatalogRecord.organization_id.is_(None)
+                )
+            )
+            await session.commit()
+
+            seeded = await bootstrap_default_router_model_catalog(session)
+            await session.commit()
+            records = list(await session.scalars(select(RoutingModelCatalogRecord)))
+
+        global_model_ids = {
+            record.id for record in records if record.organization_id is None
+        }
+        custom_records = [record for record in records if record.organization_id]
+        assert seeded is True
+        assert len(global_model_ids) == len(default_router_model_catalog_entries())
+        assert "openai/gpt-4.1-mini" in global_model_ids
+        assert len(custom_records) == 1
+        assert custom_records[0].id == "acme/custom-bootstrap"
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -573,7 +1015,7 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                     b'{"openai":{"source":"user"}}',
                     "provider key for OpenAI is missing",
                 ),
-                (b"{}", "At least one provider key"),
+                (b"{}", "credentials for OpenAI are missing"),
             ]
             for stored, message in stored_error_cases:
                 record.provider_keys_ciphertext = base64.b64encode(stored).decode(
@@ -713,6 +1155,60 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
                     session,
                     router_id=router.id,
                     plaintext_api_key=routing_key.api_key,
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_replace_router_model_catalog_rejects_org_model_id_collision() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, _router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_catalog_collision",
+                    email="router-catalog-collision@example.test",
+                    display_name="Router Catalog Collision",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_collision_acme",
+                name="COLLISION_ACME_API_KEY",
+                value="sk-collision-acme",
+            )
+            await upsert_custom_router_model(
+                session,
+                organization_id,
+                RouterModelCatalogEntry(
+                    id="acme/qwen3-coder",
+                    provider="acme",
+                    display_name="Qwen3 Coder",
+                    native_model_id="Qwen/Qwen3-Coder",
+                    base_url="https://models.example.com/v1",
+                    credential_id="cred_collision_acme",
+                    context_window=262_000,
+                    cost=RouterModelCost(input=0.25, output=1.0),
+                ),
+            )
+
+            with pytest.raises(ValueError, match="already defined"):
+                await replace_router_model_catalog(
+                    session,
+                    [
+                        RouterModelCatalogEntry(
+                            id="acme/qwen3-coder",
+                            provider="acme",
+                            display_name="Platform Qwen3 Coder",
+                            cost=RouterModelCost(input=0.3, output=1.2),
+                        )
+                    ],
                 )
     finally:
         await engine.dispose()
@@ -1204,6 +1700,22 @@ async def test_legacy_stored_heuristic_config_round_trips_stripped() -> None:
             assert renamed.heuristic_config == expected_config
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_router_model_execution_configs_skip_unknown_models() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            configs = await router_model_execution_configs(
+                session,
+                ("openai/gpt-4.1-mini", "openai/not-in-catalog"),
+            )
+    finally:
+        await engine.dispose()
+    assert set(configs) == {"openai/gpt-4.1-mini"}
+    assert configs["openai/gpt-4.1-mini"].cost.input == 0.4
+    assert configs["openai/gpt-4.1-mini"].cost.output == 1.6
 
 
 @pytest.mark.asyncio

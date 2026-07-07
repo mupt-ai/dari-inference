@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+import dataclasses
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import re
 from urllib.parse import urlparse
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts.helpers.numbers import (
@@ -16,7 +17,7 @@ from agent_host.contracts.helpers.numbers import (
     normalize_optional_nonnegative_float,
     normalize_optional_positive_int,
 )
-from agent_host.db import ModelRouterEnabledModel
+from agent_host.db import ModelRouter, ModelRouterEnabledModel, OrganizationCredential
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 
 
@@ -41,9 +42,15 @@ class RouterModelCatalogEntry:
     provider_label: str | None = None
     native_model_id: str | None = None
     base_url: str | None = None
+    credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
     supports_managed_key: bool = True
+    organization_id: str | None = None
+
+    @property
+    def custom(self) -> bool:
+        return self.organization_id is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +59,7 @@ class RouterModelCatalogGroup:
     provider_label: str
     models: tuple[RouterModelCatalogEntry, ...]
     supports_managed_key: bool = True
+    custom: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +71,7 @@ class RouterModelExecutionConfig:
     context_window: int | None
     cost: RouterModelCost
     supports_managed_key: bool
+    credential_id: str | None = None
 
 
 KNOWN_PROVIDER_LABELS: dict[str, str] = {
@@ -301,9 +310,11 @@ def normalize_provider_name(provider: str) -> str:
 
 
 async def bootstrap_default_router_model_catalog(session: AsyncSession) -> bool:
-    """Seed the persisted catalog when a freshly-created DB has no rows."""
+    """Seed the persisted catalog when a DB has no global model rows."""
     count = await session.scalar(
-        select(func.count()).select_from(RoutingModelCatalogRecord)
+        select(func.count())
+        .select_from(RoutingModelCatalogRecord)
+        .where(RoutingModelCatalogRecord.organization_id.is_(None))
     )
     if count:
         return False
@@ -318,30 +329,37 @@ async def bootstrap_default_router_model_catalog(session: AsyncSession) -> bool:
 
 async def list_router_model_catalog(
     session: AsyncSession,
+    *,
+    organization_id: str | None = None,
 ) -> tuple[RouterModelCatalogGroup, ...]:
-    records = list(await session.scalars(_catalog_select()))
+    records = list(await session.scalars(_catalog_select(organization_id)))
     return _groups_from_records(records)
 
 
-async def router_model_ids(session: AsyncSession) -> frozenset[str]:
-    result = await session.scalars(select(RoutingModelCatalogRecord.id))
+async def router_model_ids(
+    session: AsyncSession,
+    *,
+    organization_id: str | None = None,
+) -> frozenset[str]:
+    result = await session.scalars(_catalog_ids_select(organization_id))
     return frozenset(result)
 
 
 async def router_model_execution_configs(
-    session: AsyncSession, models: Sequence[str]
+    session: AsyncSession,
+    models: Sequence[str],
+    *,
+    organization_id: str | None = None,
 ) -> dict[str, RouterModelExecutionConfig]:
     normalized = tuple(
         dict.fromkeys(model.strip() for model in models if model.strip())
     )
     if not normalized:
         return {}
-    records = list(
-        await session.scalars(
-            select(RoutingModelCatalogRecord).where(
-                RoutingModelCatalogRecord.id.in_(normalized)
-            )
-        )
+    records = await _catalog_records_for_model_ids(
+        session,
+        normalized,
+        organization_id=organization_id,
     )
     return {
         record.id: RouterModelExecutionConfig(
@@ -357,8 +375,9 @@ async def router_model_execution_configs(
                 cache_write=record.cache_write_cost_per_mtok,
             ),
             supports_managed_key=record.supports_managed_key,
+            credential_id=record.credential_id,
         )
-        for record in records
+        for record in records.values()
     }
 
 
@@ -366,9 +385,20 @@ async def replace_router_model_catalog(
     session: AsyncSession,
     models: Iterable[RouterModelCatalogEntry],
 ) -> tuple[RouterModelCatalogGroup, ...]:
-    entries = _normalize_catalog_entries(models)
+    entries = _normalize_catalog_entries(models, organization_id=None)
     entries_by_id = {entry.id: entry for entry in entries}
-    existing_result = await session.scalars(_catalog_select())
+    await _lock_catalog_model_ids(session, entries_by_id)
+    scoped_collisions = await session.scalars(
+        select(RoutingModelCatalogRecord).where(
+            RoutingModelCatalogRecord.id.in_(tuple(entries_by_id)),
+            RoutingModelCatalogRecord.organization_id.is_not(None),
+        )
+    )
+    colliding_record = next(iter(scoped_collisions), None)
+    if colliding_record is not None:
+        raise ValueError(f"Router model {colliding_record.id!r} is already defined.")
+
+    existing_result = await session.scalars(_catalog_select(None, global_only=True))
     existing_records = {record.id: record for record in existing_result}
     removed_ids = frozenset(existing_records) - frozenset(entries_by_id)
 
@@ -380,7 +410,8 @@ async def replace_router_model_catalog(
         )
         await session.execute(
             delete(RoutingModelCatalogRecord).where(
-                RoutingModelCatalogRecord.id.in_(removed_ids)
+                RoutingModelCatalogRecord.organization_id.is_(None),
+                RoutingModelCatalogRecord.id.in_(removed_ids),
             )
         )
 
@@ -400,23 +431,241 @@ async def replace_router_model_catalog(
     return await list_router_model_catalog(session)
 
 
-def _catalog_select():
-    return select(RoutingModelCatalogRecord).order_by(
+async def upsert_custom_router_model(
+    session: AsyncSession,
+    organization_id: str,
+    model: RouterModelCatalogEntry,
+) -> RouterModelCatalogGroup:
+    entry = _normalize_catalog_entries(
+        (model,), organization_id=organization_id, require_base_url=True
+    )[0]
+    if entry.provider in KNOWN_PROVIDER_LABELS:
+        raise ValueError(
+            f"Custom router provider {entry.provider!r} conflicts with a built-in provider."
+        )
+    await _lock_catalog_model_ids(session, (entry.id,))
+    await _lock_catalog_provider(session, organization_id, entry.provider)
+    global_record = await session.scalar(
+        select(RoutingModelCatalogRecord).where(
+            RoutingModelCatalogRecord.organization_id.is_(None),
+            RoutingModelCatalogRecord.id == entry.id,
+        )
+    )
+    if global_record is not None:
+        raise ValueError(f"Router model {entry.id!r} is already defined.")
+    await _require_active_credential(
+        session, organization_id=organization_id, credential_id=entry.credential_id
+    )
+    existing = await session.scalar(
+        select(RoutingModelCatalogRecord).where(
+            RoutingModelCatalogRecord.organization_id == organization_id,
+            RoutingModelCatalogRecord.id == entry.id,
+        )
+    )
+    now = datetime.now(tz=UTC)
+    await _sync_provider_credential(
+        session,
+        organization_id=organization_id,
+        entry=entry,
+        existing=existing,
+        now=now,
+    )
+    effective_entry = entry
+    if existing is None:
+        session.add(_record_from_entry(entry, now=now))
+    else:
+        effective_entry = _entry_with_existing_metadata(entry, existing)
+        _update_record(existing, effective_entry, now=now)
+    await session.commit()
+    return _groups_from_entries((effective_entry,))[0]
+
+
+async def delete_custom_router_model(
+    session: AsyncSession,
+    organization_id: str,
+    model_id: str,
+) -> bool:
+    normalized = model_id.strip()
+    if not normalized:
+        raise ValueError("Custom router model id is required.")
+    await _lock_catalog_model_ids(session, (normalized,))
+    record = await session.scalar(
+        select(RoutingModelCatalogRecord).where(
+            RoutingModelCatalogRecord.organization_id == organization_id,
+            RoutingModelCatalogRecord.id == normalized,
+        )
+    )
+    if record is None:
+        return False
+    org_router_ids = select(ModelRouter.id).where(
+        ModelRouter.organization_id == organization_id
+    )
+    await session.execute(
+        delete(ModelRouterEnabledModel).where(
+            ModelRouterEnabledModel.model_id == normalized,
+            ModelRouterEnabledModel.router_id.in_(org_router_ids),
+        )
+    )
+    await session.delete(record)
+    await session.commit()
+    return True
+
+
+async def _lock_catalog_model_ids(
+    session: AsyncSession,
+    model_ids: Iterable[str],
+) -> None:
+    bind = session.get_bind()
+    if bind.dialect.name != "postgresql":
+        return
+    for model_id in sorted(set(model_ids)):
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:model_id))"),
+            {"model_id": model_id},
+        )
+
+
+async def _lock_catalog_provider(
+    session: AsyncSession,
+    organization_id: str,
+    provider: str,
+) -> None:
+    bind = session.get_bind()
+    if bind.dialect.name != "postgresql":
+        return
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:provider_key))"),
+        {"provider_key": f"router-model-provider:{organization_id}:{provider}"},
+    )
+
+
+async def _require_active_credential(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    credential_id: str | None,
+) -> None:
+    if credential_id is None:
+        raise ValueError("Custom router models require a credential_id.")
+    credential = await session.scalar(
+        select(OrganizationCredential).where(
+            OrganizationCredential.organization_id == organization_id,
+            OrganizationCredential.id == credential_id,
+            OrganizationCredential.deleted_at.is_(None),
+        )
+    )
+    if credential is None:
+        raise ValueError(f"Unknown credential {credential_id!r}.")
+
+
+async def _sync_provider_credential(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    entry: RouterModelCatalogEntry,
+    existing: RoutingModelCatalogRecord | None,
+    now: datetime,
+) -> None:
+    mismatched = list(
+        await session.scalars(
+            select(RoutingModelCatalogRecord).where(
+                RoutingModelCatalogRecord.organization_id == organization_id,
+                RoutingModelCatalogRecord.provider == entry.provider,
+                RoutingModelCatalogRecord.id != entry.id,
+                RoutingModelCatalogRecord.credential_id.is_distinct_from(
+                    entry.credential_id
+                ),
+            )
+        )
+    )
+    if not mismatched:
+        return
+    if existing is None or existing.credential_id == entry.credential_id:
+        raise ValueError(
+            f"Custom provider {entry.provider!r} already uses credential {mismatched[0].credential_id!r}."
+        )
+    for record in mismatched:
+        record.credential_id = entry.credential_id
+        record.updated_at = now
+
+
+def _catalog_select(
+    organization_id: str | None,
+    *,
+    global_only: bool = False,
+):
+    stmt = select(RoutingModelCatalogRecord)
+    if global_only:
+        stmt = stmt.where(RoutingModelCatalogRecord.organization_id.is_(None))
+    elif organization_id is not None:
+        stmt = stmt.where(
+            or_(
+                RoutingModelCatalogRecord.organization_id.is_(None),
+                RoutingModelCatalogRecord.organization_id == organization_id,
+            )
+        )
+    else:
+        stmt = stmt.where(RoutingModelCatalogRecord.organization_id.is_(None))
+    return stmt.order_by(
         RoutingModelCatalogRecord.provider.asc(),
+        RoutingModelCatalogRecord.organization_id.asc().nullsfirst(),
         RoutingModelCatalogRecord.id.asc(),
     )
+
+
+def _catalog_ids_select(organization_id: str | None):
+    stmt = select(RoutingModelCatalogRecord.id)
+    if organization_id is not None:
+        return stmt.where(
+            or_(
+                RoutingModelCatalogRecord.organization_id.is_(None),
+                RoutingModelCatalogRecord.organization_id == organization_id,
+            )
+        )
+    return stmt.where(RoutingModelCatalogRecord.organization_id.is_(None))
+
+
+async def _catalog_records_for_model_ids(
+    session: AsyncSession,
+    model_ids: Sequence[str],
+    *,
+    organization_id: str | None,
+) -> dict[str, RoutingModelCatalogRecord]:
+    stmt = select(RoutingModelCatalogRecord).where(
+        RoutingModelCatalogRecord.id.in_(model_ids)
+    )
+    if organization_id is not None:
+        stmt = stmt.where(
+            or_(
+                RoutingModelCatalogRecord.organization_id.is_(None),
+                RoutingModelCatalogRecord.organization_id == organization_id,
+            )
+        )
+    else:
+        stmt = stmt.where(RoutingModelCatalogRecord.organization_id.is_(None))
+    records = list(await session.scalars(stmt))
+    records_by_id: dict[str, RoutingModelCatalogRecord] = {}
+    for record in sorted(
+        records,
+        key=lambda item: item.organization_id is not None,
+    ):
+        records_by_id[record.id] = record
+    return records_by_id
 
 
 def _record_from_entry(
     entry: RouterModelCatalogEntry, *, now: datetime
 ) -> RoutingModelCatalogRecord:
     return RoutingModelCatalogRecord(
+        catalog_entry_id=_catalog_entry_id(entry),
         id=entry.id,
+        organization_id=entry.organization_id,
         provider=entry.provider,
         provider_label=entry.provider_label,
         display_name=entry.display_name,
         native_model_id=entry.native_model_id,
         base_url=entry.base_url,
+        credential_id=entry.credential_id,
         api=entry.api,
         context_window=entry.context_window,
         supports_managed_key=entry.supports_managed_key,
@@ -429,16 +678,21 @@ def _record_from_entry(
     )
 
 
+def _catalog_entry_id(entry: RouterModelCatalogEntry) -> str:
+    if entry.organization_id is None:
+        return entry.id
+    return f"{entry.organization_id}:{entry.id}"
+
+
 def _entry_with_existing_metadata(
     entry: RouterModelCatalogEntry, record: RoutingModelCatalogRecord
 ) -> RouterModelCatalogEntry:
-    return RouterModelCatalogEntry(
-        id=entry.id,
-        provider=entry.provider,
+    return dataclasses.replace(
+        entry,
         provider_label=_preserved_provider_label(entry, record),
-        display_name=entry.display_name,
         native_model_id=entry.native_model_id or record.native_model_id,
         base_url=entry.base_url or record.base_url,
+        credential_id=entry.credential_id or record.credential_id,
         api=entry.api or record.api,
         context_window=entry.context_window or record.context_window,
         supports_managed_key=_preserved_supports_managed_key(entry, record),
@@ -481,11 +735,13 @@ def _update_record(
     *,
     now: datetime,
 ) -> None:
+    record.organization_id = entry.organization_id
     record.provider = entry.provider
     record.provider_label = entry.provider_label
     record.display_name = entry.display_name
     record.native_model_id = entry.native_model_id
     record.base_url = entry.base_url
+    record.credential_id = entry.credential_id
     record.api = entry.api
     record.context_window = entry.context_window
     record.supports_managed_key = entry.supports_managed_key
@@ -504,9 +760,11 @@ def _entry_from_record(record: RoutingModelCatalogRecord) -> RouterModelCatalogE
         display_name=record.display_name,
         native_model_id=record.native_model_id,
         base_url=record.base_url,
+        credential_id=record.credential_id,
         api=record.api,
         context_window=record.context_window,
         supports_managed_key=record.supports_managed_key,
+        organization_id=record.organization_id,
         cost=RouterModelCost(
             input=record.input_cost_per_mtok,
             output=record.output_cost_per_mtok,
@@ -519,15 +777,25 @@ def _entry_from_record(record: RoutingModelCatalogRecord) -> RouterModelCatalogE
 def _groups_from_records(
     records: Sequence[RoutingModelCatalogRecord],
 ) -> tuple[RouterModelCatalogGroup, ...]:
+    return _groups_from_entries(
+        _entry_from_record(record)
+        for record in sorted(records, key=lambda item: (item.provider, item.id))
+    )
+
+
+def _groups_from_entries(
+    entries: Iterable[RouterModelCatalogEntry],
+) -> tuple[RouterModelCatalogGroup, ...]:
     grouped: dict[str, list[RouterModelCatalogEntry]] = {}
-    for record in sorted(records, key=lambda item: (item.provider, item.id)):
-        grouped.setdefault(record.provider, []).append(_entry_from_record(record))
+    for entry in entries:
+        grouped.setdefault(entry.provider, []).append(entry)
     return tuple(
         RouterModelCatalogGroup(
             provider=provider,
             provider_label=_provider_label_for_entries(provider, models),
             models=tuple(models),
             supports_managed_key=any(model.supports_managed_key for model in models),
+            custom=all(model.custom for model in models),
         )
         for provider, models in grouped.items()
     )
@@ -544,6 +812,9 @@ def _provider_label_for_entries(
 
 def _normalize_catalog_entries(
     models: Iterable[RouterModelCatalogEntry],
+    *,
+    organization_id: str | None,
+    require_base_url: bool = False,
 ) -> tuple[RouterModelCatalogEntry, ...]:
     normalized: list[RouterModelCatalogEntry] = []
     seen: set[str] = set()
@@ -565,6 +836,15 @@ def _normalize_catalog_entries(
             item.native_model_id, f"models[{index}].native_model_id"
         )
         base_url = _optional_base_url(item.base_url, f"models[{index}].base_url")
+        if require_base_url and base_url is None:
+            raise ValueError(f"models[{index}].base_url must be a non-empty HTTPS URL.")
+        credential_id = _optional_string(
+            item.credential_id, f"models[{index}].credential_id"
+        )
+        if organization_id is not None and credential_id is None:
+            raise ValueError(
+                f"models[{index}].credential_id must be a non-empty string."
+            )
         api = _optional_string(item.api, f"models[{index}].api")
         if api is not None and api not in {
             "openai-completions",
@@ -574,6 +854,8 @@ def _normalize_catalog_entries(
             raise ValueError(
                 f"models[{index}].api must be 'openai-completions', 'openai-responses', or 'anthropic-messages'."
             )
+        if organization_id is not None and api is None:
+            api = "openai-completions"
         seen.add(model_id)
         normalized.append(
             RouterModelCatalogEntry(
@@ -586,11 +868,15 @@ def _normalize_catalog_entries(
                 display_name=display_name,
                 native_model_id=native_model_id,
                 base_url=base_url,
+                credential_id=credential_id,
                 api=api,
                 context_window=normalize_optional_positive_int(
                     item.context_window, label=f"models[{index}].context_window"
                 ),
-                supports_managed_key=item.supports_managed_key,
+                supports_managed_key=(
+                    item.supports_managed_key if organization_id is None else False
+                ),
+                organization_id=organization_id,
                 cost=RouterModelCost(
                     input=normalize_nonnegative_float(
                         item.cost.input, label=f"models[{index}].cost.input"
@@ -670,7 +956,19 @@ def _optional_base_url(value: object, label: str) -> str | None:
     if normalized is None:
         return None
     parsed = urlparse(normalized)
-    if parsed.scheme != "https" or not parsed.netloc:
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise ValueError(f"{label} must be an HTTPS URL.") from exc
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.params
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError(f"{label} must be an HTTPS URL.")
     return normalized.rstrip("/")
 

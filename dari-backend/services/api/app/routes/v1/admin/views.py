@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,12 +19,9 @@ from agent_host.contracts import (
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
     RouterModelCatalogResponseBody,
-    RouterModelGroupResponseBody,
-    RouterModelResponseBody,
 )
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
-    RouterModelCatalogGroup,
     RouterModelCost,
     list_router_model_catalog,
     replace_router_model_catalog,
@@ -40,25 +35,6 @@ from app.dependencies import (
 router = APIRouter(prefix="/admin", tags=["admin"])
 
 
-def _router_model_catalog_body(
-    groups: Sequence[RouterModelCatalogGroup],
-) -> RouterModelCatalogResponseBody:
-    return RouterModelCatalogResponseBody(
-        groups=[
-            RouterModelGroupResponseBody(
-                provider=group.provider,
-                provider_label=group.provider_label,
-                supports_managed_key=group.supports_managed_key,
-                models=[
-                    RouterModelResponseBody.model_validate(model, from_attributes=True)
-                    for model in group.models
-                ],
-            )
-            for group in groups
-        ]
-    )
-
-
 @router.get("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
 async def get_admin_router_model_catalog(
     _admin_user_id: str = Depends(get_admin_user_id),
@@ -66,7 +42,7 @@ async def get_admin_router_model_catalog(
 ) -> RouterModelCatalogResponseBody:
     """Return the platform-managed router model catalog."""
     groups = await list_router_model_catalog(session)
-    return _router_model_catalog_body(groups)
+    return RouterModelCatalogResponseBody.from_groups(groups)
 
 
 @router.put("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
@@ -104,7 +80,7 @@ async def update_admin_router_model_catalog(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _router_model_catalog_body(groups)
+    return RouterModelCatalogResponseBody.from_groups(groups)
 
 
 @router.get("/organizations/search", response_model=AdminOrganizationSearchResponseBody)

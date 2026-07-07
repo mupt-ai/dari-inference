@@ -28,6 +28,11 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
         bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
         organization_id = bootstrap.json()["organizations"][0]["id"]
 
+        created_by_id = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(user_token),
+            json={"name": "ACME_API_KEY", "value": "sk-acme"},
+        )
         created = client.put(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
             headers=_auth_headers(user_token),
@@ -46,6 +51,16 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
             f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
             headers=_auth_headers(user_token),
         )
+        recreated = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(user_token),
+            json={"name": "OPENAI_API_KEY", "value": "sk-third"},
+        )
+
+    assert created_by_id.status_code == 201
+    assert created_by_id.json()["name"] == "ACME_API_KEY"
+    assert "created" not in created_by_id.json()
+    assert "value" not in created_by_id.json()
 
     assert created.status_code == 201
     assert created.json()["name"] == "OPENAI_API_KEY"
@@ -59,6 +74,16 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
     assert listed.status_code == 200
     assert listed.json()["credentials"] == [
         {
+            "id": created_by_id.json()["id"],
+            "name": "ACME_API_KEY",
+            "created_by_user_id": created_by_id.json()["created_by_user_id"],
+            "updated_by_user_id": created_by_id.json()["updated_by_user_id"],
+            "created_at": created_by_id.json()["created_at"],
+            "updated_at": created_by_id.json()["updated_at"],
+            "last_used_at": None,
+            "deleted_at": None,
+        },
+        {
             "id": updated.json()["id"],
             "name": "OPENAI_API_KEY",
             "created_by_user_id": updated.json()["created_by_user_id"],
@@ -67,12 +92,17 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
             "updated_at": updated.json()["updated_at"],
             "last_used_at": None,
             "deleted_at": None,
-        }
+        },
     ]
 
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert "value" not in deleted.json()
+
+    assert recreated.status_code == 201
+    assert recreated.json()["id"] == updated.json()["id"]
+    assert recreated.json()["deleted_at"] is None
+    assert "value" not in recreated.json()
 
 
 def test_non_admin_members_cannot_manage_credentials() -> None:
@@ -119,6 +149,11 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
             f"/v1/organizations/{organization_id}/credentials",
             headers=_auth_headers(member_token),
         )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(member_token),
+            json={"name": "ACME_API_KEY", "value": "sk-test"},
+        )
         stored = client.put(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
             headers=_auth_headers(member_token),
@@ -130,6 +165,7 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
         )
 
     assert listed.status_code == 403
+    assert created.status_code == 403
     assert stored.status_code == 403
     assert deleted.status_code == 403
 
