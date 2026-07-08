@@ -415,6 +415,10 @@ test("selector payload carries previous decision, cost estimates, and the cost d
     ],
   });
 
+  // The selector must stay pinned to a true off: inheriting the implicit
+  // medium default would spend its SELECTOR_MAX_OUTPUT_TOKENS budget on
+  // reasoning before the decision JSON is emitted.
+  expect(selectorRequests[0].reasoning_effort).toBe("off");
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
   expect(systemText).toContain("Prefer previous_decision.model");
