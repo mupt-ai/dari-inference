@@ -103,6 +103,9 @@ function validateRequestOptions(request: ChatCompletionRequest): void {
   if (request.stream !== undefined && typeof request.stream !== "boolean") {
     throw new HttpError(400, "stream must be a boolean.", "invalid_request_error", "stream");
   }
+  if (request.prompt_cache_key !== undefined && typeof request.prompt_cache_key !== "string") {
+    throw new HttpError(400, "prompt_cache_key must be a string.", "invalid_request_error", "prompt_cache_key");
+  }
   validateNumberOption(request.temperature, "temperature");
   validateNumberOption(request.top_p, "top_p");
   validateNumberOption(request.max_tokens, "max_tokens");
@@ -335,7 +338,7 @@ function buildSelectorRequest(args: {
         role: "user",
         content: JSON.stringify({
           candidate_models: args.candidateModels,
-          imported_evals: formatImportedEvals(args.evals ?? []),
+          imported_evals: formatImportedEvals(args.evals ?? [], args.candidateModels),
           instructions: args.request.routing?.instructions ?? null,
           previous_decision: args.previousDecision ?? null,
           cost_estimates: args.costEstimates ?? null,
@@ -401,20 +404,25 @@ export function providerKeyForSelectedModel(args: {
   return key;
 }
 
-function formatImportedEvals(evals: RouterEval[]): Array<Record<string, unknown>> {
-  return evals.filter((evalCard) => evalCard.scores.length > 0).map((evalCard) => ({
-    id: evalCard.id,
-    name: evalCard.name,
-    description: evalCard.description ?? null,
-    min_score: evalCard.min_score,
-    max_score: evalCard.max_score,
-    source: evalCard.source_kind,
-    scores: evalCard.scores.map((score) => ({
-      model_id: score.model_id,
-      score: score.score,
-      notes: score.notes ?? null,
-    })),
-  }));
+function formatImportedEvals(evals: RouterEval[], candidateModels: string[]): Array<Record<string, unknown>> {
+  const candidateSet = new Set(candidateModels);
+  return evals
+    .map((evalCard) => ({
+      id: evalCard.id,
+      name: evalCard.name,
+      description: evalCard.description ?? null,
+      min_score: evalCard.min_score,
+      max_score: evalCard.max_score,
+      source: evalCard.source_kind,
+      scores: evalCard.scores
+        .filter((score) => candidateSet.has(score.model_id))
+        .map((score) => ({
+          model_id: score.model_id,
+          score: score.score,
+          notes: score.notes ?? null,
+        })),
+    }))
+    .filter((evalCard) => evalCard.scores.length > 0);
 }
 
 function assistantText(message: Record<string, unknown>): string {

@@ -210,6 +210,7 @@ test("passes imported eval scorecards to the selector", async () => {
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
           { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
+          { model_id: "openai/not-enabled-legacy", score: 99, notes: "not enabled" },
         ],
       },
     ],
@@ -232,6 +233,29 @@ test("passes imported eval scorecards to the selector", async () => {
       ],
     },
   ]);
+});
+
+test("drops imported eval scorecards with no current candidate scores", async () => {
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    candidateModels: ["openai/gpt-4.1-mini"],
+    evals: [
+      {
+        id: "evl_stale",
+        name: "Old Stale Scorecard",
+        description: null,
+        min_score: 0,
+        max_score: 100,
+        source_kind: "dari_curated",
+        scores: [{ model_id: "openai/not-enabled-legacy", score: 99, notes: "removed" }],
+      },
+    ],
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.imported_evals).toEqual([]);
 });
 
 test("passes public eval scorecards to the selector", async () => {

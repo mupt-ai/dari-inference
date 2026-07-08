@@ -8,3 +8,4 @@ Rules:
 - Control-plane behavior belongs in `dari-backend`.
 - Use Bun's native HTTP server unless the service grows beyond a few endpoints.
 - Call `@mupt-ai/pi-ai` directly in-process. Do not reintroduce a Python backend or Node subprocess shim.
+- When adding Codex/agent-harness protocol coverage, update `codexModelsResponse` in `src/responses.ts` and the matching tests so `/v1/models` advertises only capabilities this runtime actually supports. Do not claim hosted tools, stateful `previous_response_id`, WebSocket Responses, or Anthropic Messages support until the corresponding endpoints and round-trip behavior are implemented.
