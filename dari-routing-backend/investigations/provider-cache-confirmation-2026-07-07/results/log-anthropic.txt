@@ -1,0 +1,36 @@
+[provcache-2026-07-07T05-48-17-anthropic] 3 models -> /Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/provider-cache-confirmation-2026-07-07/results/provcache-2026-07-07T05-48-17-anthropic.jsonl
+  == anthropic/claude-opus-4-8 ==
+     probe medium: OK
+     probe xhigh: OK
+     same-omitted: omitted:rd0/wr12280/200 omitted:rd12280/wr0/200
+     same-off: off:rd0/wr12285/200 off:rd12285/wr0/200
+     same-low: low:rd0/wr12282/200 low:rd12282/wr0/200
+     same-high: high:rd0/wr12281/200 high:rd12281/wr0/200
+     altoff-omitted-off: omitted:rd0/wr12284/200 off:rd12284/wr0/200 omitted:rd12284/wr0/200 off:rd12284/wr0/200 omitted:rd12284/wr0/200 off:rd12284/wr0/200
+     alt-omitted-low: omitted:rd0/wr12274/200 low:rd0/wr12274/200 omitted:rd12274/wr0/200 low:rd12274/wr0/200 omitted:rd12274/wr0/200 low:rd12274/wr0/200
+     alt-omitted-high: omitted:rd0/wr12279/200 high:rd0/wr12279/200 omitted:rd12279/wr0/200 high:rd12279/wr0/200 omitted:rd12279/wr0/200 high:rd12279/wr0/200
+     alt-low-high: low:rd0/wr12279/200 high:rd0/wr12279/200 low:rd12279/wr0/200 high:rd12279/wr0/200 low:rd12279/wr0/200 high:rd12279/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr12281/200 low:rd0/wr12281/200 high:rd0/wr12281/200 omitted:rd12281/wr0/200 low:rd12281/wr0/200 high:rd12281/wr0/200
+  == anthropic/claude-sonnet-4-6 ==
+     probe medium: OK
+     same-omitted: omitted:rd0/wr7340/200 omitted:rd7340/wr0/200
+     same-off: off:rd0/wr7342/200 off:rd7342/wr0/200
+     same-low: low:rd0/wr7345/200 low:rd7345/wr0/200
+     same-high: high:rd0/wr7343/200 high:rd7343/wr0/200
+     altoff-omitted-off: omitted:rd0/wr7342/200 off:rd7342/wr0/200 omitted:rd7342/wr0/200 off:rd7342/wr0/200 omitted:rd7342/wr0/200 off:rd7342/wr0/200
+     alt-omitted-low: omitted:rd0/wr7345/200 low:rd0/wr7345/200 omitted:rd7345/wr0/200 low:rd7345/wr0/200 omitted:rd7345/wr0/200 low:rd7345/wr0/200
+     alt-omitted-high: omitted:rd0/wr7346/200 high:rd0/wr7346/200 omitted:rd7346/wr0/200 high:rd7346/wr0/200 omitted:rd7346/wr0/200 high:rd7346/wr0/200
+     alt-low-high: low:rd0/wr7347/200 high:rd0/wr7347/200 low:rd7347/wr0/200 high:rd7347/wr0/200 low:rd7347/wr0/200 high:rd7347/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr7344/200 low:rd0/wr7344/200 high:rd0/wr7344/200 omitted:rd7344/wr0/200 low:rd7344/wr0/200 high:rd7344/wr0/200
+  == anthropic/claude-haiku-4-5 ==
+     probe medium: OK
+     same-omitted: omitted:rd0/wr7336/200 omitted:rd7336/wr0/200
+     same-off: off:rd0/wr7342/200 off:rd7342/wr0/200
+     same-low: low:rd0/wr7346/200 low:rd7346/wr0/200
+     same-high: high:rd0/wr7343/200 high:rd7343/wr0/200
+     altoff-omitted-off: omitted:rd0/wr7341/200 off:rd7341/wr0/200 omitted:rd7341/wr0/200 off:rd7341/wr0/200 omitted:rd7341/wr0/200 off:rd7341/wr0/200
+     alt-omitted-low: omitted:rd0/wr7343/200 low:rd7343/wr0/200 omitted:rd7343/wr0/200 low:rd7343/wr0/200 omitted:rd7343/wr0/200 low:rd7343/wr0/200
+     alt-omitted-high: omitted:rd0/wr7339/200 high:rd7339/wr0/200 omitted:rd7339/wr0/200 high:rd7339/wr0/200 omitted:rd7339/wr0/200 high:rd7339/wr0/200
+     alt-low-high: low:rd0/wr7342/200 high:rd7342/wr0/200 low:rd7342/wr0/200 high:rd7342/wr0/200 low:rd7342/wr0/200 high:rd7342/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr7342/200 low:rd7342/wr0/200 high:rd7342/wr0/200 omitted:rd7342/wr0/200 low:rd7342/wr0/200 high:rd7342/wr0/200
+[provcache-2026-07-07T05-48-17-anthropic] done -> /Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/provider-cache-confirmation-2026-07-07/results/provcache-2026-07-07T05-48-17-anthropic.jsonl

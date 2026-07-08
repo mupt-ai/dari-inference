@@ -1,0 +1,37 @@
+[provcache-2026-07-07T05-48-20-fireworks] 4 models -> /Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/provider-cache-confirmation-2026-07-07/results/provcache-2026-07-07T05-48-20-fireworks.jsonl
+  == fireworks/deepseek-ai/DeepSeek-V4-Pro ==
+     probe none: OK
+     probe medium: OK
+     probe minimal: REJECT(400)
+     same-omitted: omitted:rd0/wr0/200 omitted:rd6673/wr0/200
+     same-low: low:rd0/wr0/200 low:rd6669/wr0/200
+     same-high: high:rd0/wr0/200 high:rd6671/wr0/200
+     alt-omitted-low: omitted:rd0/wr0/200 low:rd6675/wr0/200 omitted:rd6675/wr0/200 low:rd6675/wr0/200 omitted:rd6675/wr0/200 low:rd6675/wr0/200
+     alt-omitted-high: omitted:rd0/wr0/200 high:rd6672/wr0/200 omitted:rd6672/wr0/200 high:rd6672/wr0/200 omitted:rd6672/wr0/200 high:rd6672/wr0/200
+     alt-low-high: low:rd0/wr0/200 high:rd6675/wr0/200 low:rd6675/wr0/200 high:rd6675/wr0/200 low:rd6675/wr0/200 high:rd6675/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr0/200 low:rd6669/wr0/200 high:rd6669/wr0/200 omitted:rd6669/wr0/200 low:rd6669/wr0/200 high:rd6669/wr0/200
+  == fireworks/deepseek-ai/DeepSeek-V4-Flash ==
+     probe none: OK
+     probe medium: OK
+     probe minimal: REJECT(400)
+     same-omitted: omitted:rd0/wr0/200 omitted:rd6672/wr0/200
+     same-low: low:rd0/wr0/200 low:rd6672/wr0/200
+     same-high: high:rd0/wr0/200 high:rd6676/wr0/200
+     alt-omitted-low: omitted:rd0/wr0/200 low:rd6676/wr0/200 omitted:rd6676/wr0/200 low:rd6676/wr0/200 omitted:rd6676/wr0/200 low:rd6676/wr0/200
+     alt-omitted-high: omitted:rd0/wr0/200 high:rd6674/wr0/200 omitted:rd6674/wr0/200 high:rd6674/wr0/200 omitted:rd6674/wr0/200 high:rd6674/wr0/200
+     alt-low-high: low:rd0/wr0/200 high:rd6672/wr0/200 low:rd6672/wr0/200 high:rd6672/wr0/200 low:rd6672/wr0/200 high:rd6672/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr0/200 low:rd6676/wr0/200 high:rd6676/wr0/200 omitted:rd6676/wr0/200 low:rd6676/wr0/200 high:rd6676/wr0/200
+  == fireworks/zai-org/GLM-5.2 ==
+     probe none: OK
+     probe medium: OK
+     probe minimal: REJECT(400)
+     probe max: OK
+     same-omitted: omitted:rd0/wr0/200 omitted:rd6948/wr0/200
+     same-low: low:rd0/wr0/200 low:rd6950/wr0/200
+     same-high: high:rd0/wr0/200 high:rd0/wr0/200
+     alt-omitted-low: omitted:rd0/wr0/200 low:rd8/wr0/200 omitted:rd6955/wr0/200 low:rd6955/wr0/200 omitted:rd6955/wr0/200 low:rd6955/wr0/200
+     alt-omitted-high: omitted:rd0/wr0/200 high:rd8/wr0/200 omitted:rd6948/wr0/200 high:rd6948/wr0/200 omitted:rd6948/wr0/200 high:rd6948/wr0/200
+     alt-low-high: low:rd0/wr0/200 high:rd0/wr0/200 low:rd6949/wr0/200 high:rd6949/wr0/200 low:rd6949/wr0/200 high:rd6949/wr0/200
+     triad-omitted-low-high: omitted:rd0/wr0/200 low:rd8/wr0/200 high:rd6947/wr0/200 omitted:rd6947/wr0/200 low:rd6947/wr0/200 high:rd6947/wr0/200
+  == fireworks/nvidia/Nemotron-120B-A12B ==
+[provcache-2026-07-07T05-48-20-fireworks] done -> /Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/provider-cache-confirmation-2026-07-07/results/provcache-2026-07-07T05-48-20-fireworks.jsonl

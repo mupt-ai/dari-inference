@@ -1,0 +1,24 @@
+[fable5-2026-07-07T18-57-19]
+  probe omitted  status=400 payload=[thinking omitted] ERR {"type": "invalid_request_error", "message": "In order to access this model, your organization or workspace must have data retention enabled.", "details": {"error_code": "model_not_available"}}
+  probe off      status=400 payload=[thinking.type=disabled] ERR {"type": "invalid_request_error", "message": "In order to access this model, your organization or workspace must have data retention enabled.", "details": {"error_code": "model_not_available"}}
+  probe medium   status=400 payload=[thinking.type=adaptive+output_config.effort=medium] ERR {"type": "invalid_request_error", "message": "In order to access this model, your organization or workspace must have data retention enabled.", "details": {"error_code": "model_not_available"}}
+  probe high     status=400 payload=[thinking.type=adaptive+output_config.effort=high] ERR {"type": "invalid_request_error", "message": "In order to access this model, your organization or workspace must have data retention enabled.", "details": {"error_code": "model_not_available"}}
+  probe xhigh    status=400 payload=[thinking.type=adaptive+output_config.effort=xhigh] ERR {"type": "invalid_request_error", "message": "In order to access this model, your organization or workspace must have data retention enabled.", "details": {"error_code": "model_not_available"}}
+
+  decisive medium->high (warm x4):
+    step1 medium  status=400 rd=0 wr=0
+    step2 medium  status=400 rd=0 wr=0
+    step3 medium  status=400 rd=0 wr=0
+    step4 medium  status=400 rd=0 wr=0
+    step5 high    status=400 rd=0 wr=0  <-- FIRST-EVER CROSS
+    step6 medium  status=400 rd=0 wr=0
+    step7 high    status=400 rd=0 wr=0
+
+  omitted-warm x3 -> first-ever explicit medium:
+    step1 omitted status=400 rd=0 wr=0
+    step2 omitted status=400 rd=0 wr=0
+    step3 omitted status=400 rd=0 wr=0
+    step4 medium  status=400 rd=0 wr=0  <-- FIRST-EVER explicit medium
+    step5 omitted status=400 rd=0 wr=0
+    step6 medium  status=400 rd=0 wr=0
+done -> /Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/provider-cache-confirmation-2026-07-07-rerun/results/fable5-2026-07-07T18-57-19.jsonl
