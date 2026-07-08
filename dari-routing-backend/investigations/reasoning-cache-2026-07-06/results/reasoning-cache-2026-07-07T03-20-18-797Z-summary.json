@@ -1,0 +1,1495 @@
+{
+  "run_id": "reasoning-cache-2026-07-07T03-20-18-797Z",
+  "raw_path": "/Users/benhong/dari/agent-host-worktrees/price-estimate-model/dari-routing-backend/investigations/reasoning-cache-2026-07-06/results/reasoning-cache-2026-07-07T03-20-18-797Z.jsonl",
+  "models": [
+    {
+      "model_id": "openai/gpt-5.4-nano",
+      "provider": "openai",
+      "native_model": "gpt-5.4-nano",
+      "calls": 104,
+      "errors": 17,
+      "by_variant": {
+        "omitted": {
+          "calls": 19,
+          "hits": 10,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4705,
+            4705,
+            4702,
+            4702,
+            4700,
+            4700,
+            4700,
+            4702,
+            4702,
+            4707,
+            4707,
+            4702,
+            4702,
+            4702,
+            4702,
+            4705,
+            4705,
+            4706,
+            4706
+          ],
+          "output_tokens": [
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5
+          ],
+          "reasoning_tokens": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "off": {
+          "calls": 4,
+          "hits": 3,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4703,
+            4703,
+            4707,
+            4707
+          ],
+          "output_tokens": [
+            5,
+            5,
+            5,
+            5
+          ],
+          "reasoning_tokens": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "none": {
+          "calls": 4,
+          "hits": 3,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4700,
+            4700,
+            4707,
+            4707
+          ],
+          "output_tokens": [
+            5,
+            5,
+            5,
+            5
+          ],
+          "reasoning_tokens": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "minimal": {
+          "calls": 17,
+          "hits": 0,
+          "writes": 0,
+          "max_cache_hit_tokens": 0,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [],
+          "output_tokens": [],
+          "reasoning_tokens": []
+        },
+        "low": {
+          "calls": 14,
+          "hits": 7,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4696,
+            4696,
+            4707,
+            4707,
+            4702,
+            4702,
+            4700,
+            4700,
+            4702,
+            4702,
+            4701,
+            4701,
+            4700,
+            4700
+          ],
+          "output_tokens": [
+            16,
+            16,
+            19,
+            16,
+            20,
+            16,
+            18,
+            18,
+            18,
+            18,
+            41,
+            18,
+            5,
+            5
+          ],
+          "reasoning_tokens": [
+            9,
+            9,
+            12,
+            9,
+            12,
+            9,
+            11,
+            11,
+            11,
+            11,
+            34,
+            11,
+            0,
+            0
+          ]
+        },
+        "medium": {
+          "calls": 16,
+          "hits": 8,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4696,
+            4696,
+            4702,
+            4702,
+            4707,
+            4707,
+            4702,
+            4702,
+            4696,
+            4696,
+            4702,
+            4702,
+            4701,
+            4701,
+            4700,
+            4700
+          ],
+          "output_tokens": [
+            20,
+            22,
+            33,
+            35,
+            20,
+            20,
+            21,
+            19,
+            20,
+            23,
+            20,
+            20,
+            20,
+            20,
+            19,
+            22
+          ],
+          "reasoning_tokens": [
+            13,
+            15,
+            25,
+            27,
+            13,
+            13,
+            13,
+            12,
+            13,
+            16,
+            13,
+            13,
+            13,
+            13,
+            12,
+            15
+          ]
+        },
+        "high": {
+          "calls": 16,
+          "hits": 8,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4704,
+            4704,
+            4702,
+            4702,
+            4707,
+            4707,
+            4705,
+            4705,
+            4696,
+            4696,
+            4701,
+            4701,
+            4701,
+            4701,
+            4702,
+            4702
+          ],
+          "output_tokens": [
+            20,
+            19,
+            20,
+            23,
+            19,
+            27,
+            20,
+            19,
+            21,
+            20,
+            22,
+            20,
+            16,
+            29,
+            20,
+            21
+          ],
+          "reasoning_tokens": [
+            13,
+            12,
+            13,
+            16,
+            12,
+            20,
+            13,
+            12,
+            14,
+            13,
+            15,
+            13,
+            9,
+            22,
+            13,
+            14
+          ]
+        },
+        "xhigh": {
+          "calls": 14,
+          "hits": 7,
+          "writes": 0,
+          "max_cache_hit_tokens": 3840,
+          "max_cache_write_tokens": 0,
+          "input_tokens": [
+            4699,
+            4699,
+            4707,
+            4707,
+            4706,
+            4706,
+            4703,
+            4703,
+            4700,
+            4700,
+            4700,
+            4700,
+            4702,
+            4702
+          ],
+          "output_tokens": [
+            79,
+            25,
+            110,
+            52,
+            79,
+            51,
+            51,
+            93,
+            102,
+            74,
+            69,
+            64,
+            30,
+            42
+          ],
+          "reasoning_tokens": [
+            72,
+            18,
+            103,
+            45,
+            72,
+            44,
+            44,
+            86,
+            95,
+            67,
+            62,
+            57,
+            23,
+            35
+          ]
+        }
+      },
+      "by_sequence": {
+        "same-omitted": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          }
+        ],
+        "same-off": [
+          {
+            "step": 1,
+            "variant": "off",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4703,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "off",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4703,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          }
+        ],
+        "same-none": [
+          {
+            "step": 1,
+            "variant": "none",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "none",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          }
+        ],
+        "same-minimal": [
+          {
+            "step": 1,
+            "variant": "minimal",
+            "status": 400,
+            "cache_hit_tokens": null,
+            "cache_write_tokens": null,
+            "input_tokens": null,
+            "output_tokens": null,
+            "reasoning_tokens": null,
+            "error": "Unsupported value: 'minimal' is not supported with the 'gpt-5.4-nano' model. Supported values are: 'none', 'low', 'medium', 'high', and 'xhigh'."
+          },
+          {
+            "step": 2,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          }
+        ],
+        "same-low": [
+          {
+            "step": 1,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 16,
+            "reasoning_tokens": 9,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 16,
+            "reasoning_tokens": 9,
+            "error": null
+          }
+        ],
+        "same-medium": [
+          {
+            "step": 1,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 22,
+            "reasoning_tokens": 15,
+            "error": null
+          }
+        ],
+        "same-high": [
+          {
+            "step": 1,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4704,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4704,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          }
+        ],
+        "same-xhigh": [
+          {
+            "step": 1,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4699,
+            "output_tokens": 79,
+            "reasoning_tokens": 72,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4699,
+            "output_tokens": 25,
+            "reasoning_tokens": 18,
+            "error": null
+          }
+        ],
+        "abab-omitted-minimal": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 3,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          }
+        ],
+        "abbaba-omitted-minimal": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 3,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 4,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 5,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 6,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          }
+        ],
+        "abcabc-omitted-medium-high": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 33,
+            "reasoning_tokens": 25,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 5,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 35,
+            "reasoning_tokens": 27,
+            "error": null
+          },
+          {
+            "step": 6,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 23,
+            "reasoning_tokens": 16,
+            "error": null
+          }
+        ],
+        "all-variants-repeat": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "off",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "none",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 5,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          },
+          {
+            "step": 6,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 7,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          },
+          {
+            "step": 8,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 110,
+            "reasoning_tokens": 103,
+            "error": null
+          },
+          {
+            "step": 9,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 10,
+            "variant": "off",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 11,
+            "variant": "none",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 12,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 13,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 16,
+            "reasoning_tokens": 9,
+            "error": null
+          },
+          {
+            "step": 14,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 15,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 27,
+            "reasoning_tokens": 20,
+            "error": null
+          },
+          {
+            "step": 16,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4707,
+            "output_tokens": 52,
+            "reasoning_tokens": 45,
+            "error": null
+          }
+        ],
+        "abab-omitted-low": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 20,
+            "reasoning_tokens": 12,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 16,
+            "reasoning_tokens": 9,
+            "error": null
+          }
+        ],
+        "abab-omitted-medium": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 21,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          }
+        ],
+        "abab-omitted-high": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4705,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          }
+        ],
+        "abab-omitted-xhigh": [
+          {
+            "step": 1,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4706,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4706,
+            "output_tokens": 79,
+            "reasoning_tokens": 72,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "omitted",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4706,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4706,
+            "output_tokens": 51,
+            "reasoning_tokens": 44,
+            "error": null
+          }
+        ],
+        "abab-minimal-low": [
+          {
+            "step": 1,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 2,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 18,
+            "reasoning_tokens": 11,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 4,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 18,
+            "reasoning_tokens": 11,
+            "error": null
+          }
+        ],
+        "abab-minimal-medium": [
+          {
+            "step": 1,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 2,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 4,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 23,
+            "reasoning_tokens": 16,
+            "error": null
+          }
+        ],
+        "abab-minimal-high": [
+          {
+            "step": 1,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 2,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 21,
+            "reasoning_tokens": 14,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 4,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4696,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          }
+        ],
+        "abab-minimal-xhigh": [
+          {
+            "step": 1,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4703,
+            "output_tokens": 51,
+            "reasoning_tokens": 44,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "minimal",
+            "status": 0,
+            "error": "skipped after provider reported this reasoning variant unsupported"
+          },
+          {
+            "step": 4,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4703,
+            "output_tokens": 93,
+            "reasoning_tokens": 86,
+            "error": null
+          }
+        ],
+        "abab-low-medium": [
+          {
+            "step": 1,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 18,
+            "reasoning_tokens": 11,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 18,
+            "reasoning_tokens": 11,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          }
+        ],
+        "abab-low-high": [
+          {
+            "step": 1,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 41,
+            "reasoning_tokens": 34,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 22,
+            "reasoning_tokens": 15,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 18,
+            "reasoning_tokens": 11,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          }
+        ],
+        "abab-low-xhigh": [
+          {
+            "step": 1,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 102,
+            "reasoning_tokens": 95,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "low",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 5,
+            "reasoning_tokens": 0,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 74,
+            "reasoning_tokens": 67,
+            "error": null
+          }
+        ],
+        "abab-medium-high": [
+          {
+            "step": 1,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 16,
+            "reasoning_tokens": 9,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4701,
+            "output_tokens": 29,
+            "reasoning_tokens": 22,
+            "error": null
+          }
+        ],
+        "abab-medium-xhigh": [
+          {
+            "step": 1,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 19,
+            "reasoning_tokens": 12,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 69,
+            "reasoning_tokens": 62,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "medium",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 22,
+            "reasoning_tokens": 15,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4700,
+            "output_tokens": 64,
+            "reasoning_tokens": 57,
+            "error": null
+          }
+        ],
+        "abab-high-xhigh": [
+          {
+            "step": 1,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 20,
+            "reasoning_tokens": 13,
+            "error": null
+          },
+          {
+            "step": 2,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 0,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 30,
+            "reasoning_tokens": 23,
+            "error": null
+          },
+          {
+            "step": 3,
+            "variant": "high",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 21,
+            "reasoning_tokens": 14,
+            "error": null
+          },
+          {
+            "step": 4,
+            "variant": "xhigh",
+            "status": 200,
+            "cache_hit_tokens": 3840,
+            "cache_write_tokens": null,
+            "input_tokens": 4702,
+            "output_tokens": 42,
+            "reasoning_tokens": 35,
+            "error": null
+          }
+        ]
+      }
+    }
+  ]
+}
