@@ -35,6 +35,7 @@ import {
   runAdminPublicBenchmarkSync,
   updateAdminPublicBenchmarkAlias,
   type AdminPublicBenchmarkAlias,
+  type AdminPublicBenchmarkSyncResult,
   type PublicBenchmarkSourceId,
 } from "@/lib/admin";
 import { listEvals, type EvalSummary } from "@/lib/auth";
@@ -60,6 +61,20 @@ function sourceIdFromEvalUrl(sourceUrl: string | null): string | null {
 }
 
 type BenchmarkOption = { id: string; name: string; sourceId: string };
+
+type AliasDraft = {
+  sourceId: PublicBenchmarkSourceId;
+  evalId: string | null;
+  upstreamLabel: string;
+};
+
+type UnmappedBenchmarkLabel = {
+  key: string;
+  sourceId: PublicBenchmarkSourceId;
+  evalId: string | null;
+  upstreamLabel: string;
+  benchmarkNames: string[];
+};
 
 const STATIC_BENCHMARK_OPTIONS: BenchmarkOption[] = [
   { id: "evl_public_hil", name: "HiL-Bench", sourceId: "scale_ai" },
@@ -91,6 +106,17 @@ const STATIC_BENCHMARK_OPTIONS: BenchmarkOption[] = [
   },
 ];
 
+function sourceIdFromEvalId(evalId: string): PublicBenchmarkSourceId | null {
+  if (evalId.startsWith("evl_public_aa_")) return "artificial_analysis";
+  if (evalId.startsWith("evl_public_vals_")) return "vals_ai";
+  const staticBenchmark = STATIC_BENCHMARK_OPTIONS.find(
+    (benchmark) => benchmark.id === evalId,
+  );
+  return (
+    (staticBenchmark?.sourceId as PublicBenchmarkSourceId | undefined) ?? null
+  );
+}
+
 export function BenchmarkMappingsPanel({
   active,
   currentOrgId,
@@ -101,6 +127,9 @@ export function BenchmarkMappingsPanel({
   const [aliases, setAliases] = useState<AdminPublicBenchmarkAlias[] | null>(
     null,
   );
+  const [syncResults, setSyncResults] = useState<
+    AdminPublicBenchmarkSyncResult[] | null
+  >(null);
   const [modelSlugs, setModelSlugs] = useState<string[]>([]);
   const [benchmarks, setBenchmarks] = useState<BenchmarkOption[]>([]);
   const [loading, setLoading] = useState(false);
@@ -117,6 +146,7 @@ export function BenchmarkMappingsPanel({
   const [editing, setEditing] = useState<AdminPublicBenchmarkAlias | null>(
     null,
   );
+  const [draft, setDraft] = useState<AliasDraft | null>(null);
   const [deleting, setDeleting] = useState<AdminPublicBenchmarkAlias | null>(
     null,
   );
@@ -128,6 +158,7 @@ export function BenchmarkMappingsPanel({
     if (active) return;
     setSheetOpen(false);
     setEditing(null);
+    setDraft(null);
     setDeleting(null);
     setDeleteError(null);
   }, [active]);
@@ -173,6 +204,11 @@ export function BenchmarkMappingsPanel({
     [benchmarks],
   );
 
+  const unmappedRows = useMemo(
+    () => buildUnmappedRows(syncResults, aliases, benchmarkNames),
+    [aliases, benchmarkNames, syncResults],
+  );
+
   const visibleAliases = useMemo(() => {
     if (aliases === null) return [];
     const needle = textFilter.trim().toLowerCase();
@@ -193,6 +229,21 @@ export function BenchmarkMappingsPanel({
     });
   }, [aliases, benchmarkNames, sourceFilter, textFilter]);
 
+  const visibleUnmappedRows = useMemo(() => {
+    const needle = textFilter.trim().toLowerCase();
+    return unmappedRows.filter((row) => {
+      if (sourceFilter !== "all" && row.sourceId !== sourceFilter) {
+        return false;
+      }
+      if (!needle) return true;
+      return (
+        row.upstreamLabel.toLowerCase().includes(needle) ||
+        (row.evalId ?? "All Benchmarks").toLowerCase().includes(needle) ||
+        row.benchmarkNames.some((name) => name.toLowerCase().includes(needle))
+      );
+    });
+  }, [sourceFilter, textFilter, unmappedRows]);
+
   function reloadMappings() {
     setAliases(null);
     setLoadFailed(false);
@@ -202,8 +253,19 @@ export function BenchmarkMappingsPanel({
   function handleSaved(message: string) {
     setSheetOpen(false);
     setEditing(null);
+    setDraft(null);
     reloadMappings();
     setInfo(message);
+  }
+
+  function openDraftMapping(row: UnmappedBenchmarkLabel) {
+    setEditing(null);
+    setDraft({
+      sourceId: row.sourceId,
+      evalId: row.evalId,
+      upstreamLabel: row.upstreamLabel,
+    });
+    setSheetOpen(true);
   }
 
   async function handleDelete() {
@@ -230,6 +292,7 @@ export function BenchmarkMappingsPanel({
     setInfo(null);
     try {
       const results = await runAdminPublicBenchmarkSync();
+      setSyncResults(results);
       const failed = results.filter((result) => result.error !== null);
       const synced = results.filter(
         (result) => !result.skipped && result.error === null,
@@ -288,6 +351,7 @@ export function BenchmarkMappingsPanel({
             </div>
             <Button
               type="button"
+              className="gap-2"
               onClick={() => void handleSync()}
               disabled={syncing}
             >
@@ -313,9 +377,9 @@ export function BenchmarkMappingsPanel({
             <Input
               value={textFilter}
               onChange={(e) => setTextFilter(e.target.value)}
-              placeholder="Filter by label, slug, or benchmark…"
+              placeholder="Filter labels, slugs, or benchmarks…"
               className="max-w-sm"
-              aria-label="Filter mappings"
+              aria-label="Filter mappings and unmapped labels"
             />
             <Button
               type="button"
@@ -323,6 +387,7 @@ export function BenchmarkMappingsPanel({
               className="ml-auto"
               onClick={() => {
                 setEditing(null);
+                setDraft(null);
                 setSheetOpen(true);
               }}
             >
@@ -418,13 +483,84 @@ export function BenchmarkMappingsPanel({
         </CardContent>
       </Card>
 
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="text-base">Unmapped Upstream Labels</CardTitle>
+          <CardDescription className="mt-1">
+            Run sync to collect upstream labels that no mapping claimed, then
+            create a prefilled mapping from the row.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {syncResults === null ? (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              Run Sync to load unmapped upstream labels.
+            </div>
+          ) : unmappedRows.length === 0 ? (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              No unmapped labels in the latest sync result.
+            </div>
+          ) : visibleUnmappedRows.length === 0 ? (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              No unmapped labels match the current filters.
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    <Th>Source</Th>
+                    <Th>Scope</Th>
+                    <Th>Upstream Label</Th>
+                    <Th>
+                      <span className="sr-only">Actions</span>
+                    </Th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {visibleUnmappedRows.map((row) => (
+                    <tr key={row.key} className="hover:bg-muted/30">
+                      <td className="px-3 py-2 whitespace-nowrap text-xs uppercase tracking-widest text-muted-foreground">
+                        {SOURCE_LABELS[row.sourceId]}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {unmappedScopeLabel(row)}
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        {row.upstreamLabel}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex justify-end whitespace-nowrap">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openDraftMapping(row)}
+                          >
+                            Create Mapping
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <AliasSheet
         open={sheetOpen}
         onOpenChange={(open) => {
           setSheetOpen(open);
-          if (!open) setEditing(null);
+          if (!open) {
+            setEditing(null);
+            setDraft(null);
+          }
         }}
         editing={editing}
+        draft={draft}
         modelSlugs={modelSlugs}
         benchmarks={benchmarks}
         onSaved={handleSaved}
@@ -470,10 +606,76 @@ function publicBenchmarkOptions(evals: EvalSummary[]): BenchmarkOption[] {
   return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function buildUnmappedRows(
+  syncResults: AdminPublicBenchmarkSyncResult[] | null,
+  aliases: AdminPublicBenchmarkAlias[] | null,
+  benchmarkNames: Map<string, string>,
+): UnmappedBenchmarkLabel[] {
+  if (syncResults === null) return [];
+  const rows = new Map<string, UnmappedBenchmarkLabel>();
+  for (const result of syncResults) {
+    const sourceId = sourceIdFromEvalId(result.eval_id);
+    if (sourceId === null) continue;
+    const evalId = sourceRequiresBenchmark(sourceId) ? result.eval_id : null;
+    for (const upstreamLabel of result.unmapped_labels) {
+      const label = upstreamLabel.trim();
+      if (!label) continue;
+      if (aliasAlreadyClaimsLabel(aliases, sourceId, evalId, label)) continue;
+      const key = `${sourceId}:${evalId ?? ALL_BENCHMARKS}:${label}`;
+      const benchmarkName = benchmarkNames.get(result.eval_id) ?? result.eval_id;
+      const existing = rows.get(key);
+      if (existing) {
+        if (!existing.benchmarkNames.includes(benchmarkName)) {
+          existing.benchmarkNames.push(benchmarkName);
+        }
+        continue;
+      }
+      rows.set(key, {
+        key,
+        sourceId,
+        evalId,
+        upstreamLabel: label,
+        benchmarkNames: [benchmarkName],
+      });
+    }
+  }
+  return Array.from(rows.values()).sort((a, b) => {
+    const sourceOrder = SOURCE_LABELS[a.sourceId].localeCompare(
+      SOURCE_LABELS[b.sourceId],
+    );
+    if (sourceOrder !== 0) return sourceOrder;
+    const scopeOrder = unmappedScopeLabel(a).localeCompare(unmappedScopeLabel(b));
+    if (scopeOrder !== 0) return scopeOrder;
+    return a.upstreamLabel.localeCompare(b.upstreamLabel);
+  });
+}
+
+function aliasAlreadyClaimsLabel(
+  aliases: AdminPublicBenchmarkAlias[] | null,
+  sourceId: PublicBenchmarkSourceId,
+  evalId: string | null,
+  upstreamLabel: string,
+): boolean {
+  if (aliases === null) return false;
+  return aliases.some((alias) => {
+    if (alias.source_id !== sourceId || alias.upstream_label !== upstreamLabel) {
+      return false;
+    }
+    return alias.eval_id === null || evalId === null || alias.eval_id === evalId;
+  });
+}
+
+function unmappedScopeLabel(row: UnmappedBenchmarkLabel): string {
+  if (row.evalId !== null) return row.benchmarkNames[0] ?? row.evalId;
+  if (row.benchmarkNames.length === 1) return "All Benchmarks";
+  return `All Benchmarks (${row.benchmarkNames.length} Seen)`;
+}
+
 function AliasSheet({
   open,
   onOpenChange,
   editing,
+  draft,
   modelSlugs,
   benchmarks,
   onSaved,
@@ -481,6 +683,7 @@ function AliasSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: AdminPublicBenchmarkAlias | null;
+  draft: AliasDraft | null;
   modelSlugs: string[];
   benchmarks: BenchmarkOption[];
   onSaved: (message: string) => void;
@@ -496,14 +699,14 @@ function AliasSheet({
 
   useEffect(() => {
     if (!open) return;
-    setSourceId(editing?.source_id ?? "");
-    setEvalId(editing?.eval_id ?? ALL_BENCHMARKS);
-    setUpstreamLabel(editing?.upstream_label ?? "");
+    setSourceId(editing?.source_id ?? draft?.sourceId ?? "");
+    setEvalId(editing?.eval_id ?? draft?.evalId ?? ALL_BENCHMARKS);
+    setUpstreamLabel(editing?.upstream_label ?? draft?.upstreamLabel ?? "");
     setModelSlug(editing?.dari_model_slug ?? "");
     setPriority(String(editing?.priority ?? 0));
     setNotes(editing?.notes ?? "");
     setSheetError(null);
-  }, [open, editing]);
+  }, [draft, editing, open]);
 
   const benchmarkOptions = useMemo(
     () => [
