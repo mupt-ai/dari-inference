@@ -1,5 +1,6 @@
 roles/artifactregistry.admin
 roles/cloudkms.admin
+roles/cloudscheduler.admin
 roles/cloudsql.admin
 roles/compute.loadBalancerAdmin
 roles/compute.networkAdmin

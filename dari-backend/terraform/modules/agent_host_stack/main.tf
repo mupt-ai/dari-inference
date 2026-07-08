@@ -23,53 +23,57 @@ data "google_project" "current" {
 }
 
 locals {
-  api_service_name                 = "agent-host-api"
-  routing_service_name             = "dari-routing"
-  session_worker_pool_name         = "agent-host-session-worker"
-  db_migration_job_name            = "agent-host-db-migrate"
-  public_eval_sync_job_name        = "agent-host-public-eval-sync"
-  artifact_registry_repo_id        = "agent-host"
-  api_service_account_id           = "agent-host-api"
-  routing_service_account_id       = "dari-routing"
-  worker_service_account_id        = "agent-host-worker"
-  image_builder_service_account_id = "agent-host-image-builder"
-  image_puller_service_account_id  = "agent-host-image-puller"
-  cloud_sql_instance_name          = "agent-host-postgres"
-  cloud_sql_database_name          = "agent_host"
-  cloud_sql_app_user_name          = "agent_host_app"
-  credentials_key_ring_name        = "agent-host-credentials"
-  credentials_crypto_key_name      = "runtime-credentials"
-  db_password_secret_name          = "agent-host-database-password"
-  resend_api_key_secret_name       = "agent-host-resend-api-key"
-  network_name                     = "agent-host-network"
-  subnet_name                      = "agent-host-subnet"
-  connector_name                   = "agent-host-vpc-connector"
-  private_service_range_name       = "agent-host-private-services"
-  app_bucket_name                  = "${var.project_id}-agent-host-data"
-  routing_logs_bucket_name         = "${var.project_id}-dari-routing-logs"
-  api_lb_prefix                    = "agent-host-api-${var.environment}-lb"
-  api_lb_ip_name                   = "${local.api_lb_prefix}-ip"
-  api_lb_neg_name                  = "${local.api_lb_prefix}-neg"
-  api_lb_backend_name              = "${local.api_lb_prefix}-backend"
-  api_lb_certificate_name          = "${local.api_lb_prefix}-cert"
-  routing_lb_configured            = var.api_hostname != null && var.routing_hostname != null
-  routing_lb_neg_name              = "${local.api_lb_prefix}-routing-neg"
-  routing_lb_backend_name          = "${local.api_lb_prefix}-routing-backend"
-  routing_lb_certificate_name      = "${local.api_lb_prefix}-routing-cert"
-  api_lb_url_map_name              = "${local.api_lb_prefix}-url-map"
-  api_lb_http_redirect_name        = "${local.api_lb_prefix}-http-redirect"
-  api_lb_https_proxy_name          = "${local.api_lb_prefix}-https-proxy"
-  api_lb_http_proxy_name           = "${local.api_lb_prefix}-http-proxy"
-  api_lb_https_rule_name           = "${local.api_lb_prefix}-https-forwarding-rule"
-  api_lb_http_rule_name            = "${local.api_lb_prefix}-http-forwarding-rule"
-  public_api_base_url              = var.api_hostname == null ? null : "https://${var.api_hostname}"
-  public_routing_base_url          = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
-  web_origin                       = var.web_hostname == null ? null : "https://${var.web_hostname}"
-  web_hostnames                    = var.web_hostname == null ? [] : [var.web_hostname]
-  web_origins                      = [for hostname in local.web_hostnames : "https://${hostname}"]
-  landing_page_hostnames           = distinct(var.landing_page_hostnames)
-  landing_page_origins             = [for hostname in local.landing_page_hostnames : "https://${hostname}"]
-  landing_page_lb_configured       = var.landing_page_backend_bucket_id != null && length(local.landing_page_hostnames) > 0
+  api_service_name                    = "agent-host-api"
+  routing_service_name                = "dari-routing"
+  session_worker_pool_name            = "agent-host-session-worker"
+  db_migration_job_name               = "agent-host-db-migrate"
+  public_eval_sync_job_name           = "agent-host-public-eval-sync"
+  public_eval_sync_scheduled_job_name = "agent-host-public-eval-sync-scheduled"
+  public_eval_sync_scheduler_name     = "agent-host-public-eval-sync-daily"
+  eval_sync_scheduler_account_id      = "agent-host-eval-sync-sched"
+  cloud_scheduler_service_agent_email = "service-${data.google_project.current.number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
+  artifact_registry_repo_id           = "agent-host"
+  api_service_account_id              = "agent-host-api"
+  routing_service_account_id          = "dari-routing"
+  worker_service_account_id           = "agent-host-worker"
+  image_builder_service_account_id    = "agent-host-image-builder"
+  image_puller_service_account_id     = "agent-host-image-puller"
+  cloud_sql_instance_name             = "agent-host-postgres"
+  cloud_sql_database_name             = "agent_host"
+  cloud_sql_app_user_name             = "agent_host_app"
+  credentials_key_ring_name           = "agent-host-credentials"
+  credentials_crypto_key_name         = "runtime-credentials"
+  db_password_secret_name             = "agent-host-database-password"
+  resend_api_key_secret_name          = "agent-host-resend-api-key"
+  network_name                        = "agent-host-network"
+  subnet_name                         = "agent-host-subnet"
+  connector_name                      = "agent-host-vpc-connector"
+  private_service_range_name          = "agent-host-private-services"
+  app_bucket_name                     = "${var.project_id}-agent-host-data"
+  routing_logs_bucket_name            = "${var.project_id}-dari-routing-logs"
+  api_lb_prefix                       = "agent-host-api-${var.environment}-lb"
+  api_lb_ip_name                      = "${local.api_lb_prefix}-ip"
+  api_lb_neg_name                     = "${local.api_lb_prefix}-neg"
+  api_lb_backend_name                 = "${local.api_lb_prefix}-backend"
+  api_lb_certificate_name             = "${local.api_lb_prefix}-cert"
+  routing_lb_configured               = var.api_hostname != null && var.routing_hostname != null
+  routing_lb_neg_name                 = "${local.api_lb_prefix}-routing-neg"
+  routing_lb_backend_name             = "${local.api_lb_prefix}-routing-backend"
+  routing_lb_certificate_name         = "${local.api_lb_prefix}-routing-cert"
+  api_lb_url_map_name                 = "${local.api_lb_prefix}-url-map"
+  api_lb_http_redirect_name           = "${local.api_lb_prefix}-http-redirect"
+  api_lb_https_proxy_name             = "${local.api_lb_prefix}-https-proxy"
+  api_lb_http_proxy_name              = "${local.api_lb_prefix}-http-proxy"
+  api_lb_https_rule_name              = "${local.api_lb_prefix}-https-forwarding-rule"
+  api_lb_http_rule_name               = "${local.api_lb_prefix}-http-forwarding-rule"
+  public_api_base_url                 = var.api_hostname == null ? null : "https://${var.api_hostname}"
+  public_routing_base_url             = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
+  web_origin                          = var.web_hostname == null ? null : "https://${var.web_hostname}"
+  web_hostnames                       = var.web_hostname == null ? [] : [var.web_hostname]
+  web_origins                         = [for hostname in local.web_hostnames : "https://${hostname}"]
+  landing_page_hostnames              = distinct(var.landing_page_hostnames)
+  landing_page_origins                = [for hostname in local.landing_page_hostnames : "https://${hostname}"]
+  landing_page_lb_configured          = var.landing_page_backend_bucket_id != null && length(local.landing_page_hostnames) > 0
   effective_cors_allow_origins = distinct(concat(
     local.web_origins,
     local.landing_page_origins,
@@ -103,6 +107,7 @@ locals {
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
     "cloudkms.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",
@@ -1354,6 +1359,136 @@ resource "google_cloud_run_v2_job" "public_eval_sync" {
     google_project_iam_member.worker_cloudsql_client,
     google_secret_manager_secret_iam_member.worker_database_password_access,
     google_secret_manager_secret_version.database_password,
+  ]
+}
+
+# Keep the reusable/manual sync job strict. The daily scheduler gets a separate
+# non-strict job so it can use the narrower Cloud Run invoker permission.
+resource "google_cloud_run_v2_job" "public_eval_sync_scheduled" {
+  name                = local.public_eval_sync_scheduled_job_name
+  project             = var.project_id
+  location            = var.region
+  deletion_protection = false
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    template {
+      service_account = google_service_account.worker.email
+      timeout         = "600s"
+      max_retries     = 0
+
+      vpc_access {
+        connector = google_vpc_access_connector.main.id
+        egress    = "PRIVATE_RANGES_ONLY"
+      }
+
+      containers {
+        image   = var.db_migration_image
+        command = ["python"]
+        args    = ["scripts/sync_public_benchmark_evals.py"]
+
+        env {
+          name  = "DATABASE_HOST"
+          value = google_sql_database_instance.postgres.private_ip_address
+        }
+
+        env {
+          name  = "DATABASE_NAME"
+          value = google_sql_database.app.name
+        }
+
+        env {
+          name  = "DATABASE_USER"
+          value = google_sql_user.app.name
+        }
+
+        env {
+          name  = "DATABASE_PORT"
+          value = "5432"
+        }
+
+        env {
+          name = "DATABASE_PASSWORD"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.database_password.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_project_iam_member.worker_cloudsql_client,
+    google_secret_manager_secret_iam_member.worker_database_password_access,
+    google_secret_manager_secret_version.database_password,
+  ]
+}
+
+resource "google_service_account" "public_eval_sync_scheduler" {
+  account_id   = local.eval_sync_scheduler_account_id
+  display_name = "Agent Host public eval sync scheduler (${var.environment})"
+  description  = "Cloud Scheduler identity that triggers the public benchmark eval sync job."
+  project      = var.project_id
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "public_eval_sync_scheduler_invoker" {
+  name     = google_cloud_run_v2_job.public_eval_sync_scheduled.name
+  project  = var.project_id
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.public_eval_sync_scheduler.email}"
+}
+
+resource "google_service_account_iam_member" "public_eval_sync_scheduler_service_agent_user" {
+  service_account_id = google_service_account.public_eval_sync_scheduler.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${local.cloud_scheduler_service_agent_email}"
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_service_account_iam_member" "public_eval_sync_scheduler_service_agent_token_creator" {
+  service_account_id = google_service_account.public_eval_sync_scheduler.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${local.cloud_scheduler_service_agent_email}"
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_cloud_scheduler_job" "public_eval_sync_daily" {
+  name        = local.public_eval_sync_scheduler_name
+  project     = var.project_id
+  region      = var.region
+  description = "Runs the public benchmark eval sync job daily."
+  schedule    = "0 14 * * *"
+  time_zone   = "Etc/UTC"
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.public_eval_sync_scheduled.name}:run"
+
+    oauth_token {
+      service_account_email = google_service_account.public_eval_sync_scheduler.email
+    }
+  }
+
+  depends_on = [
+    google_cloud_run_v2_job_iam_member.public_eval_sync_scheduler_invoker,
+    google_project_service.required,
+    google_service_account_iam_member.public_eval_sync_scheduler_service_agent_token_creator,
+    google_service_account_iam_member.public_eval_sync_scheduler_service_agent_user,
   ]
 }
 

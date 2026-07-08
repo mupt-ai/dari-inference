@@ -603,6 +603,7 @@ jobs:
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
       PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
+      SCHEDULED_PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync-scheduled
       DB_MIGRATION_IMAGE: ${{ needs.apply-db-migrations.outputs.db_migration_image }}
 
     steps:
@@ -638,13 +639,15 @@ jobs:
           docker push "${image}"
           echo "PUBLIC_EVAL_SYNC_IMAGE=${image}" >> "$GITHUB_ENV"
 
-      - name: Update public eval sync job image
+      - name: Update public eval sync job images
         run: |
-          gcloud run jobs update "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
-            --image "${PUBLIC_EVAL_SYNC_IMAGE}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
+          for job_name in "${PUBLIC_EVAL_SYNC_JOB_NAME}" "${SCHEDULED_PUBLIC_EVAL_SYNC_JOB_NAME}"; do
+            gcloud run jobs update "${job_name}" \
+              --image "${PUBLIC_EVAL_SYNC_IMAGE}" \
+              --region "${GCP_REGION}" \
+              --project "${GCP_PROJECT_ID}" \
+              --quiet
+          done
 
       - name: Sync public benchmark evals
         run: |
