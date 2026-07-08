@@ -916,22 +916,31 @@ jobs:
         run: |
           set -euo pipefail
 
+          # SPA deep links are served through the web bucket's not_found_page
+          # fallback, which returns the index.html shell with a 404 status
+          # through the classic external LB. Check the allowed status plus the
+          # app shell in the body instead of `curl --fail`, which rejects that
+          # legitimate 404.
           verify_path() {
             local path="$1"
+            local allowed_statuses="$2"
             local url="${WEB_FRONTEND_BASE_URL}${path}"
+            local body_file status
+            body_file="$(mktemp)"
             for attempt in $(seq 1 18); do
-              if curl --silent --show-error --fail "${url}" | grep -q '<div id="root"'; then
+              status="$(curl --silent --show-error --output "${body_file}" --write-out '%{http_code}' "${url}" || echo 000)"
+              if [[ " ${allowed_statuses} " == *" ${status} "* ]] && grep -q '<div id="root"' "${body_file}"; then
                 return 0
               fi
               sleep 10
             done
 
-            echo "Web frontend verification failed for ${url}" >&2
+            echo "Web frontend verification failed for ${url} (last status ${status})" >&2
             return 1
           }
 
-          verify_path "/"
-          verify_path "/routers"
+          verify_path "/" "200"
+          verify_path "/routers" "200 404"
 
       - name: Verify deployed revisions and images
         run: |
