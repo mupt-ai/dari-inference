@@ -4,11 +4,11 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   "anthropic/claude-fable-5": 1_000_000,
 };
 
-// Live-provider validation (investigations/provider-cache-confirmation-2026-07-07*
-// and router-path-cache-validation-2026-07-07) showed these providers reject
+// Live-provider validation showed these providers reject
 // reasoning_effort=minimal even though the Pi registry advertises it. Override
 // so the router filters `minimal` before provider execution instead of
-// surfacing a provider 400.
+// surfacing a provider 400. Evidence and investigation links: cost.md,
+// "Reasoning effort and caching".
 // o3/o4-mini additionally drop "off": they have no non-reasoning mode at all
 // (explicit effort "none" is rejected live, and omitting the field still
 // reasons at the provider default), so advertising "off" only produced
@@ -46,8 +46,8 @@ export type ReasoningCacheScope = "effort_keyed" | "shared";
 
 // How a model's provider prompt cache behaves when the reasoning payload
 // changes between otherwise identical requests, from live-provider and
-// router-path validation (investigations/provider-cache-confirmation-2026-07-07*
-// and router-path-cache-validation-2026-07-07):
+// router-path validation (evidence and investigation links: cost.md,
+// "Reasoning effort and caching"):
 //   effort_keyed - each effective reasoning effort warms its own cache
 //                  partition; switching effort misses/rewrites, switching back
 //                  reuses that effort's still-warm partition.

@@ -52,6 +52,16 @@ chain. From these we compute:
   consumed by `selectPrefixHit` for effort-keyed models (see §3). Legacy
   entries without a bucket live under `null`.
 
+Entry freshness mirrors provider cache TTLs: stored entries go stale after
+~5 minutes and are only served while fresh. A served turn refreshes an entry's
+clock **only when the provider actually read cache** (`cache_read_tokens > 0`)
+and only the entry in the serving reasoning bucket — a cross-effort turn must
+not keep a partition alive that the provider never touched, and a cache miss
+must not advertise warmth that provably was not there. Each completed turn also
+writes a new, deeper entry in its own bucket, so an active conversation's
+current partition never goes stale mid-use, while an abandoned partition (e.g.
+after an effort switch) expires on the provider's schedule.
+
 ### 2. Prompt-size estimate: `est_prompt_tokens`
 
 Starting point is the new tail (`newTailChars / 4`, `CHARS_PER_TOKEN = 4`). If
@@ -80,8 +90,10 @@ payload, so each model carries a `reasoning_cache_scope`
   `medium` or the closest supported level; explicit off is the `"off"`
   bucket). Bucket partitions coexist (`A -> B -> A` reuses A's still-warm
   entry), so a deeper cross-bucket entry never shadows a valid same-bucket one.
-  Entries written before buckets existed (`reasoning_bucket = null`) match any
-  effort so a rollout never cools a genuinely warm prefix.
+  Entries written before buckets existed (`reasoning_bucket = null`) are a
+  fallback only: a same-bucket entry always wins, and the legacy entry is used
+  when no same-bucket entry exists, so a rollout never cools a genuinely warm
+  prefix.
 
 The selected hit then only counts as warm if it passes **three gates**:
 
@@ -365,7 +377,8 @@ How the estimator uses it:
 - For `effort_keyed` candidates, `warm_tokens`/`est_input_cost_usd` and the
   fixed-turn turn-1 seed come from the **same-bucket** hit only; a cross-effort
   turn is priced as a full miss/write, and a switch-back is priced warm again.
-  Legacy entries without a bucket match any effort (rollout default-open).
+  Legacy entries without a bucket are a fallback when no same-bucket entry
+  exists (rollout default-open).
 - Each model has exactly one wire form per bucket, so buckets map 1:1 to
   distinct provider payloads.
 - The projected turns 2..10 use the per-turn bucket $o$ as before: higher effort
