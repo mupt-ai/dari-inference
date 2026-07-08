@@ -372,8 +372,13 @@ async def test_record_request_merge_never_backdates_prefix_entry(
 ) -> None:
     # The identical turn served twice (client retry) produces the same entry
     # hash; a delayed ingest of the earlier request must not backdate the
-    # entry or overwrite it with stale data.
-    await log_env.service.record_request(
+    # entry or overwrite it with stale data. Force the cleanup path too: SQLite
+    # reloads timezone-aware columns as naive datetimes, so ORM DML must not use
+    # Python-side evaluation for timestamp predicates.
+    service = RoutingRequestLogService(
+        object_store=log_env.object_store, bucket=BUCKET, cleanup_probability=1.0
+    )
+    await service.record_request(
         log_env.session, _env_payload(log_env, request_id="chatcmpl-retry-late")
     )
     fresh = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
@@ -388,7 +393,7 @@ async def test_record_request_merge_never_backdates_prefix_entry(
     stale_payload = stale_payload.model_copy(
         update={"prefix_entry": stale_entry.model_copy(update={"prompt_tokens": 1})}
     )
-    await log_env.service.record_request(log_env.session, stale_payload)
+    await service.record_request(log_env.session, stale_payload)
 
     entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry.updated_at == fresh_updated_at

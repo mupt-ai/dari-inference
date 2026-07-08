@@ -370,12 +370,13 @@ class RoutingRequestLogService:
                     RoutingPrefixEntry.updated_at < cache_clock,
                 )
                 .values(updated_at=cache_clock)
+                .execution_options(synchronize_session="fetch")
             )
         if random.random() < self._cleanup_probability:
             await session.execute(
-                delete(RoutingPrefixEntry).where(
-                    RoutingPrefixEntry.updated_at < now - ROUTING_PREFIX_RETENTION
-                )
+                delete(RoutingPrefixEntry)
+                .where(RoutingPrefixEntry.updated_at < now - ROUTING_PREFIX_RETENTION)
+                .execution_options(synchronize_session="fetch")
             )
 
     async def _has_fresher_entry(
