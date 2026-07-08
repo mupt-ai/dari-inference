@@ -163,6 +163,107 @@ export async function updateAdminRouterRetention(
   );
 }
 
+export type PublicBenchmarkSourceId =
+  | "artificial_analysis"
+  | "scale_ai"
+  | "vals_ai";
+
+export type AdminPublicBenchmarkAlias = {
+  id: string;
+  source_id: PublicBenchmarkSourceId;
+  eval_id: string | null;
+  upstream_label: string;
+  dari_model_slug: string;
+  priority: number;
+  notes: string | null;
+  created_by_user_id: string | null;
+  updated_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminCreatePublicBenchmarkAliasInput = {
+  source_id: PublicBenchmarkSourceId;
+  eval_id: string | null;
+  upstream_label: string;
+  dari_model_slug: string;
+  priority: number;
+  notes: string | null;
+};
+
+export type AdminUpdatePublicBenchmarkAliasInput = {
+  dari_model_slug: string;
+  priority: number;
+  notes: string | null;
+};
+
+export type AdminPublicBenchmarkSyncResult = {
+  eval_id: string;
+  score_count: number;
+  inactive_score_count: number;
+  skipped: boolean;
+  error: string | null;
+  unmapped_labels: string[];
+};
+
+type AdminPublicBenchmarkAliasListResponse = {
+  aliases: AdminPublicBenchmarkAlias[];
+};
+
+type AdminPublicBenchmarkSyncResponse = {
+  results: AdminPublicBenchmarkSyncResult[];
+};
+
+export async function listAdminPublicBenchmarkAliases(
+  sourceId?: PublicBenchmarkSourceId,
+): Promise<AdminPublicBenchmarkAlias[]> {
+  const query = sourceId
+    ? `?${new URLSearchParams({ source_id: sourceId }).toString()}`
+    : "";
+  const resp = await apiFetch<AdminPublicBenchmarkAliasListResponse>(
+    `/v1/admin/public-benchmarks/aliases${query}`,
+  );
+  return resp.aliases;
+}
+
+export async function createAdminPublicBenchmarkAlias(
+  input: AdminCreatePublicBenchmarkAliasInput,
+): Promise<AdminPublicBenchmarkAlias> {
+  return apiFetch<AdminPublicBenchmarkAlias>(
+    "/v1/admin/public-benchmarks/aliases",
+    { method: "POST", body: input },
+  );
+}
+
+export async function updateAdminPublicBenchmarkAlias(
+  aliasId: string,
+  input: AdminUpdatePublicBenchmarkAliasInput,
+): Promise<AdminPublicBenchmarkAlias> {
+  return apiFetch<AdminPublicBenchmarkAlias>(
+    `/v1/admin/public-benchmarks/aliases/${encodeURIComponent(aliasId)}`,
+    { method: "PATCH", body: input },
+  );
+}
+
+export async function deleteAdminPublicBenchmarkAlias(
+  aliasId: string,
+): Promise<void> {
+  await apiFetch<undefined>(
+    `/v1/admin/public-benchmarks/aliases/${encodeURIComponent(aliasId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function runAdminPublicBenchmarkSync(): Promise<
+  AdminPublicBenchmarkSyncResult[]
+> {
+  const resp = await apiFetch<AdminPublicBenchmarkSyncResponse>(
+    "/v1/admin/public-benchmarks/sync",
+    { method: "POST" },
+  );
+  return resp.results;
+}
+
 export async function grantAdminCredits(params: {
   organization_id: string;
   amount_usd: string;

@@ -1,15 +1,18 @@
 import { Navigate, useOutletContext, useParams } from "react-router-dom";
 
+import { BenchmarkMappingsPanel } from "@/components/admin/BenchmarkMappingsPanel";
 import { OrganizationAdminPanel } from "@/components/admin/OrganizationAdminPanel";
 import { RouterModelCatalogPanel } from "@/components/admin/RouterModelCatalogPanel";
 import type { AppContext } from "@/routes/AppLayout";
 
-type AdminSection = "organizations" | "router-models";
+type AdminSection = "organizations" | "router-models" | "benchmark-mappings";
 
 const SECTION_COPY: Record<AdminSection, string> = {
   organizations:
     "Search organizations, switch context, update limits, and grant credits.",
   "router-models": "Configure router setup catalog entries and price metadata.",
+  "benchmark-mappings":
+    "Map upstream leaderboard model labels to Dari model slugs for public benchmark evals.",
 };
 
 export default function Admin() {
@@ -33,13 +36,21 @@ export default function Admin() {
         onSwitchOrg={ctx.onSwitchOrg}
       />
       <RouterModelCatalogPanel active={section === "router-models"} />
+      <BenchmarkMappingsPanel
+        active={section === "benchmark-mappings"}
+        currentOrgId={ctx.currentOrg.id}
+      />
     </div>
   );
 }
 
 function useAdminSection(): AdminSection | null {
   const { section } = useParams<{ section?: string }>();
-  if (section === "organizations" || section === "router-models") {
+  if (
+    section === "organizations" ||
+    section === "router-models" ||
+    section === "benchmark-mappings"
+  ) {
     return section;
   }
   return null;

@@ -1,0 +1,755 @@
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { RefreshCw, Tags } from "lucide-react";
+
+import { Banner } from "@/components/admin/AdminFeedback";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  createAdminPublicBenchmarkAlias,
+  deleteAdminPublicBenchmarkAlias,
+  getAdminRouterModelCatalog,
+  listAdminPublicBenchmarkAliases,
+  runAdminPublicBenchmarkSync,
+  updateAdminPublicBenchmarkAlias,
+  type AdminPublicBenchmarkAlias,
+  type PublicBenchmarkSourceId,
+} from "@/lib/admin";
+import { listEvals, type EvalSummary } from "@/lib/auth";
+
+const SOURCE_LABELS: Record<PublicBenchmarkSourceId, string> = {
+  artificial_analysis: "Artificial Analysis",
+  scale_ai: "Scale AI",
+  vals_ai: "Vals AI",
+};
+const SOURCE_IDS = Object.keys(SOURCE_LABELS) as PublicBenchmarkSourceId[];
+const ALL_BENCHMARKS = "__all__";
+
+function sourceRequiresBenchmark(sourceId: string): boolean {
+  return sourceId === "scale_ai";
+}
+
+function sourceIdFromEvalUrl(sourceUrl: string | null): string | null {
+  if (!sourceUrl) return null;
+  if (sourceUrl.includes("artificialanalysis.ai")) return "artificial_analysis";
+  if (sourceUrl.includes("labs.scale.com")) return "scale_ai";
+  if (sourceUrl.includes("vals.ai")) return "vals_ai";
+  return null;
+}
+
+type BenchmarkOption = { id: string; name: string; sourceId: string };
+
+const STATIC_BENCHMARK_OPTIONS: BenchmarkOption[] = [
+  { id: "evl_public_hil", name: "HiL-Bench", sourceId: "scale_ai" },
+  { id: "evl_public_mcp_atlas", name: "MCP Atlas", sourceId: "scale_ai" },
+  {
+    id: "evl_public_swe_bench_pro_private",
+    name: "SWE-Bench Pro Private",
+    sourceId: "scale_ai",
+  },
+  {
+    id: "evl_public_swe_bench_pro_public",
+    name: "SWE-Bench Pro Public",
+    sourceId: "scale_ai",
+  },
+  {
+    id: "evl_public_swe_atlas_qna",
+    name: "SWE Atlas - Codebase QnA",
+    sourceId: "scale_ai",
+  },
+  {
+    id: "evl_public_swe_atlas_refactoring",
+    name: "SWE Atlas - Refactoring",
+    sourceId: "scale_ai",
+  },
+  {
+    id: "evl_public_swe_atlas_tw",
+    name: "SWE Atlas - Test Writing",
+    sourceId: "scale_ai",
+  },
+];
+
+export function BenchmarkMappingsPanel({
+  active,
+  currentOrgId,
+}: {
+  active: boolean;
+  currentOrgId: string;
+}) {
+  const [aliases, setAliases] = useState<AdminPublicBenchmarkAlias[] | null>(
+    null,
+  );
+  const [modelSlugs, setModelSlugs] = useState<string[]>([]);
+  const [benchmarks, setBenchmarks] = useState<BenchmarkOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [textFilter, setTextFilter] = useState("");
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<AdminPublicBenchmarkAlias | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState<AdminPublicBenchmarkAlias | null>(
+    null,
+  );
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    if (active) return;
+    setSheetOpen(false);
+    setEditing(null);
+    setDeleting(null);
+    setDeleteError(null);
+  }, [active]);
+
+  useEffect(() => {
+    if (!active) return;
+
+    let cancelled = false;
+    setAliases(null);
+    setLoading(true);
+    setLoadFailed(false);
+    setLoadError(null);
+    Promise.all([
+      listAdminPublicBenchmarkAliases(),
+      getAdminRouterModelCatalog(),
+      // Evals only enrich benchmark display names; fall back to the static
+      // options instead of blocking the alias table when the fetch fails.
+      listEvals(currentOrgId).catch(() => [] as EvalSummary[]),
+    ])
+      .then(([aliasRows, groups, evals]) => {
+        if (cancelled) return;
+        setAliases(aliasRows);
+        setModelSlugs(
+          groups.flatMap((group) => group.models.map((model) => model.id)),
+        );
+        setBenchmarks(publicBenchmarkOptions(evals));
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setLoadFailed(true);
+        setLoadError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, currentOrgId, reloadKey]);
+
+  const benchmarkNames = useMemo(
+    () => new Map(benchmarks.map((benchmark) => [benchmark.id, benchmark.name])),
+    [benchmarks],
+  );
+
+  const visibleAliases = useMemo(() => {
+    if (aliases === null) return [];
+    const needle = textFilter.trim().toLowerCase();
+    return aliases.filter((alias) => {
+      if (sourceFilter !== "all" && alias.source_id !== sourceFilter) {
+        return false;
+      }
+      if (!needle) return true;
+      const benchmarkName = alias.eval_id
+        ? (benchmarkNames.get(alias.eval_id) ?? "")
+        : "All Benchmarks";
+      return (
+        alias.upstream_label.toLowerCase().includes(needle) ||
+        alias.dari_model_slug.toLowerCase().includes(needle) ||
+        (alias.eval_id ?? "").toLowerCase().includes(needle) ||
+        benchmarkName.toLowerCase().includes(needle)
+      );
+    });
+  }, [aliases, benchmarkNames, sourceFilter, textFilter]);
+
+  function reloadMappings() {
+    setAliases(null);
+    setLoadFailed(false);
+    setReloadKey((key) => key + 1);
+  }
+
+  function handleSaved(message: string) {
+    setSheetOpen(false);
+    setEditing(null);
+    reloadMappings();
+    setInfo(message);
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteAdminPublicBenchmarkAlias(deleting.id);
+      setDeleting(null);
+      reloadMappings();
+      setInfo(
+        `Deleted mapping for ${deleting.upstream_label}. Scores go inactive on the next sync.`,
+      );
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function handleSync() {
+    setSyncing(true);
+    setActionError(null);
+    setInfo(null);
+    try {
+      const results = await runAdminPublicBenchmarkSync();
+      const failed = results.filter((result) => result.error !== null);
+      const synced = results.filter(
+        (result) => !result.skipped && result.error === null,
+      );
+      const unmappedCount = new Set(
+        results.flatMap((result) => result.unmapped_labels),
+      ).size;
+      const summary = `Synced ${synced.length} benchmarks, ${unmappedCount} unmapped upstream labels.`;
+      if (failed.length > 0) {
+        setActionError(
+          `${summary} Failed: ${failed
+            .map((result) => `${result.eval_id} (${result.error})`)
+            .join(", ")}.`,
+        );
+      } else {
+        reloadMappings();
+        setInfo(summary);
+      }
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <section hidden={!active}>
+      {loadError ? (
+        <Banner variant="error" onDismiss={() => setLoadError(null)}>
+          {loadError}
+        </Banner>
+      ) : null}
+      {actionError ? (
+        <Banner variant="error" onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Banner>
+      ) : null}
+      {info ? (
+        <Banner variant="success" onDismiss={() => setInfo(null)}>
+          {info}
+        </Banner>
+      ) : null}
+
+      <Card className="mb-6">
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-2.5">
+              <Tags className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div>
+                <CardTitle className="text-base">Benchmark Mappings</CardTitle>
+                <CardDescription className="mt-1">
+                  Map upstream leaderboard model labels to Dari model slugs.
+                  Mapping changes take effect on the next sync run.
+                </CardDescription>
+              </div>
+            </div>
+            <Button
+              type="button"
+              onClick={() => void handleSync()}
+              disabled={syncing}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {syncing ? "Syncing…" : "Run Sync"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <DropdownSelect
+              ariaLabel="Filter by source"
+              value={sourceFilter}
+              onValueChange={setSourceFilter}
+              options={[
+                { value: "all", label: "All Sources" },
+                ...SOURCE_IDS.map((sourceId) => ({
+                  value: sourceId,
+                  label: SOURCE_LABELS[sourceId],
+                })),
+              ]}
+            />
+            <Input
+              value={textFilter}
+              onChange={(e) => setTextFilter(e.target.value)}
+              placeholder="Filter by label, slug, or benchmark…"
+              className="max-w-sm"
+              aria-label="Filter mappings"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              className="ml-auto"
+              onClick={() => {
+                setEditing(null);
+                setSheetOpen(true);
+              }}
+            >
+              Add Mapping
+            </Button>
+          </div>
+
+          {aliases === null ? (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              {loading || !loadFailed
+                ? "Loading mappings…"
+                : "Mappings failed to load."}
+            </div>
+          ) : visibleAliases.length === 0 ? (
+            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+              {aliases.length === 0
+                ? "No mappings have been configured yet."
+                : "No mappings match the current filters."}
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-border">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left">
+                    <Th>Source</Th>
+                    <Th>Benchmark</Th>
+                    <Th>Upstream Label</Th>
+                    <Th>Dari Model Slug</Th>
+                    <Th>Priority</Th>
+                    <Th>Notes</Th>
+                    <Th>Updated</Th>
+                    <Th>
+                      <span className="sr-only">Actions</span>
+                    </Th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {visibleAliases.map((alias) => (
+                    <tr key={alias.id} className="hover:bg-muted/30">
+                      <td className="px-3 py-2 whitespace-nowrap text-xs uppercase tracking-widest text-muted-foreground">
+                        {SOURCE_LABELS[alias.source_id]}
+                      </td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {alias.eval_id
+                          ? (benchmarkNames.get(alias.eval_id) ?? alias.eval_id)
+                          : "All Benchmarks"}
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        {alias.upstream_label}
+                      </td>
+                      <td className="px-3 py-2 font-mono">
+                        {alias.dari_model_slug}
+                      </td>
+                      <td className="px-3 py-2">{alias.priority}</td>
+                      <td className="max-w-48 truncate px-3 py-2 text-muted-foreground">
+                        {alias.notes ?? ""}
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap text-xs text-muted-foreground">
+                        {alias.updated_at.slice(0, 10)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex justify-end gap-2 whitespace-nowrap">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditing(alias);
+                              setSheetOpen(true);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleting(alias);
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <AliasSheet
+        open={sheetOpen}
+        onOpenChange={(open) => {
+          setSheetOpen(open);
+          if (!open) setEditing(null);
+        }}
+        editing={editing}
+        modelSlugs={modelSlugs}
+        benchmarks={benchmarks}
+        onSaved={handleSaved}
+      />
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null);
+        }}
+        title="Delete Mapping"
+        description={
+          deleting
+            ? `Delete the mapping ${deleting.upstream_label} → ${deleting.dari_model_slug}? Its scores are marked inactive on the next sync.`
+            : undefined
+        }
+        confirmLabel="Delete"
+        variant="destructive"
+        confirming={deleteBusy}
+        error={deleteError}
+        onConfirm={() => void handleDelete()}
+      />
+    </section>
+  );
+}
+
+function publicBenchmarkOptions(evals: EvalSummary[]): BenchmarkOption[] {
+  const byId = new Map(
+    STATIC_BENCHMARK_OPTIONS.map((benchmark) => [benchmark.id, benchmark]),
+  );
+  for (const item of evals) {
+    if (
+      item.visibility !== "global" ||
+      item.source_kind !== "dari_curated" ||
+      !item.id.startsWith("evl_public_")
+    ) {
+      continue;
+    }
+    const sourceId = sourceIdFromEvalUrl(item.source_url);
+    if (!sourceId) continue;
+    byId.set(item.id, { id: item.id, name: item.name, sourceId });
+  }
+  return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function AliasSheet({
+  open,
+  onOpenChange,
+  editing,
+  modelSlugs,
+  benchmarks,
+  onSaved,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  editing: AdminPublicBenchmarkAlias | null;
+  modelSlugs: string[];
+  benchmarks: BenchmarkOption[];
+  onSaved: (message: string) => void;
+}) {
+  const [sourceId, setSourceId] = useState<string>("");
+  const [evalId, setEvalId] = useState<string>(ALL_BENCHMARKS);
+  const [upstreamLabel, setUpstreamLabel] = useState("");
+  const [modelSlug, setModelSlug] = useState("");
+  const [priority, setPriority] = useState("0");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSourceId(editing?.source_id ?? "");
+    setEvalId(editing?.eval_id ?? ALL_BENCHMARKS);
+    setUpstreamLabel(editing?.upstream_label ?? "");
+    setModelSlug(editing?.dari_model_slug ?? "");
+    setPriority(String(editing?.priority ?? 0));
+    setNotes(editing?.notes ?? "");
+    setSheetError(null);
+  }, [open, editing]);
+
+  const benchmarkOptions = useMemo(
+    () => [
+      ...(sourceRequiresBenchmark(sourceId)
+        ? []
+        : [{ value: ALL_BENCHMARKS, label: "All Benchmarks" }]),
+      ...benchmarks
+        .filter((benchmark) => benchmark.sourceId === sourceId)
+        .map((benchmark) => ({ value: benchmark.id, label: benchmark.name })),
+    ],
+    [benchmarks, sourceId],
+  );
+  const benchmarkHint = sourceRequiresBenchmark(sourceId)
+    ? "Scale AI mappings must target one benchmark."
+    : "All Benchmarks applies the mapping to every benchmark of the source.";
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const parsedPriority = Number.parseInt(priority.trim(), 10);
+    const trimmedUpstreamLabel = upstreamLabel.trim();
+    const trimmedNotes = notes.trim();
+    if (!Number.isFinite(parsedPriority) || parsedPriority < 0) {
+      setSheetError("Priority must be a non-negative integer.");
+      return;
+    }
+    if (!editing && !sourceId) {
+      setSheetError("Choose a source.");
+      return;
+    }
+    if (!editing && !trimmedUpstreamLabel) {
+      setSheetError("Enter an upstream label.");
+      return;
+    }
+    if (
+      !editing &&
+      sourceRequiresBenchmark(sourceId) &&
+      evalId === ALL_BENCHMARKS
+    ) {
+      setSheetError("Choose a Scale AI benchmark.");
+      return;
+    }
+    if (!modelSlug) {
+      setSheetError("Choose a Dari model slug.");
+      return;
+    }
+    setBusy(true);
+    setSheetError(null);
+    try {
+      if (editing) {
+        await updateAdminPublicBenchmarkAlias(editing.id, {
+          dari_model_slug: modelSlug,
+          priority: parsedPriority,
+          notes: trimmedNotes ? trimmedNotes : null,
+        });
+        onSaved(`Updated mapping for ${editing.upstream_label}.`);
+      } else {
+        await createAdminPublicBenchmarkAlias({
+          source_id: sourceId as PublicBenchmarkSourceId,
+          eval_id: evalId === ALL_BENCHMARKS ? null : evalId,
+          upstream_label: trimmedUpstreamLabel,
+          dari_model_slug: modelSlug,
+          priority: parsedPriority,
+          notes: trimmedNotes ? trimmedNotes : null,
+        });
+        onSaved(`Created mapping for ${trimmedUpstreamLabel}.`);
+      }
+    } catch (err) {
+      setSheetError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="flex flex-col gap-6">
+        <SheetHeader>
+          <SheetTitle>{editing ? "Edit Mapping" : "Add Mapping"}</SheetTitle>
+          <SheetDescription>
+            {editing
+              ? `${SOURCE_LABELS[editing.source_id]} · ${editing.upstream_label}`
+              : "Map one upstream leaderboard label to a Dari model slug."}
+          </SheetDescription>
+        </SheetHeader>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex flex-1 flex-col gap-5 overflow-y-auto"
+        >
+          {editing ? null : (
+            <>
+              <Field label="Source">
+                <DropdownSelect
+                  ariaLabel="Source"
+                  value={sourceId}
+                  onValueChange={(next) => {
+                    setSourceId(next);
+                    setEvalId(ALL_BENCHMARKS);
+                  }}
+                  placeholder="Select a source…"
+                  options={SOURCE_IDS.map((id) => ({
+                    value: id,
+                    label: SOURCE_LABELS[id],
+                  }))}
+                  className="w-full"
+                />
+              </Field>
+
+              <Field label="Benchmark" hint={benchmarkHint}>
+                <DropdownSelect
+                  ariaLabel="Benchmark"
+                  value={evalId}
+                  onValueChange={setEvalId}
+                  options={benchmarkOptions}
+                  disabled={!sourceId}
+                  className="w-full"
+                />
+              </Field>
+
+              <Field
+                label="Upstream Label"
+                htmlFor="alias-upstream-label"
+                hint="Matched exactly against leaderboard rows — copy it verbatim from the source page or the sync unmapped-labels output."
+              >
+                <Input
+                  id="alias-upstream-label"
+                  value={upstreamLabel}
+                  onChange={(e) => setUpstreamLabel(e.target.value)}
+                  placeholder="e.g. gemini-3-5-pro"
+                  required
+                />
+              </Field>
+            </>
+          )}
+
+          <Field
+            label="Dari Model Slug"
+            hint="Must exist in the router model catalog."
+          >
+            <DropdownSelect
+              ariaLabel="Dari model slug"
+              value={modelSlug}
+              onValueChange={setModelSlug}
+              placeholder="Select a model…"
+              options={modelSlugs.map((slug) => ({
+                value: slug,
+                label: slug,
+              }))}
+              className="w-full"
+            />
+          </Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Priority" htmlFor="alias-priority">
+              <Input
+                id="alias-priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                inputMode="numeric"
+                type="number"
+                min={0}
+                required
+              />
+            </Field>
+            <Field label="Notes" htmlFor="alias-notes" optional>
+              <Input
+                id="alias-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="e.g. official dateless row"
+              />
+            </Field>
+          </div>
+
+          <div className="border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Mapping rules.</span>{" "}
+            Variants (mini/nano) are distinct models — never fold them in.
+            Setting rows (high/medium/non-reasoning) are the same model: map
+            them all, strongest at priority 0. Prefer dateless official-release
+            rows over dated ones.
+          </div>
+
+          {sheetError ? (
+            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              {sheetError}
+            </div>
+          ) : null}
+
+          <SheetFooter className="mt-auto pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={busy}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy
+                ? "Saving…"
+                : editing
+                  ? "Save Mapping"
+                  : "Create Mapping"}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function Th({ children }: { children: ReactNode }) {
+  return (
+    <th className="px-3 py-2 text-xs font-normal uppercase tracking-widest text-muted-foreground">
+      {children}
+    </th>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  optional,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  optional?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="text-sm font-medium">
+        {label}
+        {optional ? (
+          <span className="ml-1 text-xs font-normal text-muted-foreground">
+            (optional)
+          </span>
+        ) : null}
+      </label>
+      {children}
+      {hint ? (
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
