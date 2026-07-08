@@ -1440,19 +1440,9 @@ resource "google_compute_url_map" "api_lb" {
       name            = "web"
       default_service = var.web_backend_bucket_id
 
-      # Cloud Storage website fallbacks return the index.html body with a 404
-      # status for client-side routes like /routers. Override that response at
-      # the load balancer so direct SPA route loads and auth redirects are true
-      # 200s instead of looking like downtime to browsers and monitors.
-      default_custom_error_response_policy {
-        error_service = var.web_backend_bucket_id
-
-        error_response_rule {
-          match_response_codes   = ["404"]
-          path                   = "/index.html"
-          override_response_code = 200
-        }
-      }
+      # Keep this path matcher free of default_custom_error_response_policy:
+      # the shared front door uses the classic EXTERNAL load balancing scheme,
+      # and GCP rejects custom error response policies on that scheme.
     }
   }
 

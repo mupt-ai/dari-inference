@@ -1,484 +1,1281 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type AnchorHTMLAttributes,
   type ReactNode,
 } from "react";
-import { AutoplayVideo } from "./AutoplayVideo";
 
-const typewriterWords = ["evals", "production feedback", "custom finetuning"];
 const demoHref = "https://calendly.com/avyay-dari/30min";
 const appHref = "https://app.dari.dev/login";
+const docsHref = "https://docs.dari.dev";
 
-const landingButtonBaseClass =
-  "inline-flex h-12 min-w-fit items-center justify-center whitespace-nowrap text-center text-sm font-medium leading-none transition";
-const landingButtonVariantClasses = {
-  primary: "bg-white text-black hover:bg-white/90",
-  secondary:
-    "border border-white/15 bg-white/15 text-white backdrop-blur hover:bg-white/20",
-  subtle: "bg-white/15 text-white hover:bg-white/20",
-  dark: "border border-[#222222] bg-black/15 text-white hover:bg-white/10",
-} as const;
-const landingButtonSizeClasses = {
-  compact: "px-4",
-  default: "px-5",
-  wide: "px-6",
+const buttonVariantClasses = {
+  primary: "bg-foreground text-background hover:bg-foreground/90",
+  outline:
+    "border border-border text-foreground hover:border-brand-dark hover:text-brand",
 } as const;
 
-type LandingButtonVariant = keyof typeof landingButtonVariantClasses;
-type LandingButtonSize = keyof typeof landingButtonSizeClasses;
-type LandingButtonProps = Omit<
+type LinkButtonProps = Omit<
   AnchorHTMLAttributes<HTMLAnchorElement>,
   "className"
 > & {
   children: ReactNode;
-  variant?: LandingButtonVariant;
-  size?: LandingButtonSize;
+  variant?: keyof typeof buttonVariantClasses;
+  compact?: boolean;
+  fullWidth?: boolean;
 };
 
-const codeLines = [
-  <>
-    <span className="text-[#eeeeee]">curl</span>{" "}
-    https://router.dari.dev/{"{ROUTER_ID}"}/chat/completions \
-  </>,
-  <>
-    {"     "}<span className="text-[#77dddd]">-H</span>{" "}
-    <span className="text-[#bb88ff]">&quot;Authorization: Bearer </span>
-    <span className="text-[#eeeeee]">$DARI_API_KEY</span>
-    <span className="text-[#bb88ff]">&quot;</span> \
-  </>,
-  <>
-    {"     "}<span className="text-[#77dddd]">-H</span>{" "}
-    <span className="text-[#bb88ff]">&quot;Content-Type: application/json&quot;</span> \
-  </>,
-  <>
-    {"     "}<span className="text-[#77dddd]">-d</span>{" "}
-    <span className="text-[#bb88ff]">&apos;{"{"}</span>
-  </>,
-  <span className="text-[#bb88ff]">       &quot;model&quot;: &quot;dari/router&quot;,</span>,
-  <span className="text-[#bb88ff]">       &quot;messages&quot;: [</span>,
-  <span className="text-[#bb88ff]">         {"{"}</span>,
-  <span className="text-[#bb88ff]">           &quot;role&quot;: &quot;user&quot;,</span>,
-  <span className="text-[#bb88ff]">
-    {'           "content": "Extract key fields from this invoice."'}
-  </span>,
-  <span className="text-[#bb88ff]">         {"}"}</span>,
-  <span className="text-[#bb88ff]">       ]</span>,
-  <span className="text-[#bb88ff]">     {"}"}&apos;</span>,
+function LinkButton({
+  children,
+  variant = "outline",
+  compact = false,
+  fullWidth = false,
+  ...anchorProps
+}: LinkButtonProps) {
+  return (
+    <a
+      {...anchorProps}
+      className={[
+        "inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand",
+        compact ? "h-9 px-4" : "h-11 px-5",
+        fullWidth ? "w-full" : "",
+        buttonVariantClasses[variant],
+      ].join(" ")}
+    >
+      {children}
+    </a>
+  );
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function Reveal({
+  children,
+  delay = 0,
+  className = "",
+}: {
+  children: ReactNode;
+  delay?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      className={["reveal", visible ? "is-visible" : "", className].join(" ")}
+      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+type CodeToken = { text: string; cls?: string };
+
+const codeLines: CodeToken[][] = [
+  [
+    { text: "from", cls: "text-muted-foreground" },
+    { text: " openai " },
+    { text: "import", cls: "text-muted-foreground" },
+    { text: " OpenAI" },
+  ],
+  [{ text: "" }],
+  [{ text: "client = OpenAI(" }],
+  [
+    { text: "    base_url=" },
+    { text: '"https://routing.dari.dev/{router_id}"', cls: "text-brand" },
+    { text: "," },
+  ],
+  [
+    { text: "    api_key=os.environ[" },
+    { text: '"DARI_API_KEY"', cls: "text-brand" },
+    { text: "]," },
+  ],
+  [{ text: ")" }],
+  [{ text: "" }],
+  [{ text: "reply = client.chat.completions.create(" }],
+  [
+    { text: "    model=" },
+    { text: '"dari/routing"', cls: "text-brand" },
+    { text: "," },
+    { text: "  # Dari picks the model", cls: "text-muted-foreground" },
+  ],
+  [
+    { text: "    messages=[{" },
+    { text: '"role"', cls: "text-brand" },
+    { text: ": " },
+    { text: '"user"', cls: "text-brand" },
+    { text: ", " },
+    { text: '"content"', cls: "text-brand" },
+    { text: ": " },
+    { text: '"..."', cls: "text-brand" },
+    { text: "}]," },
+  ],
+  [{ text: ")" }],
 ];
 
-const faqItems = [
+const routedRequests = [
+  { task: "classify_intent", model: "deepseek-v4-flash", cost: 0.0002 },
+  { task: "extract_invoice_fields", model: "glm-5.2", cost: 0.0005 },
+  { task: "summarize_thread", model: "deepseek-v4-flash", cost: 0.0003 },
+  { task: "plan_db_migration", model: "claude-fable-5", cost: 0.0341 },
+  { task: "generate_sql", model: "glm-5.2", cost: 0.0006 },
+  { task: "triage_ticket", model: "deepseek-v4-flash", cost: 0.0002 },
+  { task: "review_diff", model: "gpt-5.5", cost: 0.0129 },
+  { task: "draft_reply", model: "glm-5.2", cost: 0.0004 },
+  { task: "dedupe_records", model: "deepseek-v4-flash", cost: 0.0002 },
+  { task: "refactor_module", model: "gpt-5.5", cost: 0.0142 },
+];
+
+const faqItems: { question: string; answer: ReactNode }[] = [
   {
-    question: "How do you deal with cached tokens?",
-    answer:
-      "When you switch models mid-session, we estimate cached tokens based on the conversation context that already existed before the switch. New tokens after the switch are counted as fresh input, while prior context may be treated as cache-eligible if the provider/model supports caching.\n\nWhen providers report cached-token usage directly, we use that. Otherwise, we apply our own estimate so usage and cost stay as accurate and fair as possible.",
+    question: "What happens to prompt caching when you switch models?",
+    answer: (
+      <p>
+        Switching models mid-session normally wrecks cache accounting. Dari
+        tracks which of the existing context is cache-eligible on the new
+        model and counts everything after the switch as fresh input. When a
+        provider reports cached-token usage we use its numbers; otherwise we
+        estimate, so usage and cost stay accurate.
+      </p>
+    ),
   },
   {
     question: "Do I get a custom router model?",
-    answer:
-      "You have three options when building a router on Dari.\n\n1) Build a deterministic router based on different eval / price weights.\n\n2) Use a SLM to make routing decisions on the fly based on different instructions / evals.\n\n3) A custom router SLM / model finetuned for your enterprise. Book a call calendly.com/avyay-dari/30min to learn more about custom models.",
+    answer: (
+      <p>
+        Three options: deterministic weights over benchmarks and price, your
+        own routing rules, or Dari's SLM router trained on coding agent traces.
+        Enterprises can also train their own SLM for their traffic and use
+        case. <FaqLink href={demoHref}>Book a call</FaqLink> for custom models.
+      </p>
+    ),
   },
   {
-    question: "Can you handle full agent deployment with these routers?",
-    answer:
-      "We have the infrastructure to manage your full agent deployment. Book a call to learn more calendly.com/avyay-dari/30min.",
+    question: "Can Dari handle full agent deployment?",
+    answer: (
+      <p>
+        Yes. We run hosted agent infrastructure behind the same control
+        plane. <FaqLink href={demoHref}>Book a call</FaqLink> to walk through
+        your deployment.
+      </p>
+    ),
   },
 ];
 
-export default function Landing() {
-  const typewriterText = useTypewriter(typewriterWords);
-
+function FaqLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <main className="min-h-screen overflow-hidden bg-black text-white">
-      <LandingNav />
-      <Hero typewriterText={typewriterText} />
-      <FeatureGrid />
-      <FAQ />
-      <CTA />
-      <LandingFooter />
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-brand underline decoration-brand-dark underline-offset-4 hover:decoration-brand"
+    >
+      {children}
+    </a>
+  );
+}
+
+export default function Landing() {
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      <Nav />
+      <div className="mx-auto w-full max-w-6xl border-x border-border">
+        <Hero />
+        <RouterShowcase />
+        <Integrations />
+        <FAQ />
+        <CTA />
+      </div>
+      <Footer />
     </main>
   );
 }
 
-function LandingNav() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
-
-  useEffect(() => {
-    if (!mobileMenuOpen) {
-      return;
-    }
-
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeMobileMenu();
-      }
-    };
-
-    window.addEventListener("keydown", closeOnEscape);
-
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [closeMobileMenu, mobileMenuOpen]);
-
+function Nav() {
   return (
-    <header className="absolute left-0 right-0 top-0 z-30 px-6 py-5 sm:px-10 lg:px-12">
-      <nav className="relative flex items-center justify-between">
-        <Logo onClick={closeMobileMenu} />
-        <div className="hidden sm:block">
-          <LandingButton href={appHref}>Get Started</LandingButton>
-        </div>
-        <button
-          type="button"
-          aria-controls="landing-mobile-menu"
-          aria-expanded={mobileMenuOpen}
-          aria-label={mobileMenuOpen ? "Close Menu" : "Open Menu"}
-          onClick={() => setMobileMenuOpen((open) => !open)}
-          className="inline-flex h-11 w-11 items-center justify-center rounded-[50%] bg-white text-black sm:hidden"
-        >
-          <span className="space-y-1.5" aria-hidden="true">
-            <span className="block h-0.5 w-5 bg-black" />
-            <span className="block h-0.5 w-5 bg-black" />
-            <span className="block h-0.5 w-5 bg-black" />
-          </span>
-        </button>
-        {mobileMenuOpen ? (
-          <div
-            id="landing-mobile-menu"
-            className="absolute right-0 top-full mt-4 flex w-[calc(100vw-3rem)] max-w-[280px] flex-col gap-2 border border-white/15 bg-black/90 p-3 shadow-[0_18px_60px_rgba(0,0,0,0.35)] backdrop-blur sm:hidden"
+    <header className="sticky top-0 z-40 border-b border-border bg-background">
+      <nav className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-8">
+        <Logo />
+        <div className="flex items-center gap-5 sm:gap-6">
+          <a
+            href="/pricing"
+            className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
-            <LandingButton
-              href={demoHref}
-              target="_blank"
-              rel="noreferrer"
-              onClick={closeMobileMenu}
-              variant="primary"
-              size="compact"
-            >
-              Book a Demo
-            </LandingButton>
-            <LandingButton
-              href={appHref}
-              onClick={closeMobileMenu}
-              size="compact"
-            >
-              Get Started
-            </LandingButton>
-          </div>
-        ) : null}
+            Pricing
+          </a>
+          <LinkButton href={appHref} variant="primary" compact>
+            Get Started
+          </LinkButton>
+        </div>
       </nav>
     </header>
   );
 }
 
-function Hero({ typewriterText }: { typewriterText: string }) {
+function Hero() {
+  const [typingDone, setTypingDone] = useState(false);
+
   return (
-    <section className="relative flex min-h-[390px] items-center justify-center overflow-hidden px-5 pb-7 pt-24 sm:min-h-0 sm:pb-[60px] sm:pt-[150px]">
-      <AutoplayVideo
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[105%] w-full object-fill opacity-50"
-        src="/landing/hero-background.mp4"
-        aria-hidden="true"
-      />
-      <div className="relative z-10 flex w-full max-w-[1000px] flex-col items-center gap-6 text-center">
-        <h1 className="max-w-[280px] text-[44px] font-medium leading-[1.16] tracking-[-0.04em] sm:max-w-none sm:text-[57px] sm:leading-[1.15]">
-          The
-          <br className="sm:hidden" /> Routing
-          <br className="sm:hidden" /> Layer for
-          <br className="sm:hidden" /> AI Agents
-        </h1>
-        <p className="hidden text-base leading-[1.4] text-white/80 sm:block">
-          Build model routers with {typewriterText}
-          <span className="ml-0.5 animate-landing-caret">|</span>
+    <section className="grid grid-cols-1 gap-12 px-4 py-14 sm:px-8 sm:py-20 lg:grid-cols-[1fr_minmax(0,30rem)] lg:items-center lg:gap-16">
+      <div>
+        <p className="text-xs uppercase tracking-widest text-brand">
+          The Routing Layer for AI Agents
         </p>
-        <div className="flex flex-col items-center gap-4 sm:flex-row sm:gap-5">
-          <LandingButton
+        <h1 className="mt-4 text-4xl font-medium leading-[1.2] tracking-tight sm:text-5xl sm:leading-[1.2]">
+          Run More Agents.
+          <br />
+          Spend the Same.
+        </h1>
+        <p className="mt-5 max-w-[46ch] text-sm leading-relaxed text-muted-foreground sm:text-base">
+          A drop-in router that picks the cheapest model that clears your
+          quality bar.
+        </p>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <LinkButton
             href={demoHref}
             target="_blank"
             rel="noreferrer"
             variant="primary"
-            size="wide"
           >
-            Book a Router Audit
-          </LandingButton>
-          <LandingButton
-            href="https://docs.dari.dev"
-            target="_blank"
-            rel="noreferrer"
-            size="wide"
-          >
-            Documentation
-          </LandingButton>
+            Book a Call
+          </LinkButton>
+          <LinkButton href={docsHref} target="_blank" rel="noreferrer">
+            Read the Docs
+          </LinkButton>
         </div>
+      </div>
+      <div className="min-w-0">
+        <TypingCodePanel onDone={() => setTypingDone(true)} />
+        <RouterLog active={typingDone} />
       </div>
     </section>
   );
 }
 
-function FeatureGrid() {
+function TypingCodePanel({ onDone }: { onDone: () => void }) {
+  const totalChars = useMemo(
+    () =>
+      codeLines.reduce(
+        (sum, line) =>
+          sum + line.reduce((lineSum, token) => lineSum + token.text.length, 0),
+        0
+      ),
+    []
+  );
+  const [shown, setShown] = useState(() =>
+    prefersReducedMotion() ? totalChars : 0
+  );
+  const done = shown >= totalChars;
+  const doneRef = useRef(false);
+
+  useEffect(() => {
+    if (done) {
+      if (!doneRef.current) {
+        doneRef.current = true;
+        onDone();
+      }
+      return;
+    }
+    const interval = window.setInterval(() => {
+      setShown((count) => Math.min(count + 2, totalChars));
+    }, 24);
+    return () => window.clearInterval(interval);
+  }, [done, onDone, totalChars]);
+
+  let remaining = shown;
+
   return (
-    <section className="mx-auto w-full max-w-[1440px] px-10 pb-5 pt-10 sm:w-4/5 sm:px-10 sm:pt-5">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-[30px] sm:gap-[29px]">
-        <div className="grid min-h-[220px] items-center gap-12 sm:grid-cols-[1fr_1fr] lg:min-h-[327px]">
-          <FeatureCopy
-            title="Drop-In LLM Router"
-            description="Use Dari’s OpenAI-compatible router with your existing SDK. Swap the base URL and route by cost, latency, quality, or policy."
-          />
-          <CodeCard />
-        </div>
-        <div className="grid min-h-[220px] items-center gap-12 sm:grid-cols-[1fr_1fr] lg:min-h-[329px]">
-          <FeatureImage
-            className="hidden sm:block"
-            src="/landing/custom-routing.png"
-            alt="Heuristic Flow Routing Interface"
-          />
-          <FeatureCopy
-            title="Custom Routing Logic"
-            description="Build custom routing policies, from simple heuristics to fine-tuned router SLMs."
-          />
-        </div>
-        <div className="grid min-h-[220px] items-center gap-12 sm:grid-cols-[1fr_1fr] lg:min-h-[311px]">
-          <FeatureCopy
-            title="Choose Your Evals"
-            description="Route based on a set of public evals (SWE-Bench, MMLU, etc.) or bring your own."
-          />
-          <FeatureImage
-            className="hidden sm:block"
-            src="/landing/evals.jpg"
-            alt="Public Eval Selection Interface"
-          />
-        </div>
-      </div>
-    </section>
+    <figure className="border border-border bg-card">
+      <figcaption className="flex items-center justify-between border-b border-border px-4 py-2.5">
+        <span className="text-xs text-muted-foreground">agent.py</span>
+        <span className="text-[10px] uppercase tracking-widest text-brand">
+          The Only Change
+        </span>
+      </figcaption>
+      <pre className="overflow-x-auto p-4 text-xs leading-6 sm:p-5">
+        <code>
+          {codeLines.map((line, lineIndex) => {
+            const lineLength = line.reduce(
+              (sum, token) => sum + token.text.length,
+              0
+            );
+            const lineShown = Math.max(0, Math.min(remaining, lineLength));
+            const caretHere = !done && remaining >= 0 && remaining < lineLength;
+            remaining -= lineLength;
+
+            let taken = lineShown;
+            return (
+              <span key={lineIndex} className="block min-h-6 whitespace-pre">
+                {line.map((token, tokenIndex) => {
+                  const slice = token.text.slice(0, Math.max(0, taken));
+                  taken -= token.text.length;
+                  return slice ? (
+                    <span key={tokenIndex} className={token.cls}>
+                      {slice}
+                    </span>
+                  ) : null;
+                })}
+                {caretHere ? (
+                  <span aria-hidden="true" className="landing-caret text-brand">
+                    ▍
+                  </span>
+                ) : null}
+              </span>
+            );
+          })}
+        </code>
+      </pre>
+    </figure>
   );
 }
 
-function FeatureCopy({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
+function RouterLog({ active }: { active: boolean }) {
+  const reduced = useMemo(prefersReducedMotion, []);
+  const [log, setLog] = useState(() => {
+    const entries = reduced
+      ? routedRequests.slice(0, 5).map((request, id) => ({ id, ...request }))
+      : [];
+
+    return {
+      entries,
+      nextId: entries.length,
+      nextIndex: entries.length % routedRequests.length,
+      spend: entries.reduce((sum, entry) => sum + entry.cost, 0),
+    };
+  });
+
+  useEffect(() => {
+    if (!active || reduced) {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      setLog((current) => {
+        const request = routedRequests[current.nextIndex];
+        return {
+          entries: [
+            ...current.entries,
+            { id: current.nextId, ...request },
+          ].slice(-5),
+          nextId: (current.nextId + 1) % 1000,
+          nextIndex: (current.nextIndex + 1) % routedRequests.length,
+          spend: current.spend + request.cost,
+        };
+      });
+    }, 1500);
+    return () => window.clearInterval(interval);
+  }, [active, reduced]);
+
   return (
-    <div className="mx-auto flex max-w-[530px] flex-col gap-2.5 text-center">
-      <h2 className="text-[28px] font-medium leading-tight tracking-[-0.04em]">
-        {title}
-      </h2>
-      <p className="mx-auto max-w-[360px] text-sm leading-[1.4] text-white/80">
-        {description}
-      </p>
+    <div className="mt-3 border border-border bg-card">
+      <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+        <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+          Router Log
+        </span>
+        <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+          Spend{" "}
+          <span className="text-foreground">${log.spend.toFixed(4)}</span>
+        </span>
+      </div>
+      <div className="flex h-36 flex-col justify-end overflow-hidden px-4 py-2">
+        {log.entries.map((entry) => (
+          <div
+            key={entry.id}
+            className="landing-log-entry flex items-baseline gap-3 py-1 text-[11px] leading-5"
+          >
+            <span className="truncate text-muted-foreground">
+              {entry.task}
+            </span>
+            <span className="ml-auto whitespace-nowrap">
+              <span className="text-muted-foreground">→ </span>
+              <span className="text-brand">{entry.model}</span>
+            </span>
+            <span className="w-16 whitespace-nowrap text-right text-foreground/80">
+              ${entry.cost.toFixed(4)}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-function CodeCard() {
+const routerTypes = [
+  {
+    id: "slm",
+    index: "01",
+    title: "Fine-Tuned SLM",
+    body: "Our small router model is trained on coding agent traces.",
+  },
+  {
+    id: "rules",
+    index: "02",
+    title: "Heuristic",
+    body: "Weight evals against price. Highest score wins.",
+  },
+  {
+    id: "yaml",
+    index: "03",
+    title: "Custom",
+    body: "Describe your routing in YAML. Dari compiles it into a policy.",
+  },
+] as const;
+
+const slmExamples = [
+  {
+    prompt: '"cancel my subscription"',
+    model: "deepseek-v4-flash",
+    reason: "simple intent, the cheapest model clears the bar",
+  },
+  {
+    prompt: '"refactor the billing retry logic"',
+    model: "claude-fable-5",
+    reason: "hard code change, needs a frontier model",
+  },
+  {
+    prompt: '"summarize this 60k-token thread"',
+    model: "gpt-5.5",
+    reason: "long context, mid-tier is enough",
+  },
+];
+
+const heuristicEvals = [
+  { name: "SWE-Bench", weight: "50%" },
+  { name: "GPQA Diamond", weight: "25%" },
+  { name: "Dari Bench", weight: "25%" },
+];
+
+const yamlLines: CodeToken[][] = [
+  [
+    { text: "router", cls: "text-muted-foreground" },
+    { text: ": support-agent" },
+  ],
+  [
+    { text: "default", cls: "text-muted-foreground" },
+    { text: ": " },
+    { text: "deepseek-v4-flash", cls: "text-brand" },
+  ],
+  [{ text: "rules", cls: "text-muted-foreground" }, { text: ":" }],
+  [
+    { text: "  - when", cls: "text-muted-foreground" },
+    { text: ": code review or refactoring" },
+  ],
+  [
+    { text: "    use", cls: "text-muted-foreground" },
+    { text: ": " },
+    { text: "gpt-5.5", cls: "text-brand" },
+  ],
+  [
+    { text: "  - when", cls: "text-muted-foreground" },
+    { text: ": customer-facing reply, high stakes" },
+  ],
+  [
+    { text: "    use", cls: "text-muted-foreground" },
+    { text: ": " },
+    { text: "claude-fable-5", cls: "text-brand" },
+  ],
+  [
+    { text: "  - when", cls: "text-muted-foreground" },
+    { text: ": reply needed in under 500ms" },
+  ],
+  [
+    { text: "    use", cls: "text-muted-foreground" },
+    { text: ": " },
+    { text: "deepseek-v4-flash", cls: "text-brand" },
+  ],
+  [{ text: "budgets", cls: "text-muted-foreground" }, { text: ":" }],
+  [
+    { text: "  max_cost_per_request", cls: "text-muted-foreground" },
+    { text: ": $0.02" },
+  ],
+  [
+    { text: "  p95_latency", cls: "text-muted-foreground" },
+    { text: ": 2s" },
+  ],
+];
+
+function SlmPanel() {
   return (
-    <div className="hidden h-full min-h-[205px] overflow-auto rounded-[15px] bg-[#161820] sm:block">
-      <pre className="min-h-full min-w-[640px] p-[30px] text-left font-mono text-sm leading-[1.5] text-[#eeeeee]">
-        {codeLines.map((line, index) => (
-          <span key={index} className="block whitespace-pre">
-            {line}
-          </span>
+    <div className="flex justify-center">
+      <div className="w-full max-w-xl divide-y divide-border border border-border bg-background">
+        {slmExamples.map((example) => (
+          <div key={example.prompt} className="px-4 py-3">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="truncate text-[11px] text-foreground">
+                {example.prompt}
+              </span>
+              <span className="whitespace-nowrap text-[11px]">
+                <span className="text-muted-foreground">→ </span>
+                <span className="text-brand">{example.model}</span>
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {example.reason}
+            </p>
+          </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+function FlowCard({
+  title,
+  children,
+  className = "",
+}: {
+  title: string;
+  children?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={[
+        "min-w-0 border border-border bg-background p-3",
+        className,
+      ].join(" ")}
+    >
+      <p className="text-xs font-medium text-foreground">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+function FlowShare({ value }: { value: string }) {
+  return (
+    <span className="flex h-8 w-14 shrink-0 items-center justify-center gap-0.5 border border-brand/70 text-[11px] leading-none text-foreground">
+      {value}
+      <span className="text-muted-foreground">%</span>
+    </span>
+  );
+}
+
+function FlowArrow() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex w-full justify-center text-muted-foreground xl:w-10 xl:shrink-0"
+    >
+      <span className="xl:hidden">↓</span>
+      <span className="hidden xl:block">→</span>
+    </span>
+  );
+}
+
+function RulesPanel() {
+  return (
+    <div className="flex w-full justify-center">
+      <div className="flex w-full min-w-0 max-w-xl flex-col items-stretch gap-3 xl:max-w-none xl:flex-row xl:items-center xl:justify-center">
+        <div className="flex w-full min-w-0 flex-col gap-3 xl:w-auto">
+          <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_3.5rem] items-stretch gap-3 xl:flex xl:w-auto xl:items-center">
+            <FlowCard title="Evals" className="w-full xl:w-56">
+              <div className="mt-2.5 space-y-1.5">
+                {heuristicEvals.map((entry) => (
+                  <div
+                    key={entry.name}
+                    className="flex items-baseline justify-between gap-3 text-[11px]"
+                  >
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      {entry.name}
+                    </span>
+                    <span className="shrink-0 text-foreground">
+                      {entry.weight}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </FlowCard>
+            <FlowShare value="70" />
+          </div>
+          <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_3.5rem] items-stretch gap-3 xl:flex xl:w-auto xl:items-center">
+            <FlowCard title="Input Token Price" className="w-full xl:w-56">
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                cheaper ranks higher
+              </p>
+            </FlowCard>
+            <FlowShare value="30" />
+          </div>
+        </div>
+        <FlowArrow />
+        <FlowCard
+          title="Final Score"
+          className="flex min-h-24 w-full flex-col justify-center xl:w-40"
+        >
+          <div className="mt-3 flex min-h-12 items-center justify-center border border-border px-3 py-2 text-center text-[11px] leading-none text-muted-foreground">
+            Weighted Sum
+          </div>
+        </FlowCard>
+        <FlowArrow />
+        <FlowCard
+          title="Winner"
+          className="flex min-h-24 w-full flex-col justify-center xl:w-40"
+        >
+          <div className="mt-3 flex min-h-12 items-center justify-center border border-brand bg-brand/15 px-3 py-2 text-center text-[11px] leading-none text-brand">
+            Max Score
+          </div>
+        </FlowCard>
+      </div>
+    </div>
+  );
+}
+
+function YamlPanel() {
+  return (
+    <div className="flex justify-center">
+      <pre className="overflow-x-auto text-[11px] leading-[18px]">
+        <code>
+          {yamlLines.map((line, lineIndex) => (
+            <span key={lineIndex} className="block whitespace-pre">
+              {line.map((token, tokenIndex) => (
+                <span key={tokenIndex} className={token.cls}>
+                  {token.text}
+                </span>
+              ))}
+            </span>
+          ))}
+        </code>
       </pre>
     </div>
   );
 }
 
-function FeatureImage({
-  src,
-  alt,
-  className,
-}: {
-  src: string;
-  alt: string;
-  className?: string;
-}) {
+function SectionHeading({ children }: { children: ReactNode }) {
   return (
-    <div className={className}>
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        className="h-full max-h-[329px] w-full rounded-[15px] border border-[#222222] object-cover"
-      />
-    </div>
+    <h2 className="text-2xl font-medium tracking-tight sm:text-3xl">
+      {children}
+    </h2>
+  );
+}
+
+function RouterShowcase() {
+  const [active, setActive] = useState(0);
+  const activeType = routerTypes[active];
+
+  return (
+    <section className="border-t border-border px-4 py-8 sm:px-8 sm:py-12">
+      <Reveal>
+        <SectionHeading>
+          Your Router. Fully Customizable.
+          <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
+            A Fine-Tuned SLM, Weighted Evals, or Your Own YAML.
+          </span>
+        </SectionHeading>
+      </Reveal>
+      <Reveal delay={90}>
+        <div className="mt-5 grid grid-cols-1 divide-y divide-border border border-border sm:mt-6 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          {routerTypes.map((type, index) => (
+            <button
+              key={type.id}
+              type="button"
+              onClick={() => setActive(index)}
+              aria-current={index === active}
+              className={[
+                "p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand sm:p-6",
+                index === active ? "bg-brand/10" : "bg-card hover:bg-muted",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "text-xs transition-colors",
+                  index === active ? "text-brand" : "text-muted-foreground",
+                ].join(" ")}
+              >
+                {type.index}
+              </span>
+              <h3
+                className={[
+                  "mt-2 text-base font-medium transition-colors sm:mt-3",
+                  index === active ? "text-brand" : "text-foreground",
+                ].join(" ")}
+              >
+                {type.title}
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {type.body}
+              </p>
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex min-h-[16rem] items-center overflow-visible border border-border bg-card p-5 sm:mt-5 sm:min-h-[19rem] sm:p-6">
+          <div key={activeType.id} className="landing-fade-in w-full">
+            {activeType.id === "slm" ? <SlmPanel /> : null}
+            {activeType.id === "rules" ? <RulesPanel /> : null}
+            {activeType.id === "yaml" ? <YamlPanel /> : null}
+          </div>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+const integrationModes: {
+  id: string;
+  index: string;
+  title: string;
+  body: string;
+  file: string;
+  lang: string;
+  lines: CodeToken[][];
+}[] = [
+  {
+    id: "completions",
+    index: "01",
+    title: "OpenAI Completions",
+    body: "Swap the base URL. The SDK, tools, and streaming work unchanged.",
+    file: "completions.py",
+    lang: "Python",
+    lines: [
+      [
+        { text: "import", cls: "text-muted-foreground" },
+        { text: " os" },
+      ],
+      [{ text: "" }],
+      [
+        { text: "from", cls: "text-muted-foreground" },
+        { text: " openai " },
+        { text: "import", cls: "text-muted-foreground" },
+        { text: " OpenAI" },
+      ],
+      [{ text: "" }],
+      [{ text: "client = OpenAI(" }],
+      [
+        { text: "    base_url=" },
+        { text: '"https://routing.dari.dev/{router_id}"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: "    api_key=os.environ[" },
+        { text: '"DARI_API_KEY"', cls: "text-brand" },
+        { text: "]," },
+      ],
+      [{ text: ")" }],
+      [{ text: "" }],
+      [{ text: "reply = client.chat.completions.create(" }],
+      [
+        { text: "    model=" },
+        { text: '"dari/routing"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: "    messages=[{" },
+        { text: '"role"', cls: "text-brand" },
+        { text: ": " },
+        { text: '"user"', cls: "text-brand" },
+        { text: ", " },
+        { text: '"content"', cls: "text-brand" },
+        { text: ": " },
+        { text: '"..."', cls: "text-brand" },
+        { text: "}]," },
+      ],
+      [{ text: ")" }],
+      [{ text: "print(reply.choices[0].message.content)" }],
+    ],
+  },
+  {
+    id: "responses",
+    index: "02",
+    title: "OpenAI Responses",
+    body: "The Responses API routes through the same endpoint and key.",
+    file: "responses.py",
+    lang: "Python",
+    lines: [
+      [
+        { text: "import", cls: "text-muted-foreground" },
+        { text: " os" },
+      ],
+      [{ text: "" }],
+      [
+        { text: "from", cls: "text-muted-foreground" },
+        { text: " openai " },
+        { text: "import", cls: "text-muted-foreground" },
+        { text: " OpenAI" },
+      ],
+      [{ text: "" }],
+      [{ text: "client = OpenAI(" }],
+      [
+        { text: "    base_url=" },
+        { text: '"https://routing.dari.dev/{router_id}"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: "    api_key=os.environ[" },
+        { text: '"DARI_API_KEY"', cls: "text-brand" },
+        { text: "]," },
+      ],
+      [{ text: ")" }],
+      [{ text: "" }],
+      [{ text: "response = client.responses.create(" }],
+      [
+        { text: "    model=" },
+        { text: '"dari/routing"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: "    input=" },
+        { text: '"review this diff before I merge"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [{ text: ")" }],
+      [{ text: "print(response.output_text)" }],
+    ],
+  },
+  {
+    id: "pi",
+    index: "03",
+    title: "Pi",
+    body: "Add Dari as a provider in Pi's models.json and every session routes.",
+    file: "~/.pi/agent/models.json",
+    lang: "JSON",
+    lines: [
+      [{ text: "{" }],
+      [
+        { text: '  "providers"', cls: "text-muted-foreground" },
+        { text: ": {" },
+      ],
+      [
+        { text: '    "dari"', cls: "text-muted-foreground" },
+        { text: ": {" },
+      ],
+      [
+        { text: '      "baseUrl"', cls: "text-muted-foreground" },
+        { text: ": " },
+        { text: '"https://routing.dari.dev/{router_id}"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: '      "api"', cls: "text-muted-foreground" },
+        { text: ": " },
+        { text: '"openai-completions"', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: '      "apiKey"', cls: "text-muted-foreground" },
+        { text: ": " },
+        { text: '"dari_..."', cls: "text-brand" },
+        { text: "," },
+      ],
+      [
+        { text: '      "models"', cls: "text-muted-foreground" },
+        { text: ": [{ " },
+        { text: '"id"', cls: "text-muted-foreground" },
+        { text: ": " },
+        { text: '"dari/routing"', cls: "text-brand" },
+        { text: " }]" },
+      ],
+      [{ text: "    }" }],
+      [{ text: "  }" }],
+      [{ text: "}" }],
+    ],
+  },
+  {
+    id: "codex",
+    index: "04",
+    title: "Codex",
+    body: "Add Dari as a model provider and every Codex session follows your policy.",
+    file: "~/.codex/config.toml",
+    lang: "TOML",
+    lines: [
+      [
+        { text: "model", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"dari/routing"', cls: "text-brand" },
+      ],
+      [
+        { text: "model_provider", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"dari"', cls: "text-brand" },
+      ],
+      [{ text: "" }],
+      [{ text: "[model_providers.dari]" }],
+      [
+        { text: "name", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"Dari"', cls: "text-brand" },
+      ],
+      [
+        { text: "base_url", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"https://routing.dari.dev/{router_id}"', cls: "text-brand" },
+      ],
+      [
+        { text: "env_key", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"DARI_API_KEY"', cls: "text-brand" },
+      ],
+    ],
+  },
+];
+
+function Integrations() {
+  const [active, setActive] = useState(0);
+  const activeMode = integrationModes[active];
+
+  return (
+    <section className="border-t border-border px-4 py-10 sm:px-8 sm:py-14">
+      <Reveal>
+        <SectionHeading>
+          Same Endpoint. Any Client.
+          <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
+            OpenAI SDKs, Your Agents, or Codex.
+          </span>
+        </SectionHeading>
+      </Reveal>
+      <Reveal delay={90}>
+        <div className="mt-5 grid grid-cols-1 gap-4 sm:mt-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-stretch">
+          <div className="grid grid-cols-1 divide-y divide-border self-start border border-border">
+            {integrationModes.map((mode, index) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setActive(index)}
+                aria-current={index === active}
+                className={[
+                  "p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand",
+                  index === active ? "bg-brand/10" : "bg-card hover:bg-muted",
+                ].join(" ")}
+              >
+                <span
+                  className={[
+                    "text-xs transition-colors",
+                    index === active ? "text-brand" : "text-muted-foreground",
+                  ].join(" ")}
+                >
+                  {mode.index}
+                </span>
+                <h3
+                  className={[
+                    "mt-1.5 text-sm font-medium transition-colors",
+                    index === active ? "text-brand" : "text-foreground",
+                  ].join(" ")}
+                >
+                  {mode.title}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {mode.body}
+                </p>
+              </button>
+            ))}
+          </div>
+          <figure className="flex min-h-[18rem] flex-col border border-border bg-card">
+            <figcaption className="flex items-center justify-between border-b border-border px-4 py-2.5">
+              <span className="text-xs text-muted-foreground">
+                {activeMode.file}
+              </span>
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                {activeMode.lang}
+              </span>
+            </figcaption>
+            <pre
+              key={activeMode.id}
+              className="landing-fade-in flex-1 overflow-x-auto p-4 text-xs leading-6 sm:p-5"
+            >
+              <code>
+                {activeMode.lines.map((line, lineIndex) => (
+                  <span key={lineIndex} className="block min-h-6 whitespace-pre">
+                    {line.map((token, tokenIndex) => (
+                      <span key={tokenIndex} className={token.cls}>
+                        {token.text}
+                      </span>
+                    ))}
+                  </span>
+                ))}
+              </code>
+            </pre>
+          </figure>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+const pricingTiers = [
+  {
+    id: "free",
+    title: "Free",
+    price: "$0",
+    per: "/mo",
+    features: ["Trial Credits", "One-Off Top-Ups", "BYOK"],
+    highlight: false,
+    cta: { label: "Get Started", href: appHref, external: false },
+  },
+  {
+    id: "pro",
+    title: "Pro",
+    price: "$200",
+    per: "/mo",
+    features: ["$200 Monthly Credits", "Usage Controls"],
+    highlight: true,
+    cta: { label: "Start Pro", href: appHref, external: false },
+  },
+  {
+    id: "enterprise",
+    title: "Enterprise",
+    price: "Custom",
+    per: null,
+    features: [
+      "Custom Credits",
+      "Custom Concurrency",
+      "Private Router SLM",
+      "Team Support",
+    ],
+    highlight: false,
+    cta: { label: "Book a Call", href: demoHref, external: true },
+  },
+];
+
+function Pricing() {
+  return (
+    <section className="px-4 pb-10 pt-14 sm:px-8 sm:pb-12 sm:pt-20">
+      <Reveal>
+        <SectionHeading>Pricing</SectionHeading>
+      </Reveal>
+      <Reveal delay={90}>
+        <div className="mt-6 grid grid-cols-1 divide-y divide-border border border-border sm:mt-8 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          {pricingTiers.map((tier) => (
+            <div key={tier.id} className="flex flex-col bg-card p-5 sm:p-6">
+              <p
+                className={[
+                  "text-xs uppercase tracking-widest",
+                  tier.highlight ? "text-brand" : "text-muted-foreground",
+                ].join(" ")}
+              >
+                {tier.title}
+              </p>
+              <p className="mt-3 flex items-baseline gap-1">
+                <span className="text-3xl font-medium tracking-tight">
+                  {tier.price}
+                </span>
+                {tier.per ? (
+                  <span className="text-sm text-muted-foreground">
+                    {tier.per}
+                  </span>
+                ) : null}
+              </p>
+              <ul className="mt-5 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+                {tier.features.map((feature) => (
+                  <li key={feature}>
+                    <span
+                      aria-hidden="true"
+                      className={tier.highlight ? "text-brand" : undefined}
+                    >
+                      +{" "}
+                    </span>
+                    {feature}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-8">
+                <LinkButton
+                  href={tier.cta.href}
+                  variant="primary"
+                  fullWidth
+                  {...(tier.cta.external
+                    ? { target: "_blank", rel: "noreferrer" }
+                    : {})}
+                >
+                  {tier.cta.label}
+                </LinkButton>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Reveal>
+      <Reveal delay={140}>
+        <div className="mt-4 flex flex-col gap-6 border border-border bg-card p-5 sm:p-8 lg:flex-row lg:items-center lg:justify-between lg:gap-12">
+          <div className="max-w-2xl">
+            <p className="text-xs uppercase tracking-widest text-brand">
+              Enterprise
+            </p>
+            <h2 className="mt-3 text-2xl font-medium tracking-tight sm:text-3xl">
+              Train a Router on Your Workload.
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+              Dari ships with an SLM router trained on coding-agent traces. If
+              your traffic has a different shape, enterprise teams can train a
+              private router SLM on their own workload, evals, and constraints.
+            </p>
+          </div>
+          <div className="lg:shrink-0">
+            <LinkButton href={demoHref} target="_blank" rel="noreferrer">
+              Talk To Us
+            </LinkButton>
+          </div>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+export function PricingPage() {
+  return (
+    <main className="min-h-screen bg-background text-foreground">
+      <Nav />
+      <div className="mx-auto w-full max-w-6xl border-x border-border">
+        <Pricing />
+      </div>
+      <Footer />
+    </main>
   );
 }
 
 function FAQ() {
   return (
-    <section className="mx-auto flex w-full max-w-[1400px] flex-col items-center gap-10 px-6 pb-5 pt-16 sm:px-8">
-      <h2 className="text-center text-[36px] font-medium leading-tight tracking-[-0.04em]">
-        Frequently Asked Questions
-      </h2>
-      <div className="w-full max-w-[700px]">
-        {faqItems.map((item) => (
-          <details
-            key={item.question}
-            className="group border-x border-t border-[#1a1a1a] bg-black last:border-b hover:bg-[#0e0e0e]"
-          >
-            <summary className="landing-faq-summary flex cursor-pointer list-none items-center justify-between gap-4 p-6 text-left text-base font-medium leading-[1.4] text-white">
-              <span>{item.question}</span>
-              <span className="text-2xl font-normal leading-none text-white/80 transition group-open:rotate-45">
-                +
-              </span>
-            </summary>
-            <p className="whitespace-pre-wrap px-6 pb-6 text-sm leading-[1.4] text-white/80">
-              {item.answer}
-            </p>
-          </details>
-        ))}
-      </div>
+    <section className="border-t border-border px-4 py-14 sm:px-8 sm:py-20">
+      <Reveal>
+        <SectionHeading>Frequently Asked Questions</SectionHeading>
+      </Reveal>
+      <Reveal delay={90}>
+        <div className="mt-8 divide-y divide-border border border-border">
+          {faqItems.map((item) => (
+            <details key={item.question} className="group bg-card">
+              <summary className="landing-faq-summary flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-sm font-medium transition-colors hover:text-brand">
+                <span>{item.question}</span>
+                <span
+                  aria-hidden="true"
+                  className="text-base text-muted-foreground transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <div className="px-5 pb-5 text-sm leading-relaxed text-muted-foreground">
+                {item.answer}
+              </div>
+            </details>
+          ))}
+        </div>
+      </Reveal>
     </section>
   );
 }
 
 function CTA() {
   return (
-    <section className="relative flex min-h-[330px] items-center justify-center overflow-hidden px-5 py-24 sm:min-h-[389px] sm:py-[150px]">
-      <AutoplayVideo
-        className="pointer-events-none absolute inset-x-0 top-[60px] z-0 h-full w-full object-fill opacity-50 sm:top-[60px]"
-        src="/landing/cta-background.mp4"
-        aria-hidden="true"
-      />
-      <div className="relative z-10 flex w-full max-w-[1400px] flex-col items-center gap-10 text-center">
-        <h2 className="max-w-[720px] text-[34px] font-medium leading-tight tracking-[-0.04em] sm:text-[36px]">
-          Ready to build agents that make
-          <em> every token count</em>?
-        </h2>
-        <div className="hidden flex-col gap-4 sm:flex sm:flex-row">
-          <LandingButton
+    <section className="border-t border-border px-4 py-16 text-center sm:px-8 sm:py-24">
+      <Reveal>
+        <SectionHeading>Bring Real Traffic. Leave With a Policy.</SectionHeading>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+          A 30-minute router audit against your actual workload.
+        </p>
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <LinkButton
             href={demoHref}
             target="_blank"
             rel="noreferrer"
-            variant="subtle"
+            variant="primary"
           >
             Book a Call
-          </LandingButton>
-          <LandingButton
-            href="https://docs.dari.dev"
-            target="_blank"
-            rel="noreferrer"
-            variant="dark"
-          >
-            Documentation
-          </LandingButton>
+          </LinkButton>
+          <LinkButton href={docsHref} target="_blank" rel="noreferrer">
+            Read the Docs
+          </LinkButton>
         </div>
-      </div>
+      </Reveal>
     </section>
   );
 }
 
-function LandingFooter() {
+function Footer() {
   return (
-    <footer className="bg-black px-6 pb-8 pt-20 sm:px-12 sm:pt-28">
-      <div className="mx-auto flex max-w-[1180px] flex-col gap-24 sm:flex-row sm:items-start sm:justify-between sm:gap-12">
-        <div className="space-y-4">
+    <footer className="border-t border-border">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-12 sm:flex-row sm:items-start sm:justify-between sm:px-8">
+        <div className="space-y-3">
           <Logo />
-          <p className="text-sm leading-[1.4] text-white/80">
-            The Production Layer for AI Agents.
+          <p className="text-sm text-muted-foreground">
+            The Routing Layer for AI Agents.
           </p>
         </div>
-        <div className="flex flex-col gap-5 text-sm leading-[1.4]">
-          <p className="font-medium text-white">Connect</p>
-          <a
-            href="https://www.linkedin.com/company/usedari"
-            target="_blank"
-            rel="noreferrer"
-            className="text-white/80 transition hover:text-white"
-          >
-            LinkedIn
-          </a>
-          <a
-            href="https://x.com/daridotdev"
-            target="_blank"
-            rel="noreferrer"
-            className="text-white/80 transition hover:text-white"
-          >
-            Twitter / X
-          </a>
-          <a
-            href="mailto:avyay@dari.dev"
-            className="text-white/80 transition hover:text-white"
-          >
-            Contact Us
-          </a>
+        <div className="grid w-full grid-cols-2 gap-8 text-sm sm:flex sm:w-auto sm:gap-16">
+          <div className="flex flex-col gap-3">
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
+              Product
+            </p>
+            <FooterLink href={docsHref}>Docs</FooterLink>
+            <FooterLink href="/pricing" external={false}>
+              Pricing
+            </FooterLink>
+            <FooterLink href={appHref} external={false}>
+              Log In
+            </FooterLink>
+            <FooterLink href={demoHref}>Book a Demo</FooterLink>
+          </div>
+          <div className="flex flex-col gap-3">
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
+              Connect
+            </p>
+            <FooterLink href="https://www.linkedin.com/company/usedari">
+              LinkedIn
+            </FooterLink>
+            <FooterLink href="https://x.com/daridotdev">Twitter / X</FooterLink>
+            <FooterLink href="mailto:avyay@dari.dev" external={false}>
+              Contact Us
+            </FooterLink>
+          </div>
         </div>
       </div>
-      <p className="mt-20 text-center text-sm leading-[1.4] text-white/80">
-        © 2026 Mupt, Inc. All rights reserved
-      </p>
+      <div className="border-t border-border">
+        <p className="mx-auto w-full max-w-6xl px-4 py-5 text-xs text-muted-foreground sm:px-8">
+          © 2026 Mupt, Inc. All rights reserved
+        </p>
+      </div>
     </footer>
   );
 }
 
-function Logo({
-  onClick,
+function FooterLink({
+  href,
+  children,
+  external = true,
 }: {
-  onClick?: AnchorHTMLAttributes<HTMLAnchorElement>["onClick"];
+  href: string;
+  children: ReactNode;
+  external?: boolean;
 }) {
   return (
-    <a href="/" onClick={onClick} className="inline-flex items-center gap-3">
-      <img src="/landing/logo-mark.svg" alt="" className="h-5 w-5" />
-      <span className="text-[17px] font-bold leading-[1.5]">dari.dev</span>
+    <a
+      href={href}
+      {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
+      className="text-muted-foreground transition-colors hover:text-foreground"
+    >
+      {children}
     </a>
   );
 }
 
-function LandingButton({
-  children,
-  variant = "secondary",
-  size = "default",
-  ...anchorProps
-}: LandingButtonProps) {
+function Logo() {
   return (
     <a
-      {...anchorProps}
-      className={[
-        landingButtonBaseClass,
-        landingButtonVariantClasses[variant],
-        landingButtonSizeClasses[size],
-      ].join(" ")}
+      href="/"
+      className="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
     >
-      <span className="relative top-[0.5px] block leading-none">
-        {children}
-      </span>
+      <img src="/landing/logo-mark.svg" alt="" className="h-5 w-5" />
+      <span className="text-base font-bold">dari.dev</span>
     </a>
   );
-}
-
-function useTypewriter(words: string[]): string {
-  const stableWords = useMemo(() => words, [words]);
-  const [wordIndex, setWordIndex] = useState(0);
-  const [text, setText] = useState("");
-  const [deleting, setDeleting] = useState(false);
-
-  useEffect(() => {
-    const word = stableWords[wordIndex];
-    const timeout = window.setTimeout(
-      () => {
-        if (!deleting && text.length < word.length) {
-          setText(word.slice(0, text.length + 1));
-          return;
-        }
-        if (!deleting && text.length === word.length) {
-          setDeleting(true);
-          return;
-        }
-        if (deleting && text.length > 0) {
-          setText(word.slice(0, text.length - 1));
-          return;
-        }
-        setDeleting(false);
-        setWordIndex((index) => (index + 1) % stableWords.length);
-      },
-      deleting ? 35 : text.length === word.length ? 1200 : 55
-    );
-
-    return () => window.clearTimeout(timeout);
-  }, [deleting, stableWords, text, wordIndex]);
-
-  return text;
 }

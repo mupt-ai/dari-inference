@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.db import Eval, EvalScore
 from agent_host.domain import generate_prefixed_id
 
+from .aliases import load_alias_index, resolve_alias_mapping
 from .benchmarks.registry import PUBLIC_BENCHMARK_EVALS
 from .metadata import (
     PUBLIC_BENCHMARK_METADATA_KEY,
@@ -22,6 +23,7 @@ from .metadata import (
     PUBLIC_BENCHMARK_SYNC_STATUS_KEY,
 )
 from .types import (
+    AliasMapping,
     PublicBenchmarkEvalConfig,
     PublicBenchmarkResult,
     PublicBenchmarkSyncResult,
@@ -39,6 +41,10 @@ class BenchmarkSourceTooLargeError(BenchmarkFetchError):
 class BenchmarkSyncError(Exception):
     """Raised when a public benchmark extractor/config is malformed."""
 
+    def __init__(self, message: str, *, unmapped_labels: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.unmapped_labels = tuple(unmapped_labels)
+
 
 class BenchmarkFetchClient(Protocol):
     async def fetch_text(
@@ -50,6 +56,7 @@ class BenchmarkFetchClient(Protocol):
 class _BenchmarkSyncPlan:
     config: PublicBenchmarkEvalConfig
     scores: tuple[PublicBenchmarkResult, ...]
+    unmapped_labels: tuple[str, ...]
 
 
 class HttpxBenchmarkFetchClient:
@@ -98,12 +105,16 @@ class PublicBenchmarkEvalService:
         for config in configs:
             _validate_config(config)
 
+        alias_index = await load_alias_index(session)
         plans: list[_BenchmarkSyncPlan] = []
         for config in configs:
             if not config.enabled:
                 continue
+            aliases = resolve_alias_mapping(
+                alias_index, source_id=config.source_id, eval_id=config.id
+            )
             try:
-                plans.append(await self._build_sync_plan(config))
+                plans.append(await self._build_sync_plan(config, aliases))
             except BenchmarkFetchError as exc:
                 if strict:
                     raise
@@ -116,7 +127,7 @@ class PublicBenchmarkEvalService:
                         error=_safe_fetch_error_code(exc),
                     )
                 )
-            except BenchmarkSyncError:
+            except BenchmarkSyncError as exc:
                 if strict:
                     raise
                 results.append(
@@ -126,6 +137,7 @@ class PublicBenchmarkEvalService:
                         inactive_score_count=0,
                         skipped=True,
                         error="sync_failed",
+                        unmapped_labels=exc.unmapped_labels,
                     )
                 )
 
@@ -168,23 +180,35 @@ class PublicBenchmarkEvalService:
         config: PublicBenchmarkEvalConfig,
     ) -> PublicBenchmarkSyncResult:
         _validate_config(config)
-        result = await _apply_sync_plan(session, await self._build_sync_plan(config))
+        alias_index = await load_alias_index(session)
+        aliases = resolve_alias_mapping(
+            alias_index, source_id=config.source_id, eval_id=config.id
+        )
+        result = await _apply_sync_plan(
+            session, await self._build_sync_plan(config, aliases)
+        )
         await session.commit()
         return result
 
     async def _build_sync_plan(
-        self, config: PublicBenchmarkEvalConfig
+        self, config: PublicBenchmarkEvalConfig, aliases: AliasMapping
     ) -> _BenchmarkSyncPlan:
         source_text = await self._fetch_client.fetch_text(
             config.source_url,
             max_bytes=config.max_response_bytes,
             timeout_seconds=config.timeout_seconds,
         )
-        scores = config.extractor(source_text)
-        if not scores and not config.allow_empty_scores:
+        extraction = config.extractor(source_text, aliases)
+        if not extraction.results and not config.allow_empty_scores:
             message = f"Public benchmark {config.id!r} produced no mapped score rows."
-            raise BenchmarkSyncError(message)
-        return _BenchmarkSyncPlan(config=config, scores=scores)
+            raise BenchmarkSyncError(
+                message, unmapped_labels=extraction.unmapped_labels
+            )
+        return _BenchmarkSyncPlan(
+            config=config,
+            scores=extraction.results,
+            unmapped_labels=extraction.unmapped_labels,
+        )
 
 
 def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
@@ -192,6 +216,7 @@ def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
         config.id,
         config.name,
         config.description,
+        config.source_id,
         config.source_name,
         config.source_url,
         config.harness,
@@ -222,6 +247,7 @@ async def _apply_sync_plan(
         score_count=len(plan.scores),
         inactive_score_count=inactive_count,
         skipped=False,
+        unmapped_labels=plan.unmapped_labels,
     )
 
 

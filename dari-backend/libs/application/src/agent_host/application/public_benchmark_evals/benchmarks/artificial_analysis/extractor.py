@@ -7,9 +7,11 @@ from dataclasses import dataclass
 import json
 import re
 
-from agent_host.application.public_benchmark_evals.types import PublicBenchmarkResult
-
-from .model_aliases import ARTIFICIAL_ANALYSIS_MODEL_ALIASES
+from agent_host.application.public_benchmark_evals.types import (
+    AliasMapping,
+    PublicBenchmarkExtraction,
+    PublicBenchmarkResult,
+)
 
 JSON_LD_PATTERN = re.compile(
     r'<script type="application/ld\+json">(?P<payload>.*?)</script>', re.DOTALL
@@ -66,7 +68,7 @@ TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
     field=None,
-    json_ld_field="ITBench-AA Benchmark Leaderboard",
+    json_ld_field="ITBench-AA",
     multiplier=100,
 )
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(
@@ -76,65 +78,95 @@ APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 
 
-def extract_critpt_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, CRITPT_SPEC)
+def extract_critpt_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, CRITPT_SPEC, model_aliases)
 
 
 def extract_intelligence_index_results(
-    source_text: str,
-) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, INTELLIGENCE_INDEX_SPEC)
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, INTELLIGENCE_INDEX_SPEC, model_aliases
+    )
 
 
 def extract_long_context_reasoning_results(
-    source_text: str,
-) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, LONG_CONTEXT_REASONING_SPEC)
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, LONG_CONTEXT_REASONING_SPEC, model_aliases
+    )
 
 
-def extract_scicode_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, SCICODE_SPEC)
+def extract_scicode_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, SCICODE_SPEC, model_aliases)
 
 
 def extract_terminalbench_hard_results(
-    source_text: str,
-) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, TERMINALBENCH_HARD_SPEC)
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, TERMINALBENCH_HARD_SPEC, model_aliases
+    )
 
 
-def extract_hle_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, HLE_SPEC)
+def extract_hle_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, HLE_SPEC, model_aliases)
 
 
-def extract_ifbench_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, IFBENCH_SPEC)
+def extract_ifbench_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, IFBENCH_SPEC, model_aliases)
 
 
-def extract_gdpval_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, GDPVAL_SPEC)
+def extract_gdpval_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, GDPVAL_SPEC, model_aliases)
 
 
-def extract_omniscience_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, OMNISCIENCE_SPEC)
+def extract_omniscience_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, OMNISCIENCE_SPEC, model_aliases
+    )
 
 
-def extract_tau2_telecom_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, TAU2_TELECOM_SPEC)
+def extract_tau2_telecom_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, TAU2_TELECOM_SPEC, model_aliases
+    )
 
 
-def extract_itbench_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, ITBENCH_SPEC)
+def extract_itbench_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, ITBENCH_SPEC, model_aliases)
 
 
-def extract_apex_agents_results(source_text: str) -> tuple[PublicBenchmarkResult, ...]:
-    return extract_artificial_analysis_results(source_text, APEX_AGENTS_SPEC)
+def extract_apex_agents_results(
+    source_text: str, model_aliases: AliasMapping
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(
+        source_text, APEX_AGENTS_SPEC, model_aliases
+    )
 
 
 def extract_artificial_analysis_results(
     source_text: str,
     spec: ArtificialAnalysisBenchmarkSpec,
-    model_aliases: Mapping[str, Sequence[str]] = ARTIFICIAL_ANALYSIS_MODEL_ALIASES,
-) -> tuple[PublicBenchmarkResult, ...]:
+    model_aliases: AliasMapping,
+) -> PublicBenchmarkExtraction:
     json_ld_rows = _json_ld_rows(source_text, spec)
     results: list[PublicBenchmarkResult] = []
     for model_id, aliases in model_aliases.items():
@@ -147,7 +179,12 @@ def extract_artificial_analysis_results(
             result = _json_ld_result(json_ld_rows, spec, model_id, aliases)
         if result is not None:
             results.append(result)
-    return tuple(results)
+    claimed_labels = {alias for aliases in model_aliases.values() for alias in aliases}
+    upstream_labels = (*_metadata_score_slugs(source_text, spec), *json_ld_rows.keys())
+    return PublicBenchmarkExtraction(
+        results=tuple(results),
+        unmapped_labels=_unclaimed_labels(upstream_labels, claimed_labels),
+    )
 
 
 def _metadata_result(
@@ -186,6 +223,30 @@ def _model_metadata_segment(source_text: str, alias: str) -> str | None:
     match = re.search(token, source_text)
     if match is None:
         return None
+    return _metadata_segment_for_match(source_text, match)
+
+
+def _metadata_score_slugs(
+    source_text: str, spec: ArtificialAnalysisBenchmarkSpec
+) -> tuple[str, ...]:
+    if spec.field is None:
+        return ()
+    field_pattern = re.compile(rf'\\"{re.escape(spec.field)}\\":(null|-?\d+(?:\.\d+)?)')
+    slugs: list[str] = []
+    for match in re.finditer(
+        r'\\"model_url\\":\\"/models/(?P<slug>[^"\\]+)\\"', source_text
+    ):
+        segment = _metadata_segment_for_match(source_text, match)
+        if segment is None:
+            continue
+        score, _ = _direct_score(segment, field_pattern, spec.multiplier)
+        slug = match.group("slug")
+        if score is not None and slug not in slugs:
+            slugs.append(slug)
+    return tuple(slugs)
+
+
+def _metadata_segment_for_match(source_text: str, match: re.Match[str]) -> str | None:
     start = source_text.rfind(MODEL_OBJECT_START, 0, match.start())
     if start == -1:
         return None
@@ -193,6 +254,17 @@ def _model_metadata_segment(source_text: str, alias: str) -> str | None:
     if end is None:
         return None
     return source_text[start:end]
+
+
+def _unclaimed_labels(
+    labels: Sequence[str], claimed_labels: set[str]
+) -> tuple[str, ...]:
+    unclaimed: list[str] = []
+    for label in labels:
+        if label in claimed_labels or label in unclaimed:
+            continue
+        unclaimed.append(label)
+    return tuple(unclaimed)
 
 
 def _escaped_json_object_end(source_text: str, start: int) -> int | None:

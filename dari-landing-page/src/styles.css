@@ -10,8 +10,8 @@ body,
 
 body {
   margin: 0;
-  background: #000;
-  color: #fff;
+  background: hsl(30 6% 4%);
+  color: hsl(30 8% 93%);
   font-family:
     "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   -webkit-font-smoothing: antialiased;
@@ -19,20 +19,54 @@ body {
 }
 
 ::selection {
-  background: #fff;
-  color: #000;
-}
-
-@keyframes landing-caret {
-  50% {
-    opacity: 0;
-  }
-}
-
-.animate-landing-caret {
-  animation: landing-caret 1s step-end infinite;
+  background: hsl(38 95% 55%);
+  color: hsl(30 6% 4%);
 }
 
 .landing-faq-summary::-webkit-details-marker {
   display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(12px);
+    transition:
+      opacity 0.3s ease-out,
+      transform 0.3s ease-out;
+    visibility: hidden;
+  }
+
+  .reveal.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    visibility: visible;
+  }
+
+  .landing-log-entry {
+    animation: landing-log-in 0.25s ease-out;
+  }
+
+  .landing-fade-in {
+    animation: landing-log-in 0.2s ease-out;
+  }
+
+  .landing-caret {
+    animation: landing-caret-blink 1s step-end infinite;
+  }
+}
+
+@keyframes landing-log-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes landing-caret-blink {
+  50% {
+    opacity: 0;
+  }
 }

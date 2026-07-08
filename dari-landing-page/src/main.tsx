@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
-import Landing from "./App";
+import Landing, { PricingPage } from "./App";
 import "./styles.css";
 
 const APP_ORIGIN = "https://app.dari.dev";
@@ -25,10 +25,10 @@ if (isAppPath(window.location.pathname)) {
     `${APP_ORIGIN}${window.location.pathname}${window.location.search}${window.location.hash}`
   );
 } else {
+  const page =
+    window.location.pathname === "/pricing" ? <PricingPage /> : <Landing />;
   ReactDOM.createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
-      <Landing />
-    </React.StrictMode>
+    <React.StrictMode>{page}</React.StrictMode>
   );
 }
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import gzip
 import hashlib
 import io
 from pathlib import Path
@@ -207,17 +208,20 @@ def _truncate_failure_reason(value: str) -> str:
 def _build_hello_flue_archive_bytes() -> bytes:
     """Return a bundled source archive for the dashboard starter agent."""
     buffer = io.BytesIO()
-    with tarfile.open(
-        fileobj=buffer, mode="w:gz", format=tarfile.PAX_FORMAT
-    ) as archive:
-        for source_path in sorted(
-            path for path in _STARTER_TEMPLATE_ROOT.rglob("*") if path.is_file()
-        ):
-            relative_path = source_path.relative_to(_STARTER_TEMPLATE_ROOT).as_posix()
-            payload = source_path.read_bytes()
-            member = tarfile.TarInfo(relative_path)
-            member.size = len(payload)
-            member.mode = 0o644
-            member.mtime = 0
-            archive.addfile(member, io.BytesIO(payload))
+    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as gzip_file:
+        with tarfile.open(
+            fileobj=gzip_file, mode="w", format=tarfile.PAX_FORMAT
+        ) as archive:
+            for source_path in sorted(
+                path for path in _STARTER_TEMPLATE_ROOT.rglob("*") if path.is_file()
+            ):
+                relative_path = source_path.relative_to(
+                    _STARTER_TEMPLATE_ROOT
+                ).as_posix()
+                payload = source_path.read_bytes()
+                member = tarfile.TarInfo(relative_path)
+                member.size = len(payload)
+                member.mode = 0o644
+                member.mtime = 0
+                archive.addfile(member, io.BytesIO(payload))
     return buffer.getvalue()

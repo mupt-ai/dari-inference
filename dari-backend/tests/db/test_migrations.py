@@ -71,6 +71,8 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "fk_routing_model_catalog_entries_credential_id_org_credentials" in sql
     assert "uq_routing_model_catalog_entries_organization_id_id" in sql
     assert "openai/gpt-4.1-mini" in sql
+    assert "anthropic/claude-fable-5" in sql
+    assert "ck_public_benchmark_model_aliases_scale_requires_eval_id" in sql
     assert "CREATE TABLE model_router_enabled_models" in sql
     assert "fk_router_enabled_models_model_id_catalog" in sql
     assert "jsonb_array_elements_text" in sql

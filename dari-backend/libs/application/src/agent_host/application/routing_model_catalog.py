@@ -200,6 +200,15 @@ DEFAULT_ROUTER_MODEL_CATALOG_GROUPS: tuple[RouterModelCatalogGroup, ...] = (
         models=(
             _model(
                 "anthropic",
+                "anthropic/claude-fable-5",
+                10,
+                50,
+                cached_input_cost=1,
+                cache_write_cost=12.5,
+                context_window=1_000_000,
+            ),
+            _model(
+                "anthropic",
                 "anthropic/claude-opus-4-8",
                 5,
                 25,

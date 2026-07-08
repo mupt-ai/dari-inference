@@ -79,6 +79,12 @@ def test_hello_flue_starter_archive_declares_openrouter_secret() -> None:
     assert "agents/hello-flue.ts" in members
 
 
+def test_hello_flue_starter_archive_uses_deterministic_gzip_mtime() -> None:
+    archive_bytes = _build_hello_flue_archive_bytes()
+
+    assert int.from_bytes(archive_bytes[4:8], "little") == 0
+
+
 class FakeSnapshotService:
     def __init__(self) -> None:
         self.ingest_requests: list[object] = []

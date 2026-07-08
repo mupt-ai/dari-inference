@@ -731,6 +731,72 @@ class EvalScore(Base):
     )
 
 
+class PublicBenchmarkModelAlias(Base):
+    """One admin-managed upstream-label-to-Dari-model-slug mapping."""
+
+    __tablename__ = "public_benchmark_model_aliases"
+    __table_args__ = (
+        CheckConstraint(
+            "source_id in ('artificial_analysis', 'scale_ai', 'vals_ai')",
+            name="ck_public_benchmark_model_aliases_source_id_values",
+        ),
+        CheckConstraint(
+            "priority >= 0",
+            name="ck_public_benchmark_model_aliases_priority_nonnegative",
+        ),
+        CheckConstraint(
+            "source_id != 'scale_ai' OR eval_id IS NOT NULL",
+            name="ck_public_benchmark_model_aliases_scale_requires_eval_id",
+        ),
+        Index(
+            "uq_public_benchmark_model_aliases_source_label",
+            "source_id",
+            "upstream_label",
+            unique=True,
+            postgresql_where=text("eval_id is null"),
+            sqlite_where=text("eval_id is null"),
+        ),
+        Index(
+            "uq_public_benchmark_model_aliases_source_eval_label",
+            "source_id",
+            "eval_id",
+            "upstream_label",
+            unique=True,
+            postgresql_where=text("eval_id is not null"),
+            sqlite_where=text("eval_id is not null"),
+        ),
+        Index(
+            "ix_public_benchmark_model_aliases_source_slug_priority",
+            "source_id",
+            "dari_model_slug",
+            "priority",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_id: Mapped[str] = mapped_column(Text, nullable=False)
+    # Fixed registry eval ID; NULL means the alias applies to every benchmark of
+    # the source. Not a foreign key: sync creates eval rows, so an alias may
+    # legitimately exist before its eval row does.
+    eval_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    upstream_label: Mapped[str] = mapped_column(Text, nullable=False)
+    dari_model_slug: Mapped[str] = mapped_column(Text, nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class ModelRouterEvalImport(Base):
     """One eval scorecard imported into a router."""
 

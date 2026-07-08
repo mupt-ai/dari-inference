@@ -658,7 +658,7 @@ jobs:
       - check-backend
       - apply-terraform
       - deploy
-    if: ${{ needs.deploy.result == 'success' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.deploy.result == 'success' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
