@@ -1,17 +1,18 @@
 import { HttpError } from "./errors";
+import {
+  contextWindowOverride,
+  runtimeCompat,
+  supportedThinkingLevelsOverride,
+} from "./model_runtime_overrides";
 import { nativeModelId, providerForModel } from "./model";
 import { buildContext } from "./pi_context";
-import { buildOptions } from "./pi_options";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing } from "./cost";
-import { isRecord } from "./types";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
-const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
-  "anthropic/claude-fable-5": 1_000_000,
-};
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -19,6 +20,13 @@ type PiAi = {
   getModel?: (provider: string, id: string) => Record<string, unknown> | undefined;
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
+
+export type ModelRuntimeMetadata = {
+  model: Record<string, unknown>;
+  supportedThinkingLevels: string[];
+};
+
+export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | null) => ModelRuntimeMetadata;
 
 let piAiPromise: Promise<PiAi> | null = null;
 
@@ -69,6 +77,19 @@ export async function modelContextWindow(modelId: string): Promise<number | null
   return contextWindowForModel(modelId, registered);
 }
 
+export async function modelMetadataLookup(
+  configs?: Record<string, ResolvedRouterModelConfig>
+): Promise<ModelMetadataLookup> {
+  const pi = await piAi();
+  return (modelId: string, pricing?: ModelPricing | null) => {
+    const model = buildModel(pi, modelId, pricing, configs?.[modelId]);
+    return {
+      model,
+      supportedThinkingLevels: supportedThinkingLevels(model, pi),
+    };
+  };
+}
+
 export function buildModel(
   pi: PiAi,
   modelId: string,
@@ -80,25 +101,14 @@ export function buildModel(
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
   const price = pricing ?? modelPricingFromConfig(config) ?? null;
+  const supportedThinkingLevels = supportedThinkingLevelsOverride(modelId);
   const api = config?.api ?? registered?.api ?? defaultApi(provider);
   const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
   if (!baseUrl) {
     throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
   }
   const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
-  // Fireworks needs two compat defaults pi-ai does not detect for it:
-  // serverless cache hits ride on session-affinity headers pi-ai only sends
-  // when compat asks for them, and several Fireworks chat templates (e.g.
-  // DeepSeek) silently drop developer-role messages, so system prompts must
-  // go out under the system role. Registry-declared compat keys still win.
-  const compat =
-    provider === "fireworks"
-      ? {
-          sendSessionAffinityHeaders: true,
-          supportsDeveloperRole: false,
-          ...(isRecord(registered?.compat) ? registered.compat : {}),
-        }
-      : registered?.compat;
+  const compat = runtimeCompat(provider, registered);
   return {
     ...(registered ?? {}),
     ...(compat !== undefined ? { compat } : {}),
@@ -112,6 +122,7 @@ export function buildModel(
     cost: price ?? registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens: registered?.maxTokens ?? contextWindow,
+    ...(supportedThinkingLevels ? { supportedThinkingLevels } : {}),
   };
 }
 
@@ -130,8 +141,8 @@ function contextWindowForModel(
   config?: ResolvedRouterModelConfig
 ): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
-  const configWindow = config?.context_window ?? null;
-  const override = MODEL_CONTEXT_OVERRIDES[modelId];
+  const configWindow = typeof config?.context_window === "number" ? config.context_window : null;
+  const override = contextWindowOverride(modelId);
   const configured = configWindow ?? registeredWindow;
   if (override === undefined) return configured;
   return Math.max(configured ?? 0, override);

@@ -2,12 +2,8 @@ import { HttpError } from "./errors";
 import { isRecord } from "./types";
 import type { ChatCompletionRequest, ReasoningEffort } from "./types";
 
-const REASONING_EFFORTS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
-const DEFAULT_REQUIRED_REASONING: ReasoningEffort = "medium";
-
-const REASONING_REQUIRED_MODELS: ReadonlySet<string> = new Set([
-  "anthropic/claude-fable-5",
-]);
+const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
 
 export function validateReasoningOptions(request: ChatCompletionRequest): void {
   normalizeRequestedReasoning(request);
@@ -43,17 +39,8 @@ export function effectiveReasoningForModel(args: {
   supportedLevels: string[];
 }): ReasoningEffort | undefined {
   const requested = normalizeRequestedReasoning(args.request);
-  if (requested === "off" && REASONING_REQUIRED_MODELS.has(args.selectedModel)) {
-    throw new HttpError(
-      400,
-      `reasoning_effort 'off' is not supported by ${args.selectedModel} because the model requires reasoning.`,
-      "unsupported_reasoning_effort",
-      "reasoning_effort"
-    );
-  }
-
-  const effective = requested ?? (REASONING_REQUIRED_MODELS.has(args.selectedModel) ? DEFAULT_REQUIRED_REASONING : undefined);
-  if (effective === undefined || effective === "off") return undefined;
+  const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
+  if (effective === undefined) return undefined;
 
   if (!args.supportedLevels.includes(effective)) {
     throw new HttpError(
@@ -63,7 +50,22 @@ export function effectiveReasoningForModel(args: {
       "reasoning_effort"
     );
   }
-  return effective;
+  return effective === "off" ? undefined : effective;
+}
+
+// Omitted reasoning defaults to medium (or the closest supported level),
+// never to "off". This keeps Dari's default uniform across providers and
+// avoids provider-specific implicit behavior: live probes showed that
+// omitting the field means quiet on some models, default reasoning on
+// others, and a hard provider 400 on o-series (pi-ai injects effort "none",
+// which they reject). Explicit "off" remains available on models that
+// support a true non-reasoning mode.
+const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh"];
+
+function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {
+  // Models with no non-off level (non-reasoning models) keep omitting the
+  // reasoning field entirely.
+  return IMPLICIT_REASONING_PREFERENCE.find((level) => supportedLevels.includes(level));
 }
 
 function isReasoningEffort(value: string): value is ReasoningEffort {

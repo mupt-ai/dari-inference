@@ -2,14 +2,14 @@ import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
 import { buildContext } from "./pi_context";
-import { buildOptions } from "./pi_options";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "./types";
 
 // routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { buildModel, modelContextWindow } = (await import(
+const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(
   piModulePath
 )) as typeof import("./pi");
 
@@ -20,8 +20,8 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     api: "openai-completions",
     baseUrl: "https://inference.fireworks.co/v1",
     reasoning: true,
-    thinkingLevelMap: { low: "low", medium: "medium", high: "high", xhigh: "xhigh" },
-    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+    thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
   },
   "fireworks/moonshotai/Kimi-K2.6": {
     id: "moonshotai/Kimi-K2.6",
@@ -29,7 +29,7 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     api: "openai-completions",
     baseUrl: "https://inference.fireworks.co/v1",
     reasoning: true,
-    supportedThinkingLevels: ["off", "low", "medium", "high"],
+    supportedThinkingLevels: ["off"],
   },
   "fireworks/zai-org/GLM-5.2": {
     id: "zai-org/GLM-5.2",
@@ -48,6 +48,14 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
     supportedThinkingLevels: ["medium", "high", "xhigh"],
   },
+  "openai/o3": {
+    id: "o3",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
   "openai/gpt-4.1-mini": {
     id: "gpt-4.1-mini",
     provider: "openai",
@@ -63,7 +71,7 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     baseUrl: "https://api.anthropic.com",
     reasoning: true,
     thinkingLevelMap: { xhigh: "xhigh" },
-    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
   },
 };
 
@@ -155,13 +163,37 @@ test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", asy
   expect(highOptions.reasoning).toBe("high");
 });
 
-test("does not force reasoning defaults for Fireworks models", async () => {
+test("defaults omitted reasoning to medium for reasoning-capable models", async () => {
   const options = buildReasoningOptions(
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({})
   );
+  expect(options.reasoning).toBe("medium");
 
+  // Non-reasoning models (only "off" supported) keep omitting the field.
+  expect(buildReasoningOptions(
+    "openai/gpt-4.1-mini",
+    requestWithReasoning({})
+  ).reasoning).toBeUndefined();
+});
+
+test("explicit off injects wire none for models that keep thinking when the field is omitted", async () => {
+  const options = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
   expect(options.reasoning).toBeUndefined();
+  const onPayload = options.onPayload as (payload: unknown) => unknown;
+  expect(typeof onPayload).toBe("function");
+  expect(onPayload({ model: "deepseek" })).toEqual({ model: "deepseek", reasoning_effort: "none" });
+
+  // Models whose omission is a true off need no payload patch.
+  const glm = buildReasoningOptions(
+    "fireworks/zai-org/GLM-5.2",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+  expect(glm.reasoning).toBeUndefined();
+  expect(glm.onPayload).toBeUndefined();
 });
 
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
@@ -171,13 +203,25 @@ test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it"
   ).reasoning).toBe("medium");
 });
 
-test("rejects unsupported or forced-off reasoning before provider execution", async () => {
+test("defaults OpenAI Responses models without an off mapping to medium", async () => {
+  expect(buildReasoningOptions(
+    "openai/gpt-5.5-pro",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+});
+
+test("rejects unsupported reasoning before provider execution", async () => {
+  expect(buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  ).reasoning).toBeUndefined();
+
   expect(() =>
     buildReasoningOptions(
       "fireworks/moonshotai/Kimi-K2.6",
       requestWithReasoning({ reasoning_effort: "xhigh" })
     )
-  ).toThrow("Supported values: off, low, medium, high");
+  ).toThrow("Supported values: off");
 
   expect(() =>
     buildReasoningOptions(
@@ -187,13 +231,15 @@ test("rejects unsupported or forced-off reasoning before provider execution", as
   ).toThrow("Supported values: off");
 });
 
-test("explicit off suppresses model defaults", async () => {
-  const options = buildReasoningOptions(
+test("explicit off is rejected when model metadata does not support off", async () => {
+  expect(() => buildReasoningOptions(
     "openai/gpt-5.5-pro",
     requestWithReasoning({ reasoning_effort: "off" })
-  );
+  )).toThrow("Supported values: medium, high, xhigh");
+});
 
-  expect(options.reasoning).toBeUndefined();
+test("unknown reasoning metadata falls back to off only", () => {
+  expect(supportedThinkingLevels({ reasoning: true }, {})).toEqual(["off"]);
 });
 
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {
@@ -358,6 +404,130 @@ test("registry compat keys win over the fireworks defaults", () => {
     supportsDeveloperRole: true,
     supportsCacheControlOnTools: false,
   });
+});
+
+test("model metadata lookup uses Pi registry levels and local overrides", async () => {
+  const metadata = await modelMetadataLookup({
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48 },
+    },
+  });
+  // Live Fireworks rejects reasoning_effort=minimal; the override drops it so
+  // the router filters it before provider execution.
+  expect(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+  ]);
+  expect(metadata("anthropic/claude-fable-5").supportedThinkingLevels).toEqual([
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  // Live OpenAI rejects minimal for these models even though the Pi registry
+  // advertises it.
+  expect(metadata("openai/gpt-5.4-nano").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  // o3/o4-mini have no true non-reasoning mode (live: effort "none" is
+  // rejected and omission still reasons), so "off" is not advertised.
+  expect(metadata("openai/o3").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+  ]);
+  expect(metadata("openai/o4-mini").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+  ]);
+});
+
+test("Fireworks GLM pricing and config metadata are available to routing", async () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/glm-5p2",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 131_000,
+    supports_managed_key: true,
+    cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "fireworks/zai-org/GLM-5.2", null, config);
+  expect(model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 131_000,
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  });
+
+  const metadata = await modelMetadataLookup({ "fireworks/zai-org/GLM-5.2": config });
+  expect(metadata("fireworks/zai-org/GLM-5.2").model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 131_000,
+  });
+  expect(metadata("fireworks/zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+  ]);
+});
+
+test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () => {
+  const configs: Record<string, ResolvedRouterModelConfig> = {
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-flash",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 0.14, output: 0.28, cached_input: 0.03, cache_write: 0 },
+    },
+  };
+
+  const pro = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Pro"]
+  );
+  const flash = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Flash"]
+  );
+
+  expect(pro.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(flash.cost).toEqual({ input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });
 });
 
 function buildReasoningOptions(

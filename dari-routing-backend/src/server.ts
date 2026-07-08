@@ -1,5 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
+import { resolveReasoningCompatibleCandidates } from "./compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "./cost";
 import { errorResponse, HttpError } from "./errors";
 import {
@@ -18,7 +19,7 @@ import {
   type SelectorRun,
 } from "./routing";
 import { chatCompletionResponse, sseStream } from "./openai";
-import { completeModel, streamModel } from "./pi";
+import { completeModel, modelMetadataLookup, streamModel } from "./pi";
 import { RequestReporter, scrubSecrets } from "./report";
 import { assertCreditAvailableBeforeRouting, reportRoutingUsage, usageContextFor } from "./usage";
 import type {
@@ -68,13 +69,19 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     // billed by the session worker; only direct API-key calls on a
     // Dari-managed provider key bill org credits here.
     const billable = resolveRequest.organizationId === undefined;
-    const candidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const configuredCandidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const compatibleCandidates = resolveReasoningCompatibleCandidates({
+      request: payload,
+      candidateModels: configuredCandidateModels,
+      metadataLookup: await modelMetadataLookup(credentials.model_configs),
+    });
+    const candidateModels = compatibleCandidates.candidateModels;
     const zdr = credentials.zdr === true;
     const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
     const requestId = request.headers.get("x-request-id") ?? randomUUID();
 
     // Hit derivation and cost estimation also degrade to cold on any error.
-    let hits: ChainHits = { perModel: new Map() };
+    let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
     let costEstimates: CandidateCostEstimate[] = [];
     let previousDecision: PreviousDecision | undefined;
     let pricing: PricingLookup | null = null;
@@ -84,13 +91,15 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       hits = deriveChainHits(chain, credentials.prefix_hits);
       if (hits.deepest) {
         conversationId = hits.deepest.entry.conversation_id;
-        previousDecision = {
-          model: hits.deepest.entry.model,
-          // Stored reasons can paraphrase user content. The backend already
-          // serves NULL reasons for ZDR routers; this guards the same
-          // invariant runtime-side.
-          reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
-        };
+        if (candidateModels.includes(hits.deepest.entry.model)) {
+          previousDecision = {
+            model: hits.deepest.entry.model,
+            // Stored reasons can paraphrase user content. The backend already
+            // serves NULL reasons for ZDR routers; this guards the same
+            // invariant runtime-side.
+            reason: zdr ? "" : (hits.deepest.entry.reason ?? ""),
+          };
+        }
       }
       pricing = catalogPricingLookup(credentials);
       const conversation = conversationMessages(payload);
@@ -107,6 +116,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         toolChoiceFp: fingerprints.tool_choice_fp,
         responseFormatFp: fingerprints.response_format_fp,
         pricing,
+        reasoningEffortByModel: compatibleCandidates.reasoningEffortByModel,
       });
     } catch (error) {
       console.error("cache cost estimation failed", error);
@@ -130,6 +140,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       pricing,
       chain,
       fingerprints,
+      reasoningEffortByModel: compatibleCandidates.reasoningEffortByModel,
     });
     const activeReporter = reporter;
 
@@ -179,7 +190,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         model: decision.selectedModel,
         request: payload,
         apiKey: selectedApiKey,
-        pricing: modelPricingOverride(credentials, decision.selectedModel),
+        pricing: selectedModelPricing(pricing, credentials, decision.selectedModel),
         config: credentials.model_configs?.[decision.selectedModel],
         sessionId: conversationId,
       });
@@ -226,7 +237,7 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
       model: decision.selectedModel,
       request: payload,
       apiKey: selectedApiKey,
-      pricing: modelPricingOverride(credentials, decision.selectedModel),
+      pricing: selectedModelPricing(pricing, credentials, decision.selectedModel),
       config: credentials.model_configs?.[decision.selectedModel],
       sessionId: conversationId,
     });
@@ -289,10 +300,16 @@ async function routeDecision(args: {
   return { decision: run.decision, run };
 }
 
-// The router catalog is the single runtime pricing source for estimates and
-// billing alike; the pi-ai registry is only an offline verification reference.
 function catalogPricingLookup(credentials: ResolvedRouter): PricingLookup {
   return (model: string): ModelPricing | null => modelPricingOverride(credentials, model);
+}
+
+function selectedModelPricing(
+  pricing: PricingLookup | null,
+  credentials: ResolvedRouter,
+  model: string
+): ModelPricing | null {
+  return pricing?.(model) ?? modelPricingOverride(credentials, model);
 }
 
 function modelPricingOverride(credentials: ResolvedRouter, model: string): ModelPricing | null {

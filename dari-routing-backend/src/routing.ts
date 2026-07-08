@@ -325,7 +325,8 @@ function buildSelectorRequest(args: {
           "Pick exactly one candidate model for the user's request.",
           "Use imported eval scorecards as benchmark evidence when relevant.",
           "First make sure the selected model can reasonably handle the task — capability is never traded away for cost.",
-          "When several candidates are viable on that criterion, use cost_estimates as the deciding factor between them (est_input_cost_usd already accounts for provider prompt caching; output_cost_per_mtok is the model's output rate, and output tokens often dominate total cost), and prefer previous_decision.model when the task hasn't changed.",
+          "When several candidates are viable on that criterion, use cost_estimates as the deciding factor between them. For cost comparisons, fixed_turn_cost_estimate.total_cost_usd is the primary metric whenever it is present; it estimates a fixed request-count agent loop from this decision point using current cache warmth, provider cache rules, cache hit probabilities, and output tokens folded into later requests. Candidates with fixed_turn_cost_estimate are the preferred cost-comparison pool when capability is otherwise comparable. Do not rank candidates by output_cost_per_mtok or est_input_cost_usd ahead of fixed_turn_cost_estimate.total_cost_usd. Do not discard those estimates just because some candidates lack them. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence, and select such a candidate only when its capability and fallback pricing make it a better fit than candidates with fixed-turn estimates.",
+          "Prefer previous_decision.model when the task hasn't changed.",
           "Return JSON matching the provided schema.",
           "selected_model must exactly match one candidate.",
         ].join("\n"),
@@ -344,6 +345,11 @@ function buildSelectorRequest(args: {
     ],
     temperature: 0,
     max_tokens: SELECTOR_MAX_OUTPUT_TOKENS,
+    // The selector is an internal fixed-purpose JSON pick with a tight output
+    // budget; it must not inherit the client-facing implicit-medium reasoning
+    // default (medium reasoning eats SELECTOR_MAX_OUTPUT_TOKENS before the
+    // decision is emitted). Selector models must support a true off mode.
+    reasoning_effort: "off",
     response_format: {
       type: "json_schema",
       json_schema: {

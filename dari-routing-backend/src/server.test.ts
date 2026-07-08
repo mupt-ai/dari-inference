@@ -12,8 +12,13 @@ let selectorRequests: Array<Record<string, unknown>>;
 let selectorResponse: Record<string, unknown>;
 let selectorDelayMs = 0;
 let streamGapMsByModel: Record<string, number> = {};
+let providerUsageOverride: Record<string, unknown> | null;
 let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
 let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
+let modelMetadataById: Record<string, {
+  model: Record<string, unknown>;
+  supportedThinkingLevels: string[];
+}>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,7 +52,14 @@ mock.module("./pi", () => ({
       stopReason: "stop",
       timestamp: 1_700_000_000_000,
       responseId: "resp_provider_1",
-      usage: { input: 4, output: 2, cacheRead: 1, totalTokens: 7, cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 } },
+      usage:
+        providerUsageOverride ?? {
+          input: 4,
+          output: 2,
+          cacheRead: 1,
+          totalTokens: 7,
+          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
+        },
       content: [{ type: "text", text: "hello" }],
     };
   },
@@ -78,6 +90,11 @@ mock.module("./pi", () => ({
     };
   },
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
+  modelMetadataLookup: async () => (modelId: string) =>
+    modelMetadataById[modelId] ?? {
+      model: { id: modelId, reasoning: false },
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+    },
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -154,9 +171,30 @@ beforeEach(() => {
   };
   selectorDelayMs = 0;
   streamGapMsByModel = {};
+  providerUsageOverride = null;
   ingestPayloads = [];
   usageCalls = [];
   streamEvents = null;
+  modelMetadataById = {
+    "openai/gpt-4.1-mini": {
+      model: {
+        id: "gpt-4.1-mini",
+        provider: "openai",
+        api: "openai-responses",
+        reasoning: false,
+      },
+      supportedThinkingLevels: ["off"],
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      model: {
+        id: "deepseek-ai/DeepSeek-V4-Pro",
+        provider: "fireworks",
+        api: "openai-completions",
+        reasoning: true,
+      },
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    },
+  };
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
@@ -268,6 +306,140 @@ test("passes resolved eval scorecards to the selector", async () => {
       ],
     },
   ]);
+});
+
+test("filters reasoning-incompatible candidates before selector routing", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reason: "supports requested reasoning",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        fireworks: "sk-fireworks",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        fireworks: "user",
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "use deep reasoning" }],
+    reasoning_effort: "high",
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(providerCalls[1]).toMatchObject({
+    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-fireworks",
+  });
+});
+
+test("drops previous decision when reasoning filter removes its model", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "use deep reasoning" },
+    ],
+    reasoning_effort: "high" as const,
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reason: "supports requested reasoning",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        fireworks: "sk-fireworks",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        fireworks: "user",
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-openai",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior OpenAI turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.previous_decision).toBeNull();
+  expect(providerCalls[1]).toMatchObject({
+    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    apiKey: "sk-fireworks",
+    sessionId: "c-openai",
+  });
+});
+
+test("rejects before selector when no enabled model supports requested reasoning", async () => {
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    reasoning_effort: "low",
+  });
+
+  expect(response.status).toBe(400);
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
+  const body = await response.json();
+  expect(body.error).toMatchObject({
+    code: "unsupported_reasoning_effort",
+    param: "reasoning_effort",
+  });
 });
 
 test("heuristic routers select deterministically without calling the selector", async () => {
@@ -743,6 +915,183 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.conversation_id).toBe("c-abc");
   expect(prefixEntry.message_depth).toBe(4);
+  // No reasoning_effort on the request and the model supports off, so the
+  // entry records the omitted/off bucket.
+  expect(prefixEntry.reasoning_bucket).toBe("off");
+});
+
+test("completed cache miss does not refresh a touched prefix hash", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  providerUsageOverride = {
+    input: 4,
+    output: 2,
+    cacheRead: 0,
+    totalTokens: 6,
+    cost: { input: 0.0004, output: 0.0002, cacheRead: 0, total: 0.0006 },
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-abc",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = ingestPayloads[0];
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.prefix_warm_tokens).toBe(1920);
+  expect(ingest.touched_prefix_hash).toBeNull();
+  expect((ingest.prefix_entry as Record<string, unknown>).cache_read_tokens).toBe(0);
+});
+
+test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
+  const { optionsFingerprints, prefixChain } = await import("./fingerprint");
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
+  const turn = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "start" },
+      { role: "assistant", content: "ready" },
+      { role: "user", content: "continue with analysis" },
+      { role: "assistant", content: "analysis done" },
+      { role: "user", content: "run another step" },
+      { role: "assistant", content: "step done" },
+      { role: "user", content: "finish this workflow" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn);
+  const fps = optionsFingerprints(turn);
+  const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
+    hash,
+    conversation_id: "c-three-provider",
+    model,
+    message_depth: depth,
+    block_depth: depth,
+    prompt_tokens: promptTokens,
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    tool_choice_fp: fps.tool_choice_fp,
+    response_format_fp: fps.response_format_fp,
+    reason: `prior ${model}`,
+    updated_at: new Date().toISOString(),
+  });
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reason: "best fit" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: candidates,
+      provider_keys: {
+        openai: "sk-openai",
+        anthropic: "sk-anthropic",
+        fireworks: "sk-fireworks",
+      },
+      provider_key_sources: {
+        openai: "user",
+        anthropic: "user",
+        fireworks: "user",
+      },
+      model_prices: {
+        "openai/gpt-5.2": { input: 1.75, output: 14, cached_input: 0.175, cache_write: 0 },
+        "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cached_input: 0.3, cache_write: 3.75 },
+        "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+      },
+      prefix_hits: [
+        prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
+        prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
+        prefixHit(chain[5], "fireworks/zai-org/GLM-5.2", 6, 1200),
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
+
+  const selectorMessages = selectorRequests[0].messages as Array<Record<string, unknown>>;
+  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  const selectorPayload = JSON.parse(String(selectorMessages[1].content));
+  expect(selectorPayload.candidate_models).toEqual(candidates);
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "fireworks/zai-org/GLM-5.2",
+    reason: "prior fireworks/zai-org/GLM-5.2",
+  });
+
+  const newTailTokens = Math.ceil(JSON.stringify([turn.messages[6]]).length / 4);
+  const byModel = new Map(
+    (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
+  );
+  expect(byModel.get("openai/gpt-5.2")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 2048,
+    est_prompt_tokens: 2048 + newTailTokens,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 5000,
+    est_prompt_tokens: 5000 + newTailTokens,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
+    cache_state: "warm",
+    warm_tokens: 1200,
+    est_prompt_tokens: 1200 + newTailTokens,
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  for (const estimate of byModel.values()) {
+    const fixed = estimate.fixed_turn_cost_estimate as Record<string, unknown>;
+    expect(typeof fixed.total_cost_usd).toBe("number");
+    expect(fixed.total_cost_usd as number).toBeGreaterThan(0);
+  }
 });
 
 test("zdr routers report metadata but never content", async () => {

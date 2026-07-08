@@ -166,6 +166,7 @@ async def resolve_model_router(
                 cache_write_tokens=hit.cache_write_tokens,
                 tool_choice_fp=hit.tool_choice_fp,
                 response_format_fp=hit.response_format_fp,
+                reasoning_bucket=hit.reasoning_bucket,
                 reason=hit.reason,
                 updated_at=hit.updated_at,
             )

@@ -8,12 +8,13 @@ import { internalBackendFetch } from "./internal_backend";
 import { providerForModel } from "./model";
 import { assistantMessagePayload, chatCompletionResponse } from "./openai";
 import type { SelectorRun } from "./routing";
-import type { PricingLookup } from "./cost";
+import { selectPrefixHit, type PricingLookup } from "./cost";
 import type {
   CandidateCostEstimate,
   ChainHits,
   ChatCompletionRequest,
   PreviousDecision,
+  ReasoningEffort,
   ResolvedRouter,
   RouterEval,
   RoutingDecision,
@@ -68,6 +69,9 @@ export class RequestReporter {
       pricing: PricingLookup | null;
       chain: string[];
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
+      // Resolved effective reasoning per compatible candidate; undefined
+      // values mean the reasoning payload is omitted (the "off" bucket).
+      reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
     }
   ) {}
 
@@ -191,6 +195,15 @@ export class RequestReporter {
         : null;
       const selectedEstimate = a.costEstimates.find((item) => item.model === selectedModel);
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+      const inputTokens = tokenCount(usage?.input) ?? 0;
+      const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
+      const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
+      // Effective reasoning bucket the selected model served under; "off"
+      // groups omitted/off payloads (they are byte-identical on the wire).
+      const reasoningBucket =
+        selectedModel && a.reasoningEffortByModel.has(selectedModel)
+          ? (a.reasoningEffortByModel.get(selectedModel) ?? "off")
+          : null;
 
       const prefixEntry =
         outcome.status === "completed" &&
@@ -206,27 +219,28 @@ export class RequestReporter {
               model: selectedModel,
               message_depth: a.chain.length + 1,
               block_depth: a.blockDepth,
-              input_tokens: tokenCount(usage?.input) ?? 0,
-              cache_read_tokens: tokenCount(usage?.cacheRead) ?? 0,
-              cache_write_tokens: tokenCount(usage?.cacheWrite) ?? 0,
-              prompt_tokens:
-                (tokenCount(usage?.input) ?? 0) +
-                (tokenCount(usage?.cacheRead) ?? 0) +
-                (tokenCount(usage?.cacheWrite) ?? 0),
+              input_tokens: inputTokens,
+              cache_read_tokens: cacheReadTokens,
+              cache_write_tokens: cacheWriteTokens,
+              prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
               tool_choice_fp: a.fingerprints.tool_choice_fp,
               response_format_fp: a.fingerprints.response_format_fp,
+              reasoning_bucket: reasoningBucket,
               // Selector reasons routinely paraphrase user content; ZDR
               // reports must not carry them.
               reason: a.zdr ? null : (decision?.reason ?? null),
             }
           : null;
 
-      // Touch the SELECTED model's deepest hit: that is the entry whose
-      // provider cache was just read (on a switch-back it is shallower than
-      // the global deepest hit), so its freshness clock must restart.
+      // Touch the SELECTED model's hit whose provider cache was just read (on
+      // a switch-back it is shallower than the global deepest hit), so its
+      // freshness clock restarts. For effort-keyed models that is the entry
+      // in the serving reasoning bucket; a cross-effort turn read no existing
+      // entry, and refreshing another bucket's entry would keep a partition
+      // alive that the provider never touched.
       const touchedHash =
-        outcome.status === "completed" && selectedModel
-          ? (a.hits.perModel.get(selectedModel)?.entry.hash ?? null)
+        outcome.status === "completed" && selectedModel && cacheReadTokens > 0
+          ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
       reportRoutingRequest({

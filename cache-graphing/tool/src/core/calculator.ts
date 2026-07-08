@@ -515,7 +515,7 @@ function deterministicCostForTurn(
         : inputTokenCount >= min
           ? inputTokenCount
           : 0;
-    const uncachedInputTokens = cacheWriteTokens > 0 ? 0 : inputTokenCount;
+    const uncachedInputTokens = boundedCached > 0 || cacheWriteTokens > 0 ? 0 : inputTokenCount;
     const inputCost = (uncachedInputTokens * model.pricing.input) / MTOK;
     const cacheWriteCost = (cacheWriteTokens * writeRate) / MTOK;
     return {

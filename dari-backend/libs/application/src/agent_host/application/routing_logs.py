@@ -41,6 +41,7 @@ MODEL_NAME_MAX_CHARS = 240
 REASON_MAX_CHARS = 2000
 ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
+REASONING_BUCKET_MAX_CHARS = 32
 
 
 def _bounded_json(value: object) -> object:
@@ -347,6 +348,10 @@ class RoutingRequestLogService:
                     prompt_tokens=entry.prompt_tokens,
                     tool_choice_fp=entry.tool_choice_fp,
                     response_format_fp=entry.response_format_fp,
+                    reasoning_bucket=clip_optional_string(
+                        entry.reasoning_bucket,
+                        max_chars=REASONING_BUCKET_MAX_CHARS,
+                    ),
                     reason=(
                         clip_optional_string(entry.reason, max_chars=REASON_MAX_CHARS)
                         if not zdr

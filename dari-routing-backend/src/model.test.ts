@@ -10,7 +10,10 @@ test("infers providers from model ids", () => {
 });
 
 test("validates candidate models", () => {
-  expect(requireCandidateModels(["openai/gpt-4.1-mini", "openai/gpt-4.1-mini"])).toEqual(["openai/gpt-4.1-mini"]);
+  expect(requireCandidateModels(["openai/gpt-4.1-mini", "openai/gpt-4.1-mini", "fireworks/zai-org/GLM-5.2"])).toEqual([
+    "openai/gpt-4.1-mini",
+    "fireworks/zai-org/GLM-5.2",
+  ]);
   expect(() => requireCandidateModels([])).toThrow();
   expect(() => requireCandidateModels(["bad-model"])).toThrow();
 });

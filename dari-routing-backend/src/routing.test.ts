@@ -18,6 +18,10 @@ mock.module("./pi", () => ({
     throw new Error("streamModel should not be called in routing tests");
   },
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
+  modelMetadataLookup: async () => (modelId: string) => ({
+    model: { id: modelId, reasoning: false },
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+  }),
 }));
 
 const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
@@ -351,6 +355,18 @@ test("requires a stored provider key for the selected model", () => {
     }),
   ).toBe("sk-fireworks");
 
+  expect(
+    providerKeyForSelectedModel({
+      selectedModel: "fireworks/zai-org/GLM-5.2",
+      credentials: {
+        organization_id: "org_1",
+        enabled_models: ["fireworks/zai-org/GLM-5.2"],
+        provider_keys: { fireworks: " sk-fireworks " },
+        provider_key_sources: { fireworks: "managed" },
+      },
+    }),
+  ).toBe("sk-fireworks");
+
   expect(() =>
     providerKeyForSelectedModel({
       selectedModel: "anthropic/claude-sonnet-4-6",
@@ -389,17 +405,35 @@ test("selector payload carries previous decision, cost estimates, and the cost d
         est_input_cost_usd: 0.0012,
         output_cost_per_mtok: 14,
         pricing_known: true,
+        fixed_turn_cost_estimate: {
+          projected_turns: 10,
+          output_tokens_per_turn: 2500,
+          assumed_reasoning_effort: "medium",
+          total_cost_usd: 0.014,
+        },
       },
     ],
   });
 
+  // The selector must stay pinned to a true off: inheriting the implicit
+  // medium default would spend its SELECTOR_MAX_OUTPUT_TOKENS budget on
+  // reasoning before the decision JSON is emitted.
+  expect(selectorRequests[0].reasoning_effort).toBe("off");
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
-  expect(systemText).toContain("prefer previous_decision.model");
+  expect(systemText).toContain("Prefer previous_decision.model");
+  expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  expect(systemText).toContain("preferred cost-comparison pool");
+  expect(systemText).toContain("Do not discard those estimates just because some candidates lack them");
+  expect(systemText).toContain("fallback cost evidence");
 
   const payload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(payload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "prior turn" });
-  expect(payload.cost_estimates[0]).toMatchObject({ cache_state: "warm", output_cost_per_mtok: 14 });
+  expect(payload.cost_estimates[0]).toMatchObject({
+    cache_state: "warm",
+    output_cost_per_mtok: 14,
+    fixed_turn_cost_estimate: { projected_turns: 10, total_cost_usd: 0.014 },
+  });
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
 });
 

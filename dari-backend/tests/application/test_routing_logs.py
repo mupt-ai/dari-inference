@@ -214,6 +214,7 @@ def _payload(
             prompt_tokens=2510,
             tool_choice_fp="t" * 64,
             response_format_fp="r" * 64,
+            reasoning_bucket="high",
             reason="warm cache",
         ),
         touched_prefix_hash=touched_prefix_hash,
@@ -275,6 +276,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.prefix_hash == PREFIX_HASH
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
+    assert entry.reasoning_bucket == "high"
 
 
 async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> None:

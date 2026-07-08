@@ -2241,6 +2241,10 @@ class RoutingPrefixEntry(Base):
     prompt_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     tool_choice_fp: Mapped[str] = mapped_column(Text, nullable=False)
     response_format_fp: Mapped[str] = mapped_column(Text, nullable=False)
+    # Effective reasoning bucket the serving request ran with ("off" groups
+    # omitted/off payloads). Effort-keyed provider caches keep one warm
+    # partition per bucket; NULL on entries written before buckets existed.
+    reasoning_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

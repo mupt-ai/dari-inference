@@ -135,6 +135,7 @@ class ResolvedRoutingPrefixHit:
     cache_write_tokens: int
     tool_choice_fp: str
     response_format_fp: str
+    reasoning_bucket: str | None
     reason: str | None
     updated_at: datetime
 
@@ -733,6 +734,7 @@ class ModelRouterService:
                 cache_write_tokens=entry.cache_write_tokens,
                 tool_choice_fp=entry.tool_choice_fp,
                 response_format_fp=entry.response_format_fp,
+                reasoning_bucket=entry.reasoning_bucket,
                 # ZDR ingest already stores NULL reasons, but entries written
                 # before a router toggled ZDR on may still carry one; never
                 # serve reasons for a ZDR router.
