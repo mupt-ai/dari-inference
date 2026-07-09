@@ -190,6 +190,8 @@ function UsageDetails({ usage }: { usage: RouterRequestUsage }) {
       <MetadataItem label="Output Tokens" value={nullableNumber(usage.output_tokens)} />
       <MetadataItem label="Total Tokens" value={nullableNumber(usage.total_tokens)} />
       <MetadataItem label="Input Cost" value={formatCost(usage.input_cost_usd)} />
+      <MetadataItem label="Cache Read Cost" value={formatCost(usage.cache_read_cost_usd)} />
+      <MetadataItem label="Cache Write Cost" value={formatCost(usage.cache_write_cost_usd)} />
       <MetadataItem label="Output Cost" value={formatCost(usage.output_cost_usd)} />
       <MetadataItem label="Total Cost" value={formatCost(usage.total_cost_usd)} />
     </dl>
