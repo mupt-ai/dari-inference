@@ -1,0 +1,559 @@
+import { expect, test } from "bun:test";
+import { getModel } from "@mupt-ai/pi-ai";
+
+import { buildContext } from "./pi_context";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
+
+// routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
+// module mocks process-wide when test files share a worker, so load the real Pi
+// adapter through a cache-busted specifier before asserting registry behavior.
+const piModulePath = "./pi.ts?actual";
+const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(
+  piModulePath
+)) as typeof import("./pi");
+
+const modelFixtures: Record<string, Record<string, unknown>> = {
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    id: "deepseek-ai/DeepSeek-V4-Pro",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    thinkingLevelMap: { low: "low", medium: "medium", high: "high" },
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
+  "fireworks/moonshotai/Kimi-K2.6": {
+    id: "moonshotai/Kimi-K2.6",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off"],
+  },
+  "fireworks/zai-org/GLM-5.2": {
+    id: "zai-org/GLM-5.2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
+  "openai/gpt-5.5-pro": {
+    id: "gpt-5.5-pro",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
+  },
+  "openai/o3": {
+    id: "o3",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
+  "openai/gpt-4.1-mini": {
+    id: "gpt-4.1-mini",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: false,
+    supportedThinkingLevels: ["off"],
+  },
+  "anthropic/claude-fable-5": {
+    id: "claude-fable-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh" },
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
+  },
+};
+
+const piFixture = {
+  completeSimple: async () => {
+    throw new Error("completeSimple should not be called in pi option tests");
+  },
+  streamSimple: () => {
+    throw new Error("streamSimple should not be called in pi option tests");
+  },
+  getSupportedThinkingLevels: (model: Record<string, unknown>) => {
+    const levels = model.supportedThinkingLevels;
+    return Array.isArray(levels) ? levels : ["off"];
+  },
+};
+
+test("maps developer prompts and data image content without dropping them", () => {
+  const context = buildContext({
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "System prompt." },
+      { role: "developer", content: "Developer prompt." },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+        ],
+      },
+    ],
+  });
+
+  expect(context.systemPrompt).toBe("System prompt.\n\nDeveloper prompt.");
+  expect(context.messages).toMatchObject([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "look" },
+        { type: "image", mimeType: "image/png", data: "aGVsbG8=" },
+      ],
+    },
+  ]);
+});
+
+test("maps tool results back to the original function name", () => {
+  const context = buildContext({
+    model: "dari/routing",
+    messages: [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_weather",
+            type: "function",
+            function: { name: "get_weather", arguments: JSON.stringify({ city: "Oakland" }) },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_weather", content: "72 and sunny" },
+    ],
+  });
+
+  expect(context.messages).toMatchObject([
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call_weather", name: "get_weather", arguments: { city: "Oakland" } }],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call_weather",
+      toolName: "get_weather",
+      content: [{ type: "text", text: "72 and sunny" }],
+    },
+  ]);
+});
+
+test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", async () => {
+  const lowOptions = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "low" })
+  );
+  expect(lowOptions.reasoning).toBe("low");
+
+  const highOptions = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning: { effort: "high" } })
+  );
+  expect(highOptions.reasoning).toBe("high");
+});
+
+test("defaults omitted reasoning to medium for reasoning-capable models", async () => {
+  const options = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({})
+  );
+  expect(options.reasoning).toBe("medium");
+
+  // Non-reasoning models (only "off" supported) keep omitting the field.
+  expect(buildReasoningOptions(
+    "openai/gpt-4.1-mini",
+    requestWithReasoning({})
+  ).reasoning).toBeUndefined();
+});
+
+test("explicit off injects wire none for models that keep thinking when the field is omitted", async () => {
+  const options = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+  expect(options.reasoning).toBeUndefined();
+  const onPayload = options.onPayload as (payload: unknown) => unknown;
+  expect(typeof onPayload).toBe("function");
+  expect(onPayload({ model: "deepseek" })).toEqual({ model: "deepseek", reasoning_effort: "none" });
+
+  // Models whose omission is a true off need no payload patch.
+  const glm = buildReasoningOptions(
+    "fireworks/zai-org/GLM-5.2",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+  expect(glm.reasoning).toBeUndefined();
+  expect(glm.onPayload).toBeUndefined();
+});
+
+test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
+  expect(buildReasoningOptions(
+    "anthropic/claude-fable-5",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+});
+
+test("defaults OpenAI Responses models without an off mapping to medium", async () => {
+  expect(buildReasoningOptions(
+    "openai/gpt-5.5-pro",
+    requestWithReasoning({})
+  ).reasoning).toBe("medium");
+});
+
+test("rejects unsupported reasoning before provider execution", async () => {
+  expect(buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  ).reasoning).toBeUndefined();
+
+  expect(() =>
+    buildReasoningOptions(
+      "fireworks/moonshotai/Kimi-K2.6",
+      requestWithReasoning({ reasoning_effort: "xhigh" })
+    )
+  ).toThrow("Supported values: off");
+
+  expect(() =>
+    buildReasoningOptions(
+      "openai/gpt-4.1-mini",
+      requestWithReasoning({ reasoning_effort: "low" })
+    )
+  ).toThrow("Supported values: off");
+});
+
+test("explicit off is rejected when model metadata does not support off", async () => {
+  expect(() => buildReasoningOptions(
+    "openai/gpt-5.5-pro",
+    requestWithReasoning({ reasoning_effort: "off" })
+  )).toThrow("Supported values: medium, high, xhigh");
+});
+
+test("unknown reasoning metadata falls back to off only", () => {
+  expect(supportedThinkingLevels({ reasoning: true }, {})).toEqual(["off"]);
+});
+
+test("passes Fireworks reasoning without provider-specific token budget guards", () => {
+  expect(
+    buildReasoningOptions("fireworks/zai-org/GLM-5.2", {
+      ...requestWithReasoning({ reasoning_effort: "high" }),
+      max_completion_tokens: 128,
+    }).reasoning
+  ).toBe("high");
+});
+
+test("injects response_format into OpenAI-compatible payloads", async () => {
+  const format = {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "routing_decision",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { selected_model: { type: "string" }, reason: { type: "string" } },
+        required: ["selected_model", "reason"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const options = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    response_format: format,
+  });
+
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "deepseek-ai/DeepSeek-V4-Pro",
+    messages: [],
+    stream: true,
+  });
+
+  expect(payload).toMatchObject({ response_format: format });
+});
+
+test("injects text.format into OpenAI Responses payloads", async () => {
+  const format = {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "routing_decision",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { selected_model: { type: "string" }, reason: { type: "string" } },
+        required: ["selected_model", "reason"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const options = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    response_format: format,
+  });
+
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "gpt-4.1-mini",
+    input: [],
+    stream: true,
+    text: { verbosity: "low" },
+  });
+
+  expect(payload).toMatchObject({
+    text: {
+      verbosity: "low",
+      format: {
+        name: "routing_decision",
+        strict: true,
+        type: "json_schema",
+        schema: format.json_schema.schema,
+      },
+    },
+  });
+});
+
+test("Claude Fable 5 is available in the Pi model registry", () => {
+  const anthropic = getModel("anthropic", "claude-fable-5");
+
+  expect(anthropic?.contextWindow).toBe(1_000_000);
+  expect(anthropic?.cost).toEqual({
+    input: 10,
+    output: 50,
+    cacheRead: 1,
+    cacheWrite: 12.5,
+  });
+});
+
+test("unknown Fireworks registry metadata is not invented", async () => {
+  expect(await modelContextWindow("fireworks/acme/custom-model")).toBeNull();
+});
+
+test("resolved model config overrides Pi registry execution metadata", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/deepseek-v4-pro",
+      provider: "fireworks",
+      api: "anthropic-messages",
+      baseUrl: "https://api.fireworks.ai/inference",
+      cost: { input: 999, output: 999, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+    }),
+  };
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 131_000,
+    supports_managed_key: true,
+    cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
+  };
+
+  const model = buildModel(
+    pi,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 },
+    config
+  );
+
+  expect(model.id).toBe("accounts/fireworks/models/deepseek-v4-pro");
+  expect(model.api).toBe("openai-completions");
+  expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
+  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(model.contextWindow).toBe(131_000);
+});
+
+test("fireworks models get session affinity and system-role compat defaults", () => {
+  // Fireworks prompt caching is on by default but serverless cache hits ride
+  // on the affinity headers pi-ai sends only when compat requests them, and
+  // Fireworks chat templates can silently drop developer-role messages.
+  const model = buildModel(piFixture, "fireworks/acme/custom-model");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: false,
+  });
+
+  const openai = buildModel(piFixture, "openai/acme-custom");
+  expect(openai.compat).toBeUndefined();
+});
+
+test("registry compat keys win over the fireworks defaults", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/kimi-k2p6",
+      provider: "fireworks",
+      api: "openai-completions",
+      baseUrl: "https://api.fireworks.ai/inference/v1",
+      compat: { supportsDeveloperRole: true, supportsCacheControlOnTools: false },
+    }),
+  };
+
+  const model = buildModel(pi, "fireworks/moonshotai/Kimi-K2.6");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: true,
+    supportsCacheControlOnTools: false,
+  });
+});
+
+test("model metadata lookup uses Pi registry levels and local overrides", async () => {
+  const metadata = await modelMetadataLookup({
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48 },
+    },
+  });
+  // Live Fireworks rejects reasoning_effort=minimal; the override drops it so
+  // the router filters it before provider execution.
+  expect(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+  ]);
+  expect(metadata("anthropic/claude-fable-5").supportedThinkingLevels).toEqual([
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  // Live OpenAI rejects minimal for these models even though the Pi registry
+  // advertises it.
+  expect(metadata("openai/gpt-5.4-nano").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+  ]);
+  // o3/o4-mini have no true non-reasoning mode (live: effort "none" is
+  // rejected and omission still reasons), so "off" is not advertised.
+  expect(metadata("openai/o3").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+  ]);
+  expect(metadata("openai/o4-mini").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+  ]);
+});
+
+test("Fireworks GLM pricing and config metadata are available to routing", async () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/glm-5p2",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 131_000,
+    supports_managed_key: true,
+    cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "fireworks/zai-org/GLM-5.2", null, config);
+  expect(model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 131_000,
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  });
+
+  const metadata = await modelMetadataLookup({ "fireworks/zai-org/GLM-5.2": config });
+  expect(metadata("fireworks/zai-org/GLM-5.2").model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 131_000,
+  });
+  expect(metadata("fireworks/zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+  ]);
+});
+
+test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () => {
+  const configs: Record<string, ResolvedRouterModelConfig> = {
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-flash",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 131_000,
+      supports_managed_key: true,
+      cost: { input: 0.14, output: 0.28, cached_input: 0.03, cache_write: 0 },
+    },
+  };
+
+  const pro = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Pro"]
+  );
+  const flash = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Flash"]
+  );
+
+  expect(pro.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(flash.cost).toEqual({ input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });
+});
+
+function buildReasoningOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildModelOptions(selectedModel, request);
+}
+
+function buildModelOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildOptions(
+    request,
+    "sk-test",
+    selectedModel,
+    modelFixtures[selectedModel],
+    piFixture
+  );
+}
+
+function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {
+  return {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    ...reasoning,
+  };
+}

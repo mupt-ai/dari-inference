@@ -1,0 +1,668 @@
+import { expect, test } from "bun:test";
+
+import {
+  deriveChainHits,
+  estimateCandidateCosts,
+  type PricingLookup,
+} from "./cost";
+import {
+  ANTHROPIC_LOOKBACK_BLOCKS,
+  CROSS_TOKENIZER_RATIO,
+  openAiCachedPrefixTokens,
+} from "../models/cache_behavior";
+import {
+  FIXED_TURN_CACHE_HIT_PROBABILITY,
+  FIXED_TURN_COST_PROJECTED_TURNS,
+  FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
+} from "./fixed_turn_cost_config";
+import type { ReasoningEffort, ResolvedRouterPrefixHit } from "../types";
+
+const TOOL_FP = "t".repeat(64);
+const FORMAT_FP = "r".repeat(64);
+
+const PRICING: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "anthropic/claude-opus-4-6": { input: 30, output: 150, cacheRead: 3, cacheWrite: 37.5 },
+  "anthropic/claude-fable-5": { input: 0.8, output: 4, cacheRead: 0.08, cacheWrite: 1 },
+  "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
+  "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
+};
+
+const pricing: PricingLookup = (model) => PRICING[model] ?? null;
+
+function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPrefixHit {
+  return {
+    hash: "h2",
+    conversation_id: "c-1",
+    model: "anthropic/claude-sonnet-4-6",
+    message_depth: 2,
+    block_depth: 2,
+    prompt_tokens: 2000,
+    input_tokens: 0,
+    cache_read_tokens: 1500,
+    cache_write_tokens: 500,
+    tool_choice_fp: TOOL_FP,
+    response_format_fp: FORMAT_FP,
+    reason: "prior turn",
+    updated_at: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+function estimates(args: {
+  hits?: ResolvedRouterPrefixHit[];
+  chain?: string[];
+  candidates?: string[];
+  incomingBlockCount?: number;
+  newTailChars?: number;
+  toolChoiceFp?: string;
+  responseFormatFp?: string;
+  reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+}) {
+  const candidates = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
+  return estimateCandidateCosts({
+    candidates,
+    hits: deriveChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
+    incomingBlockCount: args.incomingBlockCount ?? 3,
+    newTailChars: args.newTailChars ?? 4000,
+    toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
+    responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
+    pricing,
+    reasoningEffortByModel: args.reasoningEffortByModel ?? resolvedReasoning(candidates, args.reasoningEffort),
+  });
+}
+
+function resolvedReasoning(
+  candidates: string[],
+  effort: ReasoningEffort | undefined
+): ReadonlyMap<string, ReasoningEffort | undefined> {
+  const value = effort === "off" ? undefined : effort;
+  return new Map(candidates.map((candidate) => [candidate, value]));
+}
+
+function expectedOpenAiFixedTurnCost(args: {
+  price: { input: number; output: number; cacheRead: number };
+  estPromptTokens: number;
+  warmTokens: number;
+  outputTokens: number;
+}): number {
+  let expected = 0;
+  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+    const inputTokens = args.estPromptTokens + (turn - 1) * args.outputTokens;
+    const outputCost = (args.outputTokens * args.price.output) / 1e6;
+    if (turn === 1) {
+      expected +=
+        (args.warmTokens * args.price.cacheRead) / 1e6 +
+        ((inputTokens - args.warmTokens) * args.price.input) / 1e6 +
+        outputCost;
+      continue;
+    }
+    const reusablePrefix = args.estPromptTokens + (turn - 2) * args.outputTokens;
+    const cachedTokens = openAiCachedPrefixTokens(reusablePrefix);
+    if (cachedTokens <= 0) {
+      expected += (inputTokens * args.price.input) / 1e6 + outputCost;
+      continue;
+    }
+    const hitCost =
+      (cachedTokens * args.price.cacheRead) / 1e6 +
+      ((inputTokens - cachedTokens) * args.price.input) / 1e6 +
+      outputCost;
+    const missCost = (inputTokens * args.price.input) / 1e6 + outputCost;
+    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.openai;
+    expected += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+  return expected;
+}
+
+test("warm anthropic candidate pays read on prefix and write on tail", () => {
+  const [sonnet, gpt] = estimates({});
+  // 4000 chars / 4 = 1000 new tokens; prefix 2000 warm.
+  expect(sonnet.warm_tokens).toBe(2000);
+  expect(sonnet.est_prompt_tokens).toBe(3000);
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * 0.3 + 1000 * 3.75) / 1e6, 10);
+
+  // Cold cross-tokenizer switch: 2000 × 1.1 + 1000 at plain input rate.
+  expect(gpt.warm_tokens).toBe(0);
+  expect(gpt.est_prompt_tokens).toBe(3200);
+  expect(gpt.est_input_cost_usd).toBeCloseTo((3200 * 1.75) / 1e6, 10);
+  expect(gpt.output_cost_per_mtok).toBe(14);
+});
+
+test("anthropic fixed-turn full cache hits do not also pay standard input", () => {
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [hit({ prompt_tokens: 2000 })],
+    chain: ["h2"],
+    newTailChars: 0,
+    incomingBlockCount: 2,
+    reasoningEffort: "off",
+  });
+
+  const price = PRICING["anthropic/claude-sonnet-4-6"];
+  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  let expected = 0;
+  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+    const inputTokens = 2000 + (turn - 1) * outputTokens;
+    const outputCost = (outputTokens * price.output) / 1e6;
+    if (turn === 1) {
+      expected += (2000 * price.cacheRead) / 1e6 + outputCost;
+      continue;
+    }
+    const cachedTokens = 2000 + (turn - 2) * outputTokens;
+    const hitCost =
+      (cachedTokens * price.cacheRead) / 1e6 +
+      ((inputTokens - cachedTokens) * price.cacheWrite) / 1e6 +
+      outputCost;
+    const missCost = (inputTokens * price.cacheWrite) / 1e6 + outputCost;
+    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.anthropic;
+    expected += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * price.cacheRead) / 1e6, 10);
+  expect(sonnet.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(expected, 10);
+});
+
+test("fixed-turn estimates use reasoning output buckets and include output cost", () => {
+  const [low] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "low",
+  });
+  const [high] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "high",
+  });
+
+  expect(low.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 1800,
+    assumed_reasoning_effort: "low",
+  });
+  expect(high.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 4000,
+    assumed_reasoning_effort: "high",
+  });
+  expect(high.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(
+    low.fixed_turn_cost_estimate?.total_cost_usd ?? 0
+  );
+  expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+});
+
+test("openai fixed-turn estimates cross the cache threshold after short prompts", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 400, // 100 estimated tokens, below OpenAI's first cache chunk.
+    reasoningEffort: "off",
+  });
+
+  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  expect(gpt.warm_tokens).toBe(0);
+  expect(gpt.est_prompt_tokens).toBe(100);
+  expect(openAiCachedPrefixTokens(100)).toBe(0);
+  expect(openAiCachedPrefixTokens(100 + outputTokens)).toBe(1280);
+  expect(gpt.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+    output_tokens_per_turn: outputTokens,
+    assumed_reasoning_effort: "off",
+  });
+  expect(gpt.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(
+    expectedOpenAiFixedTurnCost({
+      price: PRICING["openai/gpt-5.2"],
+      estPromptTokens: 100,
+      warmTokens: 0,
+      outputTokens,
+    }),
+    10
+  );
+});
+
+test("fixed-turn estimates stay finite for very long prompts across cache providers", () => {
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
+  const results = estimates({
+    candidates,
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 400_000, // 100k estimated tokens.
+    reasoningEffort: "high",
+  });
+
+  for (const estimate of results) {
+    expect(estimate.warm_tokens).toBe(0);
+    expect(estimate.est_prompt_tokens).toBe(100_000);
+    expect(estimate.fixed_turn_cost_estimate).toMatchObject({
+      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.high,
+      assumed_reasoning_effort: "high",
+    });
+    expect(Number.isFinite(estimate.fixed_turn_cost_estimate?.total_cost_usd)).toBe(true);
+    expect(estimate.fixed_turn_cost_estimate?.total_cost_usd ?? 0).toBeGreaterThan(estimate.est_input_cost_usd ?? 0);
+  }
+
+  const anthropic = results.find((item) => item.model === "anthropic/claude-sonnet-4-6");
+  expect(anthropic?.est_input_cost_usd).toBeCloseTo((100_000 * PRICING["anthropic/claude-sonnet-4-6"].cacheWrite) / 1e6, 10);
+});
+
+test("fixed-turn estimates mirror model reasoning defaults when reasoning is omitted", () => {
+  const [openAiDefault] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+  });
+  const [requiredDefault] = estimates({
+    candidates: ["anthropic/claude-fable-5"],
+    hits: [hit({ model: "anthropic/claude-fable-5", prompt_tokens: 2006 })],
+    reasoningEffortByModel: new Map([["anthropic/claude-fable-5", "medium"]]),
+  });
+  const [explicitOff] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "off",
+  });
+
+  expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    assumed_reasoning_effort: "off",
+  });
+  expect(requiredDefault.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+    assumed_reasoning_effort: "medium",
+  });
+  expect(explicitOff.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    assumed_reasoning_effort: "off",
+  });
+});
+
+test("fixed-turn estimates prefer metadata-derived candidate reasoning", () => {
+  const [openAi] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffortByModel: new Map([["openai/gpt-5.2", undefined]]),
+  });
+
+  expect(openAi.fixed_turn_cost_estimate).toMatchObject({
+    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    assumed_reasoning_effort: "off",
+  });
+});
+
+test("fixed-turn estimates require metadata-derived candidate reasoning", () => {
+  expect(() =>
+    estimateCandidateCosts({
+      candidates: ["openai/gpt-5.2"],
+      hits: deriveChainHits(["h1"], []),
+      incomingBlockCount: 1,
+      newTailChars: 4000,
+      toolChoiceFp: TOOL_FP,
+      responseFormatFp: FORMAT_FP,
+      pricing,
+      reasoningEffortByModel: new Map(),
+    })
+  ).toThrow("missing metadata-derived reasoning effort for openai/gpt-5.2");
+});
+
+test("fireworks fixed-turn estimates use cached-input pricing without write fees", () => {
+  const [fireworks] = estimates({
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "fireworks/zai-org/GLM-5.2", prompt_tokens: 2000 })],
+    newTailChars: 4000,
+    reasoningEffort: "off",
+  });
+
+  expect(fireworks.warm_tokens).toBe(2000);
+  expect(fireworks.est_prompt_tokens).toBe(3000);
+  expect(fireworks.est_input_cost_usd).toBeCloseTo((2000 * 0.14 + 1000 * 1.4) / 1e6, 10);
+  expect(fireworks.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: 10,
+    output_tokens_per_turn: 1200,
+    assumed_reasoning_effort: "off",
+  });
+  expect(fireworks.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(0);
+});
+
+test("switch-back uses per-model deepest hits", () => {
+  const sonnetTurn = hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000 });
+  const gptTurn = hit({
+    hash: "h4",
+    model: "openai/gpt-5.2",
+    message_depth: 4,
+    block_depth: 4,
+    prompt_tokens: 2600,
+  });
+  const [sonnet, gpt] = estimates({
+    hits: [sonnetTurn, gptTurn],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+  });
+  expect(gpt.warm_tokens).toBe(2560);
+  // Sonnet's older prefix is still warm for the switch-back.
+  expect(sonnet.warm_tokens).toBe(2000);
+  // est prompt anchored on the deepest overall hit (gpt, 2600) cross-tokenizer.
+  expect(sonnet.est_prompt_tokens).toBe(Math.round(2600 * 1.1) + 1000);
+});
+
+test("effort-keyed candidates ignore warm prefixes from other reasoning buckets", () => {
+  // Live validation: OpenAI reasoning models and Anthropic (via pi-ai's
+  // message-block cache_control) partition provider caches by effective
+  // reasoning effort. A prefix warmed under "off" is cold for "high".
+  const hits = [
+    hit({ prompt_tokens: 2000, reasoning_bucket: "off" }),
+    hit({ model: "openai/gpt-5.2", prompt_tokens: 2000, reasoning_bucket: "off" }),
+  ];
+  const [sonnetHigh, gptHigh] = estimates({ hits, reasoningEffort: "high" });
+  expect(sonnetHigh.warm_tokens).toBe(0);
+  expect(gptHigh.warm_tokens).toBe(0);
+
+  const [sonnetOff, gptOff] = estimates({ hits, reasoningEffort: "off" });
+  expect(sonnetOff.warm_tokens).toBe(2000);
+  expect(gptOff.warm_tokens).toBe(1920);
+});
+
+test("switch-back reuses the candidate's own bucket entry (A -> B -> A)", () => {
+  // Bucket partitions coexist: a deeper cross-bucket entry must not shadow
+  // the candidate's still-warm same-bucket entry, and each effort selects
+  // its own partition's depth.
+  const hits = [
+    hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "off" }),
+    hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: "high" }),
+  ];
+  const [offEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits,
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "off",
+  });
+  const [highEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits,
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "high",
+  });
+  expect(offEstimate.warm_tokens).toBe(2000);
+  expect(highEstimate.warm_tokens).toBe(5000);
+});
+
+test("exact reasoning bucket beats deeper legacy bucketless entries", () => {
+  // Legacy bucketless entries are fallback-only. Once a model has an explicit
+  // same-bucket row, a deeper null-bucket row might have been written under a
+  // different effort and must not shadow the active partition.
+  const [highEstimate] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [
+      hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "high" }),
+      hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: null }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    incomingBlockCount: 5,
+    reasoningEffort: "high",
+  });
+
+  expect(highEstimate.warm_tokens).toBe(2000);
+});
+
+test("entries without a bucket stay warm for any effort", () => {
+  // Rollout default: entries written before buckets existed carry null and
+  // must not cool genuinely warm prefixes.
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [hit({ prompt_tokens: 2000 })],
+    reasoningEffort: "high",
+  });
+  expect(sonnet.warm_tokens).toBe(2000);
+});
+
+test("override lookups normalize the provider prefix like providerForModel", () => {
+  // A mixed-case provider prefix routes as its provider, so scope and
+  // thinking-level overrides must resolve the same way.
+  const [glm] = estimates({
+    candidates: ["Fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "Fireworks/zai-org/GLM-5.2", prompt_tokens: 2000, reasoning_bucket: "off" })],
+    reasoningEffort: "high",
+  });
+  // shared scope applies despite the casing: warm across buckets.
+  expect(glm.warm_tokens).toBe(2000);
+});
+
+test("shared-scope models reuse one warm prefix across reasoning buckets", () => {
+  // Fireworks caching ignored reasoning entirely in live validation.
+  const [glm] = estimates({
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [hit({ model: "fireworks/zai-org/GLM-5.2", prompt_tokens: 2000, reasoning_bucket: "off" })],
+    reasoningEffort: "high",
+  });
+  expect(glm.warm_tokens).toBe(2000);
+});
+
+test("three-provider switch history keeps fixed-turn estimates provider-scoped", () => {
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
+  const results = estimates({
+    candidates,
+    hits: [
+      hit({
+        hash: "h2",
+        model: "openai/gpt-5.2",
+        message_depth: 2,
+        block_depth: 2,
+        prompt_tokens: 2048,
+      }),
+      hit({
+        hash: "h4",
+        model: "anthropic/claude-sonnet-4-6",
+        message_depth: 4,
+        block_depth: 4,
+        prompt_tokens: 5000,
+      }),
+      hit({
+        hash: "h6",
+        model: "fireworks/zai-org/GLM-5.2",
+        message_depth: 6,
+        block_depth: 6,
+        prompt_tokens: 1200,
+      }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5", "h6", "h7"],
+    incomingBlockCount: 7,
+    newTailChars: 4000,
+    reasoningEffort: "medium",
+  });
+
+  const byModel = new Map(results.map((item) => [item.model, item]));
+  const openai = byModel.get("openai/gpt-5.2");
+  const anthropic = byModel.get("anthropic/claude-sonnet-4-6");
+  const fireworks = byModel.get("fireworks/zai-org/GLM-5.2");
+
+  expect(openai).toMatchObject({
+    warm_tokens: 2048,
+    est_prompt_tokens: 2048 + 1000,
+  });
+  expect(anthropic).toMatchObject({
+    warm_tokens: 5000,
+    est_prompt_tokens: 5000 + 1000,
+  });
+  expect(fireworks).toMatchObject({
+    warm_tokens: 1200,
+    est_prompt_tokens: 2200,
+  });
+  for (const estimate of results) {
+    expect(estimate.fixed_turn_cost_estimate).toMatchObject({
+      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+      assumed_reasoning_effort: "medium",
+    });
+  }
+});
+
+test("fireworks model-family switches use cross-tokenizer prompt estimates", () => {
+  const [glm] = estimates({
+    candidates: ["fireworks/zai-org/GLM-5.2"],
+    hits: [
+      hit({
+        hash: "h2",
+        model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        message_depth: 2,
+        block_depth: 2,
+        prompt_tokens: 2000,
+      }),
+    ],
+    chain: ["h1", "h2", "h3"],
+    newTailChars: 4000,
+    reasoningEffort: "off",
+  });
+
+  expect(glm.warm_tokens).toBe(0);
+  expect(glm.est_prompt_tokens).toBe(Math.round(2000 * CROSS_TOKENIZER_RATIO) + 1000);
+});
+
+test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
+  // Docs: 20 positions are checked counting the breakpoint itself, so an old
+  // breakpoint exactly 20 blocks back misses and 19 back hits.
+  const [stillWarm] = estimates({
+    hits: [hit({ block_depth: 2 })],
+    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
+  });
+  expect(stillWarm.warm_tokens).toBe(2000);
+
+  const [cold] = estimates({
+    hits: [hit({ block_depth: 2 })],
+    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1,
+  });
+  expect(cold.warm_tokens).toBe(0);
+  expect(cold.est_input_cost_usd).toBeCloseTo((3000 * 3.75) / 1e6, 10);
+});
+
+test("openai warmth requires the 1024-token cache minimum", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 500 })],
+    newTailChars: 400, // 100 new tokens; est 600 < 1024
+  });
+  expect(gpt.warm_tokens).toBe(0);
+});
+
+test("openai warm tokens are rounded to provider cache increments", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    newTailChars: 4000,
+  });
+  expect(gpt.warm_tokens).toBe(1920);
+  expect(gpt.est_prompt_tokens).toBe(3006);
+  expect(gpt.est_input_cost_usd).toBeCloseTo((1920 * 0.175 + 1086 * 1.75) / 1e6, 10);
+});
+
+test("openai minimum gates on the candidate's own prefix, not the global estimate", () => {
+  // Another model's deeper hit inflates the global prompt estimate past 1024,
+  // but this candidate's own 500-token cached prefix is below OpenAI's
+  // minimum and cannot be served from cache.
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [
+      hit({ hash: "h3", message_depth: 3, prompt_tokens: 5000 }),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 500 }),
+    ],
+  });
+  expect(gpt.est_prompt_tokens).toBeGreaterThan(1024);
+  expect(gpt.warm_tokens).toBe(0);
+});
+
+test("cross-tokenizer switch-back never estimates prompt below warm prefix", () => {
+  const [sonnet] = estimates({
+    candidates: ["anthropic/claude-sonnet-4-6"],
+    hits: [
+      hit({
+        hash: "h2",
+        model: "anthropic/claude-sonnet-4-6",
+        message_depth: 2,
+        prompt_tokens: 5000,
+      }),
+      hit({
+        hash: "h4",
+        model: "openai/gpt-5.2",
+        message_depth: 4,
+        prompt_tokens: 1000,
+      }),
+    ],
+    chain: ["h1", "h2", "h3", "h4", "h5"],
+    newTailChars: 0,
+  });
+
+  expect(sonnet.warm_tokens).toBe(5000);
+  expect(sonnet.est_prompt_tokens).toBe(5000);
+  expect(sonnet.est_input_cost_usd).toBeCloseTo((5000 * 0.3) / 1e6, 10);
+});
+
+test("anthropic model-specific minimum gates cache read and write estimates", () => {
+  const [shortOpus] = estimates({
+    candidates: ["anthropic/claude-opus-4-6"],
+    hits: [hit({ model: "anthropic/claude-opus-4-6", prompt_tokens: 3000 })],
+    newTailChars: 0,
+  });
+  expect(shortOpus.warm_tokens).toBe(0);
+  expect(shortOpus.est_input_cost_usd).toBeCloseTo((3000 * 30) / 1e6, 10);
+
+  const [cacheableOpus] = estimates({
+    candidates: ["anthropic/claude-opus-4-6"],
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 16_384, // 4096 estimated tokens.
+  });
+  expect(cacheableOpus.warm_tokens).toBe(0);
+  expect(cacheableOpus.est_input_cost_usd).toBeCloseTo((4096 * 37.5) / 1e6, 10);
+});
+
+test("tool_choice flip cools anthropic but not openai-style candidates", () => {
+  const flipped = estimates({
+    hits: [
+      hit(),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 2000 }),
+    ],
+    toolChoiceFp: "x".repeat(64),
+  });
+  const sonnet = flipped.find((e) => e.model === "anthropic/claude-sonnet-4-6");
+  const gpt = flipped.find((e) => e.model === "openai/gpt-5.2");
+  expect(sonnet?.warm_tokens).toBe(0);
+  expect(gpt?.warm_tokens).toBe(1920);
+});
+
+test("response_format flip cools every candidate", () => {
+  const flipped = estimates({
+    hits: [
+      hit(),
+      hit({ hash: "h2", model: "openai/gpt-5.2", prompt_tokens: 2000 }),
+    ],
+    responseFormatFp: "x".repeat(64),
+  });
+  expect(flipped.every((e) => e.warm_tokens === 0)).toBe(true);
+});
+
+test("unknown pricing yields null cost and pricing_known false", () => {
+  const [mystery] = estimates({ candidates: ["openai/gpt-unreleased"] });
+  expect(mystery.pricing_known).toBe(false);
+  expect(mystery.est_input_cost_usd).toBeNull();
+  expect(mystery.output_cost_per_mtok).toBeNull();
+  expect(mystery.fixed_turn_cost_estimate).toBeNull();
+});
+
+test("no hits estimates from raw characters", () => {
+  const [sonnet] = estimates({
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 8000,
+    candidates: ["anthropic/claude-sonnet-4-6"],
+  });
+  expect(sonnet.warm_tokens).toBe(0);
+  expect(sonnet.est_prompt_tokens).toBe(2000);
+});
+
+test("hits not present in the incoming chain are ignored", () => {
+  const derived = deriveChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
+  expect(derived.deepest).toBeUndefined();
+  expect(derived.perModel.size).toBe(0);
+});

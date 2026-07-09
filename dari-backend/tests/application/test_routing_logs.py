@@ -187,7 +187,7 @@ def _payload(
             cost_estimates=[
                 {
                     "model": "anthropic/claude-sonnet-4-6",
-                    "cache_state": "warm",
+                    "warm_tokens": 2000,
                     "pricing_known": True,
                 }
             ],

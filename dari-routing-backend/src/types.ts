@@ -159,7 +159,6 @@ export type FixedTurnCostEstimate = {
 
 export type CandidateCostEstimate = {
   model: string;
-  cache_state: "warm" | "cold";
   warm_tokens: number;
   est_prompt_tokens: number;
   est_input_cost_usd: number | null;
