@@ -62,6 +62,16 @@ SESSION_SANDBOX_STATUS_ENUM = SQLEnum(
     native_enum=False,
     values_callable=lambda statuses: [status.value for status in statuses],
 )
+# Earlier migrations created execution_backend_provider columns as VARCHAR(7)
+# because a retired DAYTONA enum label was present. Keep that deployed width while
+# persisting the current StrEnum values (for example, "e2b") instead of names.
+EXECUTION_BACKEND_PROVIDER_ENUM = SQLEnum(
+    ExecutionBackendProvider,
+    name="execution_backend_provider",
+    native_enum=False,
+    values_callable=lambda providers: [provider.value for provider in providers],
+    length=7,
+)
 
 
 class User(Base):
@@ -1816,11 +1826,7 @@ class SessionSandbox(Base):
         index=True,
     )
     provider: Mapped[ExecutionBackendProvider] = mapped_column(
-        SQLEnum(
-            ExecutionBackendProvider,
-            name="execution_backend_provider",
-            native_enum=False,
-        ),
+        EXECUTION_BACKEND_PROVIDER_ENUM,
         nullable=False,
     )
     status: Mapped[SessionSandboxStatus] = mapped_column(
@@ -1880,6 +1886,11 @@ class Message(Base):
             name="uq_messages_session_id_sequence_number",
         ),
         Index("ix_messages_session_id_created_at", "session_id", "created_at"),
+        Index(
+            "ix_messages_status_run_lease_expires_at",
+            "status",
+            "run_lease_expires_at",
+        ),
         Index(
             "ux_messages_one_running_per_session",
             "session_id",
