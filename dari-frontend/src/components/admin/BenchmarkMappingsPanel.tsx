@@ -409,7 +409,7 @@ export function BenchmarkMappingsPanel({
             </div>
           ) : (
             <div className="overflow-x-auto border border-border">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[960px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left">
                     <Th>Source</Th>
@@ -430,18 +430,18 @@ export function BenchmarkMappingsPanel({
                       <td className="px-3 py-2 whitespace-nowrap text-xs uppercase tracking-widest text-muted-foreground">
                         {SOURCE_LABELS[alias.source_id]}
                       </td>
-                      <td className="px-3 py-2 text-muted-foreground">
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
                         {alias.eval_id
                           ? (benchmarkNames.get(alias.eval_id) ?? alias.eval_id)
                           : "All Benchmarks"}
                       </td>
-                      <td className="px-3 py-2 font-mono">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono">
                         {alias.upstream_label}
                       </td>
-                      <td className="px-3 py-2 font-mono">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono">
                         {alias.dari_model_slug}
                       </td>
-                      <td className="px-3 py-2">{alias.priority}</td>
+                      <td className="whitespace-nowrap px-3 py-2">{alias.priority}</td>
                       <td className="max-w-48 truncate px-3 py-2 text-muted-foreground">
                         {alias.notes ?? ""}
                       </td>
@@ -920,7 +920,7 @@ function AliasSheet({
 
 function Th({ children }: { children: ReactNode }) {
   return (
-    <th className="px-3 py-2 text-xs font-normal uppercase tracking-widest text-muted-foreground">
+    <th className="whitespace-nowrap px-3 py-2 text-xs font-normal uppercase tracking-widest text-muted-foreground">
       {children}
     </th>
   );

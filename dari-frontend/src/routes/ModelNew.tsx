@@ -50,11 +50,11 @@ const DECIMAL_PATTERN = /^\d*(?:\.\d*)?$/;
 type StepKey = (typeof STEPS)[number]["key"];
 type FormMode = "create" | "edit";
 
-export default function CustomModelNew() {
-  return <CustomModelFormPage mode="create" />;
+export default function ModelNew() {
+  return <ModelFormPage mode="create" />;
 }
 
-export function CustomModelEdit() {
+export function ModelEdit() {
   const ctx = useOutletContext<AppContext>();
   const [searchParams] = useSearchParams();
   const modelId = searchParams.get("model") ?? "";
@@ -69,22 +69,22 @@ export function CustomModelEdit() {
   }, [groups, modelId]);
 
   if (!modelId) {
-    return <ModelLookupMessage title="Missing Custom Model" />;
+    return <ModelLookupMessage title="Missing Model" />;
   }
   if (error) {
-    return <ModelLookupMessage title="Could Not Load Custom Model" body={error} />;
+    return <ModelLookupMessage title="Could Not Load Model" body={error} />;
   }
   if (groups === null) {
-    return <ModelLookupMessage title="Loading Custom Model…" />;
+    return <ModelLookupMessage title="Loading Model…" />;
   }
   if (!model) {
-    return <ModelLookupMessage title="Custom Model Not Found" />;
+    return <ModelLookupMessage title="Model Not Found" />;
   }
 
-  return <CustomModelFormPage key={model.id} mode="edit" initialModel={model} />;
+  return <ModelFormPage key={model.id} mode="edit" initialModel={model} />;
 }
 
-function CustomModelFormPage({
+function ModelFormPage({
   mode,
   initialModel,
 }: {
@@ -221,7 +221,7 @@ function CustomModelFormPage({
           cache_write: optionalDecimal(cacheWritePrice),
         },
       });
-      navigate("/custom-models");
+      navigate("/models");
     } catch (e) {
       if (createdCredentialName) {
         await deleteCredential(ctx.currentOrg.id, createdCredentialName).catch(
@@ -239,7 +239,7 @@ function CustomModelFormPage({
     setDeleteError(null);
     try {
       await deleteCustomRouterModel(ctx.currentOrg.id, initialModel.id);
-      navigate("/custom-models");
+      navigate("/models");
     } catch (e) {
       setDeleteError(errorMessage(e));
       setDeleting(false);
@@ -253,19 +253,19 @@ function CustomModelFormPage({
   return (
     <div className="px-6 py-6">
       <Link
-        to="/custom-models"
+        to="/models"
         className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        Custom Models
+        Models
       </Link>
 
-      <form id="custom-model-form" onSubmit={handleSubmit} className="contents" />
+      <form id="model-form" onSubmit={handleSubmit} className="contents" />
 
-      <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
+      <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-medium">
-            {editing ? "Edit Custom Model" : "Add Custom Model"}
+            {editing ? "Edit Model" : "Add Model"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {creating
@@ -289,7 +289,7 @@ function CustomModelFormPage({
             {step === "pricing" ? (
               <Button
                 type="submit"
-                form="custom-model-form"
+                form="model-form"
                 size="sm"
                 disabled={!canSave || saving}
               >
@@ -299,7 +299,7 @@ function CustomModelFormPage({
             ) : (
               <Button
                 type="submit"
-                form="custom-model-form"
+                form="model-form"
                 size="sm"
                 disabled={!currentStepValid || saving}
               >
@@ -311,7 +311,7 @@ function CustomModelFormPage({
         ) : (
           <Button
             type="submit"
-            form="custom-model-form"
+            form="model-form"
             size="sm"
             disabled={!canSave || saving}
             className="w-fit shrink-0"
@@ -464,7 +464,7 @@ function CustomModelFormPage({
               </Field>
               <Field
                 label="API Key"
-                hint="Stored encrypted. Dari uses it only when routers call this custom provider."
+                hint="Stored encrypted. Dari uses it only when routers call this provider."
               >
                 <Input
                   type="password"
@@ -630,11 +630,11 @@ function ModelLookupMessage({
   return (
     <div className="px-6 py-6">
       <Link
-        to="/custom-models"
+        to="/models"
         className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        Custom Models
+        Models
       </Link>
       <div className="max-w-2xl border border-border bg-card p-4">
         <h1 className="text-sm font-medium">{title}</h1>
