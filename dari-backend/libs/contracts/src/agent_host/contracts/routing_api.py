@@ -27,7 +27,9 @@ RoutingRequestStatus = Literal[
     "selector_error",
     "aborted",
 ]
-RoutingStrategy = Literal["slm", "heuristic"]
+RoutingStrategy = Literal["slm", "heuristic", "custom"]
+ROUTER_CUSTOM_RULES_MAX_COUNT = 20
+ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH = 500
 
 
 class RouterHeuristicConfigBody(BaseModel):
@@ -38,6 +40,27 @@ class RouterHeuristicConfigBody(BaseModel):
     performance_weight: float = Field(ge=0, le=1)
     price_weight: float = Field(ge=0, le=1)
     eval_weights: dict[str, float] = Field(default_factory=dict)
+
+
+class RouterCustomRuleBody(BaseModel):
+    """One user-authored routing rule: a natural-language condition and the
+    enabled model that serves requests matching it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    when: str = Field(min_length=1, max_length=ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH)
+    use: str = Field(min_length=1)
+
+
+class RouterCustomConfigBody(BaseModel):
+    """User-authored rule list for custom routing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    rules: list[RouterCustomRuleBody] = Field(
+        min_length=1, max_length=ROUTER_CUSTOM_RULES_MAX_COUNT
+    )
+    default: str | None = None
 
 
 class CreateRouterPayload(BaseModel):
@@ -57,6 +80,7 @@ class CreateRouterPayload(BaseModel):
     )
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
+    custom_config: RouterCustomConfigBody | None = None
 
 
 class UpdateRouterPayload(BaseModel):
@@ -76,6 +100,7 @@ class UpdateRouterPayload(BaseModel):
     )
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
+    custom_config: RouterCustomConfigBody | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -184,6 +209,7 @@ class RouterResponseBody(BaseModel):
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
+    custom_config: RouterCustomConfigBody | None
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -361,6 +387,7 @@ class ResolveRouterResponseBody(BaseModel):
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
+    custom_config: RouterCustomConfigBody | None = None
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     credit_exhausted: bool = False

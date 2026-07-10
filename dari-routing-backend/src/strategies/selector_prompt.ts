@@ -7,6 +7,7 @@
 import type {
   CandidateCostEstimate,
   ChatMessage,
+  CustomRouterRule,
   PreviousDecision,
   RouterEval,
 } from "../types";
@@ -31,6 +32,18 @@ export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly
 
 Return JSON matching the provided schema. selected_model must exactly match one candidate.`;
 
+export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model for the user's request.
+This router is configured with user-authored rules. Each custom_rules entry pairs a natural-language when condition with the candidate model to use for requests matching it.
+Decide which rule's when condition best describes the current request — judge the latest phase or intent of the conversation (for example planning versus implementation), not just the first message — and select that rule's model.
+custom_rules is ordered by model price, most expensive first; the order is presentation, not priority.
+When several rules match, pick the one whose when condition is most specific to the current request.
+When no rule matches, select default_model if it is set; otherwise prefer previous_decision.model when it is a candidate; otherwise pick the most capable candidate.
+Prefer previous_decision.model while the matched rule (or task phase) hasn't changed.
+Use cost_estimates only to break ties between rule-matched candidates; a rule match is never traded away for cost.
+When using cost_estimates, fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever present because it includes current cache warmth and projected loop cost. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.total_cost_usd.
+Return JSON matching the provided schema.
+selected_model must exactly match one candidate.`;
+
 // Everything the selector is allowed to see about this request; serialized
 // verbatim into the selector's user message. Field order is part of the
 // logged prompt_json shape — keep it stable.
@@ -43,6 +56,11 @@ export type SelectorInput = {
   messages: ChatMessage[];
 };
 
+export type CustomSelectorInput = SelectorInput & {
+  custom_rules: CustomRouterRule[];
+  default_model: string | null;
+};
+
 export function buildSelectorInput(args: {
   candidateModels: string[];
   evals: RouterEval[];
@@ -50,8 +68,10 @@ export function buildSelectorInput(args: {
   previousDecision: PreviousDecision | null;
   costEstimates: CandidateCostEstimate[] | null;
   messages: ChatMessage[];
-}): SelectorInput {
-  return {
+  customRules?: CustomRouterRule[];
+  defaultModel?: string | null;
+}): SelectorInput | CustomSelectorInput {
+  const input: SelectorInput = {
     candidate_models: args.candidateModels,
     imported_evals: formatImportedEvals(args.evals, new Set(args.candidateModels)),
     instructions: args.instructions,
@@ -59,6 +79,11 @@ export function buildSelectorInput(args: {
     cost_estimates: args.costEstimates,
     messages: args.messages,
   };
+  if (args.customRules !== undefined) {
+    (input as CustomSelectorInput).custom_rules = args.customRules;
+    (input as CustomSelectorInput).default_model = args.defaultModel ?? null;
+  }
+  return input;
 }
 
 function formatImportedEvals(

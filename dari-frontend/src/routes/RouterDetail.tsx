@@ -32,6 +32,12 @@ import {
   type RoutingStrategy,
 } from "@/lib/auth";
 import {
+  buildCustomConfig,
+  customConfigsEqual,
+  customFormStateFromConfig,
+  validateCustomForm,
+} from "@/lib/routerCustomRules";
+import {
   buildHeuristicConfig,
   heuristicConfigsEqual,
   heuristicFormStateFromConfig,
@@ -75,6 +81,7 @@ export default function RouterDetail() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
+  const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -111,6 +118,7 @@ export default function RouterDetail() {
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
+        setCustom(customFormStateFromConfig(item.custom_config));
       })
       .catch((e) => {
         if (!cancelled) setError(errorMessage(e));
@@ -206,7 +214,16 @@ export default function RouterDetail() {
     strategy === "heuristic" ? validateHeuristicForm(heuristic, evalIds) : null;
   const heuristicConfig =
     strategy === "heuristic" ? buildHeuristicConfig(heuristic, evalIds) : null;
-  const routingValid = strategy === "slm" || heuristicError === null;
+  const customError =
+    strategy === "custom" ? validateCustomForm(custom, models) : null;
+  const customConfig =
+    strategy === "custom" ? buildCustomConfig(custom, models) : null;
+  const routingValid =
+    strategy === "slm"
+      ? true
+      : strategy === "heuristic"
+        ? heuristicError === null
+        : customError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !sameIdSet(models, router.enabled_models) ||
@@ -214,6 +231,8 @@ export default function RouterDetail() {
       strategy !== router.routing_strategy ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
+      (strategy === "custom" &&
+        !customConfigsEqual(customConfig, router.custom_config)) ||
       routerKeyProviders.some(
         (provider) =>
           resolvedProviderKeySources[provider] !==
@@ -293,6 +312,7 @@ export default function RouterDetail() {
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
+        custom_config: customConfig ?? undefined,
       });
       setRouter(updated);
       setName(updated.name);
@@ -300,6 +320,7 @@ export default function RouterDetail() {
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
+      setCustom(customFormStateFromConfig(updated.custom_config));
       setProviderKeys({});
       setProviderKeySources({});
     } catch (e) {
@@ -510,6 +531,8 @@ export default function RouterDetail() {
           onStrategyChange={setStrategy}
           heuristic={heuristic}
           onHeuristicChange={setHeuristic}
+          custom={custom}
+          onCustomChange={setCustom}
           disabled={saving}
         />
       ) : null}
@@ -631,7 +654,11 @@ function RouterRequestsPanel({
                       </span>
                       <StatusPill status={request.status} />
                       <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        {request.routing_strategy === "heuristic" ? "Heuristic" : "SLM"}
+                        {request.routing_strategy === "heuristic"
+                          ? "Heuristic"
+                          : request.routing_strategy === "custom"
+                            ? "Custom"
+                            : "SLM"}
                       </span>
                       {request.zdr ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">

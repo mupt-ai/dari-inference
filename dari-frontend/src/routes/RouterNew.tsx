@@ -17,6 +17,11 @@ import {
   type RoutingStrategy,
 } from "@/lib/auth";
 import {
+  buildCustomConfig,
+  defaultCustomFormState,
+  validateCustomForm,
+} from "@/lib/routerCustomRules";
+import {
   buildHeuristicConfig,
   defaultHeuristicFormState,
   validateHeuristicForm,
@@ -51,6 +56,7 @@ export default function RouterNew() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
+  const [custom, setCustom] = useState(defaultCustomFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -93,7 +99,10 @@ export default function RouterNew() {
       models.length > 0 &&
       missingUserKeyProviders.length === 0,
     routing:
-      strategy === "slm" || validateHeuristicForm(heuristic, evalIds) === null,
+      strategy === "slm" ||
+      (strategy === "heuristic"
+        ? validateHeuristicForm(heuristic, evalIds) === null
+        : validateCustomForm(custom, models) === null),
   };
   const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
@@ -132,6 +141,8 @@ export default function RouterNew() {
         strategy === "heuristic"
           ? buildHeuristicConfig(heuristic, evalIds)
           : null;
+      const customConfig =
+        strategy === "custom" ? buildCustomConfig(custom, models) : null;
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
@@ -153,6 +164,7 @@ export default function RouterNew() {
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
+        custom_config: customConfig ?? undefined,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -278,6 +290,8 @@ export default function RouterNew() {
             onStrategyChange={setStrategy}
             heuristic={heuristic}
             onHeuristicChange={setHeuristic}
+            custom={custom}
+            onCustomChange={setCustom}
             disabled={creating}
           />
           {error && (

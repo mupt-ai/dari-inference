@@ -2,13 +2,18 @@ import {
   ArrowRight,
   BarChart3,
   DollarSign,
+  ListOrdered,
+  Plus,
   Scale,
   SlidersHorizontal,
   Trophy,
+  X,
 } from "lucide-react";
 
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
+import { Button } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
@@ -18,6 +23,11 @@ import type {
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
+import {
+  CUSTOM_RULES_MAX_COUNT,
+  validateCustomForm,
+  type CustomFormState,
+} from "@/lib/routerCustomRules";
 import {
   normalizedEvalWeights,
   rawEvalWeight,
@@ -53,6 +63,12 @@ const STRATEGY_OPTIONS: {
     label: "Heuristic Router",
     description:
       "A deterministic weighted score over imported eval results and each request's estimated cost picks the model. Input tokens are counted at request time; no selector model call.",
+  },
+  {
+    value: "custom",
+    label: "Custom Router",
+    description:
+      "Your own rules route different phases of work to different models, e.g. planning to one model and implementation to another. Rules run most expensive model first and stay cache aware.",
   },
 ];
 
@@ -145,6 +161,8 @@ export function RouterRoutingSection({
   onStrategyChange,
   heuristic,
   onHeuristicChange,
+  custom,
+  onCustomChange,
   disabled,
 }: {
   organizationId: string;
@@ -158,13 +176,15 @@ export function RouterRoutingSection({
   onStrategyChange: (next: RoutingStrategy) => void;
   heuristic: HeuristicFormState;
   onHeuristicChange: (next: HeuristicFormState) => void;
+  custom: CustomFormState;
+  onCustomChange: (next: CustomFormState) => void;
   disabled: boolean;
 }) {
   return (
     <div>
       <div className="space-y-2">
         <div className="text-sm font-medium">Routing Strategy</div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           {STRATEGY_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -221,6 +241,199 @@ export function RouterRoutingSection({
           />
         </>
       ) : null}
+
+      {strategy === "custom" ? (
+        <>
+          <Separator className="my-6" />
+          <RouterCustomConfigFields
+            models={models}
+            modelGroups={modelGroups}
+            custom={custom}
+            onCustomChange={onCustomChange}
+            disabled={disabled}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+// Enabled models ordered like the routing runtime evaluates them: most
+// expensive first (output price, then input price), unpriced models last.
+function modelsByCostDesc(
+  models: string[],
+  modelGroups: RouterModelGroup[] | null
+): { id: string; costLabel: string | null }[] {
+  const catalog = new Map(
+    (modelGroups ?? []).flatMap((group) =>
+      group.models.map((model) => [model.id, model.cost] as const)
+    )
+  );
+  return models
+    .map((id) => ({ id, cost: catalog.get(id) ?? null }))
+    .sort((a, b) => {
+      if (a.cost === null && b.cost === null) return 0;
+      if (a.cost === null) return 1;
+      if (b.cost === null) return -1;
+      if (a.cost.output !== b.cost.output) return b.cost.output - a.cost.output;
+      return b.cost.input - a.cost.input;
+    })
+    .map(({ id, cost }) => ({
+      id,
+      costLabel: cost ? `$${cost.output}/M out` : null,
+    }));
+}
+
+function RouterCustomConfigFields({
+  models,
+  modelGroups,
+  custom,
+  onCustomChange,
+  disabled,
+}: {
+  models: string[];
+  modelGroups: RouterModelGroup[] | null;
+  custom: CustomFormState;
+  onCustomChange: (next: CustomFormState) => void;
+  disabled: boolean;
+}) {
+  const orderedModels = modelsByCostDesc(models, modelGroups);
+  const modelOptions = orderedModels.map((model) => ({
+    value: model.id,
+    label: (
+      <span className="flex items-baseline gap-2">
+        <span className="truncate">{shortModelName(model.id)}</span>
+        {model.costLabel ? (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {model.costLabel}
+          </span>
+        ) : null}
+      </span>
+    ),
+  }));
+  const validationError = validateCustomForm(custom, models);
+
+  function updateRule(index: number, next: { when?: string; use?: string }) {
+    onCustomChange({
+      ...custom,
+      rules: custom.rules.map((rule, ruleIndex) =>
+        ruleIndex === index ? { ...rule, ...next } : rule
+      ),
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <ListOrdered className="h-4 w-4 text-brand" />
+        Custom Rules
+      </div>
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Each rule pairs a condition with the model that serves matching
+        requests, e.g. planning to a frontier model and implementation to a
+        cheaper one. A selector model matches every request against your rules,
+        considering them most expensive model first, and stays on a warm model
+        when switching would not actually save money.
+      </p>
+
+      {models.length === 0 ? (
+        <p className="border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+          Select at least one model on the Models &amp; Keys step to define
+          rules.
+        </p>
+      ) : (
+        <>
+          <div className="divide-y divide-border border border-border">
+            {custom.rules.map((rule, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3"
+              >
+                <span className="w-10 shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
+                  When
+                </span>
+                <Input
+                  value={rule.when}
+                  onChange={(event) => updateRule(index, { when: event.target.value })}
+                  placeholder="planning and architecture"
+                  aria-label={`Rule ${index + 1} Condition`}
+                  disabled={disabled}
+                  className="h-8 min-w-0 flex-1 px-2 text-sm"
+                />
+                <span className="w-10 shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
+                  Use
+                </span>
+                <DropdownSelect
+                  value={rule.use}
+                  onValueChange={(value) => updateRule(index, { use: value })}
+                  options={modelOptions}
+                  ariaLabel={`Rule ${index + 1} Model`}
+                  placeholder="Select Model"
+                  disabled={disabled}
+                  className="h-8 w-full px-2 text-sm font-normal sm:w-72"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    onCustomChange({
+                      ...custom,
+                      rules: custom.rules.filter((_, ruleIndex) => ruleIndex !== index),
+                    })
+                  }
+                  aria-label={`Remove Rule ${index + 1}`}
+                  disabled={disabled || custom.rules.length === 1}
+                  className="h-8 w-8 shrink-0 self-end px-0 text-muted-foreground hover:text-foreground sm:self-auto"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onCustomChange({
+                  ...custom,
+                  rules: [...custom.rules, { when: "", use: "" }],
+                })
+              }
+              disabled={disabled || custom.rules.length >= CUSTOM_RULES_MAX_COUNT}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              Add Rule
+            </Button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs uppercase tracking-widest text-muted-foreground">
+                Default
+              </span>
+              <DropdownSelect
+                value={custom.defaultModel}
+                onValueChange={(value) =>
+                  onCustomChange({ ...custom, defaultModel: value })
+                }
+                options={[
+                  { value: "", label: "No Default" },
+                  ...modelOptions,
+                ]}
+                ariaLabel="Default Model"
+                placeholder="No Default"
+                disabled={disabled}
+                className="h-8 w-full px-2 text-sm font-normal sm:w-72"
+              />
+            </div>
+          </div>
+
+          {validationError ? (
+            <p className="text-xs text-destructive">{validationError}</p>
+          ) : null}
+        </>
+      )}
     </div>
   );
 }

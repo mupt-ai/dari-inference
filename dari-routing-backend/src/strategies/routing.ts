@@ -3,13 +3,20 @@ import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeModel } from "../providers/pi";
 import { validateReasoningOptions } from "../providers/reasoning";
-import { buildSelectorInput, SELECTOR_SYSTEM_PROMPT } from "./selector_prompt";
+import {
+  buildSelectorInput,
+  CUSTOM_SELECTOR_SYSTEM_PROMPT,
+  SELECTOR_SYSTEM_PROMPT,
+  type CustomSelectorInput,
+  type SelectorInput,
+} from "./selector_prompt";
 import { selectorContextWindowChars, trimMessagesFromFront } from "./selector_truncation";
 import { isRecord } from "../types";
 import type {
   CandidateCostEstimate,
   ChatCompletionRequest,
   ChatMessage,
+  CustomRouterRule,
   PreviousDecision,
   ResolvedRouter,
   RouterEval,
@@ -237,6 +244,7 @@ export type SelectorRun = {
   decision: RoutingDecision;
   selectorModel: string;
   candidateModels: string[];
+  selectorInput: SelectorInput | CustomSelectorInput;
   selectorRequest: ChatCompletionRequest;
   outputText: string;
   usage: Record<string, unknown> | null;
@@ -249,6 +257,8 @@ export async function selectModel(args: {
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
+  customRules?: CustomRouterRule[];
+  defaultModel?: string | null;
   sessionId?: string;
 }): Promise<SelectorRun> {
   const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.4-nano";
@@ -258,7 +268,7 @@ export async function selectModel(args: {
   }
 
   const startedAt = Date.now();
-  const { selectorRequest } = await buildSizedSelectorRequest({
+  const { selectorInput, selectorRequest } = await buildSizedSelectorRequest({
     ...args,
     selectorModel,
     messages: selectorSafeMessages(args.request.messages ?? []),
@@ -288,6 +298,7 @@ export async function selectModel(args: {
     decision: parsed,
     selectorModel,
     candidateModels: args.candidateModels,
+    selectorInput,
     selectorRequest,
     outputText: text,
     usage: isRecord(message.usage) ? message.usage : null,
@@ -301,17 +312,19 @@ async function buildSizedSelectorRequest(args: {
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
+  customRules?: CustomRouterRule[];
+  defaultModel?: string | null;
   selectorModel: string;
   messages: ChatMessage[];
-}): Promise<{ selectorRequest: ChatCompletionRequest }> {
+}): Promise<{ selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest }> {
   const contextWindowChars = await selectorContextWindowChars(args.selectorModel);
   let messages = args.messages;
-  let selectorRequest = buildSelectorRequest({ ...args, messages });
+  let built = buildSelectorRequest({ ...args, messages });
   let previousInputChars = Number.POSITIVE_INFINITY;
 
   while (true) {
-    const inputChars = selectorRequestInputChars(selectorRequest);
-    if (inputChars <= contextWindowChars) return { selectorRequest };
+    const inputChars = selectorRequestInputChars(built.selectorRequest);
+    if (inputChars <= contextWindowChars) return built;
     if (inputChars >= previousInputChars) {
       throw new HttpError(
         500,
@@ -321,7 +334,7 @@ async function buildSizedSelectorRequest(args: {
     }
     previousInputChars = inputChars;
     messages = trimMessagesFromFront(messages, inputChars - contextWindowChars);
-    selectorRequest = buildSelectorRequest({ ...args, messages });
+    built = buildSelectorRequest({ ...args, messages });
   }
 }
 
@@ -335,45 +348,52 @@ function buildSelectorRequest(args: {
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
+  customRules?: CustomRouterRule[];
+  defaultModel?: string | null;
   selectorModel: string;
   messages: ChatMessage[];
-}): ChatCompletionRequest {
+}): { selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest } {
+  const isCustom = args.customRules !== undefined;
+  const selectorInput = buildSelectorInput({
+    candidateModels: args.candidateModels,
+    evals: args.evals ?? [],
+    instructions: args.request.routing?.instructions ?? null,
+    previousDecision: args.previousDecision ?? null,
+    costEstimates: args.costEstimates ?? null,
+    messages: args.messages,
+    customRules: args.customRules,
+    defaultModel: args.defaultModel,
+  });
   return {
-    model: args.selectorModel,
-    messages: [
-      { role: "system", content: SELECTOR_SYSTEM_PROMPT },
-      {
-        role: "user",
-        content: JSON.stringify(
-          buildSelectorInput({
-            candidateModels: args.candidateModels,
-            evals: args.evals ?? [],
-            instructions: args.request.routing?.instructions ?? null,
-            previousDecision: args.previousDecision ?? null,
-            costEstimates: args.costEstimates ?? null,
-            messages: args.messages,
-          })
-        ),
-      },
-    ],
-    temperature: 0,
-    // The selector is an internal fixed-purpose JSON pick; it must not inherit
-    // the client-facing implicit-medium reasoning default. Selector models
-    // must support a true off mode.
-    reasoning_effort: "off",
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "routing_decision",
-        strict: true,
-        schema: {
-          type: "object",
-          additionalProperties: false,
-          properties: {
-            selected_model: { type: "string" },
-            reason: { type: "string" },
+    selectorInput,
+    selectorRequest: {
+      model: args.selectorModel,
+      messages: [
+        { role: "system", content: isCustom ? CUSTOM_SELECTOR_SYSTEM_PROMPT : SELECTOR_SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: JSON.stringify(selectorInput),
+        },
+      ],
+      temperature: 0,
+      // The selector is an internal fixed-purpose JSON pick; it must not inherit
+      // the client-facing implicit-medium reasoning default. Selector models
+      // must support a true off mode.
+      reasoning_effort: "off",
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "routing_decision",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+              selected_model: { type: "string" },
+              reason: { type: "string" },
+            },
+            required: ["selected_model", "reason"],
           },
-          required: ["selected_model", "reason"],
         },
       },
     },

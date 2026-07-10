@@ -719,6 +719,152 @@ test("heuristic routers without a config fail explicitly", async () => {
   expect(ingestPayloads[0].error_code).toBe("heuristic_config_missing");
 });
 
+test("custom routers restrict the selector to rule models ordered most expensive first", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-5.5", reason: "planning phase" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "openai/gpt-5.5", "openai/gpt-6-cheap"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "implementation and refactors", use: "openai/gpt-4.1-mini" },
+          { when: "planning and architecture", use: "openai/gpt-5.5" },
+          { when: "implementation on retired model", use: "openai/gone-model" },
+        ],
+        default: "openai/gpt-4.1-mini",
+      },
+      model_prices: {
+        "openai/gpt-5.5": { input: 5, output: 30 },
+        "openai/gpt-4.1-mini": { input: 0.4, output: 1.6 },
+        "openai/gpt-6-cheap": { input: 0.1, output: 0.4 },
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "plan the billing refactor" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-5.5");
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.5", apiKey: "sk-managed-openai" });
+
+  // The selector sees only rule/default models, most expensive first, plus
+  // the cost-ordered rules; the enabled-but-unreferenced model is excluded.
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-5.5", "openai/gpt-4.1-mini"]);
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "planning and architecture", use: "openai/gpt-5.5" },
+    { when: "implementation and refactors", use: "openai/gpt-4.1-mini" },
+  ]);
+  expect(selectorPayload.default_model).toBe("openai/gpt-4.1-mini");
+  const systemPrompt = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
+  expect(systemPrompt).toContain("custom_rules");
+
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.selected_model).toBe("openai/gpt-5.5");
+  const details = ingest.decision_details as Record<string, unknown>;
+  expect(details.strategy).toBe("custom");
+  expect(details.custom_rules).toMatchObject({
+    dropped_rules: [{ when: "implementation on retired model", use: "openai/gone-model" }],
+    fallback_all_candidates: false,
+  });
+  expect(ingest.selector).not.toBeNull();
+});
+
+test("custom routers reject selector picks outside the rule models", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-6-cheap", reason: "cheapest" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "openai/gpt-6-cheap"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [{ when: "everything", use: "openai/gpt-4.1-mini" }],
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  // gpt-6-cheap is enabled on the router but no rule names it, so the
+  // selector cannot route to it.
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.error.code).toBe("selector_invalid_model");
+});
+
+test("custom routers fail closed when no rule model is routable", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [{ when: "planning", use: "openai/gone-from-catalog" }],
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.error.code).toBe("custom_no_routable_candidates");
+  expect(selectorRequests).toHaveLength(0);
+  expect(providerCalls).toHaveLength(0);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("selector_error");
+  expect(ingestPayloads[0].error_code).toBe("custom_no_routable_candidates");
+  const details = ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details.custom_rules).toMatchObject({
+    dropped_rules: [{ when: "planning", use: "openai/gone-from-catalog" }],
+    fallback_all_candidates: false,
+    no_routable_rule_models: true,
+  });
+});
+
+test("custom routers without a config fail explicitly", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      routing_strategy: "custom",
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(502);
+  const body = await response.json();
+  expect(body.error.code).toBe("custom_config_missing");
+  expect(providerCalls).toHaveLength(0);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0].status).toBe("selector_error");
+  expect(ingestPayloads[0].error_code).toBe("custom_config_missing");
+});
+
 test(
   "streaming survives slow SLM selector and silent stream gaps longer than Bun's default idle timeout",
   async () => {
@@ -1197,12 +1343,10 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   expect(pruned).toHaveLength(1);
   expect(pruned[0].model).toBe(fakeCheap);
   expect(pruned[0].savings_ratio as number).toBeLessThanOrEqual(0.1);
-  // The full estimate set (pruned candidates included) still lands in the
-  // selector telemetry for audit.
+  // Selector telemetry reflects exactly what the selector saw after pruning.
   const selectorIngest = ingestPayloads[0].selector as Record<string, unknown>;
   expect((selectorIngest.cost_estimates as Array<Record<string, unknown>>).map((item) => item.model)).toEqual([
     incumbent,
-    fakeCheap,
   ]);
 });
 
@@ -1402,7 +1546,7 @@ test("post-selector provider throws are still reported", async () => {
   expect(ingestPayloads[0].selected_model).toBe("openai/gpt-4.1-mini");
 });
 
-test("switch-back touches the selected model's own hit and logs evals", async () => {
+test("switch-back touches the selected model's own hit and logs selector-visible evals", async () => {
   const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
   const turn = {
     model: "dari/routing",
@@ -1467,7 +1611,7 @@ test("switch-back touches the selected model's own hit and logs evals", async ()
   // The selected model's own (shallower) entry is the one whose provider
   // cache was read, so that is the touched hash — not the global deepest.
   expect(ingest.touched_prefix_hash).toBe(chain[1]);
-  expect((ingest.selector as Record<string, unknown>).evals).toEqual([{ id: "evl_sb", name: "Bench" }]);
+  expect((ingest.selector as Record<string, unknown>).evals).toEqual([]);
 });
 
 test("streamed completions report completed with a prefix entry", async () => {

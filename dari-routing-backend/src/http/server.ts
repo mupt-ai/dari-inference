@@ -21,6 +21,7 @@ import {
 } from "../strategies/routing";
 import { chatCompletionResponse, sseStream } from "../providers/openai";
 import { completeModel, modelMetadataLookup, streamModel } from "../providers/pi";
+import { isRecord } from "../types";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
 import {
   assertCreditAvailableBeforeRouting,
@@ -28,6 +29,7 @@ import {
   usageContextFor,
   type RoutingUsageContext,
 } from "../telemetry/usage";
+import { resolveCustomRuleCandidates } from "../strategies/custom_rules";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -37,6 +39,7 @@ import type {
   ResolvedRouter,
   ResolvedRouterModelConfig,
   RoutingDecision,
+  RoutingStrategy,
 } from "../types";
 
 const port = Number(process.env.PORT ?? "8080");
@@ -83,7 +86,10 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     const candidateModels = compatibleCandidates.candidateModels;
     const reasoningEffortByModel = compatibleCandidates.reasoningEffortByModel;
     const zdr = credentials.zdr === true;
-    const strategy = credentials.routing_strategy === "heuristic" ? "heuristic" : "slm";
+    const strategy: RoutingStrategy =
+      credentials.routing_strategy === "heuristic" || credentials.routing_strategy === "custom"
+        ? credentials.routing_strategy
+        : "slm";
 
     const cost = buildRoutingCostContext({
       payload,
@@ -96,7 +102,8 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
     });
 
     // Remove fake-cheap switch candidates before the SLM selector ever sees
-    // them; heuristic scoring is already cache-aware and never prunes.
+    // them; custom routers prune in the custom rules resolver; heuristic
+    // scoring is already cache-aware.
     const pruning =
       strategy === "slm"
         ? pruneSwitchCandidates({
@@ -146,15 +153,23 @@ async function handleChatCompletions(request: Request, routerId: string): Promis
         costEstimates: pruning?.costEstimates ?? cost.costEstimates,
         conversationId: cost.conversationId,
       });
-      // Both paths attach their decision so provider failures and prefix
-      // entries are attributed correctly; only SLM has selector telemetry.
+      // All paths attach their decision so provider failures and prefix
+      // entries are attributed correctly; only selector-backed strategies
+      // have selector telemetry.
       if (routed.run) {
         activeReporter.attachSelectorRun(routed.run);
       } else {
         activeReporter.attachDecision(routed.decision);
       }
+      if (routed.details) {
+        activeReporter.attachDecisionDetails(routed.details);
+      }
       decision = routed.decision;
     } catch (error) {
+      const decisionDetails = isRecord(error) && isRecord(error.decisionDetails) ? error.decisionDetails : null;
+      if (decisionDetails) {
+        activeReporter.attachDecisionDetails(decisionDetails);
+      }
       activeReporter.reportSelectorFailure(error);
       throw error;
     }
@@ -260,16 +275,17 @@ function buildRoutingCostContext(args: {
   return { blockDepth, hits, costEstimates, previousDecision, pricing, conversationId };
 }
 
-// Heuristic routers decide deterministically without the selector LLM.
+// Heuristic routers decide deterministically without the selector LLM;
+// custom routers run the selector over the user's rule models only.
 async function routeDecision(args: {
-  strategy: "slm" | "heuristic";
+  strategy: RoutingStrategy;
   payload: ChatCompletionRequest;
   candidateModels: string[];
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   costEstimates: CandidateCostEstimate[];
   conversationId: string;
-}): Promise<{ decision: RoutingDecision; run?: SelectorRun }> {
+}): Promise<{ decision: RoutingDecision; run?: SelectorRun; details?: Record<string, unknown> }> {
   if (args.strategy === "heuristic") {
     if (!args.credentials.heuristic_config) {
       throw new HttpError(502, "Router heuristic configuration is missing.", "heuristic_config_missing");
@@ -284,6 +300,39 @@ async function routeDecision(args: {
         costEstimates: args.costEstimates,
       }),
     };
+  }
+  if (args.strategy === "custom") {
+    const config = args.credentials.custom_config;
+    if (!config || !Array.isArray(config.rules) || config.rules.length === 0) {
+      throw new HttpError(502, "Router custom rule configuration is missing.", "custom_config_missing");
+    }
+    const resolved = resolveCustomRuleCandidates({
+      config,
+      candidateModels: args.candidateModels,
+      costEstimates: args.costEstimates,
+      previousDecision: args.previousDecision,
+      modelPrices: args.credentials.model_prices ?? {},
+    });
+    if (resolved.candidateModels.length === 0) {
+      const error = new HttpError(
+        502,
+        "No custom routing rule or default model is routable for this request.",
+        "custom_no_routable_candidates"
+      ) as HttpError & { decisionDetails?: Record<string, unknown> };
+      error.decisionDetails = { custom_rules: resolved.audit };
+      throw error;
+    }
+    const run = await selectModel({
+      request: args.payload,
+      candidateModels: resolved.candidateModels,
+      evals: args.credentials.evals ?? [],
+      previousDecision: args.previousDecision,
+      costEstimates: resolved.costEstimates,
+      customRules: resolved.rules,
+      defaultModel: resolved.defaultModel,
+      sessionId: args.conversationId,
+    });
+    return { decision: run.decision, run, details: { custom_rules: resolved.audit } };
   }
   const run = await selectModel({
     request: args.payload,

@@ -36,7 +36,13 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
         <dl className="grid gap-2 text-xs sm:grid-cols-3">
           <MetadataItem
             label="Strategy"
-            value={request.routing_strategy === "heuristic" ? "Heuristic" : "SLM"}
+            value={
+              request.routing_strategy === "heuristic"
+                ? "Heuristic"
+                : request.routing_strategy === "custom"
+                  ? "Custom"
+                  : "SLM"
+            }
           />
           <MetadataItem label="Selected Model" value={request.selected_model ?? "—"} mono />
           <MetadataItem label="Selected Provider" value={request.selected_provider ?? "—"} />
@@ -174,7 +180,7 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
         </DetailBox>
       ) : null}
 
-      {request.routing_strategy === "heuristic" && hasDecisionDetails ? (
+      {request.routing_strategy !== "slm" && hasDecisionDetails ? (
         <JsonBlock label="Decision Details" value={request.decision_details} />
       ) : null}
     </div>

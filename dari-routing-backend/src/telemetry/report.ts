@@ -48,6 +48,7 @@ function errorText(error: unknown): string | null {
 export class RequestReporter {
   private selectorRun: SelectorRun | null = null;
   private decision: RoutingDecision | null = null;
+  private decisionDetails: Record<string, unknown> = {};
   private reported = false;
 
   constructor(
@@ -88,6 +89,12 @@ export class RequestReporter {
   // drives selected-model attribution, prefix entries, and error statuses.
   attachDecision(decision: RoutingDecision): void {
     this.decision = decision;
+  }
+
+  // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
+  // pruning) merged into the logged decision_details next to the strategy.
+  attachDecisionDetails(details: Record<string, unknown>): void {
+    this.decisionDetails = { ...this.decisionDetails, ...details };
   }
 
   reportSelectorFailure(error: unknown): void {
@@ -274,9 +281,10 @@ export class RequestReporter {
         client_request_json: a.zdr ? null : JSON.stringify(a.payload),
         client_response_json:
           a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
-        selector: run ? selectorIngest(run, a, this.pricingKnown(run.selectorModel)) : null,
+        selector: run ? selectorIngest(run, a.zdr, this.pricingKnown(run.selectorModel)) : null,
         decision_details: {
           strategy: a.strategy,
+          ...this.decisionDetails,
           ...(a.pruning ? { candidate_pruning: a.pruning } : {}),
         },
         // Model/provider/key source and latency live at the top level (they
@@ -325,23 +333,22 @@ function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unk
 
 function selectorIngest(
   run: SelectorRun,
-  args: {
-    zdr: boolean;
-    evals: RouterEval[];
-    costEstimates: CandidateCostEstimate[];
-    previousDecision?: PreviousDecision;
-  },
+  zdr: boolean,
   pricingKnown: boolean
 ): Record<string, unknown> {
   return {
     selector_model: run.selectorModel,
-    candidate_models: run.candidateModels,
-    evals: args.evals.map((card) => ({ id: card.id, name: card.name })),
-    cost_estimates: args.costEstimates,
-    previous_model: args.previousDecision?.model ?? null,
-    reason: args.zdr ? null : run.decision.reason,
-    prompt_json: args.zdr ? null : JSON.stringify(run.selectorRequest),
-    output_text: args.zdr ? null : run.outputText,
+    candidate_models: run.selectorInput.candidate_models,
+    evals: run.selectorInput.imported_evals.flatMap((card) => {
+      const id = card.id;
+      const name = card.name;
+      return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
+    }),
+    cost_estimates: run.selectorInput.cost_estimates,
+    previous_model: run.selectorInput.previous_decision?.model ?? null,
+    reason: zdr ? null : run.decision.reason,
+    prompt_json: zdr ? null : JSON.stringify(run.selectorRequest),
+    output_text: zdr ? null : run.outputText,
     usage: usageIngest(run.usage, pricingKnown),
   };
 }
