@@ -71,7 +71,6 @@ export type InteractionReasoning = {
   content: string[];
   source?: ProviderIdentity;
   continuation?: ProviderContinuationState;
-  encodedContinuation?: string;
 };
 
 export type ToolKind = "function" | "custom";

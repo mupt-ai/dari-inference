@@ -2,8 +2,14 @@ import { expect, test } from "bun:test";
 
 import { interactionToOpenAIChat } from "./openai_chat";
 import { openAIResponsesToInteraction } from "./openai_responses";
+import { encodeProviderContinuationState } from "./provider_continuation_state";
 
 test("Responses ingress preserves ordered reasoning, message, function, custom, and result items", () => {
+  const continuation = {
+    kind: "openai_reasoning" as const,
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    encryptedContent: "opaque-input",
+  };
   const request = openAIResponsesToInteraction({
     model: "dari/routing",
     instructions: "Work carefully.",
@@ -13,7 +19,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
         id: "rs_1",
         summary: [{ type: "summary_text", text: "Checked the plan." }],
         content: [{ type: "reasoning_text", text: "Readable reasoning." }],
-        encrypted_content: "opaque-input",
+        encrypted_content: encodeProviderContinuationState(continuation),
       },
       {
         type: "message",
@@ -99,7 +105,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
     id: "rs_1",
     summary: ["Checked the plan."],
     content: ["Readable reasoning."],
-    encodedContinuation: "opaque-input",
+    continuation,
   });
   expect(request.items[2]).toEqual({
     type: "tool_call",
@@ -156,4 +162,13 @@ test("Responses ingress rejects unknown content parts instead of dropping them",
       input: [{ type: "message", role: "user", content: [{ type: "input_file", file_id: "file_1" }] }],
     })
   ).toThrow("Responses content part type 'input_file' is not supported");
+});
+
+test("Responses ingress omits unknown raw reasoning state without inventing provenance", () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [{ type: "reasoning", summary: [], encrypted_content: "provider-native-ciphertext" }],
+  });
+
+  expect(request.items).toEqual([{ type: "reasoning", summary: [], content: [] }]);
 });

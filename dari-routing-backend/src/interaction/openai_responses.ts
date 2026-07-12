@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
 import { requiredCapabilitiesFor } from "./capabilities";
+import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import type {
   InteractionContent,
   InteractionItem,
@@ -142,12 +143,14 @@ function messageItem(value: Record<string, unknown>): InteractionMessage {
 }
 
 function reasoningItem(value: Record<string, unknown>): InteractionItem {
+  const encoded = optionalString(value.encrypted_content, "input.reasoning.encrypted_content");
+  const continuation = encoded ? decodeUntrustedProviderContinuationState(encoded) : null;
   return {
     type: "reasoning",
     id: optionalString(value.id, "input.reasoning.id"),
     summary: textEntries(value.summary, "input.reasoning.summary", "summary_text"),
     content: textEntries(value.content, "input.reasoning.content", "reasoning_text"),
-    encodedContinuation: optionalString(value.encrypted_content, "input.reasoning.encrypted_content"),
+    ...(continuation ? { continuation } : {}),
   };
 }
 
