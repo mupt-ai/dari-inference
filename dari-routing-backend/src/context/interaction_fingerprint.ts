@@ -1,0 +1,296 @@
+import { createHash } from "node:crypto";
+
+import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
+import type {
+  InteractionContent,
+  InteractionItem,
+  InteractionOutput,
+  InteractionRequest,
+  ProviderContinuationState,
+  ProviderIdentity,
+} from "../interaction/types";
+import { toolWireName } from "../interaction/tool_identity";
+import type { ChatMessage } from "../types";
+import {
+  canonicalMessage,
+  headHash,
+  optionsFingerprints,
+  stableStringify,
+} from "./fingerprint";
+
+const MAX_LOOKUP_HASHES = 200;
+const MAX_CONTINUATION_TARGETS = 16;
+
+type FingerprintMessage = ChatMessage & {
+  continuation_state_sha256?: string;
+  item_id?: string;
+  phase?: "commentary" | "final_answer";
+};
+
+type MessageFingerprintPolicy = {
+  includeItemIds: boolean;
+  canonicalizeFunctionArguments: boolean;
+  responsesItemIds: boolean;
+};
+
+export type InteractionPrefixContext = {
+  chainByModel: ReadonlyMap<string, string[]>;
+  targetByModel: ReadonlyMap<string, ProviderIdentity>;
+  fingerprints: { tool_choice_fp: string; response_format_fp: string };
+};
+
+/**
+ * Hash variants sent during router resolution. The portable chain covers
+ * providers that receive readable history only. Exact continuation-source
+ * variants cover a return to the originating model. Responses item ids are
+ * caller-protocol state and therefore do not require provider variants.
+ */
+export function interactionPrefixLookupHashes(routerId: string, request: InteractionRequest): string[] {
+  const targets: Array<ProviderIdentity | null> = [null];
+  const seen = new Set<string>();
+
+  for (let index = request.items.length - 1; index >= 0 && seen.size < MAX_CONTINUATION_TARGETS; index -= 1) {
+    const item = request.items[index];
+    if (item.type !== "reasoning" || !item.continuation) continue;
+    const key = identityKey(item.continuation.source);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    targets.push(item.continuation.source);
+  }
+
+  const chains = targets.map((target) => interactionPrefixChain(routerId, request, target));
+  return deepestDistinctHashes(chains, MAX_LOOKUP_HASHES);
+}
+
+export function interactionPrefixContext(
+  routerId: string,
+  request: InteractionRequest,
+  targets: ReadonlyMap<string, ProviderIdentity>
+): InteractionPrefixContext {
+  const chainByModel = new Map<string, string[]>();
+  for (const [model, target] of targets) {
+    chainByModel.set(model, interactionPrefixChain(routerId, request, target));
+  }
+  return {
+    chainByModel,
+    targetByModel: targets,
+    fingerprints: optionsFingerprints(interactionToOpenAIChat(request)),
+  };
+}
+
+export function interactionPrefixChain(
+  routerId: string,
+  request: InteractionRequest,
+  target: ProviderIdentity | null
+): string[] {
+  const chat = interactionToOpenAIChat(request);
+  let hash = headHash(routerId, chat);
+  const chain: string[] = [];
+  const responses = request.sourceProtocol === "openai_responses";
+  const messages = fingerprintMessages(request.items, target, {
+    includeItemIds: true,
+    canonicalizeFunctionArguments: responses,
+    responsesItemIds: responses,
+  });
+  for (const message of messages) {
+    if (message.role === "system" || message.role === "developer") continue;
+    hash = extendFingerprintHash(hash, message);
+    chain.push(hash);
+  }
+  return chain;
+}
+
+export function extendInteractionChain(
+  lastHash: string,
+  output: InteractionOutput,
+  target: ProviderIdentity,
+  includeItemIds: boolean
+): string[] {
+  let hash = lastHash;
+  const extension: string[] = [];
+  const messages = fingerprintMessages(output.items, target, {
+    includeItemIds,
+    canonicalizeFunctionArguments: true,
+    responsesItemIds: includeItemIds,
+  });
+  for (const message of messages) {
+    if (message.role === "system" || message.role === "developer") continue;
+    hash = extendFingerprintHash(hash, message);
+    extension.push(hash);
+  }
+  return extension;
+}
+
+function fingerprintMessages(
+  items: ReadonlyArray<InteractionItem>,
+  target: ProviderIdentity | null,
+  policy: MessageFingerprintPolicy
+): FingerprintMessage[] {
+  const messages: FingerprintMessage[] = [];
+  const toolCalls = new Map<string, string>();
+
+  for (const item of items) {
+    if (item.type === "reasoning") {
+      const continuation = compatibleProviderContinuation(item.continuation, target);
+      const readable = continuationReadableText(item, continuation);
+      messages.push({
+        role: "assistant",
+        content: readable || null,
+        ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
+        ...(continuation
+          ? { continuation_state_sha256: sha256(stableStringify(continuation)) }
+          : {}),
+      });
+      continue;
+    }
+    if (item.type === "tool_result") {
+      messages.push({
+        role: "tool",
+        tool_call_id:
+          toolCalls.get(item.callId) ?? responseToolCallId(item.callId, item.id, policy.responsesItemIds),
+        ...contentField(item.output, item.outputShape),
+      });
+      continue;
+    }
+    if (item.type === "tool_call") {
+      let assistant = messages.at(-1);
+      if (!assistant || assistant.role !== "assistant") {
+        assistant = { role: "assistant", content: null };
+        messages.push(assistant);
+      }
+      const id = responseToolCallId(
+        item.callId,
+        policy.includeItemIds ? item.id : undefined,
+        policy.responsesItemIds
+      );
+      const name = toolWireName(item.namespace, item.name);
+      assistant.tool_calls = [
+        ...(assistant.tool_calls ?? []),
+        {
+          id,
+          type: item.kind,
+          function: {
+            name,
+            arguments: toolArguments(item.kind, item.input, policy.canonicalizeFunctionArguments),
+          },
+        },
+      ];
+      toolCalls.set(item.callId, id);
+      continue;
+    }
+    messages.push({
+      role: item.role,
+      ...contentField(item.content, item.contentShape),
+      ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
+      ...(item.phase ? { phase: item.phase } : {}),
+    });
+  }
+  return messages;
+}
+
+function continuationReadableText(
+  item: Extract<InteractionItem, { type: "reasoning" }>,
+  continuation: ProviderContinuationState | null
+): string {
+  if (continuation?.kind === "anthropic_thinking") return continuation.thinking;
+  if (continuation?.kind === "anthropic_redacted_thinking") return "";
+  return [...item.summary, ...item.content].join("\n");
+}
+
+function canonicalFingerprintMessage(message: FingerprintMessage): string {
+  if (!message.continuation_state_sha256 && !message.item_id && !message.phase) {
+    return canonicalMessage(message);
+  }
+  const base = JSON.parse(canonicalMessage(message)) as Record<string, unknown>;
+  return stableStringify({
+    ...base,
+    ...(message.item_id ? { item_id: message.item_id } : {}),
+    ...(message.phase ? { phase: message.phase } : {}),
+    ...(message.continuation_state_sha256
+      ? { continuation_state_sha256: message.continuation_state_sha256 }
+      : {}),
+  });
+}
+
+function extendFingerprintHash(lastHash: string, message: FingerprintMessage): string {
+  return sha256(`${lastHash}\u0000${canonicalFingerprintMessage(message)}`);
+}
+
+function responseToolCallId(callId: string, itemId: string | undefined, responsesItemIds: boolean): string {
+  return itemId && responsesItemIds ? `${callId}|${itemId}` : callId;
+}
+
+function toolArguments(
+  kind: "function" | "custom",
+  input: string | Record<string, unknown> | undefined,
+  canonicalizeFunctionArguments: boolean
+): unknown {
+  if (kind === "custom") return JSON.stringify({ input: typeof input === "string" ? input : "" });
+  if (canonicalizeFunctionArguments && typeof input === "string") {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // Provider execution reports malformed function arguments separately;
+      // fingerprinting itself must remain best-effort.
+    }
+  }
+  return input;
+}
+
+function contentField(
+  content: string | InteractionContent[] | null,
+  shape: "string" | "parts" | "null" | "absent"
+): Pick<ChatMessage, "content"> {
+  if (shape === "absent") return {};
+  if (shape === "null") return { content: null };
+  if (shape === "string") {
+    if (typeof content === "string") return { content };
+    if (!Array.isArray(content)) return { content: "" };
+    return {
+      content: content
+        .filter((part): part is { type: "text"; text: string } =>
+          typeof part === "object" && part !== null && "type" in part && part.type === "text"
+        )
+        .map((part) => part.text)
+        .join(""),
+    };
+  }
+  if (!Array.isArray(content)) return { content: [] };
+  return {
+    content: content.map((part) =>
+      part.type === "text"
+        ? { type: "text", text: part.text }
+        : { type: "image_url", image_url: { url: part.url, ...(part.detail ? { detail: part.detail } : {}) } }
+    ),
+  };
+}
+
+function deepestDistinctHashes(chains: string[][], max: number): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (let depth = 1; result.length < max; depth += 1) {
+    let found = false;
+    for (const chain of chains) {
+      const hash = chain.at(-depth);
+      if (!hash) continue;
+      found = true;
+      if (!seen.has(hash)) {
+        seen.add(hash);
+        result.push(hash);
+        if (result.length === max) break;
+      }
+    }
+    if (!found) break;
+  }
+  return result;
+}
+
+function identityKey(identity: ProviderIdentity): string {
+  return `${identity.provider}\u0000${identity.api}\u0000${identity.model}`;
+}
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}

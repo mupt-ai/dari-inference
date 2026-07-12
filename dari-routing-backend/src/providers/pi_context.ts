@@ -8,6 +8,10 @@ import type {
   ProviderIdentity,
 } from "../interaction/types";
 import { toolWireName } from "../interaction/tool_identity";
+import {
+  compatibleProviderContinuation,
+  sameProviderIdentity,
+} from "../interaction/provider_continuation_state";
 import { isRecord } from "../types";
 
 const UNKNOWN_SOURCE: ProviderIdentity = {
@@ -80,7 +84,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
       continue;
     }
     if (item.type === "reasoning") {
-      const continuation = compatibleContinuation(item.continuation, target);
+      const continuation = compatibleProviderContinuation(item.continuation, target);
       if (continuation) {
         assistantFor(continuation.source).content.push(thinkingContent(item, continuation));
       } else {
@@ -128,17 +132,6 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
   if (systemParts.length > 0) context.systemPrompt = systemParts.join("\n\n");
   if (request.tools.length > 0) context.tools = request.tools.map(toolToPi);
   return context;
-}
-
-function compatibleContinuation(
-  continuation: ProviderContinuationState | undefined,
-  target: ProviderIdentity
-): ProviderContinuationState | null {
-  if (!continuation || !sameProviderIdentity(continuation.source, target)) return null;
-  if (continuation.kind === "openai_reasoning") {
-    return target.api === "openai-responses" || target.api === "azure-openai-responses" ? continuation : null;
-  }
-  return target.api === "anthropic-messages" ? continuation : null;
 }
 
 function thinkingContent(
@@ -246,10 +239,6 @@ function textSignature(id: string, phase: "commentary" | "final_answer" | undefi
 
 function identityOf(value: Pick<PiAssistant, "provider" | "api" | "model">): ProviderIdentity {
   return { provider: value.provider, api: value.api, model: value.model };
-}
-
-function sameProviderIdentity(a: ProviderIdentity, b: ProviderIdentity): boolean {
-  return a.provider === b.provider && a.api === b.api && a.model === b.model;
 }
 
 function zeroUsage(): Record<string, unknown> {

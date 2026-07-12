@@ -3,8 +3,9 @@
 // awaited on the request path and nothing throws.
 
 import { HttpError } from "../http/errors";
+import { extendInteractionChain } from "../context/interaction_fingerprint";
 import { extendChain } from "../context/fingerprint";
-import type { InteractionOutput } from "../interaction/types";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
 import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
@@ -59,6 +60,7 @@ export class RequestReporter {
       credentials: ResolvedRouter;
       routerId: string;
       payload: ChatCompletionRequest;
+      interaction: InteractionRequest;
       // This request's cache-breakpoint block position (non-system messages).
       blockDepth: number;
       zdr: boolean;
@@ -74,7 +76,8 @@ export class RequestReporter {
       pruning: CandidatePruningAudit | null;
       previousDecision?: PreviousDecision;
       pricing: PricingLookup | null;
-      chain: string[];
+      chainByModel: ReadonlyMap<string, string[]>;
+      targetByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
       // Resolved effective reasoning per compatible candidate; undefined
       // values mean the reasoning payload is omitted (the "off" bucket).
@@ -216,19 +219,31 @@ export class RequestReporter {
           ? (a.reasoningEffortByModel.get(selectedModel) ?? "off")
           : null;
 
+      const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
+      const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
+      const outputExtension =
+        outcome.status === "completed" &&
+        outcome.interactionOutput &&
+        selectedChain?.length &&
+        selectedTarget
+          ? extendOutputPrefix({
+              request: a.interaction,
+              output: outcome.interactionOutput,
+              chain: selectedChain,
+              target: selectedTarget,
+            })
+          : [];
       const prefixEntry =
         outcome.status === "completed" &&
         outcome.interactionOutput &&
         selectedModel &&
-        a.chain.length > 0
+        selectedChain?.length &&
+        outputExtension.length > 0
           ? {
-              prefix_hash: extendChain(
-                a.chain[a.chain.length - 1],
-                assistantMessagePayload(outcome.interactionOutput)
-              ),
+              prefix_hash: outputExtension[outputExtension.length - 1],
               conversation_id: a.conversationId,
               model: selectedModel,
-              message_depth: a.chain.length + 1,
+              message_depth: selectedChain.length + outputExtension.length,
               block_depth: a.blockDepth,
               input_tokens: inputTokens,
               cache_read_tokens: cacheReadTokens,
@@ -306,6 +321,26 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
+}
+
+function extendOutputPrefix(args: {
+  request: InteractionRequest;
+  output: InteractionOutput;
+  chain: string[];
+  target: ProviderIdentity;
+}): string[] {
+  const lastHash = args.chain[args.chain.length - 1];
+  if (args.request.sourceProtocol === "openai_chat") {
+    return [extendChain(lastHash, assistantMessagePayload(args.output))];
+  }
+  return extendInteractionChain(lastHash, args.output, args.target, carriesItemIds(args.request));
+}
+
+// Codex strips provider-returned item ids from stateless HTTP requests unless
+// its ItemIds feature is active. Existing input ids are the only request-side
+// evidence that newly returned ids will be carried into the next turn.
+function carriesItemIds(request: InteractionRequest): boolean {
+  return request.items.some((item) => "id" in item && typeof item.id === "string" && item.id.length > 0);
 }
 
 // Content-free request shape: roles, counts, and option values, never

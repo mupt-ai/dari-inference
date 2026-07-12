@@ -54,6 +54,30 @@ export function decodeUntrustedProviderContinuationState(value: string): Provide
   return stateFromEnvelope(envelope);
 }
 
+export function compatibleProviderContinuation(
+  continuation: ProviderContinuationState | undefined,
+  target: ProviderIdentity | null
+): ProviderContinuationState | null {
+  if (!continuation || !target || !sameProviderIdentity(continuation.source, target)) return null;
+  if (continuation.kind === "openai_reasoning") {
+    return target.api === "openai-responses" || target.api === "azure-openai-responses"
+      ? continuation
+      : null;
+  }
+  return target.api === "anthropic-messages" ? continuation : null;
+}
+
+export function sameProviderIdentity(a: ProviderIdentity, b: ProviderIdentity): boolean {
+  return a.provider === b.provider && a.api === b.api && a.model === b.model;
+}
+
+export function providerIdentityFromModel(model: Record<string, unknown>): ProviderIdentity {
+  if (typeof model.provider !== "string" || typeof model.api !== "string" || typeof model.id !== "string") {
+    throw new HttpError(502, "Selected model metadata is missing provider identity.", "provider_configuration_error");
+  }
+  return { provider: model.provider, api: model.api, model: model.id };
+}
+
 function envelopeFor(value: ProviderContinuationState): EnvelopeV1 {
   if (value.kind === "openai_reasoning") {
     return { v: 1, kind: value.kind, source: value.source, state: { encrypted_content: value.encryptedContent } };

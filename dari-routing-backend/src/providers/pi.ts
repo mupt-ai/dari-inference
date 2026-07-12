@@ -6,6 +6,7 @@ import {
 } from "../models/runtime_overrides";
 import { nativeModelId, providerForModel } from "../models/ids";
 import { buildContext } from "./pi_context";
+import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing } from "../context/cost";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -56,7 +57,7 @@ export async function completeInteractionModel(args: {
 }): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  const source = modelIdentity(model);
+  const source = providerIdentityFromModel(model);
   return {
     message: await pi.completeSimple(
       model,
@@ -77,7 +78,7 @@ export async function streamInteractionModel(args: {
 }): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  const source = modelIdentity(model);
+  const source = providerIdentityFromModel(model);
   return {
     events: pi.streamSimple(
       model,
@@ -188,11 +189,4 @@ function defaultBaseUrl(provider: string): string | null {
   if (provider === "anthropic") return ANTHROPIC_BASE_URL;
   if (provider === "fireworks") return FIREWORKS_BASE_URL;
   return null;
-}
-
-function modelIdentity(model: Record<string, unknown>): ProviderIdentity {
-  if (typeof model.provider !== "string" || typeof model.api !== "string" || typeof model.id !== "string") {
-    throw new HttpError(502, "Selected model metadata is missing provider identity.", "provider_configuration_error");
-  }
-  return { provider: model.provider, api: model.api, model: model.id };
 }

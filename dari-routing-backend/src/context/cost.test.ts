@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  deriveModelChainHits,
   deriveChainHits,
   estimateCandidateCosts,
   type PricingLookup,
@@ -665,4 +666,23 @@ test("hits not present in the incoming chain are ignored", () => {
   const derived = deriveChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
   expect(derived.deepest).toBeUndefined();
   expect(derived.perModel.size).toBe(0);
+});
+
+test("provider-specific chains accept hits only for the model that wrote them", () => {
+  const sonnet = "anthropic/claude-sonnet-4-6";
+  const gpt = "openai/gpt-5.2";
+  const derived = deriveModelChainHits(
+    new Map([
+      [sonnet, ["shared", "claude-state"]],
+      [gpt, ["shared", "gpt-state"]],
+    ]),
+    [
+      hit({ hash: "claude-state", model: sonnet }),
+      hit({ hash: "claude-state", model: gpt }),
+      hit({ hash: "gpt-state", model: gpt }),
+    ]
+  );
+
+  expect(derived.perModel.get(sonnet)?.entry.hash).toBe("claude-state");
+  expect(derived.perModel.get(gpt)?.entry.hash).toBe("gpt-state");
 });

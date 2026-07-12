@@ -3,17 +3,18 @@ import { randomUUID } from "node:crypto";
 import { resolveArgs } from "../http/auth";
 import { interactionToOpenAIChat } from "../interaction/openai_chat";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
 import { resolveCompatibleCandidates } from "../context/compatibility";
-import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
+import { deriveModelChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
 import { errorResponse, HttpError } from "../http/errors";
+import { conversationBlockCount, conversationMessages } from "../context/fingerprint";
 import {
-  conversationBlockCount,
-  conversationMessages,
-  optionsFingerprints,
-  prefixChain,
-} from "../context/fingerprint";
+  interactionPrefixContext,
+  interactionPrefixLookupHashes,
+  type InteractionPrefixContext,
+} from "../context/interaction_fingerprint";
 import { selectModelHeuristic } from "../strategies/heuristic";
 import { providerForModel } from "../models/ids";
 import {
@@ -23,7 +24,11 @@ import {
   validateRoutingRequest,
   type SelectorRun,
 } from "../strategies/routing";
-import { completeInteractionModel, modelMetadataLookup, streamInteractionModel } from "../providers/pi";
+import {
+  completeInteractionModel,
+  modelMetadataLookup,
+  streamInteractionModel,
+} from "../providers/pi";
 import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 import { isRecord } from "../types";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
@@ -65,8 +70,8 @@ export type RoutedCompletionStreamArgs = {
   onFinal?: (outcome: ProviderStreamOutcome) => void;
 };
 
-// The request lifecycle, in order: authenticate, fingerprint the prefix
-// chain, resolve the router, filter candidates for reasoning
+// The request lifecycle, in order: authenticate, derive safe prefix lookup
+// variants, resolve the router, filter candidates for reasoning
 // compatibility, build cache-aware cost estimates, prune fake-cheap switch
 // candidates (SLM only), decide, then execute against the provider.
 export async function handleRoutedCompletion(args: {
@@ -83,23 +88,30 @@ export async function handleRoutedCompletion(args: {
   try {
     const payload = interactionToOpenAIChat(args.payload);
     const requestId = args.request.headers.get("x-request-id") ?? randomUUID();
-    const { chain, fingerprints } = derivePrefixContext(args.routerId, payload);
+    const lookupHashes = derivePrefixLookupHashes(args.routerId, args.payload);
 
     const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
-    const credentials = await resolveRouter({ ...resolveRequest, prefixHashes: chain });
+    const credentials = await resolveRouter({ ...resolveRequest, prefixHashes: lookupHashes });
     // Agent-session traffic authenticates with a scoped runtime token and is
     // billed by the session worker; only direct API-key calls on a
     // Dari-managed provider key bill org credits here.
     const billable = resolveRequest.organizationId === undefined;
 
     const configuredCandidateModels = validateRoutingRequest(payload, credentials.enabled_models);
+    const metadataLookup = await modelMetadataLookup(credentials.model_configs);
     const compatibleCandidates = resolveCompatibleCandidates({
       request: payload,
       candidateModels: configuredCandidateModels,
-      metadataLookup: await modelMetadataLookup(credentials.model_configs),
+      metadataLookup,
     });
     const candidateModels = compatibleCandidates.candidateModels;
     const reasoningEffortByModel = compatibleCandidates.reasoningEffortByModel;
+    const prefix = derivePrefixContext({
+      routerId: args.routerId,
+      request: args.payload,
+      candidateModels: configuredCandidateModels,
+      metadataLookup,
+    });
     const zdr = credentials.zdr === true;
     const strategy: RoutingStrategy =
       credentials.routing_strategy === "heuristic" || credentials.routing_strategy === "custom"
@@ -108,8 +120,8 @@ export async function handleRoutedCompletion(args: {
 
     const cost = buildRoutingCostContext({
       payload,
-      chain,
-      fingerprints,
+      chainsByModel: prefix.chainByModel,
+      fingerprints: prefix.fingerprints,
       credentials,
       candidateModels,
       zdr,
@@ -134,6 +146,7 @@ export async function handleRoutedCompletion(args: {
       credentials,
       routerId: args.routerId,
       payload,
+      interaction: args.payload,
       blockDepth: cost.blockDepth,
       zdr,
       strategy,
@@ -146,8 +159,9 @@ export async function handleRoutedCompletion(args: {
       pruning: pruning?.audit ?? null,
       previousDecision: cost.previousDecision,
       pricing: cost.pricing,
-      chain,
-      fingerprints,
+      chainByModel: prefix.chainByModel,
+      targetByModel: prefix.targetByModel,
+      fingerprints: prefix.fingerprints,
       reasoningEffortByModel,
     });
     const activeReporter = reporter;
@@ -225,22 +239,36 @@ export async function handleRoutedCompletion(args: {
   }
 }
 
-type PrefixContext = {
-  chain: string[];
-  fingerprints: { tool_choice_fp: string; response_format_fp: string };
-};
-
-// Fingerprinting must never fail a request; degrade to no tracking.
-function derivePrefixContext(routerId: string, payload: ChatCompletionRequest): PrefixContext {
-  let chain: string[] = [];
-  let fingerprints = { tool_choice_fp: "", response_format_fp: "" };
+// Fingerprinting must never fail a request; degrade to no lookup/tracking.
+function derivePrefixLookupHashes(routerId: string, request: InteractionRequest): string[] {
   try {
-    chain = prefixChain(routerId, payload);
-    fingerprints = optionsFingerprints(payload);
+    return interactionPrefixLookupHashes(routerId, request);
   } catch (error) {
     console.error("prefix fingerprinting failed", error);
+    return [];
   }
-  return { chain, fingerprints };
+}
+
+function derivePrefixContext(args: {
+  routerId: string;
+  request: InteractionRequest;
+  candidateModels: string[];
+  metadataLookup: Awaited<ReturnType<typeof modelMetadataLookup>>;
+}): InteractionPrefixContext {
+  try {
+    const targets = new Map<string, ProviderIdentity>();
+    for (const model of args.candidateModels) {
+      targets.set(model, providerIdentityFromModel(args.metadataLookup(model).model));
+    }
+    return interactionPrefixContext(args.routerId, args.request, targets);
+  } catch (error) {
+    console.error("prefix fingerprinting failed", error);
+    return {
+      chainByModel: new Map(args.candidateModels.map((model) => [model, []])),
+      targetByModel: new Map(),
+      fingerprints: { tool_choice_fp: "", response_format_fp: "" },
+    };
+  }
 }
 
 type RoutingCostContext = {
@@ -256,7 +284,7 @@ type RoutingCostContext = {
 // error; they must never fail the request.
 function buildRoutingCostContext(args: {
   payload: ChatCompletionRequest;
-  chain: string[];
+  chainsByModel: ReadonlyMap<string, string[]>;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   credentials: ResolvedRouter;
   candidateModels: string[];
@@ -270,7 +298,7 @@ function buildRoutingCostContext(args: {
   let pricing: PricingLookup | null = null;
   let conversationId: string = randomUUID();
   try {
-    hits = deriveChainHits(args.chain, args.credentials.prefix_hits);
+    hits = deriveModelChainHits(args.chainsByModel, args.credentials.prefix_hits);
     if (hits.deepest) {
       conversationId = hits.deepest.entry.conversation_id;
       if (args.candidateModels.includes(hits.deepest.entry.model)) {

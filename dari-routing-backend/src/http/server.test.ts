@@ -112,11 +112,13 @@ mock.module("../providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
-  modelMetadataLookup: async () => (modelId: string) =>
-    modelMetadataById[modelId] ?? {
-      model: { id: modelId, reasoning: false },
+  modelMetadataLookup: async () => (modelId: string) => {
+    const source = mockProviderSource(modelId);
+    return modelMetadataById[modelId] ?? {
+      model: { id: source.model, provider: source.provider, api: source.api, reasoning: false },
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
-    },
+    };
+  },
 }));
 
 const { handleRequest, startServer } = await import("./server");

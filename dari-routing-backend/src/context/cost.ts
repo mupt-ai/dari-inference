@@ -54,11 +54,35 @@ export function deriveChainHits(
   hits: ResolvedRouterPrefixHit[] | undefined
 ): ChainHits {
   const depthByHash = new Map(chain.map((hash, index) => [hash, index + 1]));
+  return collectChainHits(hits, (entry) => depthByHash.get(entry.hash));
+}
+
+// Provider-visible chains can differ when one candidate receives compatible
+// opaque continuation state and another sees readable history only. A hit is
+// accepted solely against the chain for the model that originally wrote it;
+// client-declared continuation provenance cannot make another candidate warm.
+export function deriveModelChainHits(
+  chainsByModel: ReadonlyMap<string, string[]>,
+  hits: ResolvedRouterPrefixHit[] | undefined
+): ChainHits {
+  const depthsByModel = new Map(
+    [...chainsByModel].map(([model, chain]) => [
+      model,
+      new Map(chain.map((hash, index) => [hash, index + 1])),
+    ])
+  );
+  return collectChainHits(hits, (entry) => depthsByModel.get(entry.model)?.get(entry.hash));
+}
+
+function collectChainHits(
+  hits: ResolvedRouterPrefixHit[] | undefined,
+  depthFor: (entry: ResolvedRouterPrefixHit) => number | undefined
+): ChainHits {
   let deepest: PrefixHit | undefined;
   const perModel = new Map<string, PrefixHit>();
   const perModelBuckets = new Map<string, Map<string | null, PrefixHit>>();
   for (const entry of hits ?? []) {
-    const depth = depthByHash.get(entry.hash);
+    const depth = depthFor(entry);
     if (depth === undefined) continue;
     const hit: PrefixHit = { entry, depth };
     if (!deepest || depth > deepest.depth) deepest = hit;
