@@ -14,7 +14,7 @@ test("Chat requests round-trip through the interaction representation without ch
         role: "user",
         content: [
           { type: "text", text: "Inspect this image." },
-          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=", detail: "high" } },
+          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
         ],
       },
       {
@@ -86,4 +86,17 @@ test("Chat validation remains at the protocol boundary", () => {
       messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }],
     })
   ).toThrow("use a base64 data URL");
+
+  expect(() =>
+    openAIChatToInteraction({
+      model: "dari/routing",
+      messages: [{
+        role: "user",
+        content: [{
+          type: "image_url",
+          image_url: { url: "data:image/png;base64,aGVsbG8=", detail: "high" },
+        }],
+      }],
+    })
+  ).toThrow("image_url.detail must be omitted or 'auto'");
 });

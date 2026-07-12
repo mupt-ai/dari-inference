@@ -164,11 +164,9 @@ function messageContent(content: ChatMessage["content"]): InteractionContent[] {
   return content.map((part) => {
     if (part.type === "text") return { type: "text", text: String(part.text) };
     const imageUrl = part.image_url as Record<string, unknown>;
-    const detail = imageUrl.detail;
     return {
       type: "image",
       url: String(imageUrl.url),
-      ...(detail === "auto" || detail === "low" || detail === "high" || detail === "original" ? { detail } : {}),
     };
   });
 }
@@ -188,7 +186,7 @@ function chatContentField(
     content: content.map((part) =>
       part.type === "text"
         ? { type: "text", text: part.text }
-        : { type: "image_url", image_url: { url: part.url, ...(part.detail ? { detail: part.detail } : {}) } }
+        : { type: "image_url", image_url: { url: part.url } }
     ),
   };
 }

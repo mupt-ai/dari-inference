@@ -262,7 +262,7 @@ function contentField(
     content: content.map((part) =>
       part.type === "text"
         ? { type: "text", text: part.text }
-        : { type: "image_url", image_url: { url: part.url, ...(part.detail ? { detail: part.detail } : {}) } }
+        : { type: "image_url", image_url: { url: part.url } }
     ),
   };
 }

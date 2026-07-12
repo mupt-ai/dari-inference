@@ -220,8 +220,8 @@ function responseContent(value: unknown, param: string): InteractionContent[] {
       return { type: "text", text: requiredStringAllowEmpty(part.text, `${param}.${index}.text`) };
     }
     if (part.type === "input_image") {
-      const detail = imageDetail(part.detail, `${param}.${index}.detail`);
-      return { type: "image", url: requiredImageUrl(part, `${param}.${index}.image_url`), ...(detail ? { detail } : {}) };
+      validateImageDetail(part.detail, `${param}.${index}.detail`);
+      return { type: "image", url: requiredImageUrl(part, `${param}.${index}.image_url`) };
     }
     throw new HttpError(400, `Responses content part type '${String(part.type ?? "unknown")}' is not supported.`, "unsupported_response_content", `${param}.${index}.type`);
   });
@@ -374,10 +374,9 @@ function itemStatus(value: unknown, param: string): "in_progress" | "completed" 
   throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
 }
 
-function imageDetail(value: unknown, param: string): "auto" | "low" | "high" | "original" | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (value === "auto" || value === "low" || value === "high" || value === "original") return value;
-  throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
+function validateImageDetail(value: unknown, param: string): void {
+  if (value === undefined || value === null || value === "auto") return;
+  throw new HttpError(400, `${param} must be omitted or 'auto' for routed image input.`, "invalid_request_error", param);
 }
 
 function requiredImageUrl(value: Record<string, unknown>, param: string): string {

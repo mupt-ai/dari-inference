@@ -53,6 +53,10 @@ function validateMessageContent(content: unknown, messageIndex: number): void {
     if (part.type === "image_url") {
       const imageUrl = part.image_url;
       const url = isRecord(imageUrl) && typeof imageUrl.url === "string" ? imageUrl.url : "";
+      const detail = isRecord(imageUrl) ? imageUrl.detail : undefined;
+      if (detail !== undefined && detail !== null && detail !== "auto") {
+        throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].image_url.detail must be omitted or 'auto'.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url.detail`);
+      }
       if (!parseDataImageUrl(url)) {
         throw new HttpError(400, `Unsupported image_url at messages[${messageIndex}].content[${partIndex}]; use a base64 data URL.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url`);
       }

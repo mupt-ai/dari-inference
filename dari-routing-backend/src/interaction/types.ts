@@ -49,7 +49,6 @@ export type InteractionText = {
 export type InteractionImage = {
   type: "image";
   url: string;
-  detail?: "auto" | "low" | "high" | "original";
 };
 
 export type InteractionContent = InteractionText | InteractionImage;

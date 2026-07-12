@@ -43,7 +43,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
         call_id: "call_1",
         output: [
           { type: "input_text", text: "file contents" },
-          { type: "input_image", image_url: "data:image/png;base64,aGVsbG8=", detail: "high" },
+          { type: "input_image", image_url: "data:image/png;base64,aGVsbG8=", detail: "auto" },
         ],
       },
       {
@@ -167,6 +167,17 @@ test("Responses ingress rejects remote images before provider routing", () => {
       ],
     })
   ).toThrow("must be a base64 image data URL");
+
+  expect(() =>
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "input_image", image_url: "data:image/png;base64,aGVsbG8=", detail: "high" }],
+      }],
+    })
+  ).toThrow("detail must be omitted or 'auto'");
 });
 
 test("Responses ingress rejects incomplete JSON schema formats", () => {
