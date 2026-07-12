@@ -219,11 +219,22 @@ export function assistantMessagePayload(output: InteractionOutput): Record<strin
 }
 
 function toolCallMessage(item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>, index: number): Record<string, unknown> {
+  const name = item.namespace ? `${item.namespace}__${item.name}` : item.name;
+  if (item.kind === "custom") {
+    return {
+      id: item.callId || `call_${index}`,
+      type: "custom",
+      custom: {
+        name,
+        input: typeof item.input === "string" ? item.input : "",
+      },
+    };
+  }
   return {
     id: item.callId || `call_${index}`,
     type: "function",
     function: {
-      name: item.namespace ? `${item.namespace}__${item.name}` : item.name,
+      name,
       arguments: typeof item.input === "string" ? item.input : JSON.stringify(item.input ?? {}),
     },
   };

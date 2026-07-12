@@ -5,7 +5,7 @@ import { interactionToOpenAIChat } from "../interaction/openai_chat";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import type { InteractionOutput, InteractionRequest } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
-import { resolveReasoningCompatibleCandidates } from "../context/compatibility";
+import { resolveCompatibleCandidates } from "../context/compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
 import { errorResponse, HttpError } from "../http/errors";
 import {
@@ -90,7 +90,7 @@ export async function handleRoutedCompletion(args: {
     const billable = resolveRequest.organizationId === undefined;
 
     const configuredCandidateModels = validateRoutingRequest(payload, credentials.enabled_models);
-    const compatibleCandidates = resolveReasoningCompatibleCandidates({
+    const compatibleCandidates = resolveCompatibleCandidates({
       request: payload,
       candidateModels: configuredCandidateModels,
       metadataLookup: await modelMetadataLookup(credentials.model_configs),

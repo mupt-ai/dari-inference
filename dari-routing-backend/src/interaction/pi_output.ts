@@ -1,5 +1,6 @@
 import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
+import { toolsByWireName } from "./tool_identity";
 import type {
   InteractionItem,
   InteractionOutput,
@@ -16,7 +17,7 @@ export function piMessageToInteractionOutput(
   source: ProviderIdentity,
   request: Pick<InteractionRequest, "tools">
 ): InteractionOutput {
-  const tools = toolDefinitions(request.tools);
+  const tools = toolsByWireName(request.tools);
   const items: InteractionOutput["items"] = [];
   const content = message.content;
   if (content !== undefined && !Array.isArray(content)) throw invalidProviderOutput("content must be an array.");
@@ -135,10 +136,6 @@ function toolCallIdentity(id: string, source: ProviderIdentity): { callId: strin
   return { callId: id.slice(0, separator), itemId: id.slice(separator + 1) };
 }
 
-function toolDefinitions(tools: InteractionTool[]): Map<string, InteractionTool> {
-  return new Map(tools.map((tool) => [flattenToolName(tool.namespace, tool.name), tool]));
-}
-
 function customInput(value: Record<string, unknown>): string {
   return typeof value.input === "string" ? value.input : "";
 }
@@ -216,10 +213,6 @@ function stopReason(value: unknown): InteractionOutput["stopReason"] {
   if (value === "error") return "error";
   if (value === "aborted") return "aborted";
   return "stop";
-}
-
-function flattenToolName(namespace: string | undefined, name: string): string {
-  return namespace ? `${namespace}__${name}` : name;
 }
 
 function requiredString(value: unknown, field: string): string {

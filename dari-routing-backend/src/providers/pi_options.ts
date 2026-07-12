@@ -1,4 +1,5 @@
 import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
+import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { isRecord } from "../types";
 import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
@@ -31,8 +32,14 @@ export function buildOptions(
   if (request.generation.topP !== undefined) options.topP = request.generation.topP;
   if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
   if (request.generation.stop !== undefined) options.stop = request.generation.stop;
-  if (request.toolChoice !== undefined) options.toolChoice = toolChoice(request.toolChoice);
   const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
+  const requestedToolChoice = request.toolChoice;
+  if (requestedToolChoice !== undefined) {
+    payloadPatches.push((payload) => payloadWithToolChoice(payload, requestedToolChoice, model));
+  }
+  if (request.tools.some((tool) => tool.kind === "function" && tool.strict !== undefined)) {
+    payloadPatches.push((payload) => payloadWithStrictTools(payload, request, model));
+  }
   const requestedResponseFormat = request.responseFormat;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
@@ -133,11 +140,55 @@ function providerResponseFormat(
   return { type: "json_schema", json_schema: jsonSchema };
 }
 
-function toolChoice(choice: InteractionToolChoice): string | Record<string, unknown> {
-  if (typeof choice === "string") return choice;
+function payloadWithToolChoice(
+  payload: Record<string, unknown>,
+  choice: InteractionToolChoice,
+  model: Record<string, unknown>
+): Record<string, unknown> {
+  if (model.api === "anthropic-messages") {
+    const toolChoice = typeof choice === "string"
+      ? { type: choice === "required" || choice === "any" ? "any" : choice }
+      : { type: "tool", name: toolWireName(choice.namespace, choice.name) };
+    return { ...payload, tool_choice: toolChoice };
+  }
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
+    const toolChoice = typeof choice === "string"
+      ? choice === "any" ? "required" : choice
+      : { type: "function", name: toolWireName(choice.namespace, choice.name) };
+    return { ...payload, tool_choice: toolChoice };
+  }
+  const toolChoice = typeof choice === "string"
+    ? choice === "any" ? "required" : choice
+    : { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
+  return { ...payload, tool_choice: toolChoice };
+}
+
+function payloadWithStrictTools(
+  payload: Record<string, unknown>,
+  request: Pick<InteractionRequest, "tools">,
+  model: Record<string, unknown>
+): unknown {
+  if (!Array.isArray(payload.tools)) return undefined;
+  if (
+    model.api !== "openai-responses" &&
+    model.api !== "azure-openai-responses" &&
+    model.api !== "openai-completions"
+  ) {
+    return undefined;
+  }
+  const definitions = toolsByWireName(request.tools);
   return {
-    type: "function",
-    function: { name: choice.namespace ? `${choice.namespace}__${choice.name}` : choice.name },
+    ...payload,
+    tools: payload.tools.map((entry) => {
+      if (!isRecord(entry)) return entry;
+      const definition = model.api === "openai-completions" && isRecord(entry.function) ? entry.function : entry;
+      const tool = typeof definition.name === "string" ? definitions.get(definition.name) : undefined;
+      if (!tool || tool.kind !== "function" || tool.strict === undefined) return entry;
+      if (model.api === "openai-completions") {
+        return { ...entry, function: { ...definition, strict: tool.strict } };
+      }
+      return { ...entry, strict: tool.strict };
+    }),
   };
 }
 

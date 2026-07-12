@@ -7,6 +7,7 @@ import type {
   ProviderContinuationState,
   ProviderIdentity,
 } from "../interaction/types";
+import { toolWireName } from "../interaction/tool_identity";
 import { isRecord } from "../types";
 
 const UNKNOWN_SOURCE: ProviderIdentity = {
@@ -71,7 +72,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
       messages.push({
         role: "toolResult",
         toolCallId: call?.id ?? item.callId,
-        toolName: call?.name ?? flattenToolName(undefined, item.name ?? "tool"),
+        toolName: call?.name ?? item.name ?? "tool",
         content: toolResultContent(item.output),
         isError: item.isError === true,
         timestamp,
@@ -96,7 +97,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     if (item.type === "tool_call") {
       const assistant = assistantFor(pending ? identityOf(pending) : UNKNOWN_SOURCE);
       const id = piToolCallId(item.callId, item.id, target);
-      const name = flattenToolName(item.namespace, item.name);
+      const name = toolWireName(item.namespace, item.name);
       assistant.content.push({
         type: "toolCall",
         id,
@@ -203,7 +204,7 @@ function readableContent(content: InteractionContent[]): string {
 
 function toolToPi(tool: InteractionTool): Record<string, unknown> {
   return {
-    name: flattenToolName(tool.namespace, tool.name),
+    name: toolWireName(tool.namespace, tool.name),
     description: tool.description ?? "",
     parameters:
       tool.kind === "function"
@@ -221,12 +222,16 @@ function toolArguments(kind: "function" | "custom", input: string | Record<strin
   if (kind === "custom") return { input: typeof input === "string" ? input : "" };
   if (input && typeof input === "object") return input;
   if (typeof input !== "string" || input.trim() === "") return {};
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(input);
-    return isRecord(parsed) ? parsed : {};
+    parsed = JSON.parse(input);
   } catch {
-    return {};
+    throw new HttpError(400, "Function tool arguments must contain a JSON object.", "invalid_request_error", "input.arguments");
   }
+  if (!isRecord(parsed)) {
+    throw new HttpError(400, "Function tool arguments must contain a JSON object.", "invalid_request_error", "input.arguments");
+  }
+  return parsed;
 }
 
 function piToolCallId(callId: string, itemId: string | undefined, target: ProviderIdentity): string {
@@ -237,10 +242,6 @@ function piToolCallId(callId: string, itemId: string | undefined, target: Provid
 
 function textSignature(id: string, phase: "commentary" | "final_answer" | undefined): string {
   return JSON.stringify({ v: 1, id, ...(phase ? { phase } : {}) });
-}
-
-function flattenToolName(namespace: string | undefined, name: string): string {
-  return namespace ? `${namespace}__${name}` : name;
 }
 
 function identityOf(value: Pick<PiAssistant, "provider" | "api" | "model">): ProviderIdentity {

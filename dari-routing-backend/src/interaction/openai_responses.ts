@@ -3,6 +3,7 @@ import { isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
 import { requiredCapabilitiesFor } from "./capabilities";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
+import { toolsByWireName } from "./tool_identity";
 import type {
   InteractionContent,
   InteractionItem,
@@ -62,6 +63,7 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
 
   const items = responseItems(payload.input);
   const tools = responseTools(payload.tools);
+  toolsByWireName(tools);
   const reasoning = reasoningControls(payload.reasoning);
   const responseFormat = responseFormatFromText(payload.text);
   const text = textControls(payload.text);

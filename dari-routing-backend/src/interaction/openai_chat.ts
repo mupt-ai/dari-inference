@@ -10,6 +10,7 @@ import type {
   InteractionToolChoice,
 } from "./types";
 import { requiredCapabilitiesFor } from "./capabilities";
+import { toolsByWireName } from "./tool_identity";
 import { validateOpenAIChatRequest } from "./openai_chat_validation";
 
 export function openAIChatToInteraction(request: ChatCompletionRequest): InteractionRequest {
@@ -59,6 +60,7 @@ export function chatCompletionToInteraction(request: ChatCompletionRequest): Int
   }
 
   const tools = chatTools(request.tools);
+  toolsByWireName(tools);
   const responseFormat = toInteractionResponseFormat(request.response_format);
   const reasoningEffort = request.reasoning_effort ?? request.reasoning?.effort;
   return {

@@ -8,18 +8,19 @@ import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
 export type CandidateMetadataLookup = (modelId: string) => ModelRuntimeMetadata;
 
-export type ReasoningCompatibleCandidates = {
+export type CompatibleCandidates = {
   candidateModels: string[];
   reasoningEffortByModel: Map<string, ReasoningEffort | undefined>;
 };
 
-export function resolveReasoningCompatibleCandidates(args: {
+export function resolveCompatibleCandidates(args: {
   request: ChatCompletionRequest;
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
-}): ReasoningCompatibleCandidates {
+}): CompatibleCandidates {
   const compatible: string[] = [];
   const reasoningEffortByModel = new Map<string, ReasoningEffort | undefined>();
+  let anthropicToolChoiceRejected = false;
 
   for (const model of args.candidateModels) {
     const metadata = args.metadataLookup(model);
@@ -29,6 +30,14 @@ export function resolveReasoningCompatibleCandidates(args: {
         selectedModel: model,
         supportedLevels: metadata.supportedThinkingLevels,
       });
+      if (
+        reasoningEffort !== undefined &&
+        metadata.model.api === "anthropic-messages" &&
+        forcesToolUse(args.request.tool_choice)
+      ) {
+        anthropicToolChoiceRejected = true;
+        continue;
+      }
       compatible.push(model);
       reasoningEffortByModel.set(model, reasoningEffort);
     } catch (error) {
@@ -43,6 +52,15 @@ export function resolveReasoningCompatibleCandidates(args: {
     return { candidateModels: compatible, reasoningEffortByModel };
   }
 
+  if (anthropicToolChoiceRejected) {
+    throw new HttpError(
+      400,
+      "Forced tool choice is not supported by any enabled model at the requested reasoning setting.",
+      "unsupported_tool_choice",
+      "tool_choice"
+    );
+  }
+
   const requested = normalizeRequestedReasoning(args.request);
   const subject =
     requested === undefined
@@ -54,4 +72,8 @@ export function resolveReasoningCompatibleCandidates(args: {
     "unsupported_reasoning_effort",
     requested === undefined ? undefined : "reasoning_effort"
   );
+}
+
+function forcesToolUse(choice: ChatCompletionRequest["tool_choice"]): boolean {
+  return choice === "required" || choice === "any" || (typeof choice === "object" && choice !== null);
 }

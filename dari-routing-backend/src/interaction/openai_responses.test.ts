@@ -172,3 +172,20 @@ test("Responses ingress omits unknown raw reasoning state without inventing prov
 
   expect(request.items).toEqual([{ type: "reasoning", summary: [], content: [] }]);
 });
+
+test("Responses ingress rejects tool names made ambiguous by namespace encoding", () => {
+  expect(() =>
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: "hello",
+      tools: [
+        {
+          type: "namespace",
+          name: "repo",
+          tools: [{ type: "function", name: "read", parameters: { type: "object" } }],
+        },
+        { type: "function", name: "repo__read", parameters: { type: "object" } },
+      ],
+    })
+  ).toThrow("repo__read' is ambiguous");
+});

@@ -218,6 +218,26 @@ test("does not replay continuation state through a mismatched provider API", () 
   expect(JSON.stringify(context)).toContain("Safe readable context.");
 });
 
+test("rejects malformed function arguments instead of silently replacing them", () => {
+  expect(() =>
+    buildContext(
+      interaction({
+        items: [
+          {
+            type: "tool_call",
+            callId: "call_bad",
+            kind: "function",
+            name: "read_file",
+            input: "{not-json",
+            execution: "harness",
+          },
+        ],
+      }),
+      OPENAI_GPT_55
+    )
+  ).toThrow("must contain a JSON object");
+});
+
 function interaction(overrides: Partial<InteractionRequest>): InteractionRequest {
   return {
     sourceProtocol: "openai_responses",

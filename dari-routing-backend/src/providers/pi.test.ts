@@ -345,9 +345,9 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     tool_choice: { type: "function", function: { name: "read_file" } },
     parallel_tool_calls: false,
   });
-  expect(openai.toolChoice).toEqual({ type: "function", function: { name: "read_file" } });
   expect((openai.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
     input: [],
+    tool_choice: { type: "function", name: "read_file" },
     parallel_tool_calls: false,
   });
 
@@ -356,8 +356,50 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     messages: [{ role: "user", content: "hello" }],
     parallel_tool_calls: false,
   });
-  expect((anthropic.onPayload as (payload: unknown) => unknown)({ tool_choice: { type: "any" } })).toEqual({
-    tool_choice: { type: "any", disable_parallel_tool_use: true },
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+  });
+});
+
+test("preserves strict tool declarations in OpenAI provider payloads", () => {
+  const responses = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          parameters: { type: "object" },
+          strict: true,
+        },
+      },
+    ],
+  });
+  expect((responses.onPayload as (payload: unknown) => unknown)({
+    tools: [{ type: "function", name: "read_file", parameters: { type: "object" }, strict: false }],
+  })).toEqual({
+    tools: [{ type: "function", name: "read_file", parameters: { type: "object" }, strict: true }],
+  });
+
+  const completions = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          parameters: { type: "object" },
+          strict: true,
+        },
+      },
+    ],
+  });
+  expect((completions.onPayload as (payload: unknown) => unknown)({
+    tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: false } }],
+  })).toEqual({
+    tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: true } }],
   });
 });
 

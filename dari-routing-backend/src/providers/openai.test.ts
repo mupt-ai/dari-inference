@@ -59,6 +59,40 @@ test("maps tool-call messages to OpenAI chat completion shape", () => {
   });
 });
 
+test("keeps custom tool calls distinct in Chat output", () => {
+  const response = chatCompletionResponse({
+    id: "req_custom",
+    model: "openai/gpt-5.5",
+    routing,
+    output: interactionOutput({
+      stopReason: "tool_use",
+      items: [
+        {
+          type: "tool_call",
+          callId: "call_patch",
+          kind: "custom",
+          name: "apply_patch",
+          input: "*** Begin Patch",
+          execution: "harness",
+        },
+      ],
+    }),
+  });
+
+  expect(response).toMatchObject({
+    choices: [{
+      message: {
+        tool_calls: [{
+          id: "call_patch",
+          type: "custom",
+          custom: { name: "apply_patch", input: "*** Begin Patch" },
+        }],
+      },
+      finish_reason: "tool_calls",
+    }],
+  });
+});
+
 test("streams tool-call arguments once when end includes full arguments", async () => {
   async function* events() {
     yield { type: "toolcall_start", index: 0, toolCallId: "call_1", toolName: "get_weather" };
