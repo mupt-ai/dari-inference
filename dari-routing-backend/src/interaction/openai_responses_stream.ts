@@ -1,7 +1,9 @@
 import {
   openAIResponsesOutputItem,
   openAIResponsesOutputItems,
+  openAIResponsesResponseId,
   openAIResponsesRouting,
+  openAIResponsesTerminal,
   openAIResponsesUsage,
 } from "./openai_responses_output";
 import { piMessageToInteractionOutput } from "./pi_output";
@@ -36,7 +38,7 @@ type Send = (event: string, value: Record<string, unknown>) => void;
 
 export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const responseId = `resp_${args.id}`;
+  const responseId = openAIResponsesResponseId(args.id);
   const createdAt = Math.floor(Date.now() / 1000);
   const accumulator = new ResponsesAccumulator(args, responseId);
   let finalized = false;
@@ -76,12 +78,13 @@ export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array>
             }
             const output = accumulator.complete(event.message, send);
             terminalOutcome = { status: "completed", message: event.message, output };
-            send("response.completed", {
+            const terminal = openAIResponsesTerminal(output);
+            send(`response.${terminal.status}`, {
               response: responseEnvelope(
                 args,
-                output.responseId ?? responseId,
+                responseId,
                 createdAt,
-                "completed",
+                terminal.status,
                 openAIResponsesOutputItems(output),
                 output
               ),
@@ -378,7 +381,7 @@ function responseEnvelope(
   args: StreamArgs,
   id: string,
   createdAt: number,
-  status: "in_progress" | "completed" | "failed",
+  status: "in_progress" | "completed" | "incomplete" | "failed",
   output: Array<Record<string, unknown>>,
   interaction: InteractionOutput | undefined
 ): Record<string, unknown> {
@@ -387,8 +390,10 @@ function responseEnvelope(
     object: "response",
     created_at: createdAt,
     status,
+    incomplete_details: status === "incomplete" ? { reason: "max_output_tokens" } : null,
     model: args.model,
     output,
+    parallel_tool_calls: args.request.parallelToolCalls ?? true,
     ...(interaction ? { usage: openAIResponsesUsage(interaction) } : {}),
     dari_routing: openAIResponsesRouting(args.routing, args.conversationId),
   };

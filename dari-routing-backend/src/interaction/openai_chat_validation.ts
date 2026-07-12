@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors";
 import { validateReasoningOptions } from "../providers/reasoning";
 import { isRecord } from "../types";
 import type { ChatCompletionRequest } from "../types";
+import { isSupportedDataImageUrl } from "./image";
 
 export function validateOpenAIChatRequest(request: ChatCompletionRequest): void {
   if (request.model !== "dari/routing") {
@@ -176,12 +177,4 @@ function validateResponseFormat(format: unknown): void {
   if (!isRecord(jsonSchema) || typeof jsonSchema.name !== "string" || jsonSchema.name.trim() === "" || !isRecord(jsonSchema.schema)) {
     throw new HttpError(400, "response_format.json_schema must include name and schema.", "invalid_request_error", "response_format.json_schema");
   }
-}
-
-function isSupportedDataImageUrl(url: string): boolean {
-  const commaIndex = url.indexOf(",");
-  if (!url.startsWith("data:") || commaIndex === -1) return false;
-  const header = url.slice(5, commaIndex).toLowerCase();
-  const data = url.slice(commaIndex + 1);
-  return header.startsWith("image/") && header.endsWith(";base64") && data.length > 0;
 }

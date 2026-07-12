@@ -1178,16 +1178,16 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
   expect(providerCalls[1].request).toMatchObject({
     source_protocol: "openai_responses",
     prompt_cache_key: "codex-cache-key-1",
-    routing: { instructions: "Be terse." },
     messages: [
       { role: "system", content: "Be terse." },
       { role: "user", content: "hello" },
     ],
     tools: [{ type: "function", function: { name: "read_file" } }],
   });
+  expect(providerCalls[1].request?.routing).toBeUndefined();
   expect(ingestPayloads).toHaveLength(1);
   expect(ingestPayloads[0].conversation_id).toBe(conversationId);
-  expect(ingestPayloads[0].request_metadata).toMatchObject({ has_routing_instructions: true });
+  expect(ingestPayloads[0].request_metadata).toMatchObject({ has_routing_instructions: false });
 });
 
 test("codex responses decode zstd-encoded JSON request bodies", async () => {
@@ -1269,6 +1269,20 @@ test("codex responses reject previous_response_id before routing", async () => {
   expect(response.status).toBe(400);
   const body = await response.json();
   expect(body.error.param).toBe("previous_response_id");
+  expect(providerCalls).toHaveLength(0);
+  expect(ingestPayloads).toHaveLength(0);
+});
+
+test("codex responses reject unsupported models before router resolution", async () => {
+  globalThis.fetch = (() => {
+    throw new Error("router resolution should not run");
+  }) as unknown as typeof fetch;
+
+  const response = await postResponses({ model: "gpt-5.5", input: "hello" });
+
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.error).toMatchObject({ code: "unsupported_model", param: "model" });
   expect(providerCalls).toHaveLength(0);
   expect(ingestPayloads).toHaveLength(0);
 });

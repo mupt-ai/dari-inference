@@ -10,6 +10,7 @@ const REQUEST: InteractionRequest = {
   model: "dari/routing",
   items: [],
   tools: [],
+  parallelToolCalls: false,
   generation: {},
   requiredCapabilities: [],
   stream: true,
@@ -85,6 +86,24 @@ test("emits terminal-only text and exactly one completion", async () => {
     { output_index: 0, item: { type: "message", content: [{ text: "Terminal only." }] } },
   ]);
   expect(events.filter((event) => event.event === "response.completed")).toHaveLength(1);
+  const created = responseFor(events, "response.created");
+  const terminal = responseFor(events, "response.completed");
+  expect(terminal.id).toBe(created.id);
+  expect(terminal.parallel_tool_calls).toBe(false);
+});
+
+test("emits an incomplete terminal response when the provider reaches its length limit", async () => {
+  const events = await streamEvents([
+    { type: "done", message: piMessage([{ type: "text", text: "Partial" }], "length") },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
+  expect(responseFor(events, "response.incomplete")).toMatchObject({
+    id: "resp_request_123",
+    status: "incomplete",
+    incomplete_details: { reason: "max_output_tokens" },
+    output: [{ type: "message", status: "incomplete" }],
+  });
 });
 
 test("fails when terminal output changes an already-streamed item identity", async () => {
@@ -145,8 +164,12 @@ function outputDone(events: StreamEvent[]): Array<Record<string, unknown>> {
 }
 
 function completed(events: StreamEvent[]): Record<string, unknown> {
-  const event = events.find((candidate) => candidate.event === "response.completed");
-  if (!event || !isRecord(event.data.response)) throw new Error("Missing completed response.");
+  return responseFor(events, "response.completed");
+}
+
+function responseFor(events: StreamEvent[], eventName: string): Record<string, unknown> {
+  const event = events.find((candidate) => candidate.event === eventName);
+  if (!event || !isRecord(event.data.response)) throw new Error(`Missing ${eventName} response.`);
   return event.data.response;
 }
 

@@ -136,14 +136,37 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.promptCacheKey).toBe("thread-1");
   expect(request.parallelToolCalls).toBe(true);
   expect(request.metadata).toEqual({ client_metadata: { originator: "codex_cli_rs" } });
+  expect(request.routing).toBeUndefined();
 
   const providerBridge = interactionToOpenAIChat(request);
+  expect(providerBridge.routing).toBeUndefined();
   expect(providerBridge.messages?.[0]).toEqual({ role: "system", content: "Work carefully." });
   expect(providerBridge.messages?.[1]).toEqual({ role: "assistant", content: "Checked the plan.\nReadable reasoning." });
   expect(providerBridge.messages?.[2]).toMatchObject({
     role: "assistant",
     tool_calls: [{ id: "call_1", function: { name: "repo__read_file", arguments: "{\"path\":\"src/a.ts\"}" } }],
   });
+});
+
+test("Responses ingress rejects unsupported models at the protocol boundary", () => {
+  expect(() => openAIResponsesToInteraction({ model: "gpt-5.5", input: "hello" })).toThrow(
+    "Only model 'dari/routing' is supported."
+  );
+});
+
+test("Responses ingress rejects remote images before provider routing", () => {
+  expect(() =>
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_image", image_url: "https://example.com/image.png" }],
+        },
+      ],
+    })
+  ).toThrow("must be a base64 image data URL");
 });
 
 test.each(["agent_message", "local_shell_call", "tool_search_call", "compaction", "context_compaction"])(

@@ -2,6 +2,19 @@ import { encodeProviderContinuationState } from "./provider_continuation_state";
 import type { InteractionOutput } from "./types";
 import type { RoutingDecision } from "../types";
 
+export function openAIResponsesResponseId(requestId: string): string {
+  return `resp_${requestId}`;
+}
+
+export function openAIResponsesTerminal(output: Pick<InteractionOutput, "stopReason">): {
+  status: "completed" | "incomplete";
+  incomplete_details: { reason: "max_output_tokens" } | null;
+} {
+  return output.stopReason === "length"
+    ? { status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }
+    : { status: "completed", incomplete_details: null };
+}
+
 export function openAIResponsesOutputItems(output: InteractionOutput): Array<Record<string, unknown>> {
   const items = output.items.map((item, index) => openAIResponsesOutputItem(output, item, index));
   if (items.length === 0) items.push(emptyResponseMessage(output));

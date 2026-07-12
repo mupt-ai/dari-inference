@@ -55,6 +55,7 @@ export type RoutedCompletionResponseArgs = {
   id: string;
   model: string;
   output: InteractionOutput;
+  request: InteractionRequest;
   routing: RoutingDecision;
   conversationId?: string;
 };
@@ -488,6 +489,7 @@ async function executeStreaming(args: {
                 id: args.requestId,
                 model: execution.model,
                 output: outcome.output,
+                request: args.interaction,
                 routing: args.decision,
                 conversationId: execution.conversationId,
               })
@@ -542,6 +544,7 @@ async function executeNonStreaming(args: {
     id: args.requestId,
     model: execution.model,
     output,
+    request: args.interaction,
     routing: args.decision,
     conversationId: execution.conversationId,
   });

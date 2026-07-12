@@ -1,15 +1,26 @@
 import { expect, test } from "bun:test";
 
 import { decodeUntrustedProviderContinuationState } from "./interaction/provider_continuation_state";
-import type { InteractionOutput, ProviderIdentity } from "./interaction/types";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "./interaction/types";
 import { responsesResponse } from "./responses";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
+const REQUEST: InteractionRequest = {
+  sourceProtocol: "openai_responses",
+  model: "dari/routing",
+  items: [],
+  tools: [],
+  parallelToolCalls: false,
+  generation: {},
+  requiredCapabilities: [],
+  stream: false,
+};
 
 test("serializes ordered interaction output with client-carried continuation state", () => {
   const response = responsesResponse({
     id: "request_123",
     model: "openai/gpt-5.5",
+    request: REQUEST,
     routing: { selectedModel: "openai/gpt-5.5", reason: "reasoning requested" },
     output: interactionOutput({
       responseId: "resp_provider_123",
@@ -46,6 +57,8 @@ test("serializes ordered interaction output with client-carried continuation sta
   });
 
   const output = response.output as Array<Record<string, unknown>>;
+  expect(response.id).toBe("resp_request_123");
+  expect(response.parallel_tool_calls).toBe(false);
   expect(output).toMatchObject([
     {
       type: "reasoning",
@@ -80,6 +93,7 @@ test("serializes custom kind and message phase from output items without a tool 
   const response = responsesResponse({
     id: "request_custom",
     model: "anthropic/claude-sonnet-4-6",
+    request: REQUEST,
     routing: { selectedModel: "anthropic/claude-sonnet-4-6", reason: "selected" },
     output: interactionOutput({
       source: { provider: "anthropic", api: "anthropic-messages", model: "claude-sonnet-4-6" },
@@ -122,6 +136,34 @@ test("serializes custom kind and message phase from output items without a tool 
       input: "*** Begin Patch",
     },
   ]);
+});
+
+test("marks length-limited Responses output incomplete", () => {
+  const response = responsesResponse({
+    id: "request_length",
+    model: "openai/gpt-5.5",
+    request: REQUEST,
+    routing: { selectedModel: "openai/gpt-5.5", reason: "selected" },
+    output: interactionOutput({
+      responseId: "resp_provider_length",
+      stopReason: "length",
+      items: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "Partial" }],
+          contentShape: "parts",
+        },
+      ],
+    }),
+  });
+
+  expect(response).toMatchObject({
+    id: "resp_request_length",
+    status: "incomplete",
+    incomplete_details: { reason: "max_output_tokens" },
+    output: [{ type: "message", status: "incomplete" }],
+  });
 });
 
 function interactionOutput(overrides: Partial<InteractionOutput>): InteractionOutput {

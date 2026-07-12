@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
 import { openAIChatToInteraction } from "../interaction/openai_chat";
+import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
@@ -349,6 +350,23 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     input: [],
     tool_choice: { type: "function", name: "read_file" },
     parallel_tool_calls: false,
+  });
+
+  const custom = buildOptions(
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: "apply this patch",
+      tools: [{ type: "custom", name: "apply_patch" }],
+      tool_choice: { type: "custom", name: "apply_patch" },
+    }),
+    "sk-test",
+    "openai/gpt-4.1-mini",
+    modelFixtures["openai/gpt-4.1-mini"],
+    piFixture
+  );
+  expect((custom.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
+    input: [],
+    tool_choice: { type: "custom", name: "apply_patch" },
   });
 
   const anthropic = buildModelOptions("anthropic/claude-fable-5", {

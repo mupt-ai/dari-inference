@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
 import { requiredCapabilitiesFor } from "./capabilities";
+import { isSupportedDataImageUrl } from "./image";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import { toolsByWireName } from "./tool_identity";
 import type {
@@ -52,6 +53,10 @@ const REASONING_SUMMARIES = new Set(["none", "auto", "concise", "detailed"]);
 const TEXT_VERBOSITIES = new Set(["low", "medium", "high"]);
 
 export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
+  const model = optionalString(payload.model, "model");
+  if (model !== "dari/routing") {
+    throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
+  }
   if (payload.previous_response_id !== undefined) {
     throw new HttpError(
       400,
@@ -79,7 +84,7 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
 
   return {
     sourceProtocol: "openai_responses",
-    model: optionalString(payload.model, "model"),
+    model,
     instructions,
     items,
     tools,
@@ -94,7 +99,6 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
     stream,
     metadata: responseMetadata(payload),
     user: optionalString(payload.user, "user"),
-    routing: instructions ? { instructions } : undefined,
   };
 }
 
@@ -373,10 +377,14 @@ function imageDetail(value: unknown, param: string): "auto" | "low" | "high" | "
 }
 
 function requiredImageUrl(value: Record<string, unknown>, param: string): string {
-  if (typeof value.image_url === "string" && value.image_url) return value.image_url;
-  if (isRecord(value.image_url) && typeof value.image_url.url === "string" && value.image_url.url) return value.image_url.url;
-  if (typeof value.url === "string" && value.url) return value.url;
-  throw new HttpError(400, `${param} must be a non-empty string.`, "invalid_request_error", param);
+  let url = "";
+  if (typeof value.image_url === "string") url = value.image_url;
+  else if (isRecord(value.image_url) && typeof value.image_url.url === "string") url = value.image_url.url;
+  else if (typeof value.url === "string") url = value.url;
+  if (!isSupportedDataImageUrl(url)) {
+    throw new HttpError(400, `${param} must be a base64 image data URL.`, "invalid_request_error", param);
+  }
+  return url;
 }
 
 function stopOption(value: unknown): string | string[] | undefined {

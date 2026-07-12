@@ -1,27 +1,30 @@
 import {
   openAIResponsesOutputItems,
+  openAIResponsesResponseId,
   openAIResponsesRouting,
+  openAIResponsesTerminal,
   openAIResponsesUsage,
 } from "./interaction/openai_responses_output";
-import type { InteractionOutput } from "./interaction/types";
+import type { InteractionOutput, InteractionRequest } from "./interaction/types";
 import type { ResolvedRouter, RoutingDecision } from "./types";
 
 export function responsesResponse(args: {
   id: string;
   model: string;
   output: InteractionOutput;
+  request: InteractionRequest;
   routing: RoutingDecision;
   conversationId?: string;
 }): Record<string, unknown> {
   return {
-    id: args.output.responseId ?? `resp_${args.id}`,
+    id: openAIResponsesResponseId(args.id),
     object: "response",
     created_at: Math.floor(args.output.createdAtMs / 1000),
-    status: "completed",
+    ...openAIResponsesTerminal(args.output),
     model: args.model,
     output: openAIResponsesOutputItems(args.output),
     usage: openAIResponsesUsage(args.output),
-    parallel_tool_calls: true,
+    parallel_tool_calls: args.request.parallelToolCalls ?? true,
     dari_routing: openAIResponsesRouting(args.routing, args.conversationId),
   };
 }
