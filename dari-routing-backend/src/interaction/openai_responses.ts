@@ -220,14 +220,6 @@ function responseContentShape(value: unknown): InteractionMessage["contentShape"
   if (value === undefined) return "absent";
   if (value === null) return "null";
   if (typeof value === "string") return "string";
-  if (
-    Array.isArray(value) &&
-    value.length === 1 &&
-    isRecord(value[0]) &&
-    (value[0].type === "input_text" || value[0].type === "output_text" || value[0].type === "text")
-  ) {
-    return "string";
-  }
   return "parts";
 }
 

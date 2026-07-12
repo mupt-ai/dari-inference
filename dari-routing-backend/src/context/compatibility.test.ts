@@ -168,6 +168,33 @@ test("fails before selection when no enabled model accepts image input", () => {
   ).toThrow("Image input is not supported by any enabled model");
 });
 
+test("filters candidates whose provider API cannot carry structured output", () => {
+  const compatible = resolveCompatibleCandidates({
+    request: BASE_REQUEST,
+    requiredCapabilities: ["structured_output"],
+    candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
+    metadataLookup: metadataLookup({
+      "anthropic/claude-sonnet-4-6": metadata(["medium", "high"], { api: "anthropic-messages" }),
+      "openai/gpt-5.5": metadata(["off", "medium", "high"], { api: "openai-responses" }),
+    }),
+  });
+
+  expect(compatible.candidateModels).toEqual(["openai/gpt-5.5"]);
+});
+
+test("fails before selection when no enabled provider API can carry structured output", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      request: BASE_REQUEST,
+      requiredCapabilities: ["structured_output"],
+      candidateModels: ["anthropic/claude-sonnet-4-6"],
+      metadataLookup: metadataLookup({
+        "anthropic/claude-sonnet-4-6": metadata(["medium", "high"], { api: "anthropic-messages" }),
+      }),
+    })
+  ).toThrow("Structured output is not supported by any enabled model");
+});
+
 function metadataLookup(entries: Record<string, ModelRuntimeMetadata>) {
   return (modelId: string) =>
     entries[modelId] ?? metadata(["off", "minimal", "low", "medium", "high", "xhigh"]);

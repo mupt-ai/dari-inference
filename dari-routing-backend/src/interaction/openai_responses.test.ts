@@ -106,6 +106,11 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
     content: ["Readable reasoning."],
     continuation,
   });
+  expect(request.items[1]).toMatchObject({
+    type: "message",
+    content: [{ type: "text", text: "I will inspect the files." }],
+    contentShape: "parts",
+  });
   expect(request.items[2]).toEqual({
     type: "tool_call",
     id: "fc_1",

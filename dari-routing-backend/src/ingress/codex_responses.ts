@@ -4,7 +4,8 @@ import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { responsesSseStream } from "../interaction/openai_responses_stream";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
-import { modelMetadataLookup, modelSupportsImageInput } from "../providers/pi";
+import { modelSupportsImageInput } from "../providers/model_capabilities";
+import { modelMetadataLookup } from "../providers/pi";
 import { resolveRouter } from "../strategies/routing";
 import {
   codexModelsResponse,

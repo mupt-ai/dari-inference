@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { openAIResponsesToInteraction } from "../interaction/openai_responses";
+import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import { prefixChain } from "./fingerprint";
 import {
   extendInteractionChain,
@@ -84,6 +86,43 @@ test("Chat-compatible requests retain the established prefix chain", () => {
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
     prefixChain("rtr_1", interactionToOpenAIChat(interaction))
   );
+});
+
+test("replayed Responses text preserves the provider output prefix", () => {
+  const initial = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Hello" }],
+      },
+    ],
+  });
+  const output = piMessageToInteractionOutput(
+    { content: [{ type: "text", text: "Hi" }], stopReason: "stop" },
+    OPENAI,
+    initial
+  );
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, false);
+  const next = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Hello" }],
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Hi" }],
+      },
+    ],
+  });
+
+  expect(interactionPrefixChain("rtr_1", next, OPENAI)[1]).toBe(extension.at(-1) ?? "");
 });
 
 test("compatible continuation state changes only its exact provider-visible chain", () => {

@@ -28,10 +28,6 @@ export type ModelRuntimeMetadata = {
   supportedThinkingLevels: string[];
 };
 
-export function modelSupportsImageInput(metadata: ModelRuntimeMetadata): boolean {
-  return Array.isArray(metadata.model.input) && metadata.model.input.includes("image");
-}
-
 export type ProviderCompletion = {
   message: Record<string, unknown>;
   source: ProviderIdentity;

@@ -11,9 +11,7 @@ import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types"
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { buildModel, modelContextWindow, modelMetadataLookup, modelSupportsImageInput } = (await import(
-  piModulePath
-)) as typeof import("./pi");
+const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(piModulePath)) as typeof import("./pi");
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
@@ -553,8 +551,6 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
     "medium",
     "high",
   ]);
-  expect(modelSupportsImageInput(metadata("openai/gpt-5.4-nano"))).toBe(true);
-  expect(modelSupportsImageInput(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro"))).toBe(false);
 });
 
 test("Fireworks GLM pricing and config metadata are available to routing", async () => {

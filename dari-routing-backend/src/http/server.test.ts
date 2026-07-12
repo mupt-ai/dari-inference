@@ -119,8 +119,6 @@ mock.module("../providers/pi", () => ({
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
     };
   },
-  modelSupportsImageInput: (metadata: { model: Record<string, unknown> }) =>
-    Array.isArray(metadata.model.input) && metadata.model.input.includes("image"),
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -276,6 +274,16 @@ beforeEach(() => {
         input: ["text"],
       },
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    },
+    "anthropic/claude-sonnet-4-6": {
+      model: {
+        id: "claude-sonnet-4-6",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      supportedThinkingLevels: ["medium", "high"],
     },
   };
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
@@ -498,6 +506,54 @@ test("rejects image requests when no enabled model accepts image input", async (
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({
     error: { code: "unsupported_input_modality" },
+  });
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
+});
+
+test("filters provider APIs that cannot carry structured output before selector routing", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["anthropic/claude-sonnet-4-6", "openai/gpt-4.1-mini"],
+      provider_keys: { anthropic: "sk-anthropic", openai: "sk-managed-openai" },
+      provider_key_sources: { anthropic: "user", openai: "managed" },
+      evals: [],
+    },
+  });
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "return JSON",
+    text: { format: { type: "json_schema", name: "result", schema: { type: "object" } } },
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-4.1-mini"]);
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini" });
+});
+
+test("rejects structured output when no enabled provider API can carry it", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["anthropic/claude-sonnet-4-6"],
+      provider_keys: { anthropic: "sk-anthropic" },
+      provider_key_sources: { anthropic: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "return JSON",
+    text: { format: { type: "json_schema", name: "result", schema: { type: "object" } } },
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: "unsupported_response_format", param: "response_format" },
   });
   expect(providerCalls).toHaveLength(0);
   expect(selectorRequests).toHaveLength(0);
@@ -1285,7 +1341,7 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
     prompt_cache_key: "codex-cache-key-1",
     messages: [
       { role: "system", content: "Be terse." },
-      { role: "user", content: "hello" },
+      { role: "user", content: [{ type: "text", text: "hello" }] },
     ],
     tools: [{ type: "function", function: { name: "read_file" } }],
   });
@@ -1520,7 +1576,7 @@ test("codex responses preserve function call and output ids in normalized histor
 
   expect(response.status).toBe(200);
   expect(providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: "read README" },
+    { role: "user", content: [{ type: "text", text: "read README" }] },
     {
       role: "assistant",
       content: null,
@@ -1533,7 +1589,7 @@ test("codex responses preserve function call and output ids in normalized histor
       ],
     },
     { role: "tool", tool_call_id: "call_read_1", content: "contents" },
-    { role: "user", content: "summarize it" },
+    { role: "user", content: [{ type: "text", text: "summarize it" }] },
   ]);
 });
 
@@ -1612,7 +1668,7 @@ test("codex responses map custom tools and history through the chat bridge", asy
     function: { name: "apply_patch" },
   });
   expect(providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: "apply this patch" },
+    { role: "user", content: [{ type: "text", text: "apply this patch" }] },
     {
       role: "assistant",
       content: null,
@@ -1625,7 +1681,7 @@ test("codex responses map custom tools and history through the chat bridge", asy
       ],
     },
     { role: "tool", tool_call_id: "call_patch_1", content: "Success." },
-    { role: "user", content: "what changed?" },
+    { role: "user", content: [{ type: "text", text: "what changed?" }] },
   ]);
 });
 

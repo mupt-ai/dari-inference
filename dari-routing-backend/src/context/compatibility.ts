@@ -1,5 +1,9 @@
 import { HttpError } from "../http/errors";
-import { modelSupportsImageInput, type ModelRuntimeMetadata } from "../providers/pi";
+import {
+  modelSupportsImageInput,
+  modelSupportsStructuredOutput,
+} from "../providers/model_capabilities";
+import type { ModelRuntimeMetadata } from "../providers/pi";
 import {
   effectiveReasoningForModel,
   normalizeRequestedReasoning,
@@ -23,13 +27,32 @@ export function resolveCompatibleCandidates(args: {
   const compatible: string[] = [];
   const reasoningEffortByModel = new Map<string, ReasoningEffort | undefined>();
   let anthropicToolChoiceRejected = false;
-  let imageCompatibleCandidateFound = false;
-  const imageInputRequired = args.requiredCapabilities.includes("image_input");
+  let candidates = args.candidateModels.map((model) => ({ model, metadata: args.metadataLookup(model) }));
 
-  for (const model of args.candidateModels) {
-    const metadata = args.metadataLookup(model);
-    if (imageInputRequired && !modelSupportsImageInput(metadata)) continue;
-    imageCompatibleCandidateFound = true;
+  if (args.requiredCapabilities.includes("image_input")) {
+    candidates = candidates.filter(({ metadata }) => modelSupportsImageInput(metadata));
+    if (candidates.length === 0) {
+      throw new HttpError(
+        400,
+        "Image input is not supported by any enabled model for this router.",
+        "unsupported_input_modality"
+      );
+    }
+  }
+
+  if (args.requiredCapabilities.includes("structured_output")) {
+    candidates = candidates.filter(({ metadata }) => modelSupportsStructuredOutput(metadata));
+    if (candidates.length === 0) {
+      throw new HttpError(
+        400,
+        "Structured output is not supported by any enabled model for this router.",
+        "unsupported_response_format",
+        "response_format"
+      );
+    }
+  }
+
+  for (const { model, metadata } of candidates) {
     try {
       const reasoningEffort = effectiveReasoningForModel({
         request: args.request,
@@ -56,14 +79,6 @@ export function resolveCompatibleCandidates(args: {
 
   if (compatible.length > 0) {
     return { candidateModels: compatible, reasoningEffortByModel };
-  }
-
-  if (imageInputRequired && !imageCompatibleCandidateFound) {
-    throw new HttpError(
-      400,
-      "Image input is not supported by any enabled model for this router.",
-      "unsupported_input_modality"
-    );
   }
 
   if (anthropicToolChoiceRejected) {
