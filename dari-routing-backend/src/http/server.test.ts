@@ -89,9 +89,9 @@ function defaultStreamEvents(model: string): AsyncIterable<Record<string, unknow
   const gapMs = streamGapMsByModel[model] ?? 0;
   return {
     async *[Symbol.asyncIterator]() {
-      yield { type: "text_delta", delta: "hel" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
       if (gapMs > 0) await sleep(gapMs);
-      yield { type: "text_delta", delta: "lo" };
+      yield { type: "text_delta", contentIndex: 0, delta: "lo" };
       yield {
         type: "done",
         message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
@@ -1530,8 +1530,8 @@ test("codex responses serialize declared custom tool calls back to Responses cus
 test("codex responses streaming emits Responses SSE frames", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hel" };
-      yield { type: "text_delta", delta: "lo" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
+      yield { type: "text_delta", contentIndex: 0, delta: "lo" };
       yield {
         type: "done",
         message: {
@@ -1572,9 +1572,10 @@ test("codex responses streaming emits Responses SSE frames", async () => {
 test("codex responses streaming uses distinct output indexes for text and tools", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "Need a file." };
+      yield { type: "text_delta", contentIndex: 0, delta: "Need a file." };
       yield {
         type: "toolcall_end",
+        contentIndex: 1,
         toolCall: {
           id: "call_repo_after_text",
           name: "mcp__repo__read_file",
@@ -1627,6 +1628,7 @@ test("codex responses streaming maps flattened tool calls back to namespace item
     (async function* () {
       yield {
         type: "toolcall_end",
+        contentIndex: 0,
         toolCall: {
           id: "call_repo_1",
           name: "mcp__repo__read_file",
@@ -1677,6 +1679,7 @@ test("codex responses streaming serializes custom tool calls", async () => {
     (async function* () {
       yield {
         type: "toolcall_end",
+        contentIndex: 0,
         toolCall: {
           id: "call_patch_stream",
           name: "apply_patch",
@@ -1774,7 +1777,7 @@ test("codex responses streaming maps done error stop reasons to failed terminal 
 test("codex responses streaming emits failed terminal event when provider stream has no done", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "partial" };
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
     })();
 
   const response = await postResponses({
@@ -1795,7 +1798,7 @@ test("codex responses client disconnect reports aborted without billing", async 
   let release: () => void = () => {};
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "partial" };
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
       await new Promise<void>((resolve) => {
         release = resolve;
       });
@@ -2459,7 +2462,7 @@ test("switch-back touches the selected model's own hit and logs selector-visible
 test("streamed completions report completed with a prefix entry", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hello" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hello" };
       yield {
         type: "done",
         message: {
@@ -2493,7 +2496,7 @@ test("client disconnects mid-stream report aborted without a prefix entry", asyn
   let release: () => void = () => {};
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hel" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
       // Hold the stream open until the test releases it so cancel() wins.
       await new Promise<void>((resolve) => {
         release = resolve;
@@ -2520,7 +2523,7 @@ test("client disconnect after the provider finishes still reports completed", as
   let release: () => void = () => {};
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hello" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hello" };
       yield {
         type: "done",
         message: {
@@ -2563,7 +2566,7 @@ test("client disconnect after the provider finishes still reports completed", as
 test("streams that end without a done event report provider_error, not aborted", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "par" };
+      yield { type: "text_delta", contentIndex: 0, delta: "par" };
       // Iterator ends with no done event.
     })();
 
@@ -2583,7 +2586,7 @@ test("streams that end without a done event report provider_error, not aborted",
 test("chat stream rejects done without a terminal message", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "partial" };
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
       yield { type: "done" };
     })();
 
@@ -2627,7 +2630,7 @@ test("chat stream cannot recover from an error event with a later done event", a
 test("provider errors mid-stream report provider_error", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "par" };
+      yield { type: "text_delta", contentIndex: 0, delta: "par" };
       yield {
         type: "error",
         error: {
@@ -2748,7 +2751,7 @@ test("exhausted credits do not gate or bill user-key selections on mixed routers
 test("errored streams are not billed", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "par" };
+      yield { type: "text_delta", contentIndex: 0, delta: "par" };
       yield { type: "done", message: { stopReason: "error", responseId: "resp_err_1", usage: { input: 8, output: 1, cost: { total: 0.001 } } } };
     })();
 
@@ -2771,7 +2774,7 @@ test("streams with duplicate done events bill exactly once", async () => {
   };
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hi" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hi" };
       yield doneEvent;
       yield doneEvent;
     })();
@@ -2788,8 +2791,8 @@ test("streams with duplicate done events bill exactly once", async () => {
 test("streaming managed-key API requests bill usage after the stream completes", async () => {
   streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", delta: "hel" };
-      yield { type: "text_delta", delta: "lo" };
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
+      yield { type: "text_delta", contentIndex: 0, delta: "lo" };
       yield {
         type: "done",
         message: {

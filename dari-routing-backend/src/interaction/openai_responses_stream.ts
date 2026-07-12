@@ -127,7 +127,6 @@ class ResponsesAccumulator {
   private readonly reasoningPartStarted = new Set<number>();
   private readonly reasoningSummaryCompleted = new Set<number>();
   private activeIndex: number | null = null;
-  private nextIndex = 0;
   private finalOutput: InteractionOutput | null = null;
 
   constructor(
@@ -138,13 +137,13 @@ class ResponsesAccumulator {
   consume(event: Record<string, unknown>, send: Send): void {
     const type = event.type;
     if (type === "text_start" || type === "thinking_start" || type === "toolcall_start") {
-      const index = this.indexFor(event, streamItemType(type), true);
+      const index = this.indexFor(event);
       this.activate(index, send);
       if (type === "thinking_start") this.ensureReasoning(index, send);
       return;
     }
     if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
-      const index = this.indexFor(event, "message");
+      const index = this.indexFor(event);
       this.activate(index, send);
       const message = this.ensureMessage(index, send);
       const text = message.content[0]?.type === "text" ? message.content[0].text : "";
@@ -158,7 +157,7 @@ class ResponsesAccumulator {
       return;
     }
     if (type === "thinking_delta" && typeof event.delta === "string" && event.delta) {
-      const index = this.indexFor(event, "reasoning");
+      const index = this.indexFor(event);
       this.activate(index, send);
       const reasoning = this.ensureReasoning(index, send);
       if (!this.reasoningPartStarted.has(index)) {
@@ -180,7 +179,7 @@ class ResponsesAccumulator {
       return;
     }
     if (type === "text_end" || type === "thinking_end" || type === "toolcall_end") {
-      const index = this.indexFor(event, streamItemType(type));
+      const index = this.indexFor(event);
       this.activate(index, send);
       const item = this.itemFromEndEvent(event, index);
       if (item) {
@@ -326,20 +325,11 @@ class ResponsesAccumulator {
     this.activeIndex = index;
   }
 
-  private indexFor(
-    event: Record<string, unknown>,
-    expectedType: InteractionOutputItem["type"],
-    startsItem = false
-  ): number {
-    const explicit = typeof event.contentIndex === "number"
-      ? event.contentIndex
-      : typeof event.index === "number"
-        ? event.index
-        : undefined;
-    const activeItem = this.activeIndex === null ? undefined : this.items.get(this.activeIndex);
-    const activeMatches = !activeItem || activeItem.type === expectedType;
-    const index = explicit ?? (!startsItem && this.activeIndex !== null && activeMatches ? this.activeIndex : this.nextIndex);
-    this.nextIndex = Math.max(this.nextIndex, index + 1);
+  private indexFor(event: Record<string, unknown>): number {
+    const index = event.contentIndex;
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+      throw new Error("Provider stream event is missing a valid contentIndex.");
+    }
     return index;
   }
 
@@ -360,12 +350,6 @@ class ResponsesAccumulator {
       stopReason: "stop",
     };
   }
-}
-
-function streamItemType(type: unknown): InteractionOutputItem["type"] {
-  if (type === "text_start" || type === "text_end") return "message";
-  if (type === "thinking_start" || type === "thinking_end") return "reasoning";
-  return "tool_call";
 }
 
 function sameOutputIdentity(left: InteractionOutputItem, right: InteractionOutputItem): boolean {

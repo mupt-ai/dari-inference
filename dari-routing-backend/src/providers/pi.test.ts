@@ -102,7 +102,7 @@ test("maps developer prompts and data image content without dropping them", () =
         role: "user",
         content: [
           { type: "text", text: "look" },
-          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+          { type: "image_url", image_url: { url: "data:image/png;charset=utf-8;base64,aGVsbG8=" } },
         ],
       },
     ],

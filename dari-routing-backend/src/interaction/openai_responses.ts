@@ -2,7 +2,7 @@ import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
 import { requiredCapabilitiesFor } from "./capabilities";
-import { isSupportedDataImageUrl } from "./image";
+import { parseDataImageUrl } from "./image";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import { toolsByWireName } from "./tool_identity";
 import type {
@@ -347,11 +347,15 @@ function responseFormatFromText(value: unknown): InteractionResponseFormat | und
   if (format.type !== "json_schema") {
     throw new HttpError(400, "text.format.type is not supported.", "invalid_request_error", "text.format.type");
   }
+  if (!isRecord(format.schema)) {
+    throw new HttpError(400, "text.format.schema must be a JSON schema object.", "invalid_request_error", "text.format.schema");
+  }
+  const strict = optionalBoolean(format.strict, "text.format.strict");
   return {
     type: "json_schema",
-    name: typeof format.name === "string" && format.name ? format.name : "response",
-    schema: isRecord(format.schema) ? format.schema : {},
-    strict: format.strict === true,
+    name: requiredString(format.name, "text.format.name"),
+    schema: format.schema,
+    ...(strict !== undefined ? { strict } : {}),
     description: optionalString(format.description, "text.format.description"),
   };
 }
@@ -381,7 +385,7 @@ function requiredImageUrl(value: Record<string, unknown>, param: string): string
   if (typeof value.image_url === "string") url = value.image_url;
   else if (isRecord(value.image_url) && typeof value.image_url.url === "string") url = value.image_url.url;
   else if (typeof value.url === "string") url = value.url;
-  if (!isSupportedDataImageUrl(url)) {
+  if (!parseDataImageUrl(url)) {
     throw new HttpError(400, `${param} must be a base64 image data URL.`, "invalid_request_error", param);
   }
   return url;

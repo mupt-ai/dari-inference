@@ -20,6 +20,7 @@ test("reconciles streamed tools with text present only in the terminal message",
   const events = await streamEvents([
     {
       type: "toolcall_end",
+      contentIndex: 0,
       toolCall: { id: "call_read", name: "read_file", arguments: { path: "README.md" } },
     },
     {
@@ -36,6 +37,43 @@ test("reconciles streamed tools with text present only in the terminal message",
     { output_index: 1, item: { type: "message", content: [{ text: "Reading the file." }] } },
   ]);
   expect(completed(events).output).toHaveLength(2);
+});
+
+test("reconciles terminal reasoning that precedes an indexed streamed tool", async () => {
+  const reasoning = {
+    type: "thinking",
+    thinking: "Inspect first.",
+    thinkingSignature: JSON.stringify({
+      type: "reasoning",
+      id: "rs_provider",
+      summary: [{ type: "summary_text", text: "Inspect first." }],
+      content: [],
+      encrypted_content: "provider-ciphertext",
+    }),
+  };
+  const tool = { type: "toolCall", id: "call_read", name: "read_file", arguments: { path: "README.md" } };
+  const terminal = piMessage([reasoning, tool], "toolUse");
+  const events = await streamEvents([
+    { type: "toolcall_end", contentIndex: 1, toolCall: tool, partial: terminal },
+    { type: "done", message: terminal },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(0);
+  expect(completed(events).output).toMatchObject([
+    { type: "reasoning", id: "rs_provider" },
+    { type: "function_call", call_id: "call_read" },
+  ]);
+});
+
+test("fails malformed provider item events without contentIndex", async () => {
+  const events = await streamEvents([
+    {
+      type: "toolcall_end",
+      toolCall: { id: "call_read", name: "read_file", arguments: { path: "README.md" } },
+    },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(1);
 });
 
 test("streams reasoning once and preserves its terminal continuation state", async () => {
@@ -108,7 +146,7 @@ test("emits an incomplete terminal response when the provider reaches its length
 
 test("fails when terminal output changes an already-streamed item identity", async () => {
   const events = await streamEvents([
-    { type: "text_delta", delta: "Started as text." },
+    { type: "text_delta", contentIndex: 0, delta: "Started as text." },
     {
       type: "done",
       message: piMessage([

@@ -10,7 +10,7 @@ import type {
   InteractionToolChoice,
 } from "./types";
 import { requiredCapabilitiesFor } from "./capabilities";
-import { toolsByWireName } from "./tool_identity";
+import { toolWireName, toolsByWireName } from "./tool_identity";
 import { validateOpenAIChatRequest } from "./openai_chat_validation";
 
 export function openAIChatToInteraction(request: ChatCompletionRequest): InteractionRequest {
@@ -116,7 +116,7 @@ export function interactionToOpenAIChat(request: InteractionRequest): ChatComple
           id: item.callId,
           type: "function",
           function: {
-            name: flattenToolName(item.namespace, item.name),
+            name: toolWireName(item.namespace, item.name),
             ...(item.input !== undefined
               ? { arguments: item.kind === "custom" ? JSON.stringify({ input: String(item.input) }) : item.input }
               : {}),
@@ -211,7 +211,7 @@ function interactionToolToChat(tool: InteractionTool): Record<string, unknown> {
   return {
     type: "function",
     function: {
-      name: flattenToolName(tool.namespace, tool.name),
+      name: toolWireName(tool.namespace, tool.name),
       ...(tool.description !== undefined
         ? { description: tool.namespace ? `[${tool.namespace}] ${tool.description}` : tool.description }
         : {}),
@@ -240,11 +240,7 @@ function chatToolChoice(choice: ChatCompletionRequest["tool_choice"]): Interacti
 
 function interactionToolChoiceToChat(choice: InteractionToolChoice | undefined): ChatCompletionRequest["tool_choice"] {
   if (choice === undefined || typeof choice === "string") return choice;
-  return { type: "function", function: { name: flattenToolName(choice.namespace, choice.name) } };
-}
-
-function flattenToolName(namespace: string | undefined, name: string): string {
-  return namespace ? `${namespace}__${name}` : name;
+  return { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
 }
 
 function toInteractionResponseFormat(format: ResponseFormat | undefined): InteractionResponseFormat | undefined {

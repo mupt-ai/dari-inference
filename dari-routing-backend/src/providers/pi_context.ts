@@ -7,6 +7,7 @@ import type {
   ProviderContinuationState,
   ProviderIdentity,
 } from "../interaction/types";
+import { parseDataImageUrl } from "../interaction/image";
 import { toolWireName } from "../interaction/tool_identity";
 import {
   compatibleProviderContinuation,
@@ -184,11 +185,11 @@ function toolResultContent(content: string | InteractionContent[] | null): Array
 
 function contentToPi(content: InteractionContent): Record<string, unknown> {
   if (content.type === "text") return { type: "text", text: content.text };
-  const match = /^data:([^;,]+);base64,(.+)$/s.exec(content.url);
-  if (!match) {
+  const image = parseDataImageUrl(content.url);
+  if (!image) {
     throw new HttpError(400, "Only base64 data URLs are supported for routed image input.", "invalid_request_error", "input.image_url");
   }
-  return { type: "image", mimeType: match[1], data: match[2] };
+  return { type: "image", mimeType: image.mimeType, data: image.data };
 }
 
 function readableContent(content: InteractionContent[]): string {

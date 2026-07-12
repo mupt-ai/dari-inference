@@ -169,6 +169,19 @@ test("Responses ingress rejects remote images before provider routing", () => {
   ).toThrow("must be a base64 image data URL");
 });
 
+test("Responses ingress rejects incomplete JSON schema formats", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    text: { format: { type: "json_schema", schema: { type: "object" } } },
+  })).toThrow("text.format.name must be a non-empty string");
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    text: { format: { type: "json_schema", name: "result" } },
+  })).toThrow("text.format.schema must be a JSON schema object");
+});
+
 test.each(["agent_message", "local_shell_call", "tool_search_call", "compaction", "context_compaction"])(
   "Responses ingress rejects unsupported %s items explicitly",
   (type) => {

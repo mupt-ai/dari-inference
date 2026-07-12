@@ -2,7 +2,7 @@ import { HttpError } from "../http/errors";
 import { validateReasoningOptions } from "../providers/reasoning";
 import { isRecord } from "../types";
 import type { ChatCompletionRequest } from "../types";
-import { isSupportedDataImageUrl } from "./image";
+import { parseDataImageUrl } from "./image";
 
 export function validateOpenAIChatRequest(request: ChatCompletionRequest): void {
   if (request.model !== "dari/routing") {
@@ -53,7 +53,7 @@ function validateMessageContent(content: unknown, messageIndex: number): void {
     if (part.type === "image_url") {
       const imageUrl = part.image_url;
       const url = isRecord(imageUrl) && typeof imageUrl.url === "string" ? imageUrl.url : "";
-      if (!isSupportedDataImageUrl(url)) {
+      if (!parseDataImageUrl(url)) {
         throw new HttpError(400, `Unsupported image_url at messages[${messageIndex}].content[${partIndex}]; use a base64 data URL.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url`);
       }
       return;
