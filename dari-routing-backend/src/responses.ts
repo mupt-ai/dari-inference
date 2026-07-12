@@ -26,59 +26,64 @@ export function responsesResponse(args: {
   };
 }
 
-export function codexModelsResponse(router?: Pick<ResolvedRouter, "enabled_models" | "routing_strategy" | "zdr">): Record<string, unknown> {
-  const enabledModels = router?.enabled_models ?? [];
-  const providers = Array.from(new Set(enabledModels.map((model) => model.split("/", 1)[0]).filter(Boolean))).sort();
+const DEFAULT_CODEX_CONTEXT_WINDOW = 128_000;
+
+function codexRouterContextWindow(router?: Pick<ResolvedRouter, "enabled_models" | "model_configs">): number {
+  const windows = (router?.enabled_models ?? []).map((model) => {
+    const configured = router?.model_configs?.[model]?.context_window;
+    return typeof configured === "number" && Number.isFinite(configured) && configured > 0
+      ? Math.floor(configured)
+      : DEFAULT_CODEX_CONTEXT_WINDOW;
+  });
+  return windows.length > 0 ? Math.min(...windows) : DEFAULT_CODEX_CONTEXT_WINDOW;
+}
+
+export function codexModelsResponse(router?: Pick<ResolvedRouter, "enabled_models" | "model_configs">): Record<string, unknown> {
+  const contextWindow = codexRouterContextWindow(router);
   return {
-    object: "list",
-    data: [
+    models: [
       {
-        id: "dari/routing",
-        object: "model",
-        created: 0,
-        owned_by: "dari",
         slug: "dari/routing",
         display_name: "Dari Routing",
         description: "Routes Codex HTTP Responses requests through the configured Dari model router.",
+        default_reasoning_level: null,
+        supported_reasoning_levels: [],
+        shell_type: "shell_command",
         visibility: "list",
         supported_in_api: true,
         priority: 0,
-        shell_type: "shell_command",
-        input_modalities: ["text", "image"],
-        supports_parallel_tool_calls: true,
-        supports_search_tool: false,
+        additional_speed_tiers: [],
+        service_tiers: [],
+        default_service_tier: null,
+        availability_nux: null,
+        upgrade: null,
+        base_instructions:
+          "You are Codex, a coding agent. You and the user share one workspace, and your job is to collaborate with them until their goal is genuinely handled.",
+        model_messages: null,
+        include_skills_usage_instructions: false,
+        // Codex 0.144 requires the legacy field; current main reads the renamed field below.
         supports_reasoning_summaries: false,
+        supports_reasoning_summary_parameter: false,
         default_reasoning_summary: "none",
         support_verbosity: false,
-        use_responses_lite: false,
+        default_verbosity: null,
+        apply_patch_tool_type: "freeform",
+        web_search_tool_type: "text",
+        truncation_policy: { mode: "tokens", limit: 10_000 },
+        supports_parallel_tool_calls: true,
+        supports_image_detail_original: false,
+        context_window: contextWindow,
+        max_context_window: contextWindow,
+        auto_compact_token_limit: null,
+        comp_hash: null,
+        effective_context_window_percent: 95,
         experimental_supported_tools: [],
-        dari_capabilities: {
-          enabled_models: enabledModels,
-          providers,
-          routing_strategy: router?.routing_strategy ?? null,
-          zdr: router?.zdr === true,
-          protocols: {
-            openai_chat_completions: true,
-            openai_responses_http: true,
-            openai_responses_websocket: false,
-            anthropic_messages: false,
-          },
-          state: {
-            full_context_http: true,
-            prompt_cache_key: true,
-            previous_response_id: false,
-          },
-          tools: {
-            local_function_tools: true,
-            namespace_tools: true,
-            hosted_web_search: false,
-            hosted_image_generation: false,
-            hosted_file_search: false,
-            hosted_code_interpreter: false,
-            hosted_computer_use: false,
-            provider_hosted_mcp_call: false,
-          },
-        },
+        input_modalities: ["text", "image"],
+        supports_search_tool: false,
+        use_responses_lite: false,
+        auto_review_model_override: null,
+        tool_mode: null,
+        multi_agent_version: null,
       },
     ],
   };
