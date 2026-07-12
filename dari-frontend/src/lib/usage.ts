@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api";
 
-export type CostLlmTotals = {
+type CostLlmTotals = {
   event_count: number;
   total_cost_usd: string;
   input_tokens: number;
@@ -9,7 +9,7 @@ export type CostLlmTotals = {
   output_tokens: number;
 };
 
-export type CostSandboxTotals = {
+type CostSandboxTotals = {
   event_count: number;
   total_cost_usd: string;
   duration_ms: number;

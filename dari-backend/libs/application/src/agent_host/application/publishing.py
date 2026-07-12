@@ -60,7 +60,7 @@ from agent_host.domain import (
     generate_prefixed_id,
 )
 from agent_host.execution.storage.object_store import (
-    SourceSnapshotObjectStore,
+    ObjectStore,
 )
 from agent_host.observability import capture_async as capture_event
 
@@ -155,7 +155,7 @@ class AgentPublishingService:
     def __init__(
         self,
         *,
-        object_store: SourceSnapshotObjectStore,
+        object_store: ObjectStore,
         organization_credential_resolver: _OrganizationCredentialResolver,
         max_source_snapshot_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ) -> None:

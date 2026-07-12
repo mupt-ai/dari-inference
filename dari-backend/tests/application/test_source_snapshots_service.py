@@ -35,7 +35,7 @@ from agent_host.domain import (
     SourceSnapshotStatus,
     StorageProvider,
 )
-from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import InMemoryObjectStore
 
 
 async def build_session() -> tuple[AsyncSession, AsyncEngine]:
@@ -74,7 +74,7 @@ def _request(
 @pytest.mark.asyncio
 async def test_source_snapshot_finalize_idempotent_and_failure_paths() -> None:
     session, engine = await build_session()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
     try:
         ready = await service.ingest_source_snapshot(
@@ -138,7 +138,7 @@ async def test_source_snapshot_finalize_idempotent_and_failure_paths() -> None:
 @pytest.mark.asyncio
 async def test_source_snapshot_lookup_and_validation_edges() -> None:
     session, engine = await build_session()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
     try:
         session.add(
@@ -209,7 +209,7 @@ async def test_source_snapshot_lookup_and_validation_edges() -> None:
 @pytest.mark.asyncio
 async def test_source_snapshot_init_and_ingest_validation_edges() -> None:
     session, engine = await build_session()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     try:
         with pytest.raises(ValueError, match="positive"):
             SourceSnapshotService(
@@ -236,7 +236,7 @@ async def test_source_snapshot_init_and_ingest_validation_edges() -> None:
 @pytest.mark.asyncio
 async def test_load_snapshot_manifest_success_and_integrity_errors() -> None:
     session, engine = await build_session()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
     try:
         archive_bytes = _bundle_archive_bytes()
@@ -294,7 +294,7 @@ async def test_source_snapshot_integrity_helper_and_delete_reference_guard(
     tmp_path,
 ) -> None:
     session, engine = await build_session()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     service = SourceSnapshotService(bucket="source-bucket", object_store=object_store)
     try:
         archive_bytes = _bundle_archive_bytes()

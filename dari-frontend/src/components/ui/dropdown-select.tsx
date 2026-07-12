@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-export type DropdownSelectOption = {
+type DropdownSelectOption = {
   value: string;
   label: React.ReactNode;
   disabled?: boolean;

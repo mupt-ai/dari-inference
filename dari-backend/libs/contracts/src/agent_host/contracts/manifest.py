@@ -10,7 +10,6 @@ from typing import Any, Literal
 
 from agent_host.domain import ExecutionBackendProvider, normalize_storage_binding_name
 
-from .runtime import RuntimeCustomServerConfig
 from .harnesses import require_harness_definition
 from .model_backend import (
     AgentModelBackend,
@@ -994,14 +993,6 @@ class ManifestHarnessCustomRuntimeServer:
             "health_path": self.health_path,
             "advance_path": self.advance_path,
         }
-
-    def to_runtime_config(self) -> RuntimeCustomServerConfig:
-        return RuntimeCustomServerConfig(
-            command=self.command,
-            port=self.port,
-            health_path=self.health_path,
-            advance_path=self.advance_path,
-        )
 
 
 @dataclass(frozen=True, slots=True)

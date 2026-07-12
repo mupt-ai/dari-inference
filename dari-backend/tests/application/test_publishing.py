@@ -63,7 +63,7 @@ from agent_host.domain import (
     SourceSnapshotStatus,
 )
 from agent_host.execution import (
-    InMemorySourceSnapshotObjectStore,
+    InMemoryObjectStore,
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
 )
@@ -78,9 +78,7 @@ MODAL_CREDENTIAL_NAME = "MODAL_TOKEN"
 MODAL_CREDENTIAL_VALUE = "ak-token:as-secret"
 
 
-async def build_session() -> tuple[
-    AsyncSession, AsyncEngine, InMemorySourceSnapshotObjectStore
-]:
+async def build_session() -> tuple[AsyncSession, AsyncEngine, InMemoryObjectStore]:
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         poolclass=StaticPool,
@@ -107,7 +105,7 @@ async def build_session() -> tuple[
         value=MODAL_CREDENTIAL_VALUE,
     )
     await session.commit()
-    object_store = InMemorySourceSnapshotObjectStore()
+    object_store = InMemoryObjectStore()
     return session, engine, object_store
 
 
@@ -237,7 +235,7 @@ MANIFEST_YAML = _manifest_yaml()
 async def _ingest_snapshot(
     session: AsyncSession,
     *,
-    object_store: InMemorySourceSnapshotObjectStore,
+    object_store: InMemoryObjectStore,
     archive_bytes: bytes,
     snapshot_id: str = "src_123",
     organization_id: str = DEFAULT_ORG_ID,
@@ -297,7 +295,7 @@ def _build_manifest() -> AgentManifest:
 
 def _build_publishing_service(
     session: AsyncSession,
-    object_store: InMemorySourceSnapshotObjectStore,
+    object_store: InMemoryObjectStore,
 ) -> AgentPublishingService:
     resolver = OrganizationCredentialResolver(
         lambda: session,
@@ -455,7 +453,7 @@ def test_publishing_service_rejects_invalid_local_limits() -> None:
     )
     with pytest.raises(ValueError, match="max_source_snapshot_archive_size_bytes"):
         AgentPublishingService(
-            object_store=InMemorySourceSnapshotObjectStore(),
+            object_store=InMemoryObjectStore(),
             organization_credential_resolver=resolver,
             max_source_snapshot_archive_size_bytes=0,
         )
@@ -1860,7 +1858,7 @@ async def test_bundle_views_use_source_sidecar_from_prebuilt_runtime_archive() -
 @pytest.mark.asyncio
 async def test_bundle_file_view_errors_for_missing_large_and_binary_files() -> None:
     service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
+        object_store=InMemoryObjectStore(),
         organization_credential_resolver=SimpleNamespace(),
     )
     version = SimpleNamespace(id="ver_123")
@@ -2117,7 +2115,7 @@ async def test_read_version_archive_uses_version_source_bundle_key() -> None:
 @pytest.mark.asyncio
 async def test_read_version_archive_and_active_version_missing_paths() -> None:
     service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
+        object_store=InMemoryObjectStore(),
         organization_credential_resolver=SimpleNamespace(),
     )
 
@@ -2228,7 +2226,7 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
+        object_store=InMemoryObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(),
     )
 
@@ -2320,7 +2318,7 @@ async def test_publish_lookup_and_manifest_validation_edge_branches(
     )
 
     no_managed_key_service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
+        object_store=InMemoryObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(managed_value=None),
     )
     with pytest.raises(ManifestValidationError, match="missing managed"):
@@ -2366,7 +2364,7 @@ async def test_agent_access_version_and_metadata_edge_branches(
 
     monkeypatch.setattr(publishing_module, "lookup_agent_for_principal", found_agent)
     service = AgentPublishingService(
-        object_store=InMemorySourceSnapshotObjectStore(),
+        object_store=InMemoryObjectStore(),
         organization_credential_resolver=_FakeCredentialResolver(),
     )
     with pytest.raises(AgentNotFoundError, match="Unknown version"):

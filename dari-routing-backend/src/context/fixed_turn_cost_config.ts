@@ -17,4 +17,4 @@ export const FIXED_TURN_CACHE_HIT_PROBABILITY = {
   fireworks: 0.88,
 } as const;
 
-export type FixedTurnCacheProvider = keyof typeof FIXED_TURN_CACHE_HIT_PROBABILITY;
+type FixedTurnCacheProvider = keyof typeof FIXED_TURN_CACHE_HIT_PROBABILITY;

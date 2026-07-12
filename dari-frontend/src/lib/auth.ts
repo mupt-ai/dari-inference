@@ -125,7 +125,7 @@ export type UpsertedOrganizationCredential = OrganizationCredential & {
   created: boolean;
 };
 
-export type OrganizationApiKeyKind = "manual" | "managed_cli";
+type OrganizationApiKeyKind = "manual" | "managed_cli";
 export type OrganizationApiKeyType = "management" | "routing";
 export type CreatableOrganizationApiKeyType = OrganizationApiKeyType;
 
@@ -148,7 +148,7 @@ export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
 
-export type RouterModelCost = {
+type RouterModelCost = {
   input: number;
   output: number;
   cached_input?: number | null;
@@ -178,10 +178,10 @@ export type RouterModelGroup = {
   models: RouterModel[];
 };
 
-export type EvalVisibility = "global" | "organization";
+type EvalVisibility = "global" | "organization";
 export type EvalSourceKind = "dari_curated" | "user_upload";
 
-export type RouterEvalSummary = {
+type RouterEvalSummary = {
   id: string;
   name: string;
   description: string | null;
@@ -227,7 +227,7 @@ export type Router = {
   deleted_at: string | null;
 };
 
-export type RouterRequestStatus =
+type RouterRequestStatus =
   | "completed"
   | "provider_error"
   | "selector_error"
@@ -247,7 +247,7 @@ export type RouterRequestUsage = {
   pricing_known: boolean | null;
 };
 
-export type RouterRequestSelector = {
+type RouterRequestSelector = {
   model: string | null;
   candidate_models: unknown;
   evals: unknown;
@@ -257,12 +257,12 @@ export type RouterRequestSelector = {
   usage: RouterRequestUsage | null;
 };
 
-export type RouterRequestProvider = {
+type RouterRequestProvider = {
   stop_reason: string | null;
   usage: RouterRequestUsage | null;
 };
 
-export type RouterRequestStoredContent = {
+type RouterRequestStoredContent = {
   client_request: boolean;
   client_response: boolean;
   selector_prompt: boolean;
@@ -307,7 +307,7 @@ export type RouterRequestsPage = {
   next_offset: number | null;
 };
 
-export type EvalScore = {
+type EvalScore = {
   id: string;
   row_index: number;
   model_id: string;

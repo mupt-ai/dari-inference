@@ -1408,13 +1408,17 @@ def _resolve_routing_strategy_config(
         return strategy, None, None
     if strategy == ROUTING_STRATEGY_CUSTOM:
         if custom_config is not None:
-            return strategy, None, CustomRouterConfig.normalize(
-                custom_config, enabled_models
+            return (
+                strategy,
+                None,
+                CustomRouterConfig.normalize(custom_config, enabled_models),
             )
         if current_custom_config is None:
             raise ValueError("Custom routing requires a custom_config.")
-        return strategy, None, current_custom_config.require_enabled_models(
-            enabled_models
+        return (
+            strategy,
+            None,
+            current_custom_config.require_enabled_models(enabled_models),
         )
     config = heuristic_config if heuristic_config is not None else current_config
     if config is None:

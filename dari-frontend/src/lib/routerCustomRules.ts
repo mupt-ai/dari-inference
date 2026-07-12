@@ -1,7 +1,7 @@
 import type { RouterCustomConfig, RouterCustomRule } from "@/lib/auth";
 
 export const CUSTOM_RULES_MAX_COUNT = 20;
-export const CUSTOM_RULE_WHEN_MAX_LENGTH = 500;
+const CUSTOM_RULE_WHEN_MAX_LENGTH = 500;
 
 export type CustomFormState = {
   rules: RouterCustomRule[];

@@ -13,7 +13,7 @@ from typing import BinaryIO
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import Response
 
-from agent_host.execution import SourceSnapshotObjectStore
+from agent_host.execution import ObjectStore
 
 from app.dependencies import get_source_snapshot_object_store
 
@@ -26,7 +26,7 @@ _DEV_UPLOAD_MEMORY_SPOOL_BYTES = 1024 * 1024
 async def dev_object_upload(
     token: str,
     request: Request,
-    object_store: SourceSnapshotObjectStore = Depends(get_source_snapshot_object_store),
+    object_store: ObjectStore = Depends(get_source_snapshot_object_store),
 ) -> Response:
     """Accept a signed-URL PUT against a local object store (local dev)."""
     if not callable(getattr(object_store, "accept_upload_token", None)):
@@ -55,7 +55,7 @@ async def dev_object_upload(
 
 
 async def _receive_local_upload(
-    object_store: SourceSnapshotObjectStore,
+    object_store: ObjectStore,
     token: str,
     request: Request,
 ) -> None:
@@ -96,7 +96,7 @@ async def _copy_request_body(
 
 
 async def _commit_local_upload(
-    object_store: SourceSnapshotObjectStore,
+    object_store: ObjectStore,
     token: str,
     upload: BinaryIO,
     *,

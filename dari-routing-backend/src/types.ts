@@ -12,13 +12,13 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-export type RoutingOptions = {
+type RoutingOptions = {
   instructions?: string;
 };
 
 export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
-export type ReasoningOptions = {
+type ReasoningOptions = {
   effort?: ReasoningEffort;
 };
 
@@ -59,7 +59,7 @@ export type RoutingDecision = {
   reason: string;
 };
 
-export type RouterEvalScore = {
+type RouterEvalScore = {
   model_id: string;
   score: number;
   notes?: string | null;

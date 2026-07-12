@@ -1,18 +1,18 @@
 import type { ModelPreset, Provider } from "./types";
 
-export const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
+const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
   openai: 0.95,
   anthropic: 0.99,
   fireworks: 0.88
 };
 
-export const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
+const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
   openai: "openai/gpt-5.5",
   anthropic: "anthropic/claude-fable-5",
   fireworks: "fireworks/glm-5p2"
 };
 
-export const PROVIDER_LABELS: Record<Provider, string> = {
+const PROVIDER_LABELS: Record<Provider, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks"
@@ -24,7 +24,7 @@ export function shortModelLabel(model: ModelPreset): string {
   return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
 }
 
-export const MODEL_PRESETS: ModelPreset[] = [
+const MODEL_PRESETS: ModelPreset[] = [
   {
     id: "openai/gpt-5.5",
     label: "OpenAI GPT-5.5",

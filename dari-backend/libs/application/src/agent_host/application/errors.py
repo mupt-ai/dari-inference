@@ -129,10 +129,6 @@ class StorageBindingValidationError(UserInputError):
     """Raised when storage binding input or compatibility checks fail."""
 
 
-class RuntimeEnvironmentResolutionError(RuntimeError, ExpectedUserError):
-    """Raised when runtime environment preparation cannot complete."""
-
-
 class ManifestValidationError(ValueError, ExpectedUserError):
     """Raised when an agent manifest fails publish-time validation."""
 

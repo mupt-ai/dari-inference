@@ -18,7 +18,7 @@ export function providersForModels(
   return [...new Set(models.map((model) => providerForModel(model, lookup)))];
 }
 
-export function providerForModel(
+function providerForModel(
   model: string,
   lookup?: Map<string, string>,
 ): string {
@@ -105,10 +105,6 @@ export function resolveProviderKeySource(
 ): ProviderKeySource {
   if (selected === "managed" && managedSupported === false) return "user";
   return selected ?? (managedSupported ? "managed" : "user");
-}
-
-export function formatProviderNames(providers: string[]): string {
-  return providers.map((provider) => providerLabel(provider)).join(", ");
 }
 
 export function shortModelName(model: string): string {

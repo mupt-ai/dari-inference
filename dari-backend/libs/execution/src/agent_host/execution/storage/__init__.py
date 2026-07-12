@@ -2,15 +2,11 @@
 
 from .object_store import (
     FileSystemObjectStore,
-    FileSystemSourceSnapshotObjectStore,
     GcsObjectStore,
-    GcsSourceSnapshotObjectStore,
     InMemoryObjectStore,
-    InMemorySourceSnapshotObjectStore,
     ObjectStore,
     SIGNED_URL_SIGNING_SCOPES,
     SignedUpload,
-    SourceSnapshotObjectStore,
     StoredObjectMetadata,
 )
 from .source_snapshots import (
@@ -24,15 +20,11 @@ from .source_snapshots import (
 __all__ = [
     "BuiltSourceSnapshot",
     "FileSystemObjectStore",
-    "FileSystemSourceSnapshotObjectStore",
     "GcsObjectStore",
-    "GcsSourceSnapshotObjectStore",
     "InMemoryObjectStore",
-    "InMemorySourceSnapshotObjectStore",
     "ObjectStore",
     "SIGNED_URL_SIGNING_SCOPES",
     "SignedUpload",
-    "SourceSnapshotObjectStore",
     "StoredObjectMetadata",
     "build_source_snapshot_archive",
     "collect_source_snapshot_audit_metadata",

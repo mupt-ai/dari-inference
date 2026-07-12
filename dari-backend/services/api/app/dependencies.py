@@ -31,7 +31,7 @@ from agent_host.application import (
     SourceSnapshotService,
     WorkspaceArchiveService,
 )
-from agent_host.execution import RoutingUsageRecorder, SourceSnapshotObjectStore
+from agent_host.execution import RoutingUsageRecorder, ObjectStore
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 
@@ -101,7 +101,7 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-def get_source_snapshot_object_store(request: Request) -> SourceSnapshotObjectStore:
+def get_source_snapshot_object_store(request: Request) -> ObjectStore:
     """Return the configured source snapshot object store."""
     object_store = getattr(request.app.state, "object_store", None)
     if object_store is None:

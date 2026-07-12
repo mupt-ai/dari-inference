@@ -3,7 +3,6 @@
 from .environment import (
     GoogleKmsCredentialCipher,
     InsecureTestCredentialCipher,
-    SessionRuntimeEnvironmentResolver,
 )
 from .managed import (
     DEFAULT_MANAGED_BUILTIN_TOOLS,
@@ -26,7 +25,6 @@ __all__ = [
     "ManagedToolProfile",
     "ManifestSandboxPreparedRuntimeMetadata",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",
-    "SessionRuntimeEnvironmentResolver",
     "build_managed_runtime_manifest",
     "extract_manifest_sandbox_prepared_runtime_metadata",
     "parse_managed_runtime_config",

@@ -21,7 +21,6 @@
     "lucide-react": "^1.9.0",
     "posthog-js": "^1.373.4",
     "react": "^18.3.1",
-    "react-arborist": "^3.5.0",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.27.0",
     "tailwind-merge": "^2.5.4"
