@@ -17,17 +17,6 @@ import type {
   ToolKind,
 } from "./types";
 
-const HOSTED_TOOL_TYPES = new Set([
-  "web_search",
-  "web_search_preview",
-  "file_search",
-  "code_interpreter",
-  "computer_use",
-  "image_generation",
-  "mcp",
-  "mcp_call",
-]);
-
 const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
   "additional_tools",
   "agent_message",
@@ -253,7 +242,6 @@ function responseTools(value: unknown): InteractionTool[] {
 function appendResponseTool(tools: InteractionTool[], value: unknown, namespace: string | undefined): void {
   if (!isRecord(value)) throw new HttpError(400, "tools entries must be objects.", "invalid_request_error", "tools");
   const type = typeof value.type === "string" ? value.type : "";
-  if (HOSTED_TOOL_TYPES.has(type)) return;
   if (type === "namespace") {
     if (namespace !== undefined) throw new HttpError(400, "Nested namespace tools are not supported.", "unsupported_tool", "tools");
     const nested = value.tools;

@@ -1403,16 +1403,48 @@ test("codex responses reject unsupported models before router resolution", async
   expect(ingestPayloads).toHaveLength(0);
 });
 
-test("codex responses strip hosted tool declarations that are not MVP supported", async () => {
+test("codex responses reject unsupported hosted tool declarations before routing", async () => {
+  for (const type of [
+    "web_search",
+    "web_search_preview",
+    "file_search",
+    "code_interpreter",
+    "computer_use",
+    "image_generation",
+    "mcp",
+    "mcp_call",
+  ]) {
+    const response = await postResponses({
+      model: "dari/routing",
+      input: "use the hosted tool",
+      tools: [{ type }],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "unsupported_tool", param: "tools" },
+    });
+  }
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
+});
+
+test("codex responses reject mixed tool lists instead of partially forwarding them", async () => {
   const response = await postResponses({
     model: "dari/routing",
-    input: "search this",
-    tools: [{ type: "web_search_preview" }],
+    input: "read the repository and search the web",
+    tools: [
+      { type: "function", name: "read_file", parameters: { type: "object" } },
+      { type: "web_search" },
+    ],
   });
 
-  expect(response.status).toBe(200);
-  expect(providerCalls).toHaveLength(2);
-  expect(providerCalls[1].request?.tools).toBeUndefined();
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: "unsupported_tool", param: "tools" },
+  });
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
 });
 
 test("codex responses reject hosted tool input items that require hosted execution state", async () => {

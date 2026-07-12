@@ -81,7 +81,6 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
         description: "Apply a patch.",
         format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
       },
-      { type: "web_search" },
     ],
     tool_choice: { type: "function", namespace: "repo", name: "read_file" },
     parallel_tool_calls: true,
@@ -152,6 +151,25 @@ test("Responses ingress rejects unsupported models at the protocol boundary", ()
   expect(() => openAIResponsesToInteraction({ model: "gpt-5.5", input: "hello" })).toThrow(
     "Only model 'dari/routing' is supported."
   );
+});
+
+test("Responses ingress rejects unsupported hosted tool declarations", () => {
+  for (const type of [
+    "web_search",
+    "web_search_preview",
+    "file_search",
+    "code_interpreter",
+    "computer_use",
+    "image_generation",
+    "mcp",
+    "mcp_call",
+  ]) {
+    expect(() => openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: "use the hosted tool",
+      tools: [{ type }],
+    })).toThrow(`Tool type '${type}' is not supported by this router MVP.`);
+  }
 });
 
 test("Responses ingress rejects remote images before provider routing", () => {
