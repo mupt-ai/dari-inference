@@ -13,6 +13,13 @@ import type {
 } from "./types";
 import { isRecord } from "../types";
 import type { RoutingDecision } from "../types";
+import {
+  isProviderFailureMessage,
+  providerFailure,
+  providerFailureFromCaught,
+  providerFailureFromEvent,
+  type ProviderStreamOutcome,
+} from "../runtime/provider_stream_outcome";
 
 type StreamArgs = {
   id: string;
@@ -22,7 +29,7 @@ type StreamArgs = {
   source: ProviderIdentity;
   request: InteractionRequest;
   conversationId?: string;
-  onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
+  onFinal?: (outcome: ProviderStreamOutcome) => void;
 };
 
 type Send = (event: string, value: Record<string, unknown>) => void;
@@ -33,21 +40,23 @@ export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array>
   const createdAt = Math.floor(Date.now() / 1000);
   const accumulator = new ResponsesAccumulator(args, responseId);
   let finalized = false;
-  let lastMessage: Record<string, unknown> | null = null;
-  let errored = false;
-  const finalize = (message: Record<string, unknown> | null) => {
+  let cancelled = false;
+  let terminalOutcome: ProviderStreamOutcome | null = null;
+  const finalize = (outcome: ProviderStreamOutcome) => {
     if (finalized) return;
     finalized = true;
-    args.onFinal?.(message, errored);
+    args.onFinal?.(outcome);
   };
 
   return new ReadableStream({
     cancel() {
-      finalize(lastMessage);
+      cancelled = true;
+      finalize(terminalOutcome ?? { status: "aborted", message: null });
     },
     async start(controller) {
       let sequenceNumber = 0;
       const send: Send = (event, value) => {
+        if (cancelled) return;
         const data = { type: event, ...value, sequence_number: sequenceNumber++ };
         controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       };
@@ -55,19 +64,18 @@ export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array>
         response: responseEnvelope(args, responseId, createdAt, "in_progress", [], undefined),
       });
 
-      let terminalMessage: Record<string, unknown> | null = null;
       try {
         for await (const event of args.events) {
+          if (cancelled) break;
           if (event.type === "done") {
-            terminalMessage = isRecord(event.message) ? event.message : null;
-            if (!terminalMessage) throw new Error("Provider stream ended without a terminal message.");
-            lastMessage = terminalMessage;
-            if (terminalMessage.stopReason === "error" || terminalMessage.stopReason === "aborted") {
-              errored = true;
-              sendFailure(send, args, responseId, createdAt, accumulator, terminalMessage);
+            if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
+            if (isProviderFailureMessage(event.message)) {
+              terminalOutcome = { status: "provider_error", message: event.message };
+              sendFailure(send, args, responseId, createdAt, accumulator, event.message);
               break;
             }
-            const output = accumulator.complete(terminalMessage, send);
+            const output = accumulator.complete(event.message, send);
+            terminalOutcome = { status: "completed", message: event.message, output };
             send("response.completed", {
               response: responseEnvelope(
                 args,
@@ -81,26 +89,27 @@ export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array>
             break;
           }
           if (event.type === "error") {
-            errored = true;
-            terminalMessage = providerErrorFromEvent(event);
-            sendFailure(send, args, responseId, createdAt, accumulator, terminalMessage);
+            const message = providerFailureFromEvent(event);
+            terminalOutcome = { status: "provider_error", message };
+            sendFailure(send, args, responseId, createdAt, accumulator, message);
             break;
           }
           accumulator.consume(event, send);
         }
-        if (!lastMessage && !errored) {
-          errored = true;
-          terminalMessage = providerError("Provider stream ended without a terminal event.");
-          sendFailure(send, args, responseId, createdAt, accumulator, terminalMessage);
+        if (!terminalOutcome && !cancelled) {
+          const message = providerFailure("Provider stream ended without a terminal event.");
+          terminalOutcome = { status: "provider_error", message };
+          sendFailure(send, args, responseId, createdAt, accumulator, message);
         }
       } catch (error) {
-        lastMessage = null;
-        errored = true;
-        terminalMessage = providerError(error instanceof Error ? error.message : "Provider request failed.");
-        sendFailure(send, args, responseId, createdAt, accumulator, terminalMessage);
+        if (!cancelled) {
+          const message = providerFailureFromCaught(error);
+          terminalOutcome = { status: "provider_error", message };
+          sendFailure(send, args, responseId, createdAt, accumulator, message);
+        }
       } finally {
-        controller.close();
-        finalize(lastMessage ?? terminalMessage);
+        if (!cancelled) controller.close();
+        finalize(terminalOutcome ?? { status: "aborted", message: null });
       }
     },
   });
@@ -406,25 +415,6 @@ function sendFailure(
   });
 }
 
-function providerErrorFromEvent(event: Record<string, unknown>): Record<string, unknown> {
-  if (isRecord(event.error)) {
-    return event.error.stopReason === "error" || event.error.stopReason === "aborted"
-      ? event.error
-      : providerError(stringValue(event.error.errorMessage) ?? stringValue(event.error.message) ?? "Provider request failed.");
-  }
-  return providerError(
-    stringValue(event.error) ?? stringValue(event.errorMessage) ?? stringValue(event.message) ?? "Provider request failed."
-  );
-}
-
-function providerError(message: string): Record<string, unknown> {
-  return { stopReason: "error", errorMessage: message, content: [] };
-}
-
 function streamedItemId(prefix: "msg" | "rs", responseId: string, index: number): string {
   return `${prefix}_${responseId}_${index}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === "string" && value ? value : undefined;
 }

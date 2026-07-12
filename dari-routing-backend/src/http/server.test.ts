@@ -1739,6 +1739,29 @@ test("codex responses streaming emits failed terminal event when provider stream
   expect(ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
 });
 
+test("codex responses client disconnect reports aborted without billing", async () => {
+  let release: () => void = () => {};
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "partial" };
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    })();
+
+  const response = await postResponses({ model: "dari/routing", stream: true, input: "hello" });
+  const reader = response.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  release();
+  await Bun.sleep(0);
+
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0]).toMatchObject({ status: "aborted", error_code: "client_disconnected" });
+  expect(ingestPayloads[0].prefix_entry).toBeNull();
+  expect(usageCalls).toHaveLength(0);
+});
+
 test("reports completed requests with a prefix entry and conversation id", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
@@ -2494,12 +2517,59 @@ test("streams that end without a done event report provider_error, not aborted",
 
   const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
-  await response.text();
+  const text = await response.text();
   await Bun.sleep(0);
 
   expect(ingestPayloads).toHaveLength(1);
   expect(ingestPayloads[0].status).toBe("provider_error");
   expect(ingestPayloads[0].error_code).toBe("provider_execution_failed");
+  expect(text).toContain('"code":"provider_execution_failed"');
+  expect(text).not.toContain('"finish_reason":"stop"');
+  expect(usageCalls).toHaveLength(0);
+});
+
+test("chat stream rejects done without a terminal message", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "partial" };
+      yield { type: "done" };
+    })();
+
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
+  const text = await response.text();
+  await Bun.sleep(0);
+
+  expect(text).toContain('"code":"provider_execution_failed"');
+  expect(text).not.toContain('"finish_reason":"stop"');
+  expect(ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
+  expect(ingestPayloads[0].prefix_entry).toBeNull();
+  expect(usageCalls).toHaveLength(0);
+});
+
+test("chat stream cannot recover from an error event with a later done event", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "error", errorMessage: "provider failed" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          responseId: "resp_should_not_bill",
+          usage: { input: 8, output: 2, totalTokens: 10, cost: { total: 0.001 } },
+          content: [{ type: "text", text: "should not complete" }],
+        },
+      };
+    })();
+
+  const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
+  const text = await response.text();
+  await Bun.sleep(0);
+
+  expect(text).toContain('"code":"provider_execution_failed"');
+  expect(text).not.toContain('"finish_reason":"stop"');
+  expect(ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
+  expect(ingestPayloads[0].prefix_entry).toBeNull();
+  expect(usageCalls).toHaveLength(0);
 });
 
 test("provider errors mid-stream report provider_error", async () => {

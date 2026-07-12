@@ -8,6 +8,7 @@ import type { InteractionOutput } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
 import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
+import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 import type { SelectorRun } from "../strategies/routing";
 import { selectPrefixHit, type PricingLookup } from "../context/cost";
@@ -115,40 +116,34 @@ export class RequestReporter {
     });
   }
 
-  // The single classification point for a provider call's terminal outcome;
-  // stream and non-stream paths both converge here. message=null means the
-  // call produced no reply: a client disconnect, or a provider failure when
-  // errored is set. responseBody is the body already sent to a non-stream
-  // client; streams reconstruct an equivalent one for the log.
-  reportProviderOutcome(args: {
-    message: Record<string, unknown> | null;
-    output?: InteractionOutput;
-    errored?: boolean;
+  // Stream serializers and the non-stream runtime classify the terminal
+  // outcome before reporting. This method persists that exact classification
+  // instead of re-inferring it from nullable messages and error flags.
+  reportProviderOutcome(args: ProviderStreamOutcome & {
     responseBody?: Record<string, unknown>;
     providerLatencyMs: number;
   }): void {
-    const message = args.message;
-    if (message === null) {
+    if (args.status === "aborted") {
       this.send({
-        status: args.errored ? "provider_error" : "aborted",
-        errorCode: args.errored ? "provider_execution_failed" : "client_disconnected",
+        status: "aborted",
+        errorCode: "client_disconnected",
         providerLatencyMs: args.providerLatencyMs,
       });
       return;
     }
-    if (message.stopReason === "error" || message.stopReason === "aborted") {
+    if (args.status === "provider_error") {
       this.send({
         status: "provider_error",
         errorCode: "provider_execution_failed",
         errorMessage:
-          typeof message.errorMessage === "string" ? message.errorMessage : undefined,
-        providerMessage: message,
+          typeof args.message.errorMessage === "string" ? args.message.errorMessage : undefined,
+        providerMessage: args.message,
         providerLatencyMs: args.providerLatencyMs,
       });
       return;
     }
     let responseBody = args.responseBody;
-    if (!responseBody && args.output) {
+    if (!responseBody) {
       responseBody = chatCompletionResponse({
         id: this.args.requestId,
         model: this.decision?.selectedModel ?? "",
@@ -159,7 +154,7 @@ export class RequestReporter {
     }
     this.send({
       status: "completed",
-      providerMessage: message,
+      providerMessage: args.message,
       interactionOutput: args.output,
       responseBody,
       providerLatencyMs: args.providerLatencyMs,

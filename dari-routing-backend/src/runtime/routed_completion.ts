@@ -24,6 +24,7 @@ import {
   type SelectorRun,
 } from "../strategies/routing";
 import { completeInteractionModel, modelMetadataLookup, streamInteractionModel } from "../providers/pi";
+import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 import { isRecord } from "../types";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
 import {
@@ -61,7 +62,7 @@ export type RoutedCompletionStreamArgs = {
   source: ProviderIdentity;
   request: InteractionRequest;
   conversationId?: string;
-  onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
+  onFinal?: (outcome: ProviderStreamOutcome) => void;
 };
 
 // The request lifecycle, in order: authenticate, fingerprint the prefix
@@ -452,38 +453,24 @@ async function executeStreaming(args: {
       source: providerStream.source,
       request: args.interaction,
       conversationId: execution.conversationId,
-      onFinal: (finalMessage, errored) => {
-        const output = finalMessage && !errored
-          ? piMessageToInteractionOutput(finalMessage, providerStream.source, args.interaction)
-          : undefined;
+      onFinal: (outcome) => {
         const responseBody =
-          output
+          outcome.status === "completed"
             ? args.responseBody({
                 id: args.requestId,
                 model: execution.model,
-                output,
+                output: outcome.output,
                 routing: args.decision,
                 conversationId: execution.conversationId,
               })
             : undefined;
         reporter.reportProviderOutcome({
-          message: finalMessage,
-          output,
-          errored,
+          ...outcome,
           providerLatencyMs: Date.now() - providerStartedMs,
           responseBody,
         });
-        // Bill once when the provider finished the generation, including
-        // when the client disconnected after the done event; errored,
-        // aborted, and mid-generation-disconnect streams are not billed.
-        if (
-          execution.usageContext &&
-          finalMessage &&
-          !errored &&
-          finalMessage.stopReason !== "error" &&
-          finalMessage.stopReason !== "aborted"
-        ) {
-          void reportRoutingUsage(execution.usageContext, finalMessage);
+        if (execution.usageContext && outcome.status === "completed") {
+          void reportRoutingUsage(execution.usageContext, outcome.message);
         }
       },
     }),
@@ -519,7 +506,7 @@ async function executeNonStreaming(args: {
   const { message } = providerCompletion;
   const providerLatencyMs = Date.now() - providerStartedMs;
   if (message.stopReason === "error" || message.stopReason === "aborted") {
-    reporter.reportProviderOutcome({ message, providerLatencyMs });
+    reporter.reportProviderOutcome({ status: "provider_error", message, providerLatencyMs });
     throw new HttpError(502, providerErrorMessage(message), "provider_execution_failed");
   }
   const output = piMessageToInteractionOutput(message, providerCompletion.source, args.interaction);
@@ -530,7 +517,7 @@ async function executeNonStreaming(args: {
     routing: args.decision,
     conversationId: execution.conversationId,
   });
-  reporter.reportProviderOutcome({ message, output, responseBody, providerLatencyMs });
+  reporter.reportProviderOutcome({ status: "completed", message, output, responseBody, providerLatencyMs });
   if (execution.usageContext) await reportRoutingUsage(execution.usageContext, message);
   return Response.json(responseBody, { headers: execution.headers });
 }

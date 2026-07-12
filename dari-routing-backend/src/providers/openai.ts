@@ -1,5 +1,13 @@
 import { isRecord } from "../types";
-import type { InteractionOutput } from "../interaction/types";
+import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import {
+  isProviderFailureMessage,
+  providerFailure,
+  providerFailureFromCaught,
+  providerFailureFromEvent,
+  type ProviderStreamOutcome,
+} from "../runtime/provider_stream_outcome";
 import type { RoutingDecision } from "../types";
 
 export function chatCompletionResponse(args: {
@@ -31,43 +39,39 @@ export function sseStream(args: {
   model: string;
   routing: RoutingDecision;
   events: AsyncIterable<Record<string, unknown>>;
+  source: ProviderIdentity;
+  request: InteractionRequest;
   conversationId?: string;
-  // Invoked exactly once when the stream finishes: with the final message on
-  // success, a provider error message plus errored=true when available, or
-  // null + errored=false when the client disconnected (cancel) first.
-  onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
+  onFinal?: (outcome: ProviderStreamOutcome) => void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
   const created = Math.floor(Date.now() / 1000);
   let finalized = false;
-  let lastMessage: Record<string, unknown> | null = null;
-  let errored = false;
-  const finalize = (message: Record<string, unknown> | null) => {
+  let cancelled = false;
+  let terminalOutcome: ProviderStreamOutcome | null = null;
+  const finalize = (outcome: ProviderStreamOutcome) => {
     if (finalized) return;
     finalized = true;
-    args.onFinal?.(message, errored);
+    args.onFinal?.(outcome);
   };
 
   return new ReadableStream({
     cancel() {
-      // Client disconnected. If the provider already finished (the done event
-      // set lastMessage), the generation completed and was billed — report it
-      // as completed; a prefix entry the client never echoes back is harmless.
-      // Only a disconnect mid-generation (lastMessage still null) is aborted:
-      // the reply never reached the client, so the next request's history
-      // cannot contain it.
-      finalize(lastMessage);
+      cancelled = true;
+      finalize(terminalOutcome ?? { status: "aborted", message: null });
     },
     async start(controller) {
-      const send = (value: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
-      const done = () => controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      const send = (value: unknown) => {
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+      };
+      const done = () => {
+        if (!cancelled) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      };
 
       send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing, conversationId: args.conversationId }));
       send(chunk({ completion, created, model: args.model, delta: { role: "assistant" }, finishReason: null }));
 
-      let finalMessage: Record<string, unknown> | null = null;
-      let terminalError: Record<string, unknown> | null = null;
       const argumentDeltaSeen = new Set<string>();
       const toolCallIdsSeen = new Set<string>();
       const toolCallNamesSeen = new Set<string>();
@@ -90,6 +94,7 @@ export function sseStream(args: {
 
       try {
         for await (const event of args.events) {
+          if (cancelled) break;
           const type = event.type;
           if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
             send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
@@ -115,29 +120,47 @@ export function sseStream(args: {
               send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
             }
           } else if (type === "done") {
-            if (isRecord(event.message)) finalMessage = event.message;
-            lastMessage = finalMessage;
-            send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
+            if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
+            if (isProviderFailureMessage(event.message)) {
+              terminalOutcome = { status: "provider_error", message: event.message };
+              send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+            } else {
+              const output = piMessageToInteractionOutput(event.message, args.source, args.request);
+              terminalOutcome = { status: "completed", message: event.message, output };
+              send(chunk({
+                completion,
+                created,
+                model: args.model,
+                delta: {},
+                finishReason: finishReason(event.message),
+                usage: usagePayload(event.message),
+              }));
+            }
+            break;
           } else if (type === "error") {
-            errored = true;
-            terminalError = providerErrorFromEvent(event) ?? terminalError;
+            const message = providerFailureFromEvent(event);
+            terminalOutcome = { status: "provider_error", message };
             send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+            break;
           }
         }
+        if (!terminalOutcome && !cancelled) {
+          const message = providerFailure("Provider stream ended without a terminal event.");
+          terminalOutcome = { status: "provider_error", message };
+          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        }
       } catch (error) {
-        lastMessage = null;
-        errored = true;
-        terminalError = providerErrorFromCaught(error) ?? terminalError;
-        send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        if (!cancelled) {
+          const message = providerFailureFromCaught(error);
+          terminalOutcome = { status: "provider_error", message };
+          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        }
       } finally {
-        done();
-        controller.close();
-        // Reaching here with no final message means the provider stream ended
-        // without a done event — a provider-side anomaly, not a client
-        // disconnect (disconnects arrive via cancel(), which already
-        // finalized).
-        if (lastMessage === null) errored = true;
-        finalize(lastMessage ?? terminalError);
+        if (!cancelled) {
+          done();
+          controller.close();
+        }
+        finalize(terminalOutcome ?? { status: "aborted", message: null });
       }
     },
   });
@@ -182,22 +205,6 @@ function errorChunk(args: { completion: string; created: number; model: string; 
     choices: [{ index: 0, delta: {}, finish_reason: "error" }],
     error: { message: args.message, type: "server_error", code: "provider_execution_failed" },
   };
-}
-
-function providerErrorFromEvent(event: Record<string, unknown>): Record<string, unknown> | null {
-  if (isRecord(event.error)) {
-    const message = stringValue(event.error.errorMessage) ?? stringValue(event.error.message);
-    return event.error.stopReason === "error" || event.error.stopReason === "aborted"
-      ? event.error
-      : { ...event.error, stopReason: "error", errorMessage: message ?? "Provider request failed.", content: [] };
-  }
-  const message = stringValue(event.error) ?? stringValue(event.errorMessage) ?? stringValue(event.message);
-  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
-}
-
-function providerErrorFromCaught(error: unknown): Record<string, unknown> | null {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
-  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
 }
 
 export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
