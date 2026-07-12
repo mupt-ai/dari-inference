@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { resolveArgs } from "../http/auth";
+import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import type { InteractionRequest } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
 import { resolveReasoningCompatibleCandidates } from "../context/compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
@@ -67,7 +69,7 @@ export async function handleRoutedCompletion(args: {
   request: Request;
   routerId: string;
   apiKey: string;
-  payload: ChatCompletionRequest;
+  payload: InteractionRequest;
   responseBody: (args: RoutedCompletionResponseArgs) => Record<string, unknown>;
   streamBody: (args: RoutedCompletionStreamArgs) => ReadableStream<Uint8Array>;
 }): Promise<Response> {
@@ -75,7 +77,7 @@ export async function handleRoutedCompletion(args: {
   const startedMs = Date.now();
   let reporter: RequestReporter | null = null;
   try {
-    const payload = args.payload;
+    const payload = interactionToOpenAIChat(args.payload);
     const requestId = args.request.headers.get("x-request-id") ?? randomUUID();
     const { chain, fingerprints } = derivePrefixContext(args.routerId, payload);
 

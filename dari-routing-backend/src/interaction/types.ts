@@ -59,6 +59,7 @@ export type InteractionMessage = {
   id?: string;
   role: "system" | "developer" | "user" | "assistant";
   content: InteractionContent[];
+  contentShape: "string" | "parts" | "null" | "absent";
   phase?: "commentary" | "final_answer";
   source?: ProviderIdentity;
 };
@@ -82,7 +83,7 @@ export type InteractionToolCall = {
   kind: ToolKind;
   name: string;
   namespace?: string;
-  input: string;
+  input?: string | Record<string, unknown>;
   execution: ToolExecution;
   status?: "in_progress" | "completed" | "incomplete";
 };
@@ -93,7 +94,8 @@ export type InteractionToolResult = {
   callId: string;
   kind: ToolKind;
   name?: string;
-  output: string | InteractionContent[];
+  output: string | InteractionContent[] | null;
+  outputShape: "string" | "parts" | "null" | "absent";
   execution: ToolExecution;
   isError?: boolean;
 };
@@ -106,7 +108,7 @@ export type FunctionTool = {
   name: string;
   namespace?: string;
   description?: string;
-  parameters: Record<string, unknown>;
+  parameters?: Record<string, unknown>;
   strict?: boolean;
   execution: ToolExecution;
 };
@@ -126,6 +128,7 @@ export type InteractionToolChoice =
   | "none"
   | "auto"
   | "required"
+  | "any"
   | {
       kind: ToolKind;
       name: string;
