@@ -59,7 +59,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     return pending;
   };
 
-  for (const item of request.items) {
+  for (const [itemIndex, item] of request.items.entries()) {
     if (item.type === "message" && (item.role === "system" || item.role === "developer")) {
       flushAssistant();
       const text = readableContent(item.content);
@@ -114,12 +114,13 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     }
     if (item.role === "assistant") {
       const assistant = assistantFor(item.source ?? (pending ? identityOf(pending) : UNKNOWN_SOURCE));
-      for (const content of item.content) {
+      for (const [contentIndex, content] of item.content.entries()) {
         if (content.type === "text") {
+          const signatureId = item.id ?? (item.phase ? `msg_dari_${itemIndex}_${contentIndex}` : undefined);
           assistant.content.push({
             type: "text",
             text: content.text,
-            ...(item.id ? { textSignature: textSignature(item.id, item.phase) } : {}),
+            ...(signatureId ? { textSignature: textSignature(signatureId, item.phase) } : {}),
           });
         } else {
           assistant.content.push({ type: "text", text: "(assistant image omitted)" });

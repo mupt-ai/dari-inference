@@ -7,7 +7,13 @@ import { providerIdentityFromModel } from "../interaction/provider_continuation_
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
 import { resolveCompatibleCandidates } from "../context/compatibility";
-import { deriveModelChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
+import {
+  deriveModelChainHits,
+  estimateCandidateCosts,
+  selectPromptAnchor,
+  type ModelPricing,
+  type PricingLookup,
+} from "../context/cost";
 import { errorResponse, HttpError } from "../http/errors";
 import { conversationBlockCount, conversationMessages } from "../context/fingerprint";
 import {
@@ -315,16 +321,19 @@ function buildRoutingCostContext(args: {
     }
     pricing = catalogPricingLookup(args.credentials);
     const conversation = conversationMessages(args.payload);
-    // Cold starts (no hit) deliberately include system messages in the
-    // tail: the provider charges for them, and warm estimates only omit
-    // them because they are already inside the hit's provider-counted
-    // prompt_tokens.
-    const newTail = hits.deepest ? conversation.slice(hits.deepest.depth) : args.payload.messages ?? [];
+    const newTailCharsByModel = new Map(args.candidateModels.map((model) => {
+      const reasoningBucket = args.reasoningEffortByModel.get(model) ?? "off";
+      const anchor = selectPromptAnchor(hits, model, reasoningBucket);
+      // Cold starts deliberately include system messages: the provider
+      // charges for them, while warm anchors already count them.
+      const tail = anchor ? conversation.slice(anchor.depth) : args.payload.messages ?? [];
+      return [model, JSON.stringify(tail).length];
+    }));
     costEstimates = estimateCandidateCosts({
       candidates: args.candidateModels,
       hits,
       incomingBlockCount: blockDepth,
-      newTailChars: JSON.stringify(newTail).length,
+      newTailCharsByModel,
       toolChoiceFp: args.fingerprints.tool_choice_fp,
       responseFormatFp: args.fingerprints.response_format_fp,
       pricing,

@@ -255,6 +255,31 @@ test("does not replay continuation state through a mismatched provider API", () 
   expect(JSON.stringify(context)).toContain("Safe readable context.");
 });
 
+test("preserves assistant phase when Responses history omits item ids", () => {
+  const context = buildContext(
+    interaction({
+      items: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "Working on it." }],
+          contentShape: "parts",
+          phase: "commentary",
+        },
+      ],
+    }),
+    OPENAI_GPT_55
+  );
+  const message = (context.messages as Array<Record<string, unknown>>)[0];
+  const text = (message.content as Array<Record<string, unknown>>)[0];
+
+  expect(JSON.parse(text.textSignature as string)).toEqual({
+    v: 1,
+    id: "msg_dari_0_0",
+    phase: "commentary",
+  });
+});
+
 test("rejects malformed function arguments instead of silently replacing them", () => {
   expect(() =>
     buildContext(

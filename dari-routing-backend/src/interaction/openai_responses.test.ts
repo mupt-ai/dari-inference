@@ -84,8 +84,8 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
     ],
     tool_choice: { type: "function", namespace: "repo", name: "read_file" },
     parallel_tool_calls: true,
-    reasoning: { effort: "high", summary: "auto" },
-    text: { verbosity: "low", format: { type: "json_schema", name: "result", schema: { type: "object" }, strict: true } },
+    reasoning: { effort: "high" },
+    text: { format: { type: "json_schema", name: "result", schema: { type: "object" }, strict: true } },
     prompt_cache_key: "thread-1",
     stream: true,
     client_metadata: { originator: "codex_cli_rs" },
@@ -127,8 +127,8 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.tools[0]).toMatchObject({ kind: "function", namespace: "repo", name: "read_file", strict: true });
   expect(request.tools[1]).toMatchObject({ kind: "custom", name: "apply_patch", format: { type: "grammar" } });
   expect(request.toolChoice).toEqual({ kind: "function", namespace: "repo", name: "read_file" });
-  expect(request.reasoning).toEqual({ effort: "high", summary: "auto" });
-  expect(request.text).toEqual({ verbosity: "low" });
+  expect(request.reasoning).toEqual({ effort: "high" });
+  expect(request.text).toBeUndefined();
   expect(request.responseFormat).toEqual({ type: "json_schema", name: "result", schema: { type: "object" }, strict: true });
   expect(request.requiredCapabilities).toEqual([
     "reasoning",
@@ -214,6 +214,19 @@ test("Responses ingress rejects incomplete JSON schema formats", () => {
     input: "hello",
     text: { format: { type: "json_schema", name: "result" } },
   })).toThrow("text.format.schema must be a JSON schema object");
+});
+
+test("Responses ingress rejects unadvertised reasoning summary and verbosity controls", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { summary: "auto" },
+  })).toThrow("reasoning.summary is not supported by this router MVP");
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    text: { verbosity: "low" },
+  })).toThrow("text.verbosity is not supported by this router MVP");
 });
 
 test("Responses ingress rejects malformed function arguments", () => {

@@ -13,7 +13,6 @@ import type {
   InteractionResponseFormat,
   InteractionTool,
   InteractionToolChoice,
-  ReasoningControls,
   ToolKind,
 } from "./types";
 
@@ -38,8 +37,6 @@ const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
 ]);
 
 const REASONING_EFFORTS = new Set<ReasoningEffort>(["off", "minimal", "low", "medium", "high", "xhigh"]);
-const REASONING_SUMMARIES = new Set(["none", "auto", "concise", "detailed"]);
-const TEXT_VERBOSITIES = new Set(["low", "medium", "high"]);
 
 export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
   const model = optionalString(payload.model, "model");
@@ -296,23 +293,30 @@ function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
     throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
   }
   const summary = value.summary;
-  if (summary !== undefined && (typeof summary !== "string" || !REASONING_SUMMARIES.has(summary))) {
-    throw new HttpError(400, "reasoning.summary is not supported.", "invalid_request_error", "reasoning.summary");
+  if (summary !== undefined) {
+    throw new HttpError(
+      400,
+      "reasoning.summary is not supported by this router MVP.",
+      "invalid_request_error",
+      "reasoning.summary"
+    );
   }
-  return {
-    effort: effort as ReasoningEffort | undefined,
-    summary: summary as ReasoningControls["summary"],
-  };
+  return effort === undefined ? undefined : { effort: effort as ReasoningEffort };
 }
 
 function textControls(value: unknown): InteractionRequest["text"] {
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) throw new HttpError(400, "text must be an object.", "invalid_request_error", "text");
   const verbosity = value.verbosity;
-  if (verbosity !== undefined && (typeof verbosity !== "string" || !TEXT_VERBOSITIES.has(verbosity))) {
-    throw new HttpError(400, "text.verbosity is not supported.", "invalid_request_error", "text.verbosity");
+  if (verbosity !== undefined) {
+    throw new HttpError(
+      400,
+      "text.verbosity is not supported by this router MVP.",
+      "invalid_request_error",
+      "text.verbosity"
+    );
   }
-  return verbosity === undefined ? undefined : { verbosity: verbosity as "low" | "medium" | "high" };
+  return undefined;
 }
 
 function responseFormatFromText(value: unknown): InteractionResponseFormat | undefined {

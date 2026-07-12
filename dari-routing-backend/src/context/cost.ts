@@ -121,29 +121,38 @@ export function selectPrefixHit(
   return legacy;
 }
 
+export function selectPromptAnchor(
+  hits: ChainHits,
+  model: string,
+  reasoningBucket: string
+): PrefixHit | undefined {
+  return selectPrefixHit(hits, model, reasoningBucket) ?? hits.perModel.get(model) ?? hits.deepest;
+}
+
 export function estimateCandidateCosts(args: {
   candidates: string[];
   hits: ChainHits;
   incomingBlockCount: number;
-  newTailChars: number;
+  newTailCharsByModel: ReadonlyMap<string, number>;
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
   reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): CandidateCostEstimate[] {
-  const deepest = args.hits.deepest;
-  const newTokens = Math.ceil(args.newTailChars / CHARS_PER_TOKEN);
-
   return args.candidates.map((model) => {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
     const reasoningEffort = fixedTurnReasoningEffort(model, args.reasoningEffortByModel);
+    const tailChars = args.newTailCharsByModel.get(model);
+    if (tailChars === undefined) throw new Error(`missing new-tail estimate for ${model}`);
+    const newTokens = Math.ceil(tailChars / CHARS_PER_TOKEN);
+    const anchor = selectPromptAnchor(args.hits, model, reasoningEffort);
 
     let estPrompt = newTokens;
-    if (deepest) {
-      const knownTokens = deepest.entry.prompt_tokens;
-      const sameTokenizer = tokenizerFamily(model) === tokenizerFamily(deepest.entry.model);
+    if (anchor) {
+      const knownTokens = anchor.entry.prompt_tokens;
+      const sameTokenizer = tokenizerFamily(model) === tokenizerFamily(anchor.entry.model);
       estPrompt = (sameTokenizer ? knownTokens : Math.round(knownTokens * CROSS_TOKENIZER_RATIO)) + newTokens;
     }
 

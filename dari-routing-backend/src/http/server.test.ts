@@ -2237,13 +2237,13 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     reason: "prior fireworks/zai-org/GLM-5.2",
   });
 
-  const newTailTokens = Math.ceil(JSON.stringify([turn.messages[6]]).length / 4);
+  const newTailTokens = (depth: number) => Math.ceil(JSON.stringify(turn.messages.slice(depth)).length / 4);
   const byModel = new Map(
     (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
   );
   expect(byModel.get("openai/gpt-5.2")).toMatchObject({
     warm_tokens: 2048,
-    est_prompt_tokens: 2048 + newTailTokens,
+    est_prompt_tokens: 2048 + newTailTokens(2),
     fixed_turn_cost_estimate: {
       projected_turns: 10,
       output_tokens_per_turn: 2500,
@@ -2252,7 +2252,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
     warm_tokens: 5000,
-    est_prompt_tokens: 5000 + newTailTokens,
+    est_prompt_tokens: 5000 + newTailTokens(4),
     fixed_turn_cost_estimate: {
       projected_turns: 10,
       output_tokens_per_turn: 2500,
@@ -2261,7 +2261,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
     warm_tokens: 1200,
-    est_prompt_tokens: 1200 + newTailTokens,
+    est_prompt_tokens: 1200 + newTailTokens(6),
     fixed_turn_cost_estimate: {
       projected_turns: 10,
       output_tokens_per_turn: 2500,
