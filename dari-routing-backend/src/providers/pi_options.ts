@@ -1,14 +1,14 @@
+import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
 import { offRequiresWireNone } from "../models/runtime_overrides";
-import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
 import { isRecord } from "../types";
-import type { ChatCompletionRequest, ResponseFormat } from "../types";
+import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
 export function buildOptions(
-  request: ChatCompletionRequest,
+  request: InteractionRequest,
   apiKey: string,
   selectedModel: string,
   model: Record<string, unknown>,
@@ -27,20 +27,22 @@ export function buildOptions(
     // ignored by providers without session-based caching.
     ...(sessionId ? { sessionId } : {}),
   };
-  if (request.temperature !== undefined) options.temperature = request.temperature;
-  if (request.top_p !== undefined) options.topP = request.top_p;
-  if (request.max_completion_tokens !== undefined || request.max_tokens !== undefined) {
-    options.maxTokens = request.max_completion_tokens ?? request.max_tokens;
-  }
-  if (request.stop !== undefined) options.stop = request.stop;
-  if (request.tool_choice !== undefined) options.toolChoice = request.tool_choice;
+  if (request.generation.temperature !== undefined) options.temperature = request.generation.temperature;
+  if (request.generation.topP !== undefined) options.topP = request.generation.topP;
+  if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
+  if (request.generation.stop !== undefined) options.stop = request.generation.stop;
+  if (request.toolChoice !== undefined) options.toolChoice = toolChoice(request.toolChoice);
   const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
-  const requestedResponseFormat = request.response_format;
+  const requestedResponseFormat = request.responseFormat;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
     // pi-ai 0.79 keeps responseFormat in options but does not serialize it in
     // simple OpenAI adapters, so patch the provider payload at the boundary.
     payloadPatches.push((payload) => payloadWithResponseFormat(payload, requestedResponseFormat, model));
+  }
+  const parallelToolCalls = request.parallelToolCalls;
+  if (parallelToolCalls !== undefined) {
+    payloadPatches.push((payload) => payloadWithParallelToolCalls(payload, parallelToolCalls, model));
   }
 
   const requestedReasoning = effectiveReasoningForModel({
@@ -86,17 +88,18 @@ function applyPayloadPatches(
   return changed ? current : undefined;
 }
 
-function responseFormat(format: ResponseFormat): Record<string, unknown> {
+function responseFormat(format: InteractionResponseFormat): Record<string, unknown> {
   if (format.type !== "json_schema") return format;
+  const { type: _, ...jsonSchema } = format;
   return {
     type: "json_schema",
-    jsonSchema: format.json_schema,
+    jsonSchema,
   };
 }
 
 function payloadWithResponseFormat(
   payload: unknown,
-  format: ResponseFormat,
+  format: InteractionResponseFormat,
   model: Record<string, unknown>
 ): unknown {
   if (!isRecord(payload)) return undefined;
@@ -118,15 +121,46 @@ function payloadWithResponseFormat(
 }
 
 function providerResponseFormat(
-  format: ResponseFormat,
+  format: InteractionResponseFormat,
   model: Record<string, unknown>
 ): Record<string, unknown> | null {
   if (format.type === "text") return null;
   if (format.type === "json_object") return format;
+  const { type: _, ...jsonSchema } = format;
   if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
-    return { ...format.json_schema, type: "json_schema" };
+    return { ...jsonSchema, type: "json_schema" };
   }
-  return format;
+  return { type: "json_schema", json_schema: jsonSchema };
+}
+
+function toolChoice(choice: InteractionToolChoice): string | Record<string, unknown> {
+  if (typeof choice === "string") return choice;
+  return {
+    type: "function",
+    function: { name: choice.namespace ? `${choice.namespace}__${choice.name}` : choice.name },
+  };
+}
+
+function payloadWithParallelToolCalls(
+  payload: Record<string, unknown>,
+  enabled: boolean,
+  model: Record<string, unknown>
+): unknown {
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses" || model.api === "openai-completions") {
+    return { ...payload, parallel_tool_calls: enabled };
+  }
+  if (model.api === "anthropic-messages" && !enabled) {
+    const current = isRecord(payload.tool_choice) ? payload.tool_choice : {};
+    return {
+      ...payload,
+      tool_choice: {
+        type: typeof current.type === "string" ? current.type : "auto",
+        ...current,
+        disable_parallel_tool_use: true,
+      },
+    };
+  }
+  return undefined;
 }
 
 export function supportedThinkingLevels(

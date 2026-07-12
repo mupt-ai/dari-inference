@@ -1,8 +1,9 @@
 import { HttpError } from "../http/errors";
+import { chatCompletionToInteraction } from "../interaction/openai_chat";
 import { validateOpenAIChatRequest } from "../interaction/openai_chat_validation";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel, requireCandidateModels } from "../models/ids";
-import { completeModel } from "../providers/pi";
+import { completeInteractionModel } from "../providers/pi";
 import {
   buildSelectorInput,
   CUSTOM_SELECTOR_SYSTEM_PROMPT,
@@ -103,9 +104,9 @@ export async function selectModel(args: {
 
   let message: Record<string, unknown>;
   try {
-    message = await completeModel({
+    message = await completeInteractionModel({
       model: selectorModel,
-      request: selectorRequest,
+      request: chatCompletionToInteraction(selectorRequest),
       apiKey: selectorApiKey,
       sessionId: args.sessionId,
     });

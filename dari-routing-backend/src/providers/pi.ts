@@ -8,7 +8,8 @@ import { nativeModelId, providerForModel } from "../models/ids";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ModelPricing } from "../context/cost";
-import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { ResolvedRouterModelConfig } from "../types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -35,9 +36,9 @@ async function piAi(): Promise<PiAi> {
   return piAiPromise;
 }
 
-export async function completeModel(args: {
+export async function completeInteractionModel(args: {
   model: string;
-  request: ChatCompletionRequest;
+  request: InteractionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
@@ -47,14 +48,14 @@ export async function completeModel(args: {
   const model = buildModel(pi, args.model, args.pricing, args.config);
   return await pi.completeSimple(
     model,
-    buildContext(args.request),
+    buildContext(args.request, modelIdentity(model)),
     buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
   );
 }
 
-export async function streamModel(args: {
+export async function streamInteractionModel(args: {
   model: string;
-  request: ChatCompletionRequest;
+  request: InteractionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
@@ -64,7 +65,7 @@ export async function streamModel(args: {
   const model = buildModel(pi, args.model, args.pricing, args.config);
   return pi.streamSimple(
     model,
-    buildContext(args.request),
+    buildContext(args.request, modelIdentity(model)),
     buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
   );
 }
@@ -169,4 +170,11 @@ function defaultBaseUrl(provider: string): string | null {
   if (provider === "anthropic") return ANTHROPIC_BASE_URL;
   if (provider === "fireworks") return FIREWORKS_BASE_URL;
   return null;
+}
+
+function modelIdentity(model: Record<string, unknown>): ProviderIdentity {
+  if (typeof model.provider !== "string" || typeof model.api !== "string" || typeof model.id !== "string") {
+    throw new HttpError(502, "Selected model metadata is missing provider identity.", "provider_configuration_error");
+  }
+  return { provider: model.provider, api: model.api, model: model.id };
 }

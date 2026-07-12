@@ -22,7 +22,7 @@ import {
   validateRoutingRequest,
   type SelectorRun,
 } from "../strategies/routing";
-import { completeModel, modelMetadataLookup, streamModel } from "../providers/pi";
+import { completeInteractionModel, modelMetadataLookup, streamInteractionModel } from "../providers/pi";
 import { isRecord } from "../types";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
 import {
@@ -197,7 +197,7 @@ export async function handleRoutedCompletion(args: {
     if (payload.stream) {
       return await executeStreaming({
         requestId,
-        payload,
+        interaction: args.payload,
         decision,
         execution,
         reporter: activeReporter,
@@ -207,7 +207,7 @@ export async function handleRoutedCompletion(args: {
     }
     return await executeNonStreaming({
       requestId,
-      payload,
+      interaction: args.payload,
       decision,
       execution,
       reporter: activeReporter,
@@ -423,7 +423,7 @@ function prepareProviderExecution(args: {
 // the terminal outcome through onFinal once the provider finishes.
 async function executeStreaming(args: {
   requestId: string;
-  payload: ChatCompletionRequest;
+  interaction: InteractionRequest;
   decision: RoutingDecision;
   execution: ProviderExecution;
   reporter: RequestReporter;
@@ -432,9 +432,9 @@ async function executeStreaming(args: {
 }): Promise<Response> {
   const { execution, reporter } = args;
   const providerStartedMs = Date.now();
-  const events = await streamModel({
+  const events = await streamInteractionModel({
     model: execution.model,
-    request: args.payload,
+    request: args.interaction,
     apiKey: execution.apiKey,
     pricing: execution.pricing,
     config: execution.config,
@@ -491,7 +491,7 @@ async function executeStreaming(args: {
 
 async function executeNonStreaming(args: {
   requestId: string;
-  payload: ChatCompletionRequest;
+  interaction: InteractionRequest;
   decision: RoutingDecision;
   execution: ProviderExecution;
   reporter: RequestReporter;
@@ -499,9 +499,9 @@ async function executeNonStreaming(args: {
 }): Promise<Response> {
   const { execution, reporter } = args;
   const providerStartedMs = Date.now();
-  const message = await completeModel({
+  const message = await completeInteractionModel({
     model: execution.model,
-    request: args.payload,
+    request: args.interaction,
     apiKey: execution.apiKey,
     pricing: execution.pricing,
     config: execution.config,

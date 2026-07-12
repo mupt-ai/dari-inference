@@ -1,5 +1,8 @@
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import type { InteractionRequest } from "../interaction/types";
+import type { ChatCompletionRequest } from "../types";
 
 const originalFetch = globalThis.fetch;
 let providerCalls: Array<{
@@ -24,77 +27,76 @@ let modelMetadataById: Record<string, {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-mock.module("../providers/pi", () => ({
-  completeModel: async (args: {
-    model: string;
-    apiKey: string;
-    pricing?: Record<string, unknown> | null;
-    request: Record<string, unknown>;
-    sessionId?: string;
-  }) => {
-    providerCalls.push({
-      model: args.model,
-      apiKey: args.apiKey,
-      pricing: args.pricing,
-      sessionId: args.sessionId,
-      request: args.request,
-    });
-    if (args.apiKey === "sk-fail") {
-      return {
-        stopReason: "error",
-        errorMessage: "401 invalid x-api-key sk-verysecretkey9876 provided",
-        content: [],
-      };
-    }
-    if (args.apiKey === "sk-selector") {
-      selectorRequests.push(args.request);
-      if (selectorDelayMs > 0) await sleep(selectorDelayMs);
-      return selectorResponse;
-    }
-    if (completionResponseOverride) return completionResponseOverride;
+type ProviderMockArgs = {
+  model: string;
+  apiKey: string;
+  pricing?: Record<string, unknown> | null;
+  request: ChatCompletionRequest | InteractionRequest;
+  sessionId?: string;
+};
+
+function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
+  return "sourceProtocol" in request ? interactionToOpenAIChat(request) : request;
+}
+
+async function completeProviderMock(args: ProviderMockArgs): Promise<Record<string, unknown>> {
+  const request = recordedRequest(args.request);
+  providerCalls.push({ model: args.model, apiKey: args.apiKey, pricing: args.pricing, sessionId: args.sessionId, request });
+  if (args.apiKey === "sk-fail") {
     return {
-      stopReason: "stop",
-      timestamp: 1_700_000_000_000,
-      responseId: "resp_provider_1",
-      usage:
-        providerUsageOverride ?? {
-          input: 4,
-          output: 2,
-          cacheRead: 1,
-          totalTokens: 7,
-          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
-        },
-      content: [{ type: "text", text: "hello" }],
+      stopReason: "error",
+      errorMessage: "401 invalid x-api-key sk-verysecretkey9876 provided",
+      content: [],
     };
-  },
-  streamModel: async (args: {
-    model: string;
-    apiKey: string;
-    pricing?: Record<string, unknown> | null;
-    request?: Record<string, unknown>;
-    sessionId?: string;
-  }) => {
-    providerCalls.push({
-      model: args.model,
-      apiKey: args.apiKey,
-      pricing: args.pricing,
-      sessionId: args.sessionId,
-      request: args.request,
-    });
-    if (streamEvents) return streamEvents();
-    const gapMs = streamGapMsByModel[args.model] ?? 0;
-    return {
-      async *[Symbol.asyncIterator]() {
-        yield { type: "text_delta", delta: "hel" };
-        if (gapMs > 0) await sleep(gapMs);
-        yield { type: "text_delta", delta: "lo" };
-        yield {
-          type: "done",
-          message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
-        };
+  }
+  if (args.apiKey === "sk-selector") {
+    selectorRequests.push(request);
+    if (selectorDelayMs > 0) await sleep(selectorDelayMs);
+    return selectorResponse;
+  }
+  if (completionResponseOverride) return completionResponseOverride;
+  return {
+    stopReason: "stop",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_provider_1",
+    usage:
+      providerUsageOverride ?? {
+        input: 4,
+        output: 2,
+        cacheRead: 1,
+        totalTokens: 7,
+        cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
       },
-    };
-  },
+    content: [{ type: "text", text: "hello" }],
+  };
+}
+
+async function streamProviderMock(args: ProviderMockArgs): Promise<AsyncIterable<Record<string, unknown>>> {
+  providerCalls.push({
+    model: args.model,
+    apiKey: args.apiKey,
+    pricing: args.pricing,
+    sessionId: args.sessionId,
+    request: recordedRequest(args.request),
+  });
+  if (streamEvents) return streamEvents();
+  const gapMs = streamGapMsByModel[args.model] ?? 0;
+  return {
+    async *[Symbol.asyncIterator]() {
+      yield { type: "text_delta", delta: "hel" };
+      if (gapMs > 0) await sleep(gapMs);
+      yield { type: "text_delta", delta: "lo" };
+      yield {
+        type: "done",
+        message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
+      };
+    },
+  };
+}
+
+mock.module("../providers/pi", () => ({
+  completeInteractionModel: completeProviderMock,
+  streamInteractionModel: streamProviderMock,
   modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
   modelMetadataLookup: async () => (modelId: string) =>
     modelMetadataById[modelId] ?? {

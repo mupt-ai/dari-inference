@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
+import { openAIChatToInteraction } from "../interaction/openai_chat";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
@@ -88,8 +89,10 @@ const piFixture = {
   },
 };
 
+const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
+
 test("maps developer prompts and data image content without dropping them", () => {
-  const context = buildContext({
+  const context = buildTestContext({
     model: "dari/routing",
     messages: [
       { role: "system", content: "System prompt." },
@@ -117,7 +120,7 @@ test("maps developer prompts and data image content without dropping them", () =
 });
 
 test("maps tool results back to the original function name", () => {
-  const context = buildContext({
+  const context = buildTestContext({
     model: "dari/routing",
     messages: [
       {
@@ -146,6 +149,21 @@ test("maps tool results back to the original function name", () => {
       toolName: "get_weather",
       content: [{ type: "text", text: "72 and sunny" }],
     },
+  ]);
+});
+
+test("preserves empty Chat user and assistant messages at the Pi boundary", () => {
+  const context = buildTestContext({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: null },
+      { role: "assistant" },
+    ],
+  });
+
+  expect(context.messages).toMatchObject([
+    { role: "user", content: "" },
+    { role: "assistant", content: [{ type: "text", text: "" }] },
   ]);
 });
 
@@ -317,6 +335,29 @@ test("injects text.format into OpenAI Responses payloads", async () => {
         schema: format.json_schema.schema,
       },
     },
+  });
+});
+
+test("lowers portable tool choice and parallel-call controls at the provider boundary", () => {
+  const openai = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tool_choice: { type: "function", function: { name: "read_file" } },
+    parallel_tool_calls: false,
+  });
+  expect(openai.toolChoice).toEqual({ type: "function", function: { name: "read_file" } });
+  expect((openai.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
+    input: [],
+    parallel_tool_calls: false,
+  });
+
+  const anthropic = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    parallel_tool_calls: false,
+  });
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({ tool_choice: { type: "any" } })).toEqual({
+    tool_choice: { type: "any", disable_parallel_tool_use: true },
   });
 });
 
@@ -542,12 +583,16 @@ function buildModelOptions(
   request: ChatCompletionRequest
 ): Record<string, unknown> {
   return buildOptions(
-    request,
+    openAIChatToInteraction(request),
     "sk-test",
     selectedModel,
     modelFixtures[selectedModel],
     piFixture
   );
+}
+
+function buildTestContext(request: ChatCompletionRequest): Record<string, unknown> {
+  return buildContext(openAIChatToInteraction(request), OPENAI_TARGET);
 }
 
 function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {

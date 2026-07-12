@@ -1,15 +1,20 @@
 import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
-import type { ChatCompletionRequest, ReasoningEffort } from "../types";
+import type { ReasoningEffort } from "../types";
+
+type ReasoningRequest = {
+  reasoning_effort?: ReasoningEffort;
+  reasoning?: { effort?: ReasoningEffort };
+};
 
 const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
 
-export function validateReasoningOptions(request: ChatCompletionRequest): void {
+export function validateReasoningOptions(request: ReasoningRequest): void {
   normalizeRequestedReasoning(request);
 }
 
-export function normalizeRequestedReasoning(request: ChatCompletionRequest): ReasoningEffort | undefined {
+export function normalizeRequestedReasoning(request: ReasoningRequest): ReasoningEffort | undefined {
   const effort = request.reasoning_effort;
   if (request.reasoning !== undefined && !isRecord(request.reasoning)) {
     throw new HttpError(400, "reasoning must be an object.", "invalid_request_error", "reasoning");
@@ -34,7 +39,7 @@ export function normalizeRequestedReasoning(request: ChatCompletionRequest): Rea
 }
 
 export function effectiveReasoningForModel(args: {
-  request: ChatCompletionRequest;
+  request: ReasoningRequest;
   selectedModel: string;
   supportedLevels: string[];
 }): ReasoningEffort | undefined {

@@ -1,0 +1,232 @@
+import { expect, test } from "bun:test";
+
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { buildContext } from "./pi_context";
+
+const OPENAI_GPT_55: ProviderIdentity = {
+  provider: "openai",
+  api: "openai-responses",
+  model: "gpt-5.5",
+};
+const OPENAI_GPT_54: ProviderIdentity = {
+  provider: "openai",
+  api: "openai-responses",
+  model: "gpt-5.4",
+};
+const CLAUDE: ProviderIdentity = {
+  provider: "anthropic",
+  api: "anthropic-messages",
+  model: "claude-sonnet-4-6",
+};
+
+test("restores OpenAI reasoning only for its exact provider API and model", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "reasoning",
+        id: "rs_123",
+        summary: ["Checked the repository."],
+        content: ["Private reasoning text."],
+        continuation: {
+          kind: "openai_reasoning",
+          source: OPENAI_GPT_55,
+          encryptedContent: "encrypted-openai-state",
+        },
+      },
+      {
+        type: "tool_call",
+        id: "fc_123",
+        callId: "call_123",
+        kind: "function",
+        name: "read_file",
+        input: { path: "README.md" },
+        execution: "harness",
+      },
+      {
+        type: "tool_result",
+        callId: "call_123",
+        kind: "function",
+        name: "read_file",
+        output: "contents",
+        outputShape: "string",
+        execution: "harness",
+      },
+    ],
+  });
+
+  const context = buildContext(request, OPENAI_GPT_55);
+  const messages = context.messages as Array<Record<string, unknown>>;
+  expect(messages[0]).toMatchObject({
+    role: "assistant",
+    provider: "openai",
+    api: "openai-responses",
+    model: "gpt-5.5",
+    content: [
+      { type: "thinking", thinking: "Checked the repository.\nPrivate reasoning text." },
+      { type: "toolCall", id: "call_123|fc_123", name: "read_file", arguments: { path: "README.md" } },
+    ],
+  });
+  const thinking = (messages[0].content as Array<Record<string, unknown>>)[0];
+  expect(JSON.parse(thinking.thinkingSignature as string)).toEqual({
+    type: "reasoning",
+    id: "rs_123",
+    summary: [{ type: "summary_text", text: "Checked the repository." }],
+    content: [{ type: "reasoning_text", text: "Private reasoning text." }],
+    encrypted_content: "encrypted-openai-state",
+  });
+  expect(messages[1]).toMatchObject({
+    role: "toolResult",
+    toolCallId: "call_123|fc_123",
+    toolName: "read_file",
+  });
+
+  const switched = buildContext(request, OPENAI_GPT_54);
+  const switchedAssistant = (switched.messages as Array<Record<string, unknown>>)[0];
+  expect(switchedAssistant).toMatchObject({
+    role: "assistant",
+    provider: "openai",
+    api: "openai-responses",
+    model: "gpt-5.5",
+    content: [
+      { type: "text", text: "Checked the repository.\nPrivate reasoning text." },
+      { type: "toolCall", id: "call_123|fc_123" },
+    ],
+  });
+  expect(JSON.stringify(switched)).not.toContain("encrypted-openai-state");
+});
+
+test("restores Anthropic thinking and redacted state only for the exact Claude target", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "reasoning",
+        summary: ["Readable summary."],
+        content: [],
+        continuation: {
+          kind: "anthropic_thinking",
+          source: CLAUDE,
+          thinking: "Exact Claude thinking.",
+          signature: "anthropic-signature",
+        },
+      },
+      {
+        type: "reasoning",
+        summary: [],
+        content: [],
+        continuation: {
+          kind: "anthropic_redacted_thinking",
+          source: CLAUDE,
+          data: "redacted-anthropic-state",
+        },
+      },
+    ],
+  });
+
+  const exact = buildContext(request, CLAUDE);
+  expect(exact.messages).toMatchObject([
+    {
+      role: "assistant",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      model: "claude-sonnet-4-6",
+      content: [
+        {
+          type: "thinking",
+          thinking: "Exact Claude thinking.",
+          thinkingSignature: "anthropic-signature",
+        },
+        {
+          type: "thinking",
+          thinking: "",
+          thinkingSignature: "redacted-anthropic-state",
+          redacted: true,
+        },
+      ],
+    },
+  ]);
+
+  const foreign = buildContext(request, OPENAI_GPT_55);
+  expect(foreign.messages).toMatchObject([
+    {
+      role: "assistant",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      model: "claude-sonnet-4-6",
+      content: [{ type: "text", text: "Readable summary." }],
+    },
+  ]);
+  expect(JSON.stringify(foreign)).not.toContain("anthropic-signature");
+  expect(JSON.stringify(foreign)).not.toContain("redacted-anthropic-state");
+});
+
+test("keeps foreign state dormant across Claude to GPT to Claude conversion", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "reasoning",
+        summary: ["Claude summary survives as readable context."],
+        content: [],
+        continuation: {
+          kind: "anthropic_thinking",
+          source: CLAUDE,
+          thinking: "Claude private state.",
+          signature: "claude-roundtrip-signature",
+        },
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "text", text: "Claude answer." }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "Continue." }],
+        contentShape: "parts",
+      },
+    ],
+  });
+
+  const duringGpt = buildContext(request, OPENAI_GPT_55);
+  expect(JSON.stringify(duringGpt)).not.toContain("claude-roundtrip-signature");
+  expect(JSON.stringify(duringGpt)).toContain("Claude summary survives as readable context.");
+
+  const backToClaude = buildContext(request, CLAUDE);
+  expect(JSON.stringify(backToClaude)).toContain("claude-roundtrip-signature");
+  expect(JSON.stringify(backToClaude)).toContain("Claude private state.");
+});
+
+test("does not replay continuation state through a mismatched provider API", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "reasoning",
+        summary: ["Safe readable context."],
+        content: [],
+        continuation: {
+          kind: "openai_reasoning",
+          source: { ...OPENAI_GPT_55, api: "openai-completions" },
+          encryptedContent: "wrong-api-state",
+        },
+      },
+    ],
+  });
+
+  const context = buildContext(request, { ...OPENAI_GPT_55, api: "openai-completions" });
+  expect(JSON.stringify(context)).not.toContain("wrong-api-state");
+  expect(JSON.stringify(context)).toContain("Safe readable context.");
+});
+
+function interaction(overrides: Partial<InteractionRequest>): InteractionRequest {
+  return {
+    sourceProtocol: "openai_responses",
+    model: "dari/routing",
+    items: [],
+    tools: [],
+    generation: {},
+    requiredCapabilities: [],
+    stream: true,
+    ...overrides,
+  };
+}

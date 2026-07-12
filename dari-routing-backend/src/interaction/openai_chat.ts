@@ -14,7 +14,12 @@ import { validateOpenAIChatRequest } from "./openai_chat_validation";
 
 export function openAIChatToInteraction(request: ChatCompletionRequest): InteractionRequest {
   validateOpenAIChatRequest(request);
+  return chatCompletionToInteraction(request);
+}
 
+// Internal Chat requests are constructed by Dari and do not use the public
+// dari/routing model constraint enforced at ingress.
+export function chatCompletionToInteraction(request: ChatCompletionRequest): InteractionRequest {
   const items: InteractionItem[] = [];
   const toolNames = new Map<string, string>();
   for (const message of request.messages ?? []) {

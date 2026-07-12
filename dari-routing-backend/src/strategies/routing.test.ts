@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import type { InteractionRequest } from "../interaction/types";
 import type { ChatCompletionRequest } from "../types";
 
 let selectorMessage: Record<string, unknown>;
@@ -10,13 +12,13 @@ let selectorContextWindows: Record<string, number | null>;
 const originalFetch = globalThis.fetch;
 
 mock.module("../providers/pi", () => ({
-  completeModel: async (args: { request: Record<string, unknown> }) => {
-    selectorRequests.push(args.request);
+  completeInteractionModel: async (args: { request: InteractionRequest }) => {
+    selectorRequests.push(interactionToOpenAIChat(args.request));
     if (selectorError) throw selectorError;
     return selectorMessageQueue.shift() ?? selectorMessage;
   },
-  streamModel: async () => {
-    throw new Error("streamModel should not be called in routing tests");
+  streamInteractionModel: async () => {
+    throw new Error("streamInteractionModel should not be called in routing tests");
   },
   modelContextWindow: async (modelId: string) => selectorContextWindows[modelId] ?? null,
   modelMetadataLookup: async () => (modelId: string) => ({
