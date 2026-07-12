@@ -1,8 +1,6 @@
-import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
-import type { ChatCompletionRequest, ChatMessage, ReasoningEffort, ResponseFormat } from "../types";
+import type { ChatCompletionRequest, ChatMessage, ResponseFormat } from "../types";
 import type {
-  HardCapability,
   InteractionContent,
   InteractionItem,
   InteractionMessage,
@@ -11,6 +9,7 @@ import type {
   InteractionTool,
   InteractionToolChoice,
 } from "./types";
+import { requiredCapabilitiesFor } from "./capabilities";
 import { validateOpenAIChatRequest } from "./openai_chat_validation";
 
 export function openAIChatToInteraction(request: ChatCompletionRequest): InteractionRequest {
@@ -63,6 +62,7 @@ export function openAIChatToInteraction(request: ChatCompletionRequest): Interac
     items,
     tools,
     toolChoice: chatToolChoice(request.tool_choice),
+    parallelToolCalls: request.parallel_tool_calls,
     generation: {
       temperature: request.temperature,
       topP: request.top_p,
@@ -72,7 +72,7 @@ export function openAIChatToInteraction(request: ChatCompletionRequest): Interac
     reasoning: reasoningEffort === undefined ? undefined : { effort: reasoningEffort },
     responseFormat,
     promptCacheKey: request.prompt_cache_key,
-    requiredCapabilities: requiredCapabilities(items, tools, reasoningEffort, responseFormat),
+    requiredCapabilities: requiredCapabilitiesFor({ items, tools, reasoningEffort, responseFormat }),
     stream: request.stream === true,
     metadata: request.metadata,
     user: request.user,
@@ -82,14 +82,14 @@ export function openAIChatToInteraction(request: ChatCompletionRequest): Interac
 
 export function interactionToOpenAIChat(request: InteractionRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
+  if (request.instructions) messages.push({ role: "system", content: request.instructions });
   for (const item of request.items) {
     if (item.type === "reasoning") {
-      throw new HttpError(500, "Reasoning items cannot be lowered through the Chat compatibility bridge.", "internal_protocol_error");
+      const readable = [...item.summary, ...item.content].join("\n");
+      messages.push({ role: "assistant", content: readable || null });
+      continue;
     }
     if (item.type === "tool_result") {
-      if (item.kind !== "function") {
-        throw new HttpError(500, "Custom tool results cannot be lowered through the Chat compatibility bridge.", "internal_protocol_error");
-      }
       messages.push({
         role: "tool",
         tool_call_id: item.callId,
@@ -98,19 +98,22 @@ export function interactionToOpenAIChat(request: InteractionRequest): ChatComple
       continue;
     }
     if (item.type === "tool_call") {
-      if (item.kind !== "function") {
-        throw new HttpError(500, "Custom tool calls cannot be lowered through the Chat compatibility bridge.", "internal_protocol_error");
-      }
-      const previous = messages.at(-1);
+      let previous = messages.at(-1);
       if (!previous || previous.role !== "assistant") {
-        throw new HttpError(500, "A Chat tool call must follow an assistant message.", "internal_protocol_error");
+        previous = { role: "assistant", content: null };
+        messages.push(previous);
       }
       previous.tool_calls = [
         ...(previous.tool_calls ?? []),
         {
           id: item.callId,
           type: "function",
-          function: { name: item.name, ...(item.input !== undefined ? { arguments: item.input } : {}) },
+          function: {
+            name: flattenToolName(item.namespace, item.name),
+            ...(item.input !== undefined
+              ? { arguments: item.kind === "custom" ? JSON.stringify({ input: String(item.input) }) : item.input }
+              : {}),
+          },
         },
       ];
       continue;
@@ -129,6 +132,7 @@ export function interactionToOpenAIChat(request: InteractionRequest): ChatComple
     prompt_cache_key: request.promptCacheKey,
     tools: request.tools.length ? request.tools.map(interactionToolToChat) : undefined,
     tool_choice: interactionToolChoiceToChat(request.toolChoice),
+    parallel_tool_calls: request.parallelToolCalls,
     temperature: request.generation.temperature,
     top_p: request.generation.topP,
     max_completion_tokens: request.generation.maxOutputTokens,
@@ -197,16 +201,26 @@ function chatTools(tools: ChatCompletionRequest["tools"]): InteractionTool[] {
 }
 
 function interactionToolToChat(tool: InteractionTool): Record<string, unknown> {
-  if (tool.kind !== "function") {
-    throw new HttpError(500, "Custom tools cannot be lowered through the Chat compatibility bridge.", "internal_protocol_error");
-  }
   return {
     type: "function",
     function: {
-      name: tool.name,
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      ...(tool.parameters !== undefined ? { parameters: tool.parameters } : {}),
-      ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+      name: flattenToolName(tool.namespace, tool.name),
+      ...(tool.description !== undefined
+        ? { description: tool.namespace ? `[${tool.namespace}] ${tool.description}` : tool.description }
+        : {}),
+      ...(tool.kind === "custom"
+        ? {
+            parameters: {
+              type: "object",
+              properties: { input: { type: "string" } },
+              required: ["input"],
+              additionalProperties: false,
+            },
+          }
+        : {
+            ...(tool.parameters !== undefined ? { parameters: tool.parameters } : {}),
+            ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+          }),
     },
   };
 }
@@ -219,10 +233,11 @@ function chatToolChoice(choice: ChatCompletionRequest["tool_choice"]): Interacti
 
 function interactionToolChoiceToChat(choice: InteractionToolChoice | undefined): ChatCompletionRequest["tool_choice"] {
   if (choice === undefined || typeof choice === "string") return choice;
-  if (choice.kind !== "function") {
-    throw new HttpError(500, "Custom tool choice cannot be lowered through the Chat compatibility bridge.", "internal_protocol_error");
-  }
-  return { type: "function", function: { name: choice.name } };
+  return { type: "function", function: { name: flattenToolName(choice.namespace, choice.name) } };
+}
+
+function flattenToolName(namespace: string | undefined, name: string): string {
+  return namespace ? `${namespace}__${name}` : name;
 }
 
 function toInteractionResponseFormat(format: ResponseFormat | undefined): InteractionResponseFormat | undefined {
@@ -234,23 +249,4 @@ function toChatResponseFormat(format: InteractionResponseFormat | undefined): Re
   if (format === undefined || format.type !== "json_schema") return format;
   const { type: _, ...jsonSchema } = format;
   return { type: "json_schema", json_schema: jsonSchema };
-}
-
-function requiredCapabilities(
-  items: InteractionItem[],
-  tools: InteractionTool[],
-  reasoningEffort: ReasoningEffort | undefined,
-  responseFormat: InteractionResponseFormat | undefined
-): HardCapability[] {
-  const capabilities = new Set<HardCapability>();
-  if (reasoningEffort !== undefined && reasoningEffort !== "off") capabilities.add("reasoning");
-  if (items.some((item) => item.type === "message" && item.content.some((part) => part.type === "image"))) capabilities.add("image_input");
-  if (tools.some((tool) => tool.kind === "function") || items.some((item) => (item.type === "tool_call" || item.type === "tool_result") && item.kind === "function")) {
-    capabilities.add("function_tools");
-  }
-  if (tools.some((tool) => tool.kind === "custom") || items.some((item) => (item.type === "tool_call" || item.type === "tool_result") && item.kind === "custom")) {
-    capabilities.add("custom_tools");
-  }
-  if (responseFormat !== undefined && responseFormat.type !== "text") capabilities.add("structured_output");
-  return [...capabilities];
 }

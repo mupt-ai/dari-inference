@@ -1,13 +1,12 @@
 import { bearerToken, resolveArgs } from "../http/auth";
 import { errorResponse } from "../http/errors";
-import { openAIChatToInteraction } from "../interaction/openai_chat";
+import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import { resolveRouter } from "../strategies/routing";
 import {
   codexModelsResponse,
   responseToolKindsFromTools,
-  responsesRequestToChatCompletion,
   responsesResponse,
   responsesSseStream,
 } from "../responses";
@@ -17,7 +16,7 @@ export async function handleResponses(request: Request, routerId: string): Promi
     const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const toolKinds = responseToolKindsFromTools(rawPayload.tools);
-    const payload = openAIChatToInteraction(responsesRequestToChatCompletion(rawPayload));
+    const payload = openAIResponsesToInteraction(rawPayload);
     return await handleRoutedCompletion({
       request,
       routerId,

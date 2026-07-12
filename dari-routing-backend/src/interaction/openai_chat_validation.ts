@@ -93,6 +93,9 @@ function validateRequestOptions(request: ChatCompletionRequest): void {
   if (request.prompt_cache_key !== undefined && typeof request.prompt_cache_key !== "string") {
     throw new HttpError(400, "prompt_cache_key must be a string.", "invalid_request_error", "prompt_cache_key");
   }
+  if (request.parallel_tool_calls !== undefined && typeof request.parallel_tool_calls !== "boolean") {
+    throw new HttpError(400, "parallel_tool_calls must be a boolean.", "invalid_request_error", "parallel_tool_calls");
+  }
   validateNumberOption(request.temperature, "temperature");
   validateNumberOption(request.top_p, "top_p");
   validateNumberOption(request.max_tokens, "max_tokens");

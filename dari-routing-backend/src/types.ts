@@ -46,6 +46,7 @@ export type ChatCompletionRequest = {
   stop?: string | string[];
   tools?: Array<Record<string, unknown>>;
   tool_choice?: string | Record<string, unknown>;
+  parallel_tool_calls?: boolean;
   response_format?: ResponseFormat;
   reasoning_effort?: ReasoningEffort;
   reasoning?: ReasoningOptions;

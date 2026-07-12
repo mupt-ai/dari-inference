@@ -71,6 +71,7 @@ export type InteractionReasoning = {
   content: string[];
   source?: ProviderIdentity;
   continuation?: ProviderContinuationState;
+  encodedContinuation?: string;
 };
 
 export type ToolKind = "function" | "custom";
@@ -160,6 +161,7 @@ export type InteractionRequest = {
   items: InteractionItem[];
   tools: InteractionTool[];
   toolChoice?: InteractionToolChoice;
+  parallelToolCalls?: boolean;
   generation: GenerationControls;
   reasoning?: ReasoningControls;
   text?: TextControls;
