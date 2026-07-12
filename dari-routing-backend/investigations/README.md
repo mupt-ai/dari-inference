@@ -4,8 +4,7 @@ Live-provider and router-path validation artifacts behind the routing
 runtime's reasoning and cache behavior: the `reasoning_cache_scope` map, the
 reasoning-bucket warm-prefix gating, the supported-thinking-level corrections,
 the omitted-to-medium default, and the off-means-off wire mapping. Referenced
-from `dari-routing-backend/src/cost.md` ("Reasoning effort and caching") and
-the comments in `dari-routing-backend/src/model_runtime_overrides.ts`.
+from comments in `dari-routing-backend/src/model_runtime_overrides.ts`.
 
 Each directory is a self-contained investigation: README (method), findings,
 the harness scripts used, and raw JSONL evidence for every provider call.

@@ -1,6 +1,6 @@
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 
-import { HttpError } from "../errors";
+import { HttpError } from "../http/errors";
 
 const MAX_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_CONTENT_ENCODING_LAYERS = 3;

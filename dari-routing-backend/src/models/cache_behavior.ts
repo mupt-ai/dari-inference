@@ -1,0 +1,115 @@
+import { nativeModelId, providerForModel } from "./ids";
+
+// Anthropic checks 20 positions per breakpoint, counting the breakpoint
+// itself as the first, so an old cached breakpoint hits only when at most
+// 19 content blocks were appended after it. These are routing estimates, never
+// billing.
+export const ANTHROPIC_LOOKBACK_BLOCKS = 19;
+export const CROSS_TOKENIZER_RATIO = 1.1;
+export const OPENAI_MIN_CACHE_TOKENS = 1024;
+export const OPENAI_CACHE_INCREMENT_TOKENS = 128;
+
+export type PromptCacheProvider = "openai" | "anthropic" | "fireworks";
+
+// providerForModel() lowercases the provider prefix, so family checks must
+// compare case-insensitively too. Unlike providerForModel this never throws;
+// malformed ids classify as no family.
+function providerPrefix(model: string): string {
+  const slash = model.indexOf("/");
+  return slash <= 0 ? "" : model.slice(0, slash).toLowerCase();
+}
+
+export function isAnthropicFamily(model: string): boolean {
+  return providerPrefix(model) === "anthropic";
+}
+
+export function isOpenAiFamily(model: string): boolean {
+  return providerPrefix(model) === "openai";
+}
+
+export function isFireworksFamily(model: string): boolean {
+  return providerPrefix(model) === "fireworks";
+}
+
+export function promptCacheProviderForModel(model: string): PromptCacheProvider | null {
+  if (isOpenAiFamily(model)) return "openai";
+  if (isAnthropicFamily(model)) return "anthropic";
+  if (isFireworksFamily(model)) return "fireworks";
+  return null;
+}
+
+export function openAiCachedPrefixTokens(promptTokens: number): number {
+  if (promptTokens < OPENAI_MIN_CACHE_TOKENS) return 0;
+  const extra = promptTokens - OPENAI_MIN_CACHE_TOKENS;
+  return (
+    OPENAI_MIN_CACHE_TOKENS +
+    Math.floor(extra / OPENAI_CACHE_INCREMENT_TOKENS) * OPENAI_CACHE_INCREMENT_TOKENS
+  );
+}
+
+// Anthropic cache minimums vary by model family. Keep this routing-side
+// estimate conservative for known higher-minimum models; unknown future
+// direct Anthropic models fall back to the common 1024-token threshold.
+export function anthropicMinCacheTokens(model: string): number {
+  if (!isAnthropicFamily(model)) return OPENAI_MIN_CACHE_TOKENS;
+  const native = nativeModelId(model)
+    .toLowerCase()
+    .replace(/(?<=\d)\.(?=\d)/g, "-");
+
+  if (
+    native.includes("mythos-preview") ||
+    native.includes("mythos-5-preview") ||
+    native.includes("opus-4-7") ||
+    native.includes("haiku-3-5") ||
+    native.includes("3-5-haiku")
+  ) {
+    return 2048;
+  }
+  if (
+    native.includes("opus-4-6") ||
+    native.includes("opus-4-5") ||
+    native.includes("haiku-4-5")
+  ) {
+    return 4096;
+  }
+  if (
+    native.includes("fable-5") ||
+    (native.includes("mythos-5") && !native.includes("preview"))
+  ) {
+    return 512;
+  }
+  return OPENAI_MIN_CACHE_TOKENS;
+}
+
+export function tokenizerFamily(model: string): string {
+  const provider = providerForModel(model);
+  if (provider === "fireworks") {
+    const native = nativeModelId(model).toLowerCase();
+    const accountPrefix = "accounts/fireworks/models/";
+    const modelFamily = native.startsWith(accountPrefix)
+      ? native.slice(accountPrefix.length)
+      : native;
+    const slash = modelFamily.indexOf("/");
+    return `${provider}/${slash === -1 ? modelFamily : modelFamily.slice(0, slash)}`;
+  }
+  return provider;
+}
+
+export function providerMinCacheTokens(model: string): number {
+  if (isAnthropicFamily(model)) return anthropicMinCacheTokens(model);
+  if (isFireworksFamily(model)) return 0;
+  return OPENAI_MIN_CACHE_TOKENS;
+}
+
+export function providerCacheableTokens(
+  model: string,
+  provider: PromptCacheProvider,
+  prefixTokens: number
+): number {
+  if (prefixTokens <= 0) return 0;
+  if (provider === "openai") return openAiCachedPrefixTokens(prefixTokens);
+  if (provider === "anthropic") {
+    return prefixTokens >= anthropicMinCacheTokens(model) ? Math.floor(prefixTokens) : 0;
+  }
+  return Math.floor(prefixTokens);
+}

@@ -20,6 +20,8 @@ from agent_host.contracts.helpers.numbers import (
 from agent_host.db import ModelRouter, ModelRouterEnabledModel, OrganizationCredential
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 
+from .custom_router_config import CustomRouterConfig
+
 
 @dataclass(frozen=True, slots=True)
 class RouterModelCost:
@@ -515,9 +517,43 @@ async def delete_custom_router_model(
             ModelRouterEnabledModel.router_id.in_(org_router_ids),
         )
     )
+    await _remove_deleted_custom_model_from_router_configs(
+        session,
+        organization_id=organization_id,
+        model_id=normalized,
+        updated_at=datetime.now(tz=UTC),
+    )
     await session.delete(record)
     await session.commit()
     return True
+
+
+async def _remove_deleted_custom_model_from_router_configs(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    model_id: str,
+    updated_at: datetime,
+) -> None:
+    result = await session.scalars(
+        select(ModelRouter).where(
+            ModelRouter.organization_id == organization_id,
+            ModelRouter.custom_config_json.is_not(None),
+        )
+    )
+    for router in result:
+        config = CustomRouterConfig.from_storage(router.custom_config_json)
+        if config is None:
+            continue
+        next_config = config.without_model(model_id)
+        if next_config == config:
+            continue
+        router.updated_at = updated_at
+        router.custom_config_json = (
+            next_config.to_json() if next_config is not None else None
+        )
+        if next_config is None and router.routing_strategy == "custom":
+            router.routing_strategy = "slm"
 
 
 async def _lock_catalog_model_ids(

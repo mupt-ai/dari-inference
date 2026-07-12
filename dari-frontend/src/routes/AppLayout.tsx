@@ -309,8 +309,8 @@ export default function AppLayout({ session }: { session: Session }) {
               <SidebarMenu>
                 <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
                 <SidebarNavItem
-                  to="/custom-models"
-                  label="Custom Models"
+                  to="/models"
+                  label="Models"
                   icon={Cpu}
                 />
                 <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
@@ -329,12 +329,12 @@ export default function AppLayout({ session }: { session: Session }) {
                   />
                   <SidebarNavItem
                     to="/admin/router-models"
-                    label="Router Models"
+                    label="Manage Models"
                     icon={Cpu}
                   />
                   <SidebarNavItem
                     to="/admin/benchmark-mappings"
-                    label="Benchmark Mappings"
+                    label="Manage Evals"
                     icon={Tags}
                   />
                 </SidebarMenu>

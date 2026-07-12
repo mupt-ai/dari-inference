@@ -57,7 +57,7 @@ export function RouterModelCatalogEditor({
     <div className="space-y-4">
       <div className="overflow-x-auto border border-border">
         <table className="w-full min-w-[1100px] text-left text-sm">
-          <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
+          <thead className="whitespace-nowrap border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
             <tr>
               <th className="px-3 py-2 font-medium">Provider</th>
               <th className="px-3 py-2 font-medium">Model ID</th>
@@ -81,6 +81,7 @@ export function RouterModelCatalogEditor({
                     placeholder="openai"
                     disabled={saving}
                     aria-label="Provider"
+                    className="min-w-[8rem]"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -90,7 +91,7 @@ export function RouterModelCatalogEditor({
                     placeholder="openai/model-id"
                     disabled={saving}
                     aria-label="Model ID"
-                    className="font-mono"
+                    className="min-w-[22rem] font-mono"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -102,6 +103,7 @@ export function RouterModelCatalogEditor({
                     placeholder="Model Name"
                     disabled={saving}
                     aria-label="Display Name"
+                    className="min-w-[12rem]"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -114,6 +116,7 @@ export function RouterModelCatalogEditor({
                     inputMode="decimal"
                     disabled={saving}
                     aria-label="Input Cost Per MTok"
+                    className="min-w-[7rem]"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -126,6 +129,7 @@ export function RouterModelCatalogEditor({
                     inputMode="decimal"
                     disabled={saving}
                     aria-label="Output Cost Per MTok"
+                    className="min-w-[7rem]"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -138,6 +142,7 @@ export function RouterModelCatalogEditor({
                     inputMode="decimal"
                     disabled={saving}
                     aria-label="Cached Input Cost Per MTok"
+                    className="min-w-[7rem]"
                   />
                 </td>
                 <td className="px-3 py-2 align-middle">
@@ -150,6 +155,7 @@ export function RouterModelCatalogEditor({
                     inputMode="decimal"
                     disabled={saving}
                     aria-label="Cache Write Cost Per MTok"
+                    className="min-w-[7rem]"
                   />
                 </td>
                 <td className="px-3 py-2 text-right align-middle">

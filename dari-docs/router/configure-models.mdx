@@ -35,9 +35,9 @@ The provider prefix determines which provider key source Dari uses after the rou
 
 This set gives the router a mix of stronger and faster models across providers. The default Fireworks catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, DeepSeek V4 Flash for a fast low-cost option, GLM 5.2 for Z.ai coverage, and Nemotron Super for an NVIDIA-hosted alternative.
 
-## Custom OpenAI-Compatible Models
+## Org OpenAI-Compatible Models
 
-Use **Add Custom Model** in the dashboard to register an org-scoped OpenAI-compatible model. Provide a provider slug, the Dari model ID, the provider-native model ID, an HTTPS base URL, and input/output prices. Cached input and cache-write prices are optional; blank cached rates bill at the input rate. Custom models are BYOK-only: Dari will call the configured base URL with the API key stored on the router.
+Use **Add Model** in the dashboard to register an org-scoped OpenAI-compatible model. Provide a provider slug, the Dari model ID, the provider-native model ID, an HTTPS base URL, and input/output prices. Cached input and cache-write prices are optional; blank cached rates bill at the input rate. Org-scoped models are BYOK-only: Dari will call the configured base URL with the API key stored on the router.
 
 ## Update Models
 

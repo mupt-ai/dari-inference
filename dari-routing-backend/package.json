@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run src/server.ts",
-    "start": "bun run src/server.ts",
+    "dev": "bun run src/http/server.ts",
+    "start": "bun run src/http/server.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
     "test": "bun test"

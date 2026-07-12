@@ -1,8 +1,8 @@
-import { bearerToken, resolveArgs } from "../auth";
-import { errorResponse } from "../errors";
+import { bearerToken, resolveArgs } from "../http/auth";
+import { errorResponse } from "../http/errors";
 import { parseJsonRequest } from "./json";
-import { handleRoutedCompletion } from "../routed_completion";
-import { resolveRouter } from "../routing";
+import { handleRoutedCompletion } from "../runtime/routed_completion";
+import { resolveRouter } from "../strategies/routing";
 import {
   codexModelsResponse,
   responseToolKindsFromTools,
@@ -13,17 +13,17 @@ import {
 
 export async function handleResponses(request: Request, routerId: string): Promise<Response> {
   try {
-    bearerToken(request.headers);
+    const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const toolKinds = responseToolKindsFromTools(rawPayload.tools);
     const payload = responsesRequestToChatCompletion(rawPayload);
     return await handleRoutedCompletion({
       request,
       routerId,
+      apiKey,
       payload,
       responseBody: (args) => responsesResponse({ ...args, toolKinds }),
       streamBody: (args) => responsesSseStream({ ...args, toolKinds }),
-      streamContentType: "text/event-stream",
     });
   } catch (error) {
     return errorResponse(error);

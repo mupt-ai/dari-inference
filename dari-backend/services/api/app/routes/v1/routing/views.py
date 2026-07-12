@@ -16,6 +16,7 @@ from agent_host.application import (
     OrganizationNotFoundError,
     OrganizationPermissionError,
     ModelRouterService,
+    ModelRouterSummary,
     RouterRequestSummary,
 )
 from agent_host.contracts import (
@@ -56,10 +57,7 @@ async def list_routers(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return RoutersResponseBody(
-        routers=[
-            RouterResponseBody.model_validate(item, from_attributes=True)
-            for item in routers
-        ]
+        routers=[_router_response_body(item) for item in routers]
     )
 
 
@@ -87,6 +85,11 @@ async def create_router(
                 if payload.heuristic_config is not None
                 else None
             ),
+            custom_config=(
+                payload.custom_config.model_dump()
+                if payload.custom_config is not None
+                else None
+            ),
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -95,7 +98,7 @@ async def create_router(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     response.status_code = status.HTTP_201_CREATED
-    return RouterResponseBody.model_validate(created, from_attributes=True)
+    return _router_response_body(created)
 
 
 @router.get("/model-catalog", response_model=RouterModelCatalogResponseBody)
@@ -202,7 +205,7 @@ async def get_router(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return RouterResponseBody.model_validate(found, from_attributes=True)
+    return _router_response_body(found)
 
 
 @router.get("/{router_id}/requests", response_model=RouterRequestsResponseBody)
@@ -313,6 +316,11 @@ async def update_router(
                 if payload.heuristic_config is not None
                 else None
             ),
+            custom_config=(
+                payload.custom_config.model_dump()
+                if payload.custom_config is not None
+                else None
+            ),
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -320,7 +328,7 @@ async def update_router(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RouterResponseBody.model_validate(updated, from_attributes=True)
+    return _router_response_body(updated)
 
 
 @router.delete("/{router_id}", response_model=RouterResponseBody)
@@ -341,4 +349,39 @@ async def delete_router(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return RouterResponseBody.model_validate(deleted, from_attributes=True)
+    return _router_response_body(deleted)
+
+
+def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
+    return RouterResponseBody.model_validate(
+        {
+            "id": item.id,
+            "name": item.name,
+            "enabled_models": list(item.enabled_models),
+            "providers": list(item.providers),
+            "provider_key_sources": item.provider_key_sources,
+            "zdr": item.zdr,
+            "evals": [
+                {
+                    "id": eval_summary.id,
+                    "name": eval_summary.name,
+                    "description": eval_summary.description,
+                    "min_score": eval_summary.min_score,
+                    "max_score": eval_summary.max_score,
+                    "visibility": eval_summary.visibility,
+                    "source_kind": eval_summary.source_kind,
+                    "row_count": eval_summary.row_count,
+                }
+                for eval_summary in item.evals
+            ],
+            "routing_strategy": item.routing_strategy,
+            "heuristic_config": item.heuristic_config,
+            "custom_config": (
+                item.custom_config.to_json() if item.custom_config is not None else None
+            ),
+            "created_by_user_id": item.created_by_user_id,
+            "created_at": item.created_at,
+            "updated_at": item.updated_at,
+            "deleted_at": item.deleted_at,
+        }
+    )

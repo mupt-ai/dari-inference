@@ -122,7 +122,7 @@ def _ingest_payload(
             "cost_estimates": [
                 {
                     "model": "openai/gpt-4.1-mini",
-                    "cache_state": "warm",
+                    "warm_tokens": 2000,
                     "pricing_known": True,
                 }
             ],

@@ -12,7 +12,9 @@ from typing import Any, Literal, Protocol
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import ROUTER_EVAL_IMPORTS_MAX_COUNT
+from agent_host.contracts import (
+    ROUTER_EVAL_IMPORTS_MAX_COUNT,
+)
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
     Eval,
@@ -27,6 +29,7 @@ from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 
 from .credentials import CredentialCipher
+from .custom_router_config import CustomRouterConfig
 from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError, OrganizationNotFoundError
 from .organizations import (
@@ -58,7 +61,12 @@ ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
 
 ROUTING_STRATEGY_SLM = "slm"
 ROUTING_STRATEGY_HEURISTIC = "heuristic"
-SUPPORTED_ROUTING_STRATEGIES = {ROUTING_STRATEGY_SLM, ROUTING_STRATEGY_HEURISTIC}
+ROUTING_STRATEGY_CUSTOM = "custom"
+SUPPORTED_ROUTING_STRATEGIES = {
+    ROUTING_STRATEGY_SLM,
+    ROUTING_STRATEGY_HEURISTIC,
+    ROUTING_STRATEGY_CUSTOM,
+}
 HEURISTIC_WEIGHT_SUM_TOLERANCE = 1e-3
 _HEURISTIC_CONFIG_FIELDS = frozenset(
     {
@@ -102,6 +110,7 @@ class ModelRouterSummary:
     deleted_at: datetime | None
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
+    custom_config: CustomRouterConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +160,7 @@ class ResolvedModelRouter:
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
+    custom_config: CustomRouterConfig | None = None
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
 
@@ -441,6 +451,7 @@ class ModelRouterService:
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
+        custom_config: dict[str, object] | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -454,12 +465,17 @@ class ModelRouterService:
             catalog_model_ids=catalog_model_ids,
         )
         normalized_eval_ids = _normalize_eval_ids(eval_ids)
-        strategy, heuristic_config_json = _resolve_routing_strategy_config(
-            routing_strategy=routing_strategy,
-            heuristic_config=heuristic_config,
-            current_strategy=None,
-            current_config=None,
-            eval_ids=normalized_eval_ids,
+        strategy, heuristic_config_json, custom_config = (
+            _resolve_routing_strategy_config(
+                routing_strategy=routing_strategy,
+                heuristic_config=heuristic_config,
+                custom_config=custom_config,
+                current_strategy=None,
+                current_config=None,
+                current_custom_config=None,
+                eval_ids=normalized_eval_ids,
+                enabled_models=normalized_models,
+            )
         )
         model_configs = await router_model_execution_configs(
             session,
@@ -487,6 +503,9 @@ class ModelRouterService:
             provider_keys_kms_key_name=self._cipher.key_name,
             routing_strategy=strategy,
             heuristic_config_json=heuristic_config_json,
+            custom_config_json=(
+                custom_config.to_json() if custom_config is not None else None
+            ),
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -522,6 +541,7 @@ class ModelRouterService:
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
+        custom_config: dict[str, object] | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -541,12 +561,19 @@ class ModelRouterService:
             if eval_ids is not None
             else await self._current_router_eval_ids(session, record.id)
         )
-        strategy, heuristic_config_json = _resolve_routing_strategy_config(
-            routing_strategy=routing_strategy,
-            heuristic_config=heuristic_config,
-            current_strategy=record.routing_strategy,
-            current_config=_stored_heuristic_config(record.heuristic_config_json),
-            eval_ids=normalized_eval_ids,
+        strategy, heuristic_config_json, custom_config = (
+            _resolve_routing_strategy_config(
+                routing_strategy=routing_strategy,
+                heuristic_config=heuristic_config,
+                custom_config=custom_config,
+                current_strategy=record.routing_strategy,
+                current_config=_stored_heuristic_config(record.heuristic_config_json),
+                current_custom_config=CustomRouterConfig.from_storage(
+                    record.custom_config_json
+                ),
+                eval_ids=normalized_eval_ids,
+                enabled_models=normalized_models,
+            )
         )
         current_provider_credentials = await self._provider_credentials(record)
         model_configs = await router_model_execution_configs(
@@ -574,6 +601,9 @@ class ModelRouterService:
         record.provider_keys_kms_key_name = self._cipher.key_name
         record.routing_strategy = strategy
         record.heuristic_config_json = heuristic_config_json
+        record.custom_config_json = (
+            custom_config.to_json() if custom_config is not None else None
+        )
         now = datetime.now(tz=UTC)
         record.updated_at = now
         if eval_ids is not None:
@@ -694,6 +724,7 @@ class ModelRouterService:
             ),
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
+            custom_config=CustomRouterConfig.from_storage(router.custom_config_json),
             model_prices={
                 model_id: config.cost for model_id, config in model_configs.items()
             },
@@ -792,6 +823,7 @@ class ModelRouterService:
             deleted_at=record.deleted_at,
             routing_strategy=record.routing_strategy,
             heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
+            custom_config=CustomRouterConfig.from_storage(record.custom_config_json),
         )
 
     async def _current_router_eval_ids(
@@ -1352,26 +1384,42 @@ def _resolve_routing_strategy_config(
     *,
     routing_strategy: str | None,
     heuristic_config: dict[str, object] | None,
+    custom_config: dict[str, object] | None,
     current_strategy: str | None,
     current_config: dict[str, object] | None,
+    current_custom_config: CustomRouterConfig | None,
     eval_ids: tuple[str, ...],
-) -> tuple[str, dict[str, object] | None]:
+    enabled_models: tuple[str, ...],
+) -> tuple[str, dict[str, object] | None, CustomRouterConfig | None]:
     strategy = (
         _normalize_routing_strategy(routing_strategy)
         if routing_strategy is not None
         else (current_strategy or ROUTING_STRATEGY_SLM)
     )
+    if strategy != ROUTING_STRATEGY_HEURISTIC and heuristic_config is not None:
+        raise ValueError(
+            "heuristic_config is only supported when routing_strategy is 'heuristic'."
+        )
+    if strategy != ROUTING_STRATEGY_CUSTOM and custom_config is not None:
+        raise ValueError(
+            "custom_config is only supported when routing_strategy is 'custom'."
+        )
     if strategy == ROUTING_STRATEGY_SLM:
-        if heuristic_config is not None:
-            raise ValueError(
-                "heuristic_config is only supported when routing_strategy is "
-                "'heuristic'."
+        return strategy, None, None
+    if strategy == ROUTING_STRATEGY_CUSTOM:
+        if custom_config is not None:
+            return strategy, None, CustomRouterConfig.normalize(
+                custom_config, enabled_models
             )
-        return strategy, None
+        if current_custom_config is None:
+            raise ValueError("Custom routing requires a custom_config.")
+        return strategy, None, current_custom_config.require_enabled_models(
+            enabled_models
+        )
     config = heuristic_config if heuristic_config is not None else current_config
     if config is None:
         raise ValueError("Heuristic routing requires a heuristic_config.")
-    return strategy, normalize_heuristic_config(config, eval_ids)
+    return strategy, normalize_heuristic_config(config, eval_ids), None
 
 
 def _stored_heuristic_config(
@@ -1387,10 +1435,10 @@ def _stored_heuristic_config(
 
 def _normalize_routing_strategy(value: object) -> str:
     if not isinstance(value, str):
-        raise ValueError("Routing strategy must be 'slm' or 'heuristic'.")
+        raise ValueError("Routing strategy must be 'slm', 'heuristic', or 'custom'.")
     normalized = value.strip().lower()
     if normalized not in SUPPORTED_ROUTING_STRATEGIES:
-        raise ValueError("Routing strategy must be 'slm' or 'heuristic'.")
+        raise ValueError("Routing strategy must be 'slm', 'heuristic', or 'custom'.")
     return normalized
 
 

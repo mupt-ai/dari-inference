@@ -604,7 +604,6 @@ resource "google_cloud_run_v2_service" "api" {
 
   lifecycle {
     ignore_changes = [
-      template[0].containers[0].image,
       scaling,
     ]
   }
@@ -1000,7 +999,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
 
   lifecycle {
     ignore_changes = [
-      template[0].containers[0].image,
       template[0].containers[0].resources[0].limits["cpu"],
       scaling[0].scaling_mode,
     ]
@@ -1227,12 +1225,6 @@ resource "google_cloud_run_v2_job" "db_migrate" {
   project             = var.project_id
   location            = var.region
   deletion_protection = false
-
-  lifecycle {
-    ignore_changes = [
-      template[0].template[0].containers[0].image,
-    ]
-  }
 
   template {
     template {

@@ -1,0 +1,433 @@
+// Fire-and-forget reporting of served routing requests to the control plane.
+// A logging failure must never fail or delay a user request: nothing here is
+// awaited on the request path and nothing throws.
+
+import { HttpError } from "../http/errors";
+import { extendChain } from "../context/fingerprint";
+import { internalBackendFetch } from "../platform/internal_backend";
+import { providerForModel } from "../models/ids";
+import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
+import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
+import type { SelectorRun } from "../strategies/routing";
+import { selectPrefixHit, type PricingLookup } from "../context/cost";
+import type {
+  CandidateCostEstimate,
+  ChainHits,
+  ChatCompletionRequest,
+  PreviousDecision,
+  ReasoningEffort,
+  ResolvedRouter,
+  RouterEval,
+  RoutingDecision,
+  RoutingStrategy,
+} from "../types";
+
+export function scrubSecrets(text: string): string {
+  // Include base64 chars so keys containing +/= are removed whole rather
+  // than leaving a trailing fragment.
+  return text.replace(/sk-[A-Za-z0-9+/_=-]{8,}/g, "sk-…");
+}
+
+// Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer
+// stdout lines into fragments; one guard keeps pathological provider errors
+// (request-payload echoes) from mangling log entries.
+const LOG_TEXT_MAX_CHARS = 64 * 1024;
+
+function guardedLogText(text: string): string {
+  const scrubbed = scrubSecrets(text);
+  return scrubbed.length > LOG_TEXT_MAX_CHARS
+    ? `${scrubbed.slice(0, LOG_TEXT_MAX_CHARS)}…[truncated]`
+    : scrubbed;
+}
+
+function errorText(error: unknown): string | null {
+  if (error instanceof Error && error.message) return error.message;
+  return null;
+}
+
+export class RequestReporter {
+  private selectorRun: SelectorRun | null = null;
+  private decision: RoutingDecision | null = null;
+  private decisionDetails: Record<string, unknown> = {};
+  private reported = false;
+
+  constructor(
+    private readonly args: {
+      requestId: string;
+      credentials: ResolvedRouter;
+      routerId: string;
+      payload: ChatCompletionRequest;
+      // This request's cache-breakpoint block position (non-system messages).
+      blockDepth: number;
+      zdr: boolean;
+      strategy: RoutingStrategy;
+      receivedAt: Date;
+      startedMs: number;
+      conversationId: string;
+      hits: ChainHits;
+      evals: RouterEval[];
+      costEstimates: CandidateCostEstimate[];
+      // Cache-aware selector-candidate pruning outcome; null for strategies
+      // that never prune (heuristic).
+      pruning: CandidatePruningAudit | null;
+      previousDecision?: PreviousDecision;
+      pricing: PricingLookup | null;
+      chain: string[];
+      fingerprints: { tool_choice_fp: string; response_format_fp: string };
+      // Resolved effective reasoning per compatible candidate; undefined
+      // values mean the reasoning payload is omitted (the "off" bucket).
+      reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
+    }
+  ) {}
+
+  attachSelectorRun(run: SelectorRun): void {
+    this.selectorRun = run;
+    this.decision = run.decision;
+  }
+
+  // Heuristic routers decide without a selector run; the decision alone
+  // drives selected-model attribution, prefix entries, and error statuses.
+  attachDecision(decision: RoutingDecision): void {
+    this.decision = decision;
+  }
+
+  // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
+  // pruning) merged into the logged decision_details next to the strategy.
+  attachDecisionDetails(details: Record<string, unknown>): void {
+    this.decisionDetails = { ...this.decisionDetails, ...details };
+  }
+
+  reportSelectorFailure(error: unknown): void {
+    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
+    this.send({ status: "selector_error", errorCode: code, errorMessage: errorText(error) ?? undefined });
+  }
+
+  // Catch-all for errors that escape the request handler after resolution
+  // (missing provider key, thrown provider calls). send() is idempotent, so
+  // paths that already reported are unaffected.
+  reportFailure(error: unknown): void {
+    const code = error instanceof HttpError ? error.code : "internal_error";
+    this.send({
+      status: this.decision ? "provider_error" : "selector_error",
+      errorCode: code,
+      errorMessage: errorText(error) ?? undefined,
+    });
+  }
+
+  // The single classification point for a provider call's terminal outcome;
+  // stream and non-stream paths both converge here. message=null means the
+  // call produced no reply: a client disconnect, or a provider failure when
+  // errored is set. responseBody is the body already sent to a non-stream
+  // client; streams reconstruct an equivalent one for the log.
+  reportProviderOutcome(args: {
+    message: Record<string, unknown> | null;
+    errored?: boolean;
+    responseBody?: Record<string, unknown>;
+    providerLatencyMs: number;
+  }): void {
+    const message = args.message;
+    if (message === null) {
+      this.send({
+        status: args.errored ? "provider_error" : "aborted",
+        errorCode: args.errored ? "provider_execution_failed" : "client_disconnected",
+        providerLatencyMs: args.providerLatencyMs,
+      });
+      return;
+    }
+    if (message.stopReason === "error" || message.stopReason === "aborted") {
+      this.send({
+        status: "provider_error",
+        errorCode: "provider_execution_failed",
+        errorMessage:
+          typeof message.errorMessage === "string" ? message.errorMessage : undefined,
+        providerMessage: message,
+        providerLatencyMs: args.providerLatencyMs,
+      });
+      return;
+    }
+    const responseBody =
+      args.responseBody ??
+      chatCompletionResponse({
+        id: this.args.requestId,
+        model: this.decision?.selectedModel ?? "",
+        message,
+        routing: this.decision ?? { selectedModel: "", reason: "" },
+        conversationId: this.args.conversationId,
+      });
+    this.send({
+      status: "completed",
+      providerMessage: message,
+      responseBody,
+      providerLatencyMs: args.providerLatencyMs,
+    });
+  }
+
+  private pricingKnown(model: string): boolean {
+    try {
+      return this.args.pricing?.(model) != null;
+    } catch {
+      return false;
+    }
+  }
+
+  private send(outcome: {
+    status: "completed" | "provider_error" | "selector_error" | "aborted";
+    errorCode?: string;
+    errorMessage?: string;
+    providerMessage?: Record<string, unknown>;
+    responseBody?: Record<string, unknown>;
+    providerLatencyMs?: number;
+  }): void {
+    if (this.reported) return;
+    this.reported = true;
+    try {
+      const a = this.args;
+      const scrubbedError = outcome.errorMessage ? guardedLogText(outcome.errorMessage) : null;
+      if (outcome.status !== "completed" && outcome.status !== "aborted") {
+        // Cloud Logging keeps the full (scrubbed) error; provider errors can
+        // echo request content, so ZDR routers log the code only.
+        console.error(
+          "routing request failed",
+          JSON.stringify({
+            request_id: a.requestId,
+            router_id: a.routerId,
+            status: outcome.status,
+            error_code: outcome.errorCode ?? null,
+            error_message: a.zdr ? undefined : (scrubbedError ?? undefined),
+          })
+        );
+      }
+      const run = this.selectorRun;
+      const decision = this.decision;
+      const selectedModel = decision?.selectedModel ?? null;
+      const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
+      const keySource = selectedModel && selectedProvider
+        ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
+        : null;
+      const selectedEstimate = a.costEstimates.find((item) => item.model === selectedModel);
+      const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+      const inputTokens = tokenCount(usage?.input) ?? 0;
+      const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
+      const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
+      // Effective reasoning bucket the selected model served under; "off"
+      // groups omitted/off payloads (they are byte-identical on the wire).
+      const reasoningBucket =
+        selectedModel && a.reasoningEffortByModel.has(selectedModel)
+          ? (a.reasoningEffortByModel.get(selectedModel) ?? "off")
+          : null;
+
+      const prefixEntry =
+        outcome.status === "completed" &&
+        outcome.providerMessage &&
+        selectedModel &&
+        a.chain.length > 0
+          ? {
+              prefix_hash: extendChain(
+                a.chain[a.chain.length - 1],
+                assistantMessagePayload(outcome.providerMessage)
+              ),
+              conversation_id: a.conversationId,
+              model: selectedModel,
+              message_depth: a.chain.length + 1,
+              block_depth: a.blockDepth,
+              input_tokens: inputTokens,
+              cache_read_tokens: cacheReadTokens,
+              cache_write_tokens: cacheWriteTokens,
+              prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+              tool_choice_fp: a.fingerprints.tool_choice_fp,
+              response_format_fp: a.fingerprints.response_format_fp,
+              reasoning_bucket: reasoningBucket,
+              // Selector reasons routinely paraphrase user content; ZDR
+              // reports must not carry them.
+              reason: a.zdr ? null : (decision?.reason ?? null),
+            }
+          : null;
+
+      // Touch the SELECTED model's hit whose provider cache was just read (on
+      // a switch-back it is shallower than the global deepest hit), so its
+      // freshness clock restarts. For effort-keyed models that is the entry
+      // in the serving reasoning bucket; a cross-effort turn read no existing
+      // entry, and refreshing another bucket's entry would keep a partition
+      // alive that the provider never touched.
+      const touchedHash =
+        outcome.status === "completed" && selectedModel && cacheReadTokens > 0
+          ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
+          : null;
+
+      reportRoutingRequest({
+        request_id: this.args.requestId,
+        organization_id: a.credentials.organization_id,
+        router_id: a.routerId,
+        received_at: a.receivedAt.toISOString(),
+        completed_at: new Date().toISOString(),
+        stream: a.payload.stream === true,
+        zdr: a.zdr,
+        status: outcome.status,
+        error_code: outcome.errorCode ?? null,
+        error_message: a.zdr ? null : scrubbedError,
+        conversation_id: a.conversationId,
+        prefix_match_depth: a.hits.deepest?.depth ?? null,
+        prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
+        message_count: a.payload.messages?.length ?? 0,
+        has_tools: Boolean(a.payload.tools?.length),
+        instructions_present: typeof a.payload.routing?.instructions === "string",
+        request_metadata: safeRequestMetadata(a.payload),
+        selected_model: selectedModel,
+        selected_provider: selectedProvider,
+        provider_key_source: keySource,
+        selector_latency_ms: run?.latencyMs ?? null,
+        provider_latency_ms: outcome.providerLatencyMs ?? null,
+        total_latency_ms: Date.now() - a.startedMs,
+        client_request_json: a.zdr ? null : JSON.stringify(a.payload),
+        client_response_json:
+          a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
+        selector: run ? selectorIngest(run, a.zdr, this.pricingKnown(run.selectorModel)) : null,
+        decision_details: {
+          strategy: a.strategy,
+          ...this.decisionDetails,
+          ...(a.pruning ? { candidate_pruning: a.pruning } : {}),
+        },
+        // Model/provider/key source and latency live at the top level (they
+        // apply to failures with no provider call too).
+        provider_call:
+          selectedModel && selectedProvider && outcome.providerMessage
+            ? {
+                stop_reason:
+                  typeof outcome.providerMessage.stopReason === "string"
+                    ? outcome.providerMessage.stopReason
+                    : null,
+                usage: usageIngest(usage, this.pricingKnown(selectedModel)),
+              }
+            : null,
+        prefix_entry: prefixEntry,
+        touched_prefix_hash: touchedHash,
+      });
+    } catch (error) {
+      console.error("routing report assembly failed", error);
+    }
+  }
+}
+
+// Content-free request shape: roles, counts, and option values, never
+// message or tool content. Safe to persist even for ZDR routers, where it is
+// the only request context retained.
+function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unknown> {
+  const messages = payload.messages ?? [];
+  const options: Record<string, unknown> = {};
+  if (typeof payload.temperature === "number") options.temperature = payload.temperature;
+  if (typeof payload.top_p === "number") options.top_p = payload.top_p;
+  if (typeof payload.max_tokens === "number") options.max_tokens = payload.max_tokens;
+  if (typeof payload.max_completion_tokens === "number") options.max_completion_tokens = payload.max_completion_tokens;
+  if (payload.response_format?.type) options.response_format = payload.response_format.type;
+  if (payload.tool_choice !== undefined) {
+    options.tool_choice = typeof payload.tool_choice === "string" ? payload.tool_choice : "function";
+  }
+  return {
+    stream: payload.stream === true,
+    message_roles: messages.map((message) => (typeof message.role === "string" ? message.role : "unknown")),
+    tool_count: payload.tools?.length ?? 0,
+    has_routing_instructions: typeof payload.routing?.instructions === "string" && payload.routing.instructions.trim().length > 0,
+    options,
+  };
+}
+
+function selectorIngest(
+  run: SelectorRun,
+  zdr: boolean,
+  pricingKnown: boolean
+): Record<string, unknown> {
+  return {
+    selector_model: run.selectorModel,
+    candidate_models: run.selectorInput.candidate_models,
+    evals: run.selectorInput.imported_evals.flatMap((card) => {
+      const id = card.id;
+      const name = card.name;
+      return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
+    }),
+    cost_estimates: run.selectorInput.cost_estimates,
+    previous_model: run.selectorInput.previous_decision?.model ?? null,
+    reason: zdr ? null : run.decision.reason,
+    prompt_json: zdr ? null : JSON.stringify(run.selectorRequest),
+    output_text: zdr ? null : run.outputText,
+    usage: usageIngest(run.usage, pricingKnown),
+  };
+}
+
+// Matches the backend's ROUTING_INGEST_MAX_BYTES. Reports that would exceed
+// it shed content fields (largest first) instead of losing the whole row:
+// the request blob is the dominant term (provider request caps bound it, but
+// those caps are not ours to control), then the response and selector texts.
+// Metadata, usage, costs, and the prefix entry always survive. Under ZDR the
+// content fields are already null, so shedding never applies.
+const INGEST_MAX_BYTES = 64 * 1024 * 1024;
+
+export function boundedIngestBody(
+  payload: Record<string, unknown>,
+  maxBytes: number = INGEST_MAX_BYTES
+): string {
+  let body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report exceeds ingest cap; dropping client_request_json",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  payload = { ...payload, client_request_json: null };
+  body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report still exceeds ingest cap; dropping response and selector texts",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  const selector = isRecord(payload.selector)
+    ? { ...payload.selector, prompt_json: null, output_text: null }
+    : payload.selector;
+  return JSON.stringify({ ...payload, client_response_json: null, selector });
+}
+
+export function reportRoutingRequest(payload: Record<string, unknown>): void {
+  internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
+    .then((response) => {
+      if (!response.ok) {
+        console.error(`routing log ingest failed with status ${response.status}`);
+      }
+    })
+    .catch((error) => {
+      console.error("routing log ingest failed", error);
+    });
+}
+
+// pi-ai usage -> RoutingUsageIngest. Costs ride along as strings so the
+// backend's Decimal columns parse them exactly; pricing_known=false marks
+// catalog-missing models whose pi-ai cost would otherwise read as $0.
+export function usageIngest(
+  usage: Record<string, unknown> | null,
+  pricingKnown: boolean
+): Record<string, unknown> | null {
+  if (!usage) return null;
+  const cost = isRecord(usage.cost) ? usage.cost : {};
+  return {
+    input_tokens: tokenCount(usage.input),
+    cache_read_tokens: tokenCount(usage.cacheRead),
+    cache_write_tokens: tokenCount(usage.cacheWrite),
+    output_tokens: tokenCount(usage.output),
+    total_tokens: tokenCount(usage.totalTokens),
+    input_cost_usd: pricingKnown ? costString(cost.input) : null,
+    cache_read_cost_usd: pricingKnown ? costString(cost.cacheRead) : null,
+    cache_write_cost_usd: pricingKnown ? costString(cost.cacheWrite) : null,
+    output_cost_usd: pricingKnown ? costString(cost.output) : null,
+    total_cost_usd: pricingKnown ? costString(cost.total) : null,
+    pricing_known: pricingKnown,
+  };
+}
+
+export function tokenCount(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
+}
+
+function costString(value: unknown): string | null {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

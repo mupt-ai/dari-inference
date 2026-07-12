@@ -23,6 +23,7 @@ from agent_host.application.routing import (
     _stored_heuristic_config,
     normalize_heuristic_config,
 )
+from agent_host.application.custom_router_config import CustomRouterConfig
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCost,
@@ -612,20 +613,24 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 name="ACME_DELETE_API_KEY",
                 value="sk-acme-delete",
             )
-            await router_service.upsert_custom_model(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                model=RouterModelCatalogEntry(
-                    id="acme/qwen3-delete",
-                    provider="acme",
-                    display_name="Qwen3 Delete",
-                    native_model_id="Qwen/Qwen3-Delete",
-                    base_url="https://llm.acme.example/v1",
-                    credential_id="cred_acme_delete",
-                    cost=RouterModelCost(input=0.2, output=0.8),
-                ),
-            )
+            for model_id, display_name in (
+                ("acme/qwen3-delete", "Qwen3 Delete"),
+                ("acme/qwen3-keep", "Qwen3 Keep"),
+            ):
+                await router_service.upsert_custom_model(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    model=RouterModelCatalogEntry(
+                        id=model_id,
+                        provider="acme",
+                        display_name=display_name,
+                        native_model_id=model_id,
+                        base_url="https://llm.acme.example/v1",
+                        credential_id="cred_acme_delete",
+                        cost=RouterModelCost(input=0.2, output=0.8),
+                    ),
+                )
             router = await router_service.create_router(
                 session,
                 organization_id,
@@ -634,6 +639,28 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 enabled_models=["acme/qwen3-delete"],
                 provider_keys={},
                 provider_key_sources={"acme": "user"},
+                routing_strategy="custom",
+                custom_config={
+                    "rules": [{"when": "deleted model", "use": "acme/qwen3-delete"}],
+                    "default": "acme/qwen3-delete",
+                },
+            )
+            mixed_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Mixed Custom Delete Router",
+                enabled_models=["acme/qwen3-delete", "acme/qwen3-keep"],
+                provider_keys={},
+                provider_key_sources={"acme": "user"},
+                routing_strategy="custom",
+                custom_config={
+                    "rules": [
+                        {"when": "deleted model", "use": "acme/qwen3-delete"},
+                        {"when": "kept model", "use": "acme/qwen3-keep"},
+                    ],
+                    "default": "acme/qwen3-delete",
+                },
             )
 
             deleted = await delete_custom_router_model(
@@ -648,11 +675,26 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 router.id,
                 user_id=bootstrapped.user_id,
             )
+            mixed_summary = await router_service.get_router(
+                session,
+                organization_id,
+                mixed_router.id,
+                user_id=bootstrapped.user_id,
+            )
 
         assert deleted is True
         assert missing_deleted is False
         assert summary.enabled_models == ()
         assert summary.providers == ()
+        assert summary.routing_strategy == "slm"
+        assert summary.custom_config is None
+        assert mixed_summary.enabled_models == ("acme/qwen3-keep",)
+        assert mixed_summary.routing_strategy == "custom"
+        assert mixed_summary.custom_config is not None
+        assert mixed_summary.custom_config.to_json() == {
+            "rules": [{"when": "kept model", "use": "acme/qwen3-keep"}],
+            "default": None,
+        }
     finally:
         await engine.dispose()
 
@@ -1899,7 +1941,7 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
                     provider_keys={"openai": "sk-openai"},
                     routing_strategy="heuristic",
                 )
-            with pytest.raises(ValueError, match="'slm' or 'heuristic'"):
+            with pytest.raises(ValueError, match="'slm', 'heuristic', or 'custom'"):
                 await router_service.create_router(
                     session,
                     organization_id,
@@ -1927,3 +1969,242 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
     assert switched_to_slm.heuristic_config is None
     assert switched_back.routing_strategy == "heuristic"
     assert switched_back.heuristic_config == canonical_config
+
+
+def test_custom_router_config_validation_edges() -> None:
+    enabled = ("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6")
+    canonical = CustomRouterConfig.normalize(
+        {
+            "rules": [
+                {
+                    "when": "  planning and architecture  ",
+                    "use": "anthropic/claude-sonnet-4-6",
+                },
+                {"when": "implementation", "use": " openai/gpt-4.1-mini "},
+            ],
+        },
+        enabled,
+    )
+    assert canonical.to_json() == {
+        "rules": [
+            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
+            {"when": "implementation", "use": "openai/gpt-4.1-mini"},
+        ],
+        "default": None,
+    }
+    with_default = CustomRouterConfig.normalize(
+        {
+            "rules": [{"when": "planning", "use": "anthropic/claude-sonnet-4-6"}],
+            "default": "openai/gpt-4.1-mini",
+        },
+        enabled,
+    )
+    assert with_default.default == "openai/gpt-4.1-mini"
+
+    for config, message in [
+        ({"rules": []}, r"rules must be a non-empty array"),
+        ({"rules": "planning"}, r"rules must be a non-empty array"),
+        (
+            {
+                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}] * 21,
+            },
+            r"at most 20 rules",
+        ),
+        (
+            {"rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}], "extra": 1},
+            r"Unknown custom_config fields: extra",
+        ),
+        (
+            {"rules": [{"when": "planning", "use": "openai/gpt-4.1-mini", "x": 1}]},
+            r"Unknown custom_config.rules\[0\] fields: x",
+        ),
+        ({"rules": [{"when": "  ", "use": "openai/gpt-4.1-mini"}]}, r"rules\[0\].when"),
+        (
+            {"rules": [{"when": "p" * 501, "use": "openai/gpt-4.1-mini"}]},
+            r"at most 500 characters",
+        ),
+        ({"rules": [{"when": "planning", "use": ""}]}, r"rules\[0\].use"),
+        (
+            {"rules": [{"when": "planning", "use": "openai/not-enabled"}]},
+            r"rules\[0\].use must be one of the router's enabled models",
+        ),
+        (
+            {
+                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
+                "default": "openai/not-enabled",
+            },
+            r"default must be one of the router's enabled models",
+        ),
+        (
+            {
+                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
+                "default": "  ",
+            },
+            r"default must be a non-empty string",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            CustomRouterConfig.normalize(config, enabled)
+
+
+def test_custom_router_config_from_storage_drops_unknown_fields() -> None:
+    assert CustomRouterConfig.from_storage(None) is None
+    stored = CustomRouterConfig.from_storage(
+        {
+            "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
+            "default": None,
+            "legacy_field": True,
+        }
+    )
+    assert stored is not None
+    assert stored.to_json() == {
+        "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
+        "default": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_custom_strategy_lifecycle() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    custom_config = {
+        "rules": [
+            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
+            {"when": "implementation", "use": "openai/gpt-4.1-mini"},
+        ],
+        "default": "openai/gpt-4.1-mini",
+    }
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_custom",
+                    email="router-custom@example.test",
+                    display_name="Router Custom",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+
+            custom_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Custom Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+                routing_strategy="custom",
+                custom_config=dict(custom_config),
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=custom_router.id,
+                organization_id=organization_id,
+            )
+            # An update that does not resend the config keeps the stored rules.
+            renamed = await router_service.update_router(
+                session,
+                organization_id,
+                custom_router.id,
+                user_id=bootstrapped.user_id,
+                name="Custom Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+            )
+            # Stored rules are re-validated against the updated model list.
+            with pytest.raises(ValueError, match="enabled models"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    custom_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Custom Router Renamed",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={},
+                )
+            switched_to_slm = await router_service.update_router(
+                session,
+                organization_id,
+                custom_router.id,
+                user_id=bootstrapped.user_id,
+                name="Custom Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                routing_strategy="slm",
+            )
+            with pytest.raises(ValueError, match="requires a custom_config"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    custom_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Custom Router Renamed",
+                    enabled_models=[
+                        "openai/gpt-4.1-mini",
+                        "anthropic/claude-sonnet-4-6",
+                    ],
+                    provider_keys={},
+                    routing_strategy="custom",
+                )
+            switched_back = await router_service.update_router(
+                session,
+                organization_id,
+                custom_router.id,
+                user_id=bootstrapped.user_id,
+                name="Custom Router Renamed",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                routing_strategy="custom",
+                custom_config=dict(custom_config),
+            )
+            with pytest.raises(ValueError, match="routing_strategy is 'custom'"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    custom_config=dict(custom_config),
+                )
+            with pytest.raises(ValueError, match="requires a custom_config"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Bad Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    routing_strategy="custom",
+                )
+    finally:
+        await engine.dispose()
+
+    assert custom_router.routing_strategy == "custom"
+    assert custom_router.custom_config is not None
+    assert custom_router.custom_config.to_json() == custom_config
+    assert custom_router.heuristic_config is None
+    assert resolved is not None
+    assert resolved.routing_strategy == "custom"
+    assert resolved.custom_config is not None
+    assert resolved.custom_config.to_json() == custom_config
+    assert renamed.routing_strategy == "custom"
+    assert renamed.custom_config is not None
+    assert renamed.custom_config.to_json() == custom_config
+    assert switched_to_slm.routing_strategy == "slm"
+    assert switched_to_slm.custom_config is None
+    assert switched_back.routing_strategy == "custom"
+    assert switched_back.custom_config is not None
+    assert switched_back.custom_config.to_json() == custom_config

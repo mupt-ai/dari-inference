@@ -96,12 +96,25 @@ export type ResolvedRouterPrefixHit = {
   updated_at: string;
 };
 
-export type RoutingStrategy = "slm" | "heuristic";
+export type RoutingStrategy = "slm" | "heuristic" | "custom";
 
 export type HeuristicRouterConfig = {
   performance_weight: number;
   price_weight: number;
   eval_weights?: Record<string, number>;
+};
+
+export type CustomRouterRule = {
+  // Natural-language condition describing when this rule applies, e.g.
+  // "planning and architecture" or "implementation".
+  when: string;
+  // The enabled model serving requests that match the condition.
+  use: string;
+};
+
+export type CustomRouterConfig = {
+  rules: CustomRouterRule[];
+  default?: string | null;
 };
 
 export type RouterModelPrice = {
@@ -131,6 +144,7 @@ export type ResolvedRouter = {
   prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
+  custom_config?: CustomRouterConfig | null;
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
   credit_exhausted?: boolean;
@@ -161,7 +175,6 @@ export type FixedTurnCostEstimate = {
 
 export type CandidateCostEstimate = {
   model: string;
-  cache_state: "warm" | "cold";
   warm_tokens: number;
   est_prompt_tokens: number;
   est_input_cost_usd: number | null;

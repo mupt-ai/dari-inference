@@ -54,9 +54,10 @@ The manifest fields mostly match the router creation payload. `provider_key_envs
 | `provider_key_sources` | Required for every provider in `enabled_models`. A map from provider name to `managed` or `user`. Providers are derived from enabled model prefixes such as `openai`, `anthropic`, and `baseten`, and are matched case-insensitively. `managed` uses a Dari-managed provider key. `user` uses a BYOK value stored on the router. |
 | `provider_keys` | Optional. Include a provider key only when that provider is marked `user`. Omit managed providers from this map. Avoid committing real provider keys to files. |
 | `provider_key_envs` | Optional CLI-only helper for local manifests. Map a provider to an environment variable name, and the CLI reads the provider key from that variable before creating the router. |
-| `routing_strategy` | Optional. `slm` by default, or `heuristic` when using a deterministic weighted score. `slm` means the small selector model router: it reads request content and chooses one enabled model. |
+| `routing_strategy` | Optional. `slm` by default, `heuristic` for deterministic weighted scoring, or `custom` for user-authored routing rules. `slm` means the small selector model router: it reads request content and chooses one enabled model. |
 | `eval_ids` | Optional. Existing eval IDs to import into the router. Create and copy these IDs from [Evals](/evals/overview). |
-| `heuristic_config` | Required only when `routing_strategy` is `heuristic`. Use `null` for SLM routers. |
+| `heuristic_config` | Required only when `routing_strategy` is `heuristic`. Use `null` for SLM and Custom routers. |
+| `custom_config` | Required only when `routing_strategy` is `custom`. Contains `rules` and an optional `default` model. Every rule `use` value and `default` must be in `enabled_models`. |
 
 If one provider uses BYOK, set that provider to `user` and point `provider_key_envs` at a local environment variable. Do not include keys for managed providers:
 
@@ -103,6 +104,25 @@ heuristic_config:
     evl_swe_bench: 1
 ```
 
+For a custom router, provide rules that map natural-language conditions to enabled models. The optional `default` is used when no rule matches:
+
+```yaml
+name: Custom Rules Router
+enabled_models:
+  - openai/gpt-5.5
+  - openai/gpt-4.1-mini
+provider_key_sources:
+  openai: managed
+routing_strategy: custom
+custom_config:
+  rules:
+    - when: planning and architecture
+      use: openai/gpt-5.5
+    - when: implementation and refactors
+      use: openai/gpt-4.1-mini
+  default: openai/gpt-4.1-mini
+```
+
 ## Required Setup
 
 The dashboard asks for these settings:
@@ -114,14 +134,15 @@ The dashboard asks for these settings:
 | Evals | Optional benchmark scorecards imported from [Evals](/evals/overview). A router can import up to 10 evals. At request time, the router considers score rows whose `model_id` exactly matches enabled models as structured selection evidence. |
 | Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. Requests served with a Dari-managed key are billed against your organization's credits; when credits run out, those requests fail with `402 credit_exhausted` until you add credits. BYOK requests bill your own provider account directly. |
 | Data Retention | By default Dari stores routed request and response content for routing logs. Enable **Zero Data Retention** to skip storing content; token counts and costs are still recorded. The setting can be changed at any time and corresponds to the `zdr` field on the router. |
-| Routing Strategy | **SLM router** (default) or **Heuristic router**. A heuristic router with a non-zero performance weight needs at least one imported eval. See [Routing Strategy](#routing-strategy). |
+| Routing Strategy | **SLM router** (default), **Heuristic router**, or **Custom router**. A heuristic router with a non-zero performance weight needs at least one imported eval. See [Routing Strategy](#routing-strategy). |
 
 ## Routing Strategy
 
-The **Routing** step offers two strategies:
+The **Routing** step offers three strategies:
 
 - **SLM router** (default). A small selector model reads each request and picks one enabled model, using imported evals and per-request [routing instructions](/router/use-routing-instructions) as evidence. It can make different choices for different request content. Routers created before this option existed behave this way.
 - **Heuristic router**. A deterministic weighted score picks the model with no selector model call. Every request with the same configuration ranks models the same way; request content does not affect the choice.
+- **Custom router**. Your own routing rules map different kinds of work to different enabled models — for example planning to a frontier model and implementation to a cheaper one. A selector model matches each request against your rules. See [Custom Rules](#custom-rules).
 
 Heuristic scoring works like this:
 
@@ -130,6 +151,32 @@ Heuristic scoring works like this:
 - A top-level performance vs. price weighting (two weights that sum to 1) blends the eval score and the price score into the final ranking. Ties resolve to the model listed first in the enabled models.
 
 To route on price alone, set the performance weight to 0. A non-zero performance weight requires at least one imported eval.
+
+## Custom Rules
+
+A custom router carries a `custom_config` with an ordered rule list. Each rule pairs a natural-language `when` condition with the enabled model to `use` for requests matching it, plus an optional `default` model for requests no rule matches:
+
+```json
+{
+  "routing_strategy": "custom",
+  "custom_config": {
+    "rules": [
+      { "when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6" },
+      { "when": "implementation and refactors", "use": "openai/gpt-5.5" }
+    ],
+    "default": "openai/gpt-5.5"
+  }
+}
+```
+
+How custom routing decides:
+
+- Every `use` model (and the `default`) must be one of the router's enabled models. A router supports up to 20 rules, and each `when` condition is limited to 500 characters.
+- At request time, only the models your rules name are candidates. A selector model judges which rule's `when` condition best describes the current request — the latest phase of the conversation, not just its first message — and picks that rule's model.
+- Candidates are considered most expensive model first (by catalog output price), least expensive last.
+- Selection stays cache aware. When the previous turn's model still has a warm provider cache, a nominally cheaper rule model whose projected cost saving would be erased by the cold start is removed for that turn, so the router stays on the warm model instead of making a fake-cheap switch.
+- If no rule matches, the selector uses `default` when set; otherwise it prefers the previous turn's model when that model is still one of the rule/default candidates.
+- If none of the rule or `default` models can serve the request (for example, because every configured model is no longer routable for that request), the request fails instead of silently routing to an unrelated enabled model.
 
 ## Send Traffic
 

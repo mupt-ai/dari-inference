@@ -1,4 +1,5 @@
 from sqlalchemy import CheckConstraint
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
 
 from agent_host.db import (
@@ -19,6 +20,7 @@ from agent_host.db import (
     Session,
     SessionEvent,
     SessionRuntimeState,
+    SessionSandbox,
     SessionSecret,
     StorageBinding,
     SourceSnapshot,
@@ -26,7 +28,7 @@ from agent_host.db import (
     Version,
     metadata,
 )
-from agent_host.domain import MessageStatus
+from agent_host.domain import ExecutionBackendProvider, MessageStatus
 
 
 def test_models_are_registered_with_metadata() -> None:
@@ -197,6 +199,7 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
     indexes = {index.name: index for index in table.indexes}
     assert set(indexes) == {
         "ix_messages_session_id_created_at",
+        "ix_messages_status_run_lease_expires_at",
         "ux_messages_one_running_per_session",
     }
     assert indexes["ux_messages_one_running_per_session"].unique is True
@@ -205,6 +208,23 @@ def test_message_model_uses_metadata_column_name_and_status_checks() -> None:
         for constraint in table.constraints
         if getattr(constraint, "name", None)
     } >= {"uq_messages_session_id_sequence_number"}
+
+
+def test_session_sandbox_provider_uses_deployed_varchar_width_and_values() -> None:
+    provider_type = SessionSandbox.__table__.c.provider.type
+
+    assert provider_type.enums == [
+        provider.value for provider in ExecutionBackendProvider
+    ]
+    assert provider_type.length == 7
+
+    dialect = postgresql.dialect()
+    bind_processor = provider_type.bind_processor(dialect)
+    result_processor = provider_type.result_processor(dialect, None)
+    assert bind_processor is not None
+    assert result_processor is not None
+    assert bind_processor(ExecutionBackendProvider.E2B) == "e2b"
+    assert result_processor("e2b") is ExecutionBackendProvider.E2B
 
 
 def test_session_runtime_state_model_tracks_object_store_refs() -> None:

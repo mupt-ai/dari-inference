@@ -132,6 +132,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
+        "custom_config": None,
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,
@@ -341,6 +342,93 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert switched.json()["heuristic_config"] is None
 
 
+def test_router_custom_strategy_round_trip() -> None:
+    canonical_config = {
+        "rules": [
+            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
+            {"when": "implementation and refactors", "use": "openai/gpt-4.1-mini"},
+        ],
+        "default": "openai/gpt-4.1-mini",
+    }
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.custom_user",
+            subject="sup_routing_custom_user",
+            email="routing-custom@example.test",
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Custom router",
+                "enabled_models": [
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                "provider_keys": {
+                    "openai": "sk-openai",
+                    "anthropic": "sk-anthropic",
+                },
+                "routing_strategy": "custom",
+                "custom_config": canonical_config,
+            },
+        )
+        router_id = created.json()["id"]
+        fetched = client.get(
+            f"/v1/organizations/{organization_id}/routers/{router_id}",
+            headers=_auth_headers(token),
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        disabled_rule_model = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Broken custom router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+                "routing_strategy": "custom",
+                "custom_config": {
+                    "rules": [
+                        {"when": "planning", "use": "anthropic/claude-sonnet-4-6"}
+                    ],
+                },
+            },
+        )
+        switched = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router_id}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Custom router",
+                "enabled_models": [
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                "provider_keys": {},
+                "routing_strategy": "slm",
+            },
+        )
+
+    assert created.status_code == 201
+    assert created.json()["routing_strategy"] == "custom"
+    assert created.json()["custom_config"] == canonical_config
+    assert created.json()["heuristic_config"] is None
+    assert fetched.status_code == 200
+    assert fetched.json()["custom_config"] == canonical_config
+    assert resolved.status_code == 200
+    assert resolved.json()["routing_strategy"] == "custom"
+    assert resolved.json()["custom_config"] == canonical_config
+    assert disabled_rule_model.status_code == 400
+    assert "enabled models" in disabled_rule_model.json()["detail"]
+    assert switched.status_code == 200
+    assert switched.json()["routing_strategy"] == "slm"
+    assert switched.json()["custom_config"] is None
+
+
 def test_router_create_rejects_legacy_heuristic_price_weight_fields() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -454,6 +542,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
+        "custom_config": None,
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,

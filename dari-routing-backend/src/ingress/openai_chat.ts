@@ -1,21 +1,21 @@
-import { errorResponse } from "../errors";
-import { bearerToken } from "../auth";
-import { chatCompletionResponse, sseStream } from "../openai";
-import { handleRoutedCompletion } from "../routed_completion";
+import { bearerToken } from "../http/auth";
+import { errorResponse } from "../http/errors";
+import { chatCompletionResponse, sseStream } from "../providers/openai";
+import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { ChatCompletionRequest } from "../types";
 import { parseJsonRequest } from "./json";
 
 export async function handleChatCompletions(request: Request, routerId: string): Promise<Response> {
   try {
-    bearerToken(request.headers);
+    const apiKey = bearerToken(request.headers);
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
     return await handleRoutedCompletion({
       request,
       routerId,
+      apiKey,
       payload: { ...payload, source_protocol: "openai_chat" },
       responseBody: chatCompletionResponse,
       streamBody: sseStream,
-      streamContentType: "text/event-stream",
     });
   } catch (error) {
     return errorResponse(error);

@@ -192,12 +192,22 @@ export type RouterEvalSummary = {
   row_count: number;
 };
 
-export type RoutingStrategy = "slm" | "heuristic";
+export type RoutingStrategy = "slm" | "heuristic" | "custom";
 
 export type RouterHeuristicConfig = {
   performance_weight: number;
   price_weight: number;
   eval_weights: Record<string, number>;
+};
+
+export type RouterCustomRule = {
+  when: string;
+  use: string;
+};
+
+export type RouterCustomConfig = {
+  rules: RouterCustomRule[];
+  default: string | null;
 };
 
 export type Router = {
@@ -210,6 +220,7 @@ export type Router = {
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
+  custom_config: RouterCustomConfig | null;
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -501,6 +512,7 @@ export async function createRouter(
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
+    custom_config?: RouterCustomConfig;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
@@ -520,6 +532,7 @@ export async function updateRouter(
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
+    custom_config?: RouterCustomConfig;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

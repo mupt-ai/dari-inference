@@ -1,4 +1,4 @@
-import { HttpError } from "./errors";
+import { HttpError } from "./http/errors";
 import { isRecord } from "./types";
 import type {
   ChatCompletionRequest,
