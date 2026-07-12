@@ -1273,6 +1273,17 @@ test("codex responses reject previous_response_id before routing", async () => {
   expect(ingestPayloads).toHaveLength(0);
 });
 
+test("codex responses treat null previous_response_id as absent", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    previous_response_id: null,
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(2);
+});
+
 test("codex responses reject unsupported models before router resolution", async () => {
   globalThis.fetch = (() => {
     throw new Error("router resolution should not run");

@@ -57,7 +57,7 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
   if (model !== "dari/routing") {
     throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
   }
-  if (payload.previous_response_id !== undefined) {
+  if (payload.previous_response_id !== undefined && payload.previous_response_id !== null) {
     throw new HttpError(
       400,
       "previous_response_id is not supported by this router endpoint; send full input context.",
