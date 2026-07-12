@@ -182,6 +182,20 @@ test("Responses ingress rejects incomplete JSON schema formats", () => {
   })).toThrow("text.format.schema must be a JSON schema object");
 });
 
+test("Responses ingress rejects malformed function arguments", () => {
+  for (const argumentsValue of ["not json", "[]"]) {
+    expect(() => openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: [{
+        type: "function_call",
+        call_id: "call_1",
+        name: "read_file",
+        arguments: argumentsValue,
+      }],
+    })).toThrow("input.function_call.arguments must contain a JSON object");
+  }
+});
+
 test.each(["agent_message", "local_shell_call", "tool_search_call", "compaction", "context_compaction"])(
   "Responses ingress rejects unsupported %s items explicitly",
   (type) => {

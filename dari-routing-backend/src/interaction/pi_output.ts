@@ -49,6 +49,16 @@ export function piMessageToInteractionOutput(
     throw invalidProviderOutput(`content block type '${String(block.type ?? "unknown")}' is not supported.`);
   }
 
+  if (items.length === 0) {
+    items.push({
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "" }],
+      contentShape: "parts",
+      source,
+    });
+  }
+
   return {
     responseId: optionalString(message.responseId),
     createdAtMs: finiteNumber(message.timestamp) ?? Date.now(),

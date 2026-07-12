@@ -427,7 +427,18 @@ function requiredStringAllowEmpty(value: unknown, param: string): string {
 }
 
 function requiredToolArguments(value: unknown, param: string): string {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new HttpError(400, `${param} must contain a JSON object.`, "invalid_request_error", param);
+    }
+    if (!isRecord(parsed)) {
+      throw new HttpError(400, `${param} must contain a JSON object.`, "invalid_request_error", param);
+    }
+    return value;
+  }
   if (isRecord(value)) return JSON.stringify(value);
   throw new HttpError(400, `${param} must be a string or object.`, "invalid_request_error", param);
 }

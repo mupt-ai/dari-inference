@@ -6,6 +6,24 @@ import type { InteractionRequest, ProviderIdentity } from "./types";
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
 const CLAUDE: ProviderIdentity = { provider: "anthropic", api: "anthropic-messages", model: "claude-sonnet-4-6" };
 
+test("lifts empty provider output as a canonical assistant message", () => {
+  const output = piMessageToInteractionOutput(
+    { responseId: "resp_empty", stopReason: "stop", content: [] },
+    OPENAI,
+    request({})
+  );
+
+  expect(output.items).toEqual([
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "" }],
+      contentShape: "parts",
+      source: OPENAI,
+    },
+  ]);
+});
+
 test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () => {
   const output = piMessageToInteractionOutput(
     {

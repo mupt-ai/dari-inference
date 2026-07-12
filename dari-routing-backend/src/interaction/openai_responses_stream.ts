@@ -299,6 +299,7 @@ class ResponsesAccumulator {
     if (this.completedIndexes.has(index)) return;
     const item = this.items.get(index);
     if (!item) return;
+    if (item.type === "reasoning" && !this.finalOutput) return;
     const serialized = openAIResponsesOutputItem(this.finalOutput ?? this.baseOutput(), item, index);
     if (!this.addedIndexes.has(index)) {
       this.addedIndexes.add(index);

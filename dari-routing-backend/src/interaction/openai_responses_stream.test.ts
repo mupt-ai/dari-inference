@@ -91,7 +91,6 @@ test("streams reasoning once and preserves its terminal continuation state", asy
     {
       type: "thinking_end",
       contentIndex: 0,
-      partial: { content: [{ type: "thinking", thinking: "Inspect first.", thinkingSignature: JSON.stringify(reasoning) }] },
     },
     {
       type: "done",

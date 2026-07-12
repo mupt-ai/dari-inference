@@ -16,9 +16,7 @@ export function openAIResponsesTerminal(output: Pick<InteractionOutput, "stopRea
 }
 
 export function openAIResponsesOutputItems(output: InteractionOutput): Array<Record<string, unknown>> {
-  const items = output.items.map((item, index) => openAIResponsesOutputItem(output, item, index));
-  if (items.length === 0) items.push(emptyResponseMessage(output));
-  return items;
+  return output.items.map((item, index) => openAIResponsesOutputItem(output, item, index));
 }
 
 export function openAIResponsesOutputItem(
@@ -120,13 +118,6 @@ function responseToolCallItem(
     name: item.name,
     arguments: toolArgumentsString(item.input),
     ...(item.status ? { status: item.status } : {}),
-  };
-}
-
-function emptyResponseMessage(output: InteractionOutput): Record<string, unknown> {
-  return {
-    ...responseMessageOutputItem(fallbackItemId("msg", output, 0), ""),
-    status: outputItemStatus(output),
   };
 }
 
