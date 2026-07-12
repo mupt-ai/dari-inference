@@ -1,8 +1,15 @@
-import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { Readable, type Transform } from "node:stream";
+import {
+  createBrotliDecompress,
+  createGunzip,
+  createInflate,
+  createZstdDecompress,
+} from "node:zlib";
 
 import { HttpError } from "../http/errors";
 
-const MAX_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
+const MAX_ENCODED_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
+const MAX_DECODED_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
 const MAX_CONTENT_ENCODING_LAYERS = 3;
 
 export async function parseJsonRequest<T extends Record<string, unknown>>(request: Request): Promise<T> {
@@ -23,21 +30,25 @@ async function requestText(request: Request): Promise<string> {
   const contentLength = request.headers.get("content-length");
   if (contentLength !== null) {
     const parsed = Number(contentLength);
-    if (Number.isFinite(parsed) && parsed > MAX_JSON_REQUEST_BYTES) {
-      throw new HttpError(413, "Request body is too large.", "request_entity_too_large");
+    if (Number.isFinite(parsed) && parsed > MAX_ENCODED_JSON_REQUEST_BYTES) {
+      throw requestTooLarge();
     }
   }
-  let bytes: Uint8Array<ArrayBufferLike> = new Uint8Array(await request.arrayBuffer());
-  assertWithinRequestLimit(bytes);
   const encodings = contentEncodings(request.headers.get("content-encoding"));
   if (encodings.length > MAX_CONTENT_ENCODING_LAYERS) {
     throw new HttpError(415, "Too many Content-Encoding layers.", "unsupported_content_encoding", "content-encoding");
   }
+  let stream: AsyncIterable<Uint8Array> = boundedChunks(
+    request.body ?? emptyBody(),
+    MAX_ENCODED_JSON_REQUEST_BYTES
+  );
   for (const encoding of encodings.reverse()) {
-    bytes = decodeContentEncoding(bytes, encoding);
-    assertWithinRequestLimit(bytes);
+    stream = boundedChunks(
+      decodedChunks(stream, encoding),
+      MAX_DECODED_JSON_REQUEST_BYTES
+    );
   }
-  return new TextDecoder().decode(bytes);
+  return await readText(stream);
 }
 
 function contentEncodings(header: string | null): string[] {
@@ -48,22 +59,55 @@ function contentEncodings(header: string | null): string[] {
     .filter((value) => value && value !== "identity");
 }
 
-function decodeContentEncoding(bytes: Uint8Array<ArrayBufferLike>, encoding: string): Uint8Array<ArrayBufferLike> {
-  if (encoding === "zstd") return copiedBytes(Bun.zstdDecompressSync(bytes));
-  if (encoding === "gzip" || encoding === "x-gzip") return copiedBytes(gunzipSync(bytes));
-  if (encoding === "deflate") return copiedBytes(inflateSync(bytes));
-  if (encoding === "br") return copiedBytes(brotliDecompressSync(bytes));
+async function* boundedChunks(
+  stream: AsyncIterable<Uint8Array>,
+  maxBytes: number
+): AsyncGenerator<Uint8Array> {
+  let bytesRead = 0;
+  for await (const chunk of stream) {
+    bytesRead += chunk.byteLength;
+    if (bytesRead > maxBytes) throw requestTooLarge();
+    yield chunk;
+  }
+}
+
+async function* decodedChunks(
+  stream: AsyncIterable<Uint8Array>,
+  encoding: string
+): AsyncGenerator<Uint8Array> {
+  const decoded = Readable.from(stream).pipe(decompressor(encoding));
+  try {
+    for await (const chunk of decoded) {
+      if (!(chunk instanceof Uint8Array)) throw new Error("Decompressor emitted a non-byte chunk.");
+      yield chunk;
+    }
+  } finally {
+    decoded.destroy();
+  }
+}
+
+function decompressor(encoding: string): Transform {
+  if (encoding === "zstd") return createZstdDecompress();
+  if (encoding === "gzip" || encoding === "x-gzip") return createGunzip();
+  if (encoding === "deflate") return createInflate();
+  if (encoding === "br") return createBrotliDecompress();
   throw new HttpError(415, `Unsupported Content-Encoding '${encoding}'.`, "unsupported_content_encoding", "content-encoding");
 }
 
-function copiedBytes(value: Uint8Array<ArrayBufferLike>): Uint8Array<ArrayBufferLike> {
-  const copy = new Uint8Array(value.byteLength);
-  copy.set(value);
-  return copy;
+async function readText(stream: AsyncIterable<Uint8Array>): Promise<string> {
+  const decoder = new TextDecoder();
+  const parts: string[] = [];
+  for await (const chunk of stream) {
+    parts.push(decoder.decode(chunk, { stream: true }));
+  }
+  parts.push(decoder.decode());
+  return parts.join("");
 }
 
-function assertWithinRequestLimit(bytes: Uint8Array<ArrayBufferLike>): void {
-  if (bytes.byteLength > MAX_JSON_REQUEST_BYTES) {
-    throw new HttpError(413, "Request body is too large.", "request_entity_too_large");
-  }
+async function* emptyBody(): AsyncGenerator<Uint8Array> {
+  return;
+}
+
+function requestTooLarge(): HttpError {
+  return new HttpError(413, "Request body is too large.", "request_entity_too_large");
 }
