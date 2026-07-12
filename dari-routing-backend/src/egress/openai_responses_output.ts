@@ -1,5 +1,5 @@
-import { encodeProviderContinuationState } from "./provider_continuation_state";
-import type { InteractionOutput } from "./types";
+import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";
+import type { InteractionOutput } from "../interaction/types";
 import type { RoutingDecision } from "../types";
 
 export function openAIResponsesResponseId(requestId: string): string {

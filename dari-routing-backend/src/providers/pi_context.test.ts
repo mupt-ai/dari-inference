@@ -40,7 +40,6 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
         kind: "function",
         name: "read_file",
         input: { path: "README.md" },
-        execution: "harness",
       },
       {
         type: "tool_result",
@@ -49,7 +48,6 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
         name: "read_file",
         output: "contents",
         outputShape: "string",
-        execution: "harness",
       },
     ],
   });
@@ -291,7 +289,6 @@ test("rejects malformed function arguments instead of silently replacing them", 
             kind: "function",
             name: "read_file",
             input: "{not-json",
-            execution: "harness",
           },
         ],
       }),
@@ -307,7 +304,6 @@ function interaction(overrides: Partial<InteractionRequest>): InteractionRequest
     items: [],
     tools: [],
     generation: {},
-    requiredCapabilities: [],
     stream: true,
     ...overrides,
   };

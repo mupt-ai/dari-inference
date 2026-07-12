@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { decodeUntrustedProviderContinuationState } from "./interaction/provider_continuation_state";
-import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "./interaction/types";
-import { responsesResponse } from "./responses";
+import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { openAIResponsesResponse } from "./openai_responses";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
 const REQUEST: InteractionRequest = {
@@ -12,12 +12,11 @@ const REQUEST: InteractionRequest = {
   tools: [],
   parallelToolCalls: false,
   generation: {},
-  requiredCapabilities: [],
   stream: false,
 };
 
 test("serializes ordered interaction output with client-carried continuation state", () => {
-  const response = responsesResponse({
+  const response = openAIResponsesResponse({
     id: "request_123",
     model: "openai/gpt-5.5",
     request: REQUEST,
@@ -49,7 +48,6 @@ test("serializes ordered interaction output with client-carried continuation sta
           namespace: "repo",
           name: "read_file",
           input: { path: "README.md" },
-          execution: "harness",
           status: "completed",
         },
       ],
@@ -90,7 +88,7 @@ test("serializes ordered interaction output with client-carried continuation sta
 });
 
 test("serializes custom kind and message phase from output items without a tool catalog", () => {
-  const response = responsesResponse({
+  const response = openAIResponsesResponse({
     id: "request_custom",
     model: "anthropic/claude-sonnet-4-6",
     request: REQUEST,
@@ -112,7 +110,6 @@ test("serializes custom kind and message phase from output items without a tool 
           namespace: "repo",
           name: "apply_patch",
           input: "*** Begin Patch",
-          execution: "harness",
           status: "completed",
         },
       ],
@@ -139,7 +136,7 @@ test("serializes custom kind and message phase from output items without a tool 
 });
 
 test("marks length-limited Responses output incomplete", () => {
-  const response = responsesResponse({
+  const response = openAIResponsesResponse({
     id: "request_length",
     model: "openai/gpt-5.5",
     request: REQUEST,

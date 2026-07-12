@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { interactionToChatCompletions } from "./chat_completions";
+import { requiredCapabilitiesFor } from "./capabilities";
 import { openAIResponsesToInteraction } from "./openai_responses";
 import { encodeProviderContinuationState } from "./provider_continuation_state";
 
@@ -119,7 +120,6 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
     namespace: "repo",
     name: "read_file",
     input: "{\"path\":\"src/a.ts\"}",
-    execution: "harness",
     status: "completed",
   });
   expect(request.items[4]).toMatchObject({ id: "ct_1", callId: "call_2", kind: "custom", name: "apply_patch" });
@@ -128,9 +128,8 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.tools[1]).toMatchObject({ kind: "custom", name: "apply_patch", format: { type: "grammar" } });
   expect(request.toolChoice).toEqual({ kind: "function", namespace: "repo", name: "read_file" });
   expect(request.reasoning).toEqual({ effort: "high" });
-  expect(request.text).toBeUndefined();
   expect(request.responseFormat).toEqual({ type: "json_schema", name: "result", schema: { type: "object" }, strict: true });
-  expect(request.requiredCapabilities).toEqual([
+  expect(requiredCapabilitiesFor(request)).toEqual([
     "reasoning",
     "image_input",
     "function_tools",

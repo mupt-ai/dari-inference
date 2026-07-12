@@ -73,7 +73,6 @@ export type InteractionReasoning = {
 };
 
 export type ToolKind = "function" | "custom";
-export type ToolExecution = "harness" | "provider";
 
 export type InteractionToolCall = {
   type: "tool_call";
@@ -83,7 +82,6 @@ export type InteractionToolCall = {
   name: string;
   namespace?: string;
   input?: string | Record<string, unknown>;
-  execution: ToolExecution;
   status?: "in_progress" | "completed" | "incomplete";
 };
 
@@ -95,8 +93,6 @@ export type InteractionToolResult = {
   name?: string;
   output: string | InteractionContent[] | null;
   outputShape: "string" | "parts" | "null" | "absent";
-  execution: ToolExecution;
-  isError?: boolean;
 };
 
 export type InteractionItem = InteractionMessage | InteractionReasoning | InteractionToolCall | InteractionToolResult;
@@ -109,7 +105,6 @@ export type FunctionTool = {
   description?: string;
   parameters?: Record<string, unknown>;
   strict?: boolean;
-  execution: ToolExecution;
 };
 
 export type CustomTool = {
@@ -118,7 +113,6 @@ export type CustomTool = {
   namespace?: string;
   description?: string;
   format?: Record<string, unknown>;
-  execution: ToolExecution;
 };
 
 export type InteractionTool = FunctionTool | CustomTool;
@@ -143,11 +137,6 @@ export type GenerationControls = {
 
 export type ReasoningControls = {
   effort?: ReasoningEffort;
-  summary?: "none" | "auto" | "concise" | "detailed";
-};
-
-export type TextControls = {
-  verbosity?: "low" | "medium" | "high";
 };
 
 export type HardCapability = "reasoning" | "image_input" | "function_tools" | "custom_tools" | "structured_output";
@@ -162,10 +151,8 @@ export type InteractionRequest = {
   parallelToolCalls?: boolean;
   generation: GenerationControls;
   reasoning?: ReasoningControls;
-  text?: TextControls;
   responseFormat?: InteractionResponseFormat;
   promptCacheKey?: string;
-  requiredCapabilities: HardCapability[];
   stream: boolean;
   metadata?: Record<string, unknown>;
   user?: string;

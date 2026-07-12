@@ -42,7 +42,6 @@ function request(encryptedContent = "opaque-a"): InteractionRequest {
         kind: "function",
         name: "read_file",
         input: '{"path":"a.ts"}',
-        execution: "harness",
       },
       {
         type: "tool_result",
@@ -51,7 +50,6 @@ function request(encryptedContent = "opaque-a"): InteractionRequest {
         name: "read_file",
         output: "contents",
         outputShape: "string",
-        execution: "harness",
       },
       { type: "message", role: "user", content: [{ type: "text", text: "Continue." }], contentShape: "parts" },
     ],
@@ -60,11 +58,9 @@ function request(encryptedContent = "opaque-a"): InteractionRequest {
         kind: "function",
         name: "read_file",
         parameters: { type: "object", properties: { path: { type: "string" } } },
-        execution: "harness",
       },
     ],
     generation: {},
-    requiredCapabilities: ["reasoning", "function_tools"],
     stream: true,
   };
 }
@@ -80,7 +76,6 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     ],
     tools: [],
     generation: {},
-    requiredCapabilities: [],
     stream: false,
   };
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
@@ -187,7 +182,6 @@ test("completed output extends every ordered provider-visible item deterministic
         kind: "function",
         name: "exec_command",
         input: { cmd: "pwd", login: true, tty: true },
-        execution: "harness",
       },
       {
         type: "message",
@@ -227,11 +221,9 @@ test("stored output extension matches the next full-context request prefix", () 
         kind: "function",
         name: "exec_command",
         parameters: { type: "object", properties: { cmd: { type: "string" } } },
-        execution: "harness",
       },
     ],
     generation: {},
-    requiredCapabilities: ["function_tools"],
     stream: true,
   };
   const output: InteractionOutput = {
@@ -254,7 +246,6 @@ test("stored output extension matches the next full-context request prefix", () 
         kind: "function",
         name: "exec_command",
         input: { cmd: "pwd", login: true, tty: true },
-        execution: "harness",
       },
     ],
     usage: {
@@ -285,7 +276,6 @@ test("stored output extension matches the next full-context request prefix", () 
         name: "exec_command",
         output: "/repo",
         outputShape: "string",
-        execution: "harness",
       },
     ],
   };

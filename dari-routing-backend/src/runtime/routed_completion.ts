@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { resolveArgs } from "../http/auth";
 import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -108,7 +109,7 @@ export async function handleRoutedCompletion(args: {
     const metadataLookup = await modelMetadataLookup(credentials.model_configs);
     const compatibleCandidates = resolveCompatibleCandidates({
       request: payload,
-      requiredCapabilities: args.payload.requiredCapabilities,
+      requiredCapabilities: requiredCapabilitiesFor(args.payload),
       candidateModels: configuredCandidateModels,
       metadataLookup,
     });

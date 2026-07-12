@@ -6,13 +6,13 @@ import {
   openAIResponsesTerminal,
   openAIResponsesUsage,
 } from "./openai_responses_output";
-import { piMessageToInteractionOutput } from "./pi_output";
+import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import type {
   InteractionOutput,
   InteractionOutputItem,
   InteractionRequest,
   ProviderIdentity,
-} from "./types";
+} from "../interaction/types";
 import { isRecord } from "../types";
 import type { RoutingDecision } from "../types";
 import {
@@ -36,7 +36,7 @@ type StreamArgs = {
 
 type Send = (event: string, value: Record<string, unknown>) => void;
 
-export function responsesSseStream(args: StreamArgs): ReadableStream<Uint8Array> {
+export function openAIResponsesSseStream(args: StreamArgs): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const responseId = openAIResponsesResponseId(args.id);
   const createdAt = Math.floor(Date.now() / 1000);

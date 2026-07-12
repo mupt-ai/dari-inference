@@ -1,39 +1,10 @@
-import {
-  openAIResponsesOutputItems,
-  openAIResponsesResponseId,
-  openAIResponsesRouting,
-  openAIResponsesTerminal,
-  openAIResponsesUsage,
-} from "./interaction/openai_responses_output";
-import type { InteractionOutput, InteractionRequest } from "./interaction/types";
-import type { ResolvedRouter, RoutingDecision } from "./types";
-
-export function responsesResponse(args: {
-  id: string;
-  model: string;
-  output: InteractionOutput;
-  request: InteractionRequest;
-  routing: RoutingDecision;
-  conversationId?: string;
-}): Record<string, unknown> {
-  return {
-    id: openAIResponsesResponseId(args.id),
-    object: "response",
-    created_at: Math.floor(args.output.createdAtMs / 1000),
-    ...openAIResponsesTerminal(args.output),
-    model: args.model,
-    output: openAIResponsesOutputItems(args.output),
-    usage: openAIResponsesUsage(args.output),
-    parallel_tool_calls: args.request.parallelToolCalls ?? true,
-    dari_routing: openAIResponsesRouting(args.routing, args.conversationId),
-  };
-}
+import type { ResolvedRouter } from "../types";
 
 const DEFAULT_CODEX_CONTEXT_WINDOW = 128_000;
 
-function codexRouterContextWindow(router?: Pick<ResolvedRouter, "enabled_models" | "model_configs">): number {
-  const windows = (router?.enabled_models ?? []).map((model) => {
-    const configured = router?.model_configs?.[model]?.context_window;
+function codexRouterContextWindow(router: Pick<ResolvedRouter, "enabled_models" | "model_configs">): number {
+  const windows = router.enabled_models.map((model) => {
+    const configured = router.model_configs?.[model]?.context_window;
     return typeof configured === "number" && Number.isFinite(configured) && configured > 0
       ? Math.floor(configured)
       : DEFAULT_CODEX_CONTEXT_WINDOW;

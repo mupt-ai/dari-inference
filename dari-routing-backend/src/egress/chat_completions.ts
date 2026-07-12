@@ -34,7 +34,7 @@ export function chatCompletionResponse(args: {
   };
 }
 
-export function sseStream(args: {
+export function chatCompletionsSseStream(args: {
   id: string;
   model: string;
   routing: RoutingDecision;

@@ -79,7 +79,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
         toolCallId: call?.id ?? item.callId,
         toolName: call?.name ?? item.name ?? "tool",
         content: toolResultContent(item.output),
-        isError: item.isError === true,
+        isError: false,
         timestamp,
       });
       continue;

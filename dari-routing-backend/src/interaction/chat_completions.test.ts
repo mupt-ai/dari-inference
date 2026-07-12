@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { optionsFingerprints, prefixChain } from "../context/fingerprint";
 import type { ChatCompletionRequest } from "../types";
+import { requiredCapabilitiesFor } from "./capabilities";
 import { chatCompletionsToInteraction, interactionToChatCompletions } from "./chat_completions";
 
 test("Chat requests round-trip through the interaction representation without changing provider-visible history", () => {
@@ -71,7 +72,7 @@ test("Chat requests round-trip through the interaction representation without ch
   expect(JSON.parse(JSON.stringify(rebuilt))).toEqual(request);
   expect(prefixChain("rtr_test", rebuilt)).toEqual(prefixChain("rtr_test", request));
   expect(optionsFingerprints(rebuilt)).toEqual(optionsFingerprints(request));
-  expect(interaction.requiredCapabilities).toEqual([
+  expect(requiredCapabilitiesFor(interaction)).toEqual([
     "reasoning",
     "image_input",
     "function_tools",

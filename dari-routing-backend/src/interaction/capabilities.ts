@@ -1,19 +1,17 @@
-import type { HardCapability, InteractionItem, InteractionResponseFormat, InteractionTool, ReasoningEffort } from "./types";
+import type { HardCapability, InteractionItem, InteractionRequest, InteractionTool } from "./types";
 
-export function requiredCapabilitiesFor(args: {
-  items: InteractionItem[];
-  tools: InteractionTool[];
-  reasoningEffort?: ReasoningEffort;
-  responseFormat?: InteractionResponseFormat;
-}): HardCapability[] {
+export function requiredCapabilitiesFor(
+  request: Pick<InteractionRequest, "items" | "tools" | "reasoning" | "responseFormat">
+): HardCapability[] {
   const capabilities = new Set<HardCapability>();
-  if ((args.reasoningEffort !== undefined && args.reasoningEffort !== "off") || args.items.some((item) => item.type === "reasoning")) {
+  const reasoningEffort = request.reasoning?.effort;
+  if ((reasoningEffort !== undefined && reasoningEffort !== "off") || request.items.some((item) => item.type === "reasoning")) {
     capabilities.add("reasoning");
   }
-  if (args.items.some(itemHasImage)) capabilities.add("image_input");
-  if (hasToolKind(args.items, args.tools, "function")) capabilities.add("function_tools");
-  if (hasToolKind(args.items, args.tools, "custom")) capabilities.add("custom_tools");
-  if (args.responseFormat !== undefined && args.responseFormat.type !== "text") capabilities.add("structured_output");
+  if (request.items.some(itemHasImage)) capabilities.add("image_input");
+  if (hasToolKind(request.items, request.tools, "function")) capabilities.add("function_tools");
+  if (hasToolKind(request.items, request.tools, "custom")) capabilities.add("custom_tools");
+  if (request.responseFormat !== undefined && request.responseFormat.type !== "text") capabilities.add("structured_output");
   return [...capabilities];
 }
 

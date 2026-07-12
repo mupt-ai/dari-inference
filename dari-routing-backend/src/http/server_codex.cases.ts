@@ -1,0 +1,845 @@
+import { expect, test } from "bun:test";
+
+import {
+  getModels,
+  getResponses,
+  handleRequest,
+  postResponses,
+  postResponsesZstd,
+  routerBase,
+  routerFetchMock,
+  sseEvents,
+  testState,
+} from "./server_test_fixture";
+
+test("codex models endpoint authenticates and returns conservative model metadata", async () => {
+  testState.modelMetadataById["openai/gpt-5.5"] = {
+    model: { id: "gpt-5.5", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+  };
+  testState.modelMetadataById["openai/gpt-5.4-mini"] = {
+    model: { id: "gpt-5.4-mini", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+      expect(body.prefix_hashes).toBeUndefined();
+    },
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      enabled_models: ["openai/gpt-5.5", "openai/gpt-5.4-mini"],
+      model_configs: {
+        "openai/gpt-5.5": {
+          provider: "openai",
+          native_model_id: "gpt-5.5",
+          api: "openai-responses",
+          context_window: 272_000,
+          cost: { input: 1, output: 2 },
+        },
+        "openai/gpt-5.4-mini": {
+          provider: "openai",
+          native_model_id: "gpt-5.4-mini",
+          api: "openai-responses",
+          context_window: 128_000,
+          cost: { input: 0.5, output: 1 },
+        },
+      },
+    },
+  });
+
+  const response = await getModels();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const body = await response.json();
+  expect(body).toEqual({
+    models: [
+      {
+        slug: "dari/routing",
+        display_name: "Dari Routing",
+        description: "Routes Codex HTTP Responses requests through the configured Dari model router.",
+        default_reasoning_level: null,
+        supported_reasoning_levels: [],
+        shell_type: "shell_command",
+        visibility: "list",
+        supported_in_api: true,
+        priority: 0,
+        additional_speed_tiers: [],
+        service_tiers: [],
+        default_service_tier: null,
+        availability_nux: null,
+        upgrade: null,
+        base_instructions:
+          "You are Codex, a coding agent. You and the user share one workspace, and your job is to collaborate with them until their goal is genuinely handled.",
+        model_messages: null,
+        include_skills_usage_instructions: false,
+        supports_reasoning_summaries: false,
+        supports_reasoning_summary_parameter: false,
+        default_reasoning_summary: "none",
+        support_verbosity: false,
+        default_verbosity: null,
+        apply_patch_tool_type: "freeform",
+        web_search_tool_type: "text",
+        truncation_policy: { mode: "tokens", limit: 10_000 },
+        supports_parallel_tool_calls: true,
+        supports_image_detail_original: false,
+        context_window: 128_000,
+        max_context_window: 128_000,
+        auto_compact_token_limit: null,
+        comp_hash: null,
+        effective_context_window_percent: 95,
+        experimental_supported_tools: [],
+        input_modalities: ["text", "image"],
+        supports_search_tool: false,
+        use_responses_lite: false,
+        auto_review_model_override: null,
+        tool_mode: null,
+        multi_agent_version: null,
+      },
+    ],
+  });
+  expect(body).not.toHaveProperty("data");
+});
+
+test("codex models endpoint advertises text-only input for text-only routers", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      model_configs: {
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+          provider: "fireworks",
+          native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+          api: "openai-completions",
+          context_window: 131_000,
+          cost: { input: 1.74, output: 3.48 },
+        },
+      },
+    },
+  });
+
+  const response = await getModels();
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.models[0].input_modalities).toEqual(["text"]);
+});
+
+test("codex responses websocket probe returns 426 fallback", async () => {
+  globalThis.fetch = (async () => {
+    throw new Error("websocket fallback should not resolve router config");
+  }) as unknown as typeof fetch;
+
+  const response = await getResponses();
+
+  expect(response.status).toBe(426);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const body = await response.json();
+  expect(body.error.code).toBe("unsupported_transport");
+});
+
+test("codex responses preserve prompt_cache_key for final provider call", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    instructions: "Be terse.",
+    input: [{ role: "user", content: [{ type: "input_text", text: "hello" }] }],
+    tools: [
+      {
+        type: "function",
+        name: "read_file",
+        description: "Read a file.",
+        parameters: { type: "object", properties: { path: { type: "string" } } },
+      },
+    ],
+    tool_choice: "auto",
+    prompt_cache_key: "codex-cache-key-1",
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.object).toBe("response");
+  expect(body.output[0]).toMatchObject({ type: "message", role: "assistant" });
+  const conversationId = body.dari_routing.conversation_id;
+  expect(conversationId).toBeTruthy();
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[0].apiKey).toBe("sk-selector");
+  expect(testState.providerCalls[0].sessionId).toBe(conversationId);
+  expect(testState.providerCalls[1].sessionId).toBe("codex-cache-key-1");
+  expect(testState.providerCalls[1].request).toMatchObject({
+    source_protocol: "openai_responses",
+    prompt_cache_key: "codex-cache-key-1",
+    messages: [
+      { role: "system", content: "Be terse." },
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+    ],
+    tools: [{ type: "function", function: { name: "read_file" } }],
+  });
+  expect(testState.providerCalls[1].request?.routing).toBeUndefined();
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0].conversation_id).toBe(conversationId);
+  expect(testState.ingestPayloads[0].request_metadata).toMatchObject({ has_routing_instructions: false });
+});
+
+test("codex responses decode zstd-encoded JSON request bodies", async () => {
+  const response = await postResponsesZstd({
+    model: "dari/routing",
+    input: "hello from compressed interactive payload",
+    prompt_cache_key: "codex-zstd-cache",
+  });
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.object).toBe("response");
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].sessionId).toBe("codex-zstd-cache");
+  expect(testState.providerCalls[1].request).toMatchObject({
+    source_protocol: "openai_responses",
+    prompt_cache_key: "codex-zstd-cache",
+    messages: [{ role: "user", content: "hello from compressed interactive payload" }],
+  });
+});
+
+test("codex responses authenticate before decoding request bodies", async () => {
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/responses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Encoding": "unknown" },
+      body: "{}",
+    }),
+  );
+
+  expect(response.status).toBe(401);
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.ingestPayloads).toHaveLength(0);
+});
+
+test("codex responses reject oversized encoded JSON bodies", async () => {
+  const response = await postResponses(
+    { model: "dari/routing", input: "hello" },
+    { "Content-Length": String(33 * 1024 * 1024) },
+  );
+
+  expect(response.status).toBe(413);
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.ingestPayloads).toHaveLength(0);
+});
+
+test("codex responses without prompt_cache_key use conversation id for provider session", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].sessionId).toBe(body.dari_routing.conversation_id);
+});
+
+test("codex responses with empty prompt_cache_key use conversation id for provider session", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    prompt_cache_key: "",
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].sessionId).toBe(body.dari_routing.conversation_id);
+});
+
+test("codex responses reject previous_response_id before routing", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    previous_response_id: "resp_123",
+    input: [{ type: "function_call_output", call_id: "call_1", output: "done" }],
+  });
+
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.error.param).toBe("previous_response_id");
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.ingestPayloads).toHaveLength(0);
+});
+
+test("codex responses treat null previous_response_id as absent", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    previous_response_id: null,
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls).toHaveLength(2);
+});
+
+test("codex responses reject unsupported models before router resolution", async () => {
+  globalThis.fetch = (() => {
+    throw new Error("router resolution should not run");
+  }) as unknown as typeof fetch;
+
+  const response = await postResponses({ model: "gpt-5.5", input: "hello" });
+
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.error).toMatchObject({ code: "unsupported_model", param: "model" });
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.ingestPayloads).toHaveLength(0);
+});
+
+test("codex responses reject unsupported hosted tool declarations before routing", async () => {
+  for (const type of [
+    "web_search",
+    "web_search_preview",
+    "file_search",
+    "code_interpreter",
+    "computer_use",
+    "image_generation",
+    "mcp",
+    "mcp_call",
+  ]) {
+    const response = await postResponses({
+      model: "dari/routing",
+      input: "use the hosted tool",
+      tools: [{ type }],
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: { code: "unsupported_tool", param: "tools" },
+    });
+  }
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.selectorRequests).toHaveLength(0);
+});
+
+test("codex responses reject mixed tool lists instead of partially forwarding them", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "read the repository and search the web",
+    tools: [
+      { type: "function", name: "read_file", parameters: { type: "object" } },
+      { type: "web_search" },
+    ],
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: "unsupported_tool", param: "tools" },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.selectorRequests).toHaveLength(0);
+});
+
+test("codex responses reject hosted tool input items that require hosted execution state", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [{ type: "web_search_call", id: "ws_1", status: "completed" }],
+  });
+
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.error.code).toBe("unsupported_response_item");
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
+test("codex responses flatten namespace tools for the temporary chat bridge", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [{ role: "user", content: [{ type: "input_text", text: "use a repo tool" }] }],
+    tool_choice: { type: "function", namespace: "mcp__repo", name: "read_file" },
+    tools: [
+      {
+        type: "namespace",
+        name: "mcp__repo",
+        description: "Repo tools.",
+        tools: [
+          {
+            type: "function",
+            name: "read_file",
+            description: "Read a file.",
+            parameters: { type: "object", properties: { path: { type: "string" } } },
+          },
+        ],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[1].request?.tools).toEqual([
+    {
+      type: "function",
+      function: {
+        name: "mcp__repo__read_file",
+        description: "[mcp__repo] Read a file.",
+        parameters: { type: "object", properties: { path: { type: "string" } } },
+      },
+    },
+  ]);
+  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
+    type: "function",
+    function: { name: "mcp__repo__read_file" },
+  });
+});
+
+test("codex responses preserve function call and output ids in normalized history", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      { role: "user", content: [{ type: "input_text", text: "read README" }] },
+      {
+        type: "function_call",
+        call_id: "call_read_1",
+        name: "read_file",
+        arguments: { path: "README.md", lines: [1, 20] },
+      },
+      {
+        type: "function_call_output",
+        call_id: "call_read_1",
+        output: "contents",
+      },
+      { role: "user", content: [{ type: "input_text", text: "summarize it" }] },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[1].request?.messages).toEqual([
+    { role: "user", content: [{ type: "text", text: "read README" }] },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call_read_1",
+          type: "function",
+          function: { name: "read_file", arguments: "{\"path\":\"README.md\",\"lines\":[1,20]}" },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "call_read_1", content: "contents" },
+    { role: "user", content: [{ type: "text", text: "summarize it" }] },
+  ]);
+});
+
+test("codex responses preserve input image object URL shapes", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_text", text: "describe this" },
+          { type: "input_image", image_url: { url: "data:image/png;base64,abc123" } },
+        ],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[1].request?.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "describe this" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,abc123" } },
+      ],
+    },
+  ]);
+});
+
+test("codex responses map custom tools and history through the chat bridge", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      { role: "user", content: [{ type: "input_text", text: "apply this patch" }] },
+      {
+        type: "custom_tool_call",
+        call_id: "call_patch_1",
+        name: "apply_patch",
+        input: "*** Begin Patch\n*** End Patch\n",
+      },
+      {
+        type: "custom_tool_call_output",
+        call_id: "call_patch_1",
+        output: "Success.",
+      },
+      { role: "user", content: [{ type: "input_text", text: "what changed?" }] },
+    ],
+    tool_choice: { type: "custom", name: "apply_patch" },
+    tools: [
+      {
+        type: "custom",
+        name: "apply_patch",
+        description: "Apply a patch.",
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[1].request?.tools).toEqual([
+    {
+      type: "function",
+      function: {
+        name: "apply_patch",
+        description: "Apply a patch.",
+        parameters: {
+          type: "object",
+          properties: { input: { type: "string" } },
+          required: ["input"],
+          additionalProperties: false,
+        },
+      },
+    },
+  ]);
+  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
+    type: "function",
+    function: { name: "apply_patch" },
+  });
+  expect(testState.providerCalls[1].request?.messages).toEqual([
+    { role: "user", content: [{ type: "text", text: "apply this patch" }] },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "call_patch_1",
+          type: "function",
+          function: { name: "apply_patch", arguments: "{\"input\":\"*** Begin Patch\\n*** End Patch\\n\"}" },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "call_patch_1", content: "Success." },
+    { role: "user", content: [{ type: "text", text: "what changed?" }] },
+  ]);
+});
+
+test("codex responses serialize declared custom tool calls back to Responses custom items", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_provider_custom",
+    usage: { input: 4, output: 2, totalTokens: 6 },
+    content: [
+      {
+        type: "toolCall",
+        id: "call_patch_2",
+        name: "apply_patch",
+        arguments: { input: "*** Begin Patch\n*** End Patch\n" },
+      },
+    ],
+  };
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "patch a file",
+    tools: [{ type: "custom", name: "apply_patch", description: "Apply a patch." }],
+  });
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.output).toEqual([
+    {
+      type: "custom_tool_call",
+      id: "call_patch_2",
+      call_id: "call_patch_2",
+      name: "apply_patch",
+      input: "*** Begin Patch\n*** End Patch\n",
+    },
+  ]);
+});
+
+test("codex responses streaming emits Responses SSE frames", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
+      yield { type: "text_delta", contentIndex: 0, delta: "lo" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, cacheRead: 1, totalTokens: 7 },
+          content: [{ type: "text", text: "hello" }],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    prompt_cache_key: "codex-stream-cache",
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/event-stream");
+  const text = await response.text();
+  expect(text).toContain("event: response.created");
+  expect(text).toContain("event: response.output_text.delta");
+  expect(text).toContain('"delta":"hel"');
+  expect(text).toContain("event: response.output_item.done");
+  expect(text).toContain("event: response.completed");
+  expect(text).toContain('"cached_tokens":1');
+  const events = sseEvents(text);
+  expect(events.map((event) => event.event)).toContain("response.output_item.added");
+  expect(events.find((event) => event.event === "response.output_text.delta")?.data.output_index).toBe(0);
+  expect(testState.providerCalls[1].sessionId).toBe("codex-stream-cache");
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  const loggedResponse = JSON.parse(String(testState.ingestPayloads[0].client_response_json));
+  expect(loggedResponse.object).toBe("response");
+  expect(loggedResponse.output[0]).toMatchObject({ type: "message", role: "assistant" });
+});
+
+test("codex responses streaming uses distinct output indexes for text and tools", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "Need a file." };
+      yield {
+        type: "toolcall_end",
+        contentIndex: 1,
+        toolCall: {
+          id: "call_repo_after_text",
+          name: "mcp__repo__read_file",
+          arguments: { path: "README.md" },
+        },
+      };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "toolUse",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [
+            { type: "text", text: "Need a file." },
+            {
+              type: "toolCall",
+              id: "call_repo_after_text",
+              name: "mcp__repo__read_file",
+              arguments: { path: "README.md" },
+            },
+          ],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "read",
+    tools: [
+      {
+        type: "namespace",
+        name: "mcp__repo",
+        tools: [{ type: "function", name: "read_file", parameters: { type: "object", properties: {} } }],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  const events = sseEvents(await response.text());
+  const added = events.filter((event) => event.event === "response.output_item.added");
+  const done = events.filter((event) => event.event === "response.output_item.done");
+  expect(added.map((event) => event.data.output_index)).toEqual([0, 1]);
+  expect(done.map((event) => event.data.output_index)).toEqual([0, 1]);
+  expect(done[0].data.item).toMatchObject({ type: "message", role: "assistant" });
+  expect(done[1].data.item).toMatchObject({ type: "function_call", call_id: "call_repo_after_text" });
+});
+
+test("codex responses streaming maps flattened tool calls back to namespace items", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield {
+        type: "toolcall_end",
+        contentIndex: 0,
+        toolCall: {
+          id: "call_repo_1",
+          name: "mcp__repo__read_file",
+          arguments: { path: "README.md" },
+        },
+      };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "toolUse",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [
+            {
+              type: "toolCall",
+              id: "call_repo_1",
+              name: "mcp__repo__read_file",
+              arguments: { path: "README.md" },
+            },
+          ],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "read",
+    tools: [
+      {
+        type: "namespace",
+        name: "mcp__repo",
+        tools: [{ type: "function", name: "read_file", parameters: { type: "object", properties: {} } }],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  expect(text).toContain('"type":"function_call"');
+  expect(text).toContain('"call_id":"call_repo_1"');
+  expect(text).toContain('"namespace":"mcp__repo"');
+  expect(text).toContain('"name":"read_file"');
+  expect(text).toContain('\\"path\\":\\"README.md\\"');
+});
+
+test("codex responses streaming serializes custom tool calls", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield {
+        type: "toolcall_end",
+        contentIndex: 0,
+        toolCall: {
+          id: "call_patch_stream",
+          name: "apply_patch",
+          arguments: { input: "*** Begin Patch\n*** End Patch\n" },
+        },
+      };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "toolUse",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [
+            {
+              type: "toolCall",
+              id: "call_patch_stream",
+              name: "apply_patch",
+              arguments: { input: "*** Begin Patch\n*** End Patch\n" },
+            },
+          ],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "patch",
+    tools: [{ type: "custom", name: "apply_patch", description: "Apply a patch." }],
+  });
+
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  expect(text).toContain('"type":"custom_tool_call"');
+  expect(text).toContain('"call_id":"call_patch_stream"');
+  expect(text).toContain('"name":"apply_patch"');
+  expect(text).toContain("Begin Patch");
+});
+
+test("codex responses streaming does not complete after provider error events", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield { type: "error", errorMessage: "provider failed" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [{ type: "text", text: "should not complete" }],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  const events = sseEvents(await response.text());
+  expect(events.map((event) => event.event)).toContain("response.failed");
+  expect(events.map((event) => event.event)).not.toContain("response.completed");
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0].status).toBe("provider_error");
+});
+
+test("codex responses streaming maps done error stop reasons to failed terminal events", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield {
+        type: "done",
+        message: {
+          stopReason: "error",
+          errorMessage: "model rejected request",
+          usage: { input: 4, output: 0, totalTokens: 4 },
+          content: [],
+        },
+      };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  const events = sseEvents(await response.text());
+  expect(events.map((event) => event.event)).toContain("response.failed");
+  expect(events.map((event) => event.event)).not.toContain("response.completed");
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
+});
+
+test("codex responses streaming emits failed terminal event when provider stream has no done", async () => {
+  testState.streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
+    })();
+
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: "hello",
+  });
+
+  expect(response.status).toBe(200);
+  const events = sseEvents(await response.text());
+  expect(events.map((event) => event.event)).toContain("response.failed");
+  expect(events.map((event) => event.event)).not.toContain("response.completed");
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
+});
+
+test("codex responses client disconnect reports aborted without billing", async () => {
+  let release: () => void = () => {};
+  testState.streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    })();
+
+  const response = await postResponses({ model: "dari/routing", stream: true, input: "hello" });
+  const reader = response.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  release();
+  await Bun.sleep(0);
+
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({ status: "aborted", error_code: "client_disconnected" });
+  expect(testState.ingestPayloads[0].prefix_entry).toBeNull();
+  expect(testState.usageCalls).toHaveLength(0);
+});

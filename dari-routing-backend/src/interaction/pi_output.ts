@@ -134,7 +134,6 @@ function toolCallItem(
     name: tool?.name ?? flattenedName,
     ...(tool?.namespace ? { namespace: tool.namespace } : {}),
     input: kind === "custom" ? customInput(argumentsValue) : argumentsValue,
-    execution: tool?.execution ?? "harness",
     status: "completed",
   };
 }

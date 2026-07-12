@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { chatCompletionResponse, sseStream } from "./openai";
+import { chatCompletionResponse, chatCompletionsSseStream } from "./chat_completions";
 import { isRecord } from "../types";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 
@@ -12,7 +12,6 @@ const streamContext: { source: ProviderIdentity; request: InteractionRequest } =
     items: [],
     tools: [],
     generation: {},
-    requiredCapabilities: [],
     stream: true,
   },
 };
@@ -33,7 +32,6 @@ test("maps tool-call messages to OpenAI chat completion shape", () => {
           kind: "function",
           name: "get_weather",
           input: { city: "Oakland" },
-          execution: "harness",
         },
       ],
     }),
@@ -84,7 +82,6 @@ test("keeps custom tool calls distinct in Chat output", () => {
           kind: "custom",
           name: "apply_patch",
           input: "*** Begin Patch",
-          execution: "harness",
         },
       ],
     }),
@@ -228,7 +225,7 @@ async function sseFrames(response: Response): Promise<Record<string, unknown>[]>
 }
 
 function streamResponse(id: string, events: AsyncIterable<Record<string, unknown>>): Response {
-  return new Response(sseStream({
+  return new Response(chatCompletionsSseStream({
     ...streamContext,
     id,
     model: "openai/gpt-4.1-mini",

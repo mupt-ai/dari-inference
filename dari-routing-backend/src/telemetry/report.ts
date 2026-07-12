@@ -8,7 +8,7 @@ import { extendChain } from "../context/fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
-import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
+import { assistantMessagePayload, chatCompletionResponse } from "../egress/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 import type { SelectorRun } from "../strategies/routing";

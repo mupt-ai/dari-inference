@@ -1,0 +1,328 @@
+import { createHmac } from "node:crypto";
+import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
+import type { ChatCompletionRequest } from "../types";
+
+export const originalFetch = globalThis.fetch;
+export const testState: {
+  providerCalls: Array<{
+    model: string;
+    apiKey: string;
+    pricing?: Record<string, unknown> | null;
+    sessionId?: string;
+    request?: Record<string, unknown>;
+  }>;
+  selectorRequests: Array<Record<string, unknown>>;
+  selectorResponse: Record<string, unknown>;
+  selectorDelayMs: number;
+  streamGapMsByModel: Record<string, number>;
+  providerUsageOverride: Record<string, unknown> | null;
+  usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
+  streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
+  completionResponseOverride: Record<string, unknown> | null;
+  modelMetadataById: Record<string, {
+    model: Record<string, unknown>;
+    supportedThinkingLevels: string[];
+  }>;
+  ingestPayloads: Array<Record<string, unknown>>;
+} = {
+  providerCalls: [],
+  selectorRequests: [],
+  selectorResponse: {},
+  selectorDelayMs: 0,
+  streamGapMsByModel: {},
+  providerUsageOverride: null,
+  usageCalls: [],
+  streamEvents: null,
+  completionResponseOverride: null,
+  modelMetadataById: {},
+  ingestPayloads: [],
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type ProviderMockArgs = {
+  model: string;
+  apiKey: string;
+  pricing?: Record<string, unknown> | null;
+  request: ChatCompletionRequest | InteractionRequest;
+  sessionId?: string;
+};
+
+function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
+  return "sourceProtocol" in request ? interactionToChatCompletions(request) : request;
+}
+
+async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
+  const request = recordedRequest(args.request);
+  testState.providerCalls.push({ model: args.model, apiKey: args.apiKey, pricing: args.pricing, sessionId: args.sessionId, request });
+  let message: Record<string, unknown>;
+  if (args.apiKey === "sk-fail") {
+    message = {
+      stopReason: "error",
+      errorMessage: "401 invalid x-api-key sk-verysecretkey9876 provided",
+      content: [],
+    };
+  } else if (args.apiKey === "sk-selector") {
+    testState.selectorRequests.push(request);
+    if (testState.selectorDelayMs > 0) await sleep(testState.selectorDelayMs);
+    message = testState.selectorResponse;
+  } else {
+    message = testState.completionResponseOverride ?? {
+      stopReason: "stop",
+      timestamp: 1_700_000_000_000,
+      responseId: "resp_provider_1",
+      usage:
+        testState.providerUsageOverride ?? {
+          input: 4,
+          output: 2,
+          cacheRead: 1,
+          totalTokens: 7,
+          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
+        },
+      content: [{ type: "text", text: "hello" }],
+    };
+  }
+  return { message, source: mockProviderSource(args.model) };
+}
+
+async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEventStream> {
+  testState.providerCalls.push({
+    model: args.model,
+    apiKey: args.apiKey,
+    pricing: args.pricing,
+    sessionId: args.sessionId,
+    request: recordedRequest(args.request),
+  });
+  const events = testState.streamEvents ? testState.streamEvents() : defaultStreamEvents(args.model);
+  return { events, source: mockProviderSource(args.model) };
+}
+
+function defaultStreamEvents(model: string): AsyncIterable<Record<string, unknown>> {
+  const gapMs = testState.streamGapMsByModel[model] ?? 0;
+  return {
+    async *[Symbol.asyncIterator]() {
+      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
+      if (gapMs > 0) await sleep(gapMs);
+      yield { type: "text_delta", contentIndex: 0, delta: "lo" };
+      yield {
+        type: "done",
+        message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
+      };
+    },
+  };
+}
+
+function mockProviderSource(model: string): ProviderIdentity {
+  const configured = testState.modelMetadataById[model]?.model;
+  const provider = typeof configured?.provider === "string" ? configured.provider : model.split("/", 1)[0];
+  const nativeModel = typeof configured?.id === "string" ? configured.id : model.split("/").slice(1).join("/") || model;
+  const api = typeof configured?.api === "string" ? configured.api : provider === "openai" ? "openai-responses" : "openai-completions";
+  return { provider, api, model: nativeModel };
+}
+
+mock.module("../providers/pi", () => ({
+  completeInteractionModel: completeProviderMock,
+  streamInteractionModel: streamProviderMock,
+  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
+  modelMetadataLookup: async () => (modelId: string) => {
+    const source = mockProviderSource(modelId);
+    return testState.modelMetadataById[modelId] ?? {
+      model: { id: source.model, provider: source.provider, api: source.api, reasoning: false },
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+    };
+  },
+}));
+
+export const { handleRequest, startServer } = await import("./server");
+mock.restore();
+
+export function routerFetchMock(args: {
+  resolveBodyCheck?: (body: Record<string, unknown>) => void;
+  resolveResponse: Record<string, unknown>;
+}): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/internal/routing/requests")) {
+      testState.ingestPayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: "rreq_test" }, { status: 202 });
+    }
+    if (url.endsWith("/internal/routing/usage")) {
+      const headers = new Headers(init?.headers);
+      testState.usageCalls.push({ token: headers.get("x-dari-internal-token"), body: JSON.parse(String(init?.body)) });
+      return Response.json({ event_id: "cost_1" });
+    }
+    expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
+    expect(init?.method).toBe("POST");
+    args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
+    return Response.json(args.resolveResponse);
+  }) as unknown as typeof fetch;
+}
+
+// The router envelope every resolve response shares; tests spread this and
+// override only the field under test.
+export const routerBase = {
+  organization_id: "org_1",
+  enabled_models: ["openai/gpt-4.1-mini"],
+  provider_keys: { openai: "sk-managed-openai" },
+  provider_key_sources: { openai: "managed" },
+};
+
+export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/chat/completions", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function postResponses(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/responses", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function postResponsesZstd(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  const compressed = Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(body)));
+  const requestBody = new Uint8Array(compressed.byteLength);
+  requestBody.set(compressed);
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/responses", {
+      method: "POST",
+      headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", "Content-Encoding": "zstd", ...headers },
+      body: requestBody,
+    }),
+  );
+}
+
+export function getResponses(headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/responses", {
+      method: "GET",
+      headers: { Authorization: "Bearer dak_router", ...headers },
+    }),
+  );
+}
+
+export function getModels(headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/models", {
+      method: "GET",
+      headers: { Authorization: "Bearer dak_router", ...headers },
+    }),
+  );
+}
+
+export function sseEvents(text: string): Array<{ event: string; data: Record<string, unknown> }> {
+  return text
+    .trim()
+    .split(/\n\n+/)
+    .filter(Boolean)
+    .map((chunk) => {
+      const lines = chunk.split("\n");
+      const event = lines.find((line) => line.startsWith("event: "))?.slice("event: ".length) ?? "";
+      const dataText = lines.find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? "{}";
+      return { event, data: JSON.parse(dataText) };
+    });
+}
+
+export function runtimeRoutingToken(args: {
+  organizationId: string;
+  routerId?: string;
+  secret?: string;
+  exp?: number;
+}): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      organization_id: args.organizationId,
+      router_id: args.routerId ?? "rtr_managed",
+      exp: args.exp ?? Math.floor(Date.now() / 1000) + 60,
+    }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", args.secret ?? "internal-token")
+    .update(payload)
+    .digest("base64url");
+  return `dari_runtime_${payload}.${signature}`;
+}
+
+beforeEach(() => {
+  testState.providerCalls = [];
+  testState.selectorRequests = [];
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
+  };
+  testState.selectorDelayMs = 0;
+  testState.streamGapMsByModel = {};
+  testState.providerUsageOverride = null;
+  testState.ingestPayloads = [];
+  testState.usageCalls = [];
+  testState.streamEvents = null;
+  testState.completionResponseOverride = null;
+  testState.modelMetadataById = {
+    "openai/gpt-4.1-mini": {
+      model: {
+        id: "gpt-4.1-mini",
+        provider: "openai",
+        api: "openai-responses",
+        reasoning: false,
+        input: ["text", "image"],
+      },
+      supportedThinkingLevels: ["off"],
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      model: {
+        id: "deepseek-ai/DeepSeek-V4-Pro",
+        provider: "fireworks",
+        api: "openai-completions",
+        reasoning: true,
+        input: ["text"],
+      },
+      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    },
+    "anthropic/claude-sonnet-4-6": {
+      model: {
+        id: "claude-sonnet-4-6",
+        provider: "anthropic",
+        api: "anthropic-messages",
+        reasoning: true,
+        input: ["text", "image"],
+      },
+      supportedThinkingLevels: ["medium", "high"],
+    },
+  };
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
+  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+      expect(Array.isArray(body.prefix_hashes)).toBe(true);
+    },
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+    },
+  });
+});
+
+afterEach(() => {
+  delete process.env.DARI_BACKEND_INTERNAL_URL;
+  delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
+  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  globalThis.fetch = originalFetch;
+});
+
+afterAll(() => {
+  mock.restore();
+});

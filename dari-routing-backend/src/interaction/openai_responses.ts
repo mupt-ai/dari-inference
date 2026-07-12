@@ -1,7 +1,6 @@
 import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
-import { requiredCapabilitiesFor } from "./capabilities";
 import { parseDataImageUrl } from "./image";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import { toolsByWireName } from "./tool_identity";
@@ -57,7 +56,7 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
   toolsByWireName(tools);
   const reasoning = reasoningControls(payload.reasoning);
   const responseFormat = responseFormatFromText(payload.text);
-  const text = textControls(payload.text);
+  validateTextControls(payload.text);
   const instructions = optionalString(payload.instructions, "instructions");
   const stream = optionalBoolean(payload.stream, "stream") ?? false;
   const parallelToolCalls = optionalBoolean(payload.parallel_tool_calls, "parallel_tool_calls");
@@ -78,10 +77,8 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
     parallelToolCalls,
     generation,
     reasoning,
-    text,
     responseFormat,
     promptCacheKey: optionalString(payload.prompt_cache_key, "prompt_cache_key"),
-    requiredCapabilities: requiredCapabilitiesFor({ items, tools, reasoningEffort: reasoning?.effort, responseFormat }),
     stream,
     metadata: responseMetadata(payload),
     user: optionalString(payload.user, "user"),
@@ -170,7 +167,6 @@ function toolCallItem(value: Record<string, unknown>, kind: ToolKind): Interacti
       kind === "function"
         ? requiredToolArguments(value.arguments, `${prefix}.arguments`)
         : requiredString(value.input, `${prefix}.input`),
-    execution: "harness",
     status: itemStatus(value.status, `${prefix}.status`),
   };
 }
@@ -185,7 +181,6 @@ function toolResultItem(value: Record<string, unknown>, kind: ToolKind): Interac
     name: optionalString(value.name, `${prefix}.name`),
     output: responseToolOutput(value.output, `${prefix}.output`),
     outputShape: responseContentShape(value.output),
-    execution: "harness",
   };
 }
 
@@ -247,7 +242,6 @@ function appendResponseTool(tools: InteractionTool[], value: unknown, namespace:
     name: requiredString(definition.name, `tools.${type}.name`),
     namespace,
     description: optionalString(definition.description, `tools.${type}.description`),
-    execution: "harness" as const,
   };
   if (type === "custom") {
     const format = definition.format;
@@ -304,8 +298,8 @@ function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
   return effort === undefined ? undefined : { effort: effort as ReasoningEffort };
 }
 
-function textControls(value: unknown): InteractionRequest["text"] {
-  if (value === undefined || value === null) return undefined;
+function validateTextControls(value: unknown): void {
+  if (value === undefined || value === null) return;
   if (!isRecord(value)) throw new HttpError(400, "text must be an object.", "invalid_request_error", "text");
   const verbosity = value.verbosity;
   if (verbosity !== undefined) {
@@ -316,7 +310,6 @@ function textControls(value: unknown): InteractionRequest["text"] {
       "text.verbosity"
     );
   }
-  return undefined;
 }
 
 function responseFormatFromText(value: unknown): InteractionResponseFormat | undefined {

@@ -9,7 +9,6 @@ import type {
   InteractionTool,
   InteractionToolChoice,
 } from "./types";
-import { requiredCapabilitiesFor } from "./capabilities";
 import { toolWireName, toolsByWireName } from "./tool_identity";
 import { validateChatCompletionsRequest } from "./chat_completions_validation";
 
@@ -32,7 +31,6 @@ export function internalChatCompletionsToInteraction(request: ChatCompletionRequ
         name: toolNames.get(message.tool_call_id ?? ""),
         output: messageContent(message.content),
         outputShape: contentShape(message.content),
-        execution: "harness",
       });
       continue;
     }
@@ -54,7 +52,6 @@ export function internalChatCompletionsToInteraction(request: ChatCompletionRequ
         kind: "function",
         name,
         input: typeof fn.arguments === "string" || isRecord(fn.arguments) ? fn.arguments : undefined,
-        execution: "harness",
       });
     }
   }
@@ -79,7 +76,6 @@ export function internalChatCompletionsToInteraction(request: ChatCompletionRequ
     reasoning: reasoningEffort === undefined ? undefined : { effort: reasoningEffort },
     responseFormat,
     promptCacheKey: request.prompt_cache_key,
-    requiredCapabilities: requiredCapabilitiesFor({ items, tools, reasoningEffort, responseFormat }),
     stream: request.stream === true,
     metadata: request.metadata,
     user: request.user,
@@ -200,7 +196,6 @@ function chatTools(tools: ChatCompletionRequest["tools"]): InteractionTool[] {
       description: typeof fn.description === "string" ? fn.description : undefined,
       parameters: isRecord(fn.parameters) ? fn.parameters : undefined,
       strict: typeof fn.strict === "boolean" ? fn.strict : undefined,
-      execution: "harness",
     };
   });
 }

@@ -71,7 +71,6 @@ test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () =>
           namespace: "repo",
           name: "read_file",
           parameters: { type: "object" },
-          execution: "harness",
         },
       ],
     })
@@ -107,7 +106,6 @@ test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () =>
         namespace: "repo",
         name: "read_file",
         input: { path: "README.md" },
-        execution: "harness",
         status: "completed",
       },
     ],
@@ -135,7 +133,7 @@ test("lifts custom tool input and Anthropic thinking state", () => {
     },
     CLAUDE,
     request({
-      tools: [{ kind: "custom", name: "apply_patch", execution: "harness" }],
+      tools: [{ kind: "custom", name: "apply_patch" }],
     })
   );
 
@@ -158,7 +156,6 @@ test("lifts custom tool input and Anthropic thinking state", () => {
       kind: "custom",
       name: "apply_patch",
       input: "*** Begin Patch",
-      execution: "harness",
       status: "completed",
     },
     {
@@ -187,7 +184,6 @@ function request(overrides: Partial<InteractionRequest>): InteractionRequest {
     items: [],
     tools: [],
     generation: {},
-    requiredCapabilities: [],
     stream: false,
     ...overrides,
   };

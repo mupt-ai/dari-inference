@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
-import { responsesSseStream } from "./openai_responses_stream";
-import type { InteractionRequest, ProviderIdentity } from "./types";
+import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
+import { openAIResponsesSseStream } from "./openai_responses_stream";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
 const REQUEST: InteractionRequest = {
@@ -12,7 +12,6 @@ const REQUEST: InteractionRequest = {
   tools: [],
   parallelToolCalls: false,
   generation: {},
-  requiredCapabilities: [],
   stream: true,
 };
 
@@ -159,7 +158,7 @@ test("fails when terminal output changes an already-streamed item identity", asy
 });
 
 async function streamEvents(events: Array<Record<string, unknown>>): Promise<StreamEvent[]> {
-  const stream = responsesSseStream({
+  const stream = openAIResponsesSseStream({
     id: "request_123",
     model: "dari/routing",
     routing: { selectedModel: "openai/gpt-5.5", reason: "selected" },
