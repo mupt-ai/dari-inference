@@ -1,21 +1,19 @@
 import { bearerToken, resolveArgs } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
+import { responsesSseStream } from "../interaction/openai_responses_stream";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import { resolveRouter } from "../strategies/routing";
 import {
   codexModelsResponse,
-  responseToolKindsFromTools,
   responsesResponse,
-  responsesSseStream,
 } from "../responses";
 
 export async function handleResponses(request: Request, routerId: string): Promise<Response> {
   try {
     const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
-    const toolKinds = responseToolKindsFromTools(rawPayload.tools);
     const payload = openAIResponsesToInteraction(rawPayload);
     return await handleRoutedCompletion({
       request,
@@ -23,7 +21,7 @@ export async function handleResponses(request: Request, routerId: string): Promi
       apiKey,
       payload,
       responseBody: responsesResponse,
-      streamBody: (args) => responsesSseStream({ ...args, toolKinds }),
+      streamBody: responsesSseStream,
     });
   } catch (error) {
     return errorResponse(error);

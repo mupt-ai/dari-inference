@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test";
+
+import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
+import { responsesSseStream } from "./openai_responses_stream";
+import type { InteractionRequest, ProviderIdentity } from "./types";
+
+const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
+const REQUEST: InteractionRequest = {
+  sourceProtocol: "openai_responses",
+  model: "dari/routing",
+  items: [],
+  tools: [],
+  generation: {},
+  requiredCapabilities: [],
+  stream: true,
+};
+
+test("reconciles streamed tools with text present only in the terminal message", async () => {
+  const events = await streamEvents([
+    {
+      type: "toolcall_end",
+      toolCall: { id: "call_read", name: "read_file", arguments: { path: "README.md" } },
+    },
+    {
+      type: "done",
+      message: piMessage([
+        { type: "toolCall", id: "call_read", name: "read_file", arguments: { path: "README.md" } },
+        { type: "text", text: "Reading the file." },
+      ], "toolUse"),
+    },
+  ]);
+
+  expect(outputDone(events)).toMatchObject([
+    { output_index: 0, item: { type: "function_call", call_id: "call_read" } },
+    { output_index: 1, item: { type: "message", content: [{ text: "Reading the file." }] } },
+  ]);
+  expect(completed(events).output).toHaveLength(2);
+});
+
+test("streams reasoning once and preserves its terminal continuation state", async () => {
+  const reasoning = {
+    type: "reasoning",
+    id: "rs_provider",
+    summary: [{ type: "summary_text", text: "Inspect first." }],
+    content: [],
+    encrypted_content: "provider-ciphertext",
+  };
+  const events = await streamEvents([
+    { type: "thinking_start", contentIndex: 0 },
+    { type: "thinking_delta", contentIndex: 0, delta: "Inspect " },
+    { type: "thinking_delta", contentIndex: 0, delta: "first." },
+    {
+      type: "thinking_end",
+      contentIndex: 0,
+      partial: { content: [{ type: "thinking", thinking: "Inspect first.", thinkingSignature: JSON.stringify(reasoning) }] },
+    },
+    {
+      type: "done",
+      message: piMessage([
+        { type: "thinking", thinking: "Inspect first.", thinkingSignature: JSON.stringify(reasoning) },
+      ]),
+    },
+  ]);
+
+  const reasoningDone = outputDone(events).filter((event) => item(event).type === "reasoning");
+  expect(reasoningDone).toHaveLength(1);
+  expect(item(reasoningDone[0]).summary).toEqual([{ type: "summary_text", text: "Inspect first." }]);
+  expect(decodeUntrustedProviderContinuationState(String(item(reasoningDone[0]).encrypted_content))).toEqual({
+    kind: "openai_reasoning",
+    source: OPENAI,
+    encryptedContent: "provider-ciphertext",
+  });
+  expect(events.filter((event) => event.event === "response.reasoning_summary_text.delta")).toHaveLength(2);
+  expect(events.filter((event) => event.event === "response.reasoning_summary_text.done")).toHaveLength(1);
+  expect(events.map((event) => event.data.sequence_number)).toEqual(events.map((_, index) => index));
+});
+
+test("emits terminal-only text and exactly one completion", async () => {
+  const events = await streamEvents([
+    { type: "done", message: piMessage([{ type: "text", text: "Terminal only." }]) },
+    { type: "done", message: piMessage([{ type: "text", text: "Ignored duplicate." }]) },
+  ]);
+
+  expect(outputDone(events)).toMatchObject([
+    { output_index: 0, item: { type: "message", content: [{ text: "Terminal only." }] } },
+  ]);
+  expect(events.filter((event) => event.event === "response.completed")).toHaveLength(1);
+});
+
+test("fails when terminal output changes an already-streamed item identity", async () => {
+  const events = await streamEvents([
+    { type: "text_delta", delta: "Started as text." },
+    {
+      type: "done",
+      message: piMessage([
+        { type: "toolCall", id: "call_changed", name: "read_file", arguments: { path: "README.md" } },
+      ], "toolUse"),
+    },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(1);
+  expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
+});
+
+async function streamEvents(events: Array<Record<string, unknown>>): Promise<StreamEvent[]> {
+  const stream = responsesSseStream({
+    id: "request_123",
+    model: "dari/routing",
+    routing: { selectedModel: "openai/gpt-5.5", reason: "selected" },
+    events: asyncEvents(events),
+    source: OPENAI,
+    request: REQUEST,
+  });
+  return parseSse(await new Response(stream).text());
+}
+
+async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
+  yield* events;
+}
+
+function piMessage(content: Array<Record<string, unknown>>, stopReason = "stop"): Record<string, unknown> {
+  return {
+    responseId: "resp_provider",
+    timestamp: 1_750_000_000_000,
+    stopReason,
+    usage: { input: 4, output: 2, totalTokens: 6 },
+    content,
+  };
+}
+
+type StreamEvent = { event: string; data: Record<string, unknown> };
+
+function parseSse(text: string): StreamEvent[] {
+  return text.trim().split("\n\n").map((frame) => {
+    const lines = frame.split("\n");
+    return {
+      event: lines[0].slice("event: ".length),
+      data: JSON.parse(lines[1].slice("data: ".length)) as Record<string, unknown>,
+    };
+  });
+}
+
+function outputDone(events: StreamEvent[]): Array<Record<string, unknown>> {
+  return events.filter((event) => event.event === "response.output_item.done").map((event) => event.data);
+}
+
+function completed(events: StreamEvent[]): Record<string, unknown> {
+  const event = events.find((candidate) => candidate.event === "response.completed");
+  if (!event || !isRecord(event.data.response)) throw new Error("Missing completed response.");
+  return event.data.response;
+}
+
+function item(event: Record<string, unknown>): Record<string, unknown> {
+  if (!isRecord(event.item)) throw new Error("Missing output item.");
+  return event.item;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

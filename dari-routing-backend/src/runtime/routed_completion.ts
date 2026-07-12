@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { resolveArgs } from "../http/auth";
 import { interactionToOpenAIChat } from "../interaction/openai_chat";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
-import type { InteractionOutput, InteractionRequest } from "../interaction/types";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
 import { resolveCompatibleCandidates } from "../context/compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
@@ -58,6 +58,8 @@ export type RoutedCompletionStreamArgs = {
   model: string;
   routing: RoutingDecision;
   events: AsyncIterable<Record<string, unknown>>;
+  source: ProviderIdentity;
+  request: InteractionRequest;
   conversationId?: string;
   onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
 };
@@ -447,6 +449,8 @@ async function executeStreaming(args: {
       model: execution.model,
       routing: args.decision,
       events: providerStream.events,
+      source: providerStream.source,
+      request: args.interaction,
       conversationId: execution.conversationId,
       onFinal: (finalMessage, errored) => {
         const output = finalMessage && !errored

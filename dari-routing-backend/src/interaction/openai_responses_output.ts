@@ -1,14 +1,46 @@
 import { encodeProviderContinuationState } from "./provider_continuation_state";
 import type { InteractionOutput } from "./types";
+import type { RoutingDecision } from "../types";
 
 export function openAIResponsesOutputItems(output: InteractionOutput): Array<Record<string, unknown>> {
-  const items = output.items.map((item, index) => {
-    if (item.type === "message") return responseMessageItem(output, item, index);
-    if (item.type === "reasoning") return responseReasoningItem(output, item, index);
-    return responseToolCallItem(item);
-  });
+  const items = output.items.map((item, index) => openAIResponsesOutputItem(output, item, index));
   if (items.length === 0) items.push(emptyResponseMessage(output));
   return items;
+}
+
+export function openAIResponsesOutputItem(
+  output: InteractionOutput,
+  item: InteractionOutput["items"][number],
+  index: number
+): Record<string, unknown> {
+  if (item.type === "message") return responseMessageItem(output, item, index);
+  if (item.type === "reasoning") return responseReasoningItem(output, item, index);
+  return responseToolCallItem(item);
+}
+
+export function openAIResponsesUsage(output: Pick<InteractionOutput, "usage">): Record<string, unknown> {
+  const inputTokens = output.usage.input + output.usage.cacheRead + output.usage.cacheWrite;
+  return {
+    input_tokens: inputTokens,
+    input_tokens_details: output.usage.cacheRead || output.usage.cacheWrite
+      ? { cached_tokens: output.usage.cacheRead, cache_write_tokens: output.usage.cacheWrite }
+      : null,
+    output_tokens: output.usage.output,
+    output_tokens_details: null,
+    total_tokens: output.usage.totalTokens || inputTokens + output.usage.output,
+  };
+}
+
+export function openAIResponsesRouting(
+  decision: RoutingDecision,
+  conversationId?: string
+): Record<string, unknown> {
+  return {
+    requested_model: "dari/routing",
+    selected_model: decision.selectedModel,
+    reason: decision.reason,
+    ...(conversationId ? { conversation_id: conversationId } : {}),
+  };
 }
 
 export function responseMessageOutputItem(id: string, text: string): Record<string, unknown> {

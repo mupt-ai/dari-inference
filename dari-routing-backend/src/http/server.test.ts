@@ -1565,9 +1565,9 @@ test("codex responses streaming uses distinct output indexes for text and tools"
   const added = events.filter((event) => event.event === "response.output_item.added");
   const done = events.filter((event) => event.event === "response.output_item.done");
   expect(added.map((event) => event.data.output_index)).toEqual([0, 1]);
-  expect(done.map((event) => event.data.output_index)).toEqual([1, 0]);
-  expect(done[0].data.item).toMatchObject({ type: "function_call", call_id: "call_repo_after_text" });
-  expect(done[1].data.item).toMatchObject({ type: "message", role: "assistant" });
+  expect(done.map((event) => event.data.output_index)).toEqual([0, 1]);
+  expect(done[0].data.item).toMatchObject({ type: "message", role: "assistant" });
+  expect(done[1].data.item).toMatchObject({ type: "function_call", call_id: "call_repo_after_text" });
 });
 
 test("codex responses streaming maps flattened tool calls back to namespace items", async () => {
