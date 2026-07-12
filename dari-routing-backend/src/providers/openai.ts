@@ -1,26 +1,27 @@
 import { isRecord } from "../types";
+import type { InteractionOutput } from "../interaction/types";
 import type { RoutingDecision } from "../types";
 
 export function chatCompletionResponse(args: {
   id: string;
   model: string;
-  message: Record<string, unknown>;
+  output: InteractionOutput;
   routing: RoutingDecision;
   conversationId?: string;
 }): Record<string, unknown> {
   return {
     id: completionId(args.id),
     object: "chat.completion",
-    created: createdSeconds(args.message),
+    created: Math.floor(args.output.createdAtMs / 1000),
     model: args.model,
     choices: [
       {
         index: 0,
-        message: assistantMessagePayload(args.message),
-        finish_reason: finishReason(args.message),
+        message: assistantMessagePayload(args.output),
+        finish_reason: interactionFinishReason(args.output),
       },
     ],
-    usage: usagePayload(args.message),
+    usage: usagePayload(args.output),
     dari_routing: routingPayload(args.routing, args.conversationId),
   };
 }
@@ -199,15 +200,15 @@ function providerErrorFromCaught(error: unknown): Record<string, unknown> | null
   return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
 }
 
-export function assistantMessagePayload(message: Record<string, unknown>): Record<string, unknown> {
+export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
   const textParts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
-  const content = message.content;
-  if (Array.isArray(content)) {
-    for (const item of content) {
-      if (!isRecord(item)) continue;
-      if (item.type === "text" && typeof item.text === "string") textParts.push(item.text);
-      if (item.type === "toolCall") toolCalls.push(toolCallMessage(item, toolCalls.length));
+  for (const item of output.items) {
+    if (item.type === "message") {
+      textParts.push(...item.content.filter((part) => part.type === "text").map((part) => part.text));
+    }
+    if (item.type === "tool_call") {
+      toolCalls.push(toolCallMessage(item, toolCalls.length));
     }
   }
   return {
@@ -217,18 +218,18 @@ export function assistantMessagePayload(message: Record<string, unknown>): Recor
   };
 }
 
-function toolCallMessage(item: Record<string, unknown>, index: number): Record<string, unknown> {
+function toolCallMessage(item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>, index: number): Record<string, unknown> {
   return {
-    id: typeof item.id === "string" && item.id ? item.id : `call_${index}`,
+    id: item.callId || `call_${index}`,
     type: "function",
     function: {
-      name: typeof item.name === "string" ? item.name : "tool",
-      arguments: JSON.stringify(isRecord(item.arguments) ? item.arguments : {}),
+      name: item.namespace ? `${item.namespace}__${item.name}` : item.name,
+      arguments: typeof item.input === "string" ? item.input : JSON.stringify(item.input ?? {}),
     },
   };
 }
 
-function usagePayload(message: Record<string, unknown>): Record<string, unknown> {
+function usagePayload(message: { usage?: unknown }): Record<string, unknown> {
   const usage = isRecord(message.usage) ? message.usage : {};
   const input = numeric(usage.input);
   const cacheRead = numeric(usage.cacheRead);
@@ -245,6 +246,13 @@ function usagePayload(message: Record<string, unknown>): Record<string, unknown>
   };
 }
 
+function interactionFinishReason(output: InteractionOutput): string {
+  if (output.stopReason === "length") return "length";
+  if (output.stopReason === "tool_use") return "tool_calls";
+  if (output.stopReason === "error" || output.stopReason === "aborted") return "error";
+  return "stop";
+}
+
 function finishReason(message: Record<string, unknown>): string {
   if (message.stopReason === "length") return "length";
   if (message.stopReason === "toolUse") return "tool_calls";
@@ -254,10 +262,6 @@ function finishReason(message: Record<string, unknown>): string {
 
 function completionId(id: string): string {
   return `chatcmpl-${id}`;
-}
-
-function createdSeconds(message: Record<string, unknown>): number {
-  return typeof message.timestamp === "number" && message.timestamp > 0 ? Math.floor(message.timestamp / 1000) : Math.floor(Date.now() / 1000);
 }
 
 function toolCallStartDelta(event: Record<string, unknown>, index: number): Record<string, unknown> {

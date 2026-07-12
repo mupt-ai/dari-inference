@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { interactionToOpenAIChat } from "../interaction/openai_chat";
-import type { InteractionRequest } from "../interaction/types";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { ChatCompletionRequest } from "../types";
 
 const originalFetch = globalThis.fetch;
@@ -39,39 +40,40 @@ function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRe
   return "sourceProtocol" in request ? interactionToOpenAIChat(request) : request;
 }
 
-async function completeProviderMock(args: ProviderMockArgs): Promise<Record<string, unknown>> {
+async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
   const request = recordedRequest(args.request);
   providerCalls.push({ model: args.model, apiKey: args.apiKey, pricing: args.pricing, sessionId: args.sessionId, request });
+  let message: Record<string, unknown>;
   if (args.apiKey === "sk-fail") {
-    return {
+    message = {
       stopReason: "error",
       errorMessage: "401 invalid x-api-key sk-verysecretkey9876 provided",
       content: [],
     };
-  }
-  if (args.apiKey === "sk-selector") {
+  } else if (args.apiKey === "sk-selector") {
     selectorRequests.push(request);
     if (selectorDelayMs > 0) await sleep(selectorDelayMs);
-    return selectorResponse;
+    message = selectorResponse;
+  } else {
+    message = completionResponseOverride ?? {
+      stopReason: "stop",
+      timestamp: 1_700_000_000_000,
+      responseId: "resp_provider_1",
+      usage:
+        providerUsageOverride ?? {
+          input: 4,
+          output: 2,
+          cacheRead: 1,
+          totalTokens: 7,
+          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
+        },
+      content: [{ type: "text", text: "hello" }],
+    };
   }
-  if (completionResponseOverride) return completionResponseOverride;
-  return {
-    stopReason: "stop",
-    timestamp: 1_700_000_000_000,
-    responseId: "resp_provider_1",
-    usage:
-      providerUsageOverride ?? {
-        input: 4,
-        output: 2,
-        cacheRead: 1,
-        totalTokens: 7,
-        cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
-      },
-    content: [{ type: "text", text: "hello" }],
-  };
+  return { message, source: mockProviderSource(args.model) };
 }
 
-async function streamProviderMock(args: ProviderMockArgs): Promise<AsyncIterable<Record<string, unknown>>> {
+async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEventStream> {
   providerCalls.push({
     model: args.model,
     apiKey: args.apiKey,
@@ -79,8 +81,12 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<AsyncIterable
     sessionId: args.sessionId,
     request: recordedRequest(args.request),
   });
-  if (streamEvents) return streamEvents();
-  const gapMs = streamGapMsByModel[args.model] ?? 0;
+  const events = streamEvents ? streamEvents() : defaultStreamEvents(args.model);
+  return { events, source: mockProviderSource(args.model) };
+}
+
+function defaultStreamEvents(model: string): AsyncIterable<Record<string, unknown>> {
+  const gapMs = streamGapMsByModel[model] ?? 0;
   return {
     async *[Symbol.asyncIterator]() {
       yield { type: "text_delta", delta: "hel" };
@@ -92,6 +98,14 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<AsyncIterable
       };
     },
   };
+}
+
+function mockProviderSource(model: string): ProviderIdentity {
+  const configured = modelMetadataById[model]?.model;
+  const provider = typeof configured?.provider === "string" ? configured.provider : model.split("/", 1)[0];
+  const nativeModel = typeof configured?.id === "string" ? configured.id : model.split("/").slice(1).join("/") || model;
+  const api = typeof configured?.api === "string" ? configured.api : provider === "openai" ? "openai-responses" : "openai-completions";
+  return { provider, api, model: nativeModel };
 }
 
 mock.module("../providers/pi", () => ({

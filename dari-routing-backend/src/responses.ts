@@ -1,3 +1,5 @@
+import { encodeProviderContinuationState } from "./interaction/provider_continuation_state";
+import type { InteractionOutput } from "./interaction/types";
 import { isRecord } from "./types";
 import type { ResolvedRouter, RoutingDecision } from "./types";
 
@@ -7,21 +9,19 @@ type ResponseToolKinds = Record<string, ResponseToolKind>;
 export function responsesResponse(args: {
   id: string;
   model: string;
-  message: Record<string, unknown>;
+  output: InteractionOutput;
   routing: RoutingDecision;
   conversationId?: string;
-  toolKinds?: ResponseToolKinds;
 }): Record<string, unknown> {
-  const responseId = responseIdFor(args.id, args.message);
-  const output = responseOutputItems(args.message, args.toolKinds);
+  const responseId = args.output.responseId ?? `resp_${args.id}`;
   return {
     id: responseId,
     object: "response",
-    created_at: createdSeconds(args.message),
+    created_at: Math.floor(args.output.createdAtMs / 1000),
     status: "completed",
     model: args.model,
-    output,
-    usage: responsesUsage(args.message),
+    output: interactionResponseOutputItems(args.output),
+    usage: responsesUsage(args.output),
     parallel_tool_calls: true,
     dari_routing: routingPayload(args.routing, args.conversationId),
   };
@@ -294,6 +294,57 @@ function responseOutputItems(message: Record<string, unknown>, toolKinds: Respon
   return output;
 }
 
+function interactionResponseOutputItems(output: InteractionOutput): Array<Record<string, unknown>> {
+  const items: Array<Record<string, unknown>> = [];
+  for (const item of output.items) {
+    if (item.type === "message") {
+      const text = item.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+      items.push(responseMessageItem(item.id ?? `msg_${output.responseId ?? items.length}`, text));
+      continue;
+    }
+    if (item.type === "reasoning") {
+      items.push({
+        type: "reasoning",
+        ...(item.id ? { id: item.id } : {}),
+        summary: item.summary.map((text) => ({ type: "summary_text", text })),
+        ...(item.content.length
+          ? { content: item.content.map((text) => ({ type: "reasoning_text", text })) }
+          : {}),
+        ...(item.continuation
+          ? { encrypted_content: encodeProviderContinuationState(item.continuation) }
+          : {}),
+      });
+      continue;
+    }
+    items.push(interactionResponseToolCall(item));
+  }
+  if (items.length === 0) items.push(responseMessageItem(`msg_${output.responseId ?? "0"}`, ""));
+  return items;
+}
+
+function interactionResponseToolCall(
+  item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>
+): Record<string, unknown> {
+  const id = item.id ?? item.callId;
+  if (item.kind === "custom") {
+    return {
+      type: "custom_tool_call",
+      id,
+      call_id: item.callId,
+      name: item.namespace ? `${item.namespace}__${item.name}` : item.name,
+      input: typeof item.input === "string" ? item.input : "",
+    };
+  }
+  return {
+    type: "function_call",
+    id,
+    call_id: item.callId,
+    ...(item.namespace ? { namespace: item.namespace } : {}),
+    name: item.name,
+    arguments: toolArgumentsString(item.input),
+  };
+}
+
 function responseMessageItem(id: string, text: string): Record<string, unknown> {
   return {
     type: "message",
@@ -375,7 +426,7 @@ function toolCallFromEvent(event: Record<string, unknown>): Record<string, unkno
   return isRecord(item) && item.type === "toolCall" ? item : {};
 }
 
-function responsesUsage(message: Record<string, unknown>): Record<string, unknown> {
+function responsesUsage(message: { usage?: unknown }): Record<string, unknown> {
   const usage = isRecord(message.usage) ? message.usage : {};
   const input = numeric(usage.input);
   const cacheRead = numeric(usage.cacheRead);
@@ -398,14 +449,6 @@ function routingPayload(decision: RoutingDecision, conversationId?: string): Rec
     reason: decision.reason,
     ...(conversationId ? { conversation_id: conversationId } : {}),
   };
-}
-
-function responseIdFor(id: string, message: Record<string, unknown>): string {
-  return stringValue(message.responseId) ?? `resp_${id}`;
-}
-
-function createdSeconds(message: Record<string, unknown>): number {
-  return typeof message.timestamp === "number" && message.timestamp > 0 ? Math.floor(message.timestamp / 1000) : Math.floor(Date.now() / 1000);
 }
 
 function providerErrorFromEvent(event: Record<string, unknown>): Record<string, unknown> | null {

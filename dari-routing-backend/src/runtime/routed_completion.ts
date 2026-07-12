@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { resolveArgs } from "../http/auth";
 import { interactionToOpenAIChat } from "../interaction/openai_chat";
-import type { InteractionRequest } from "../interaction/types";
+import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import type { InteractionOutput, InteractionRequest } from "../interaction/types";
 import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
 import { resolveReasoningCompatibleCandidates } from "../context/compatibility";
 import { deriveChainHits, estimateCandidateCosts, type ModelPricing, type PricingLookup } from "../context/cost";
@@ -47,7 +48,7 @@ import type {
 export type RoutedCompletionResponseArgs = {
   id: string;
   model: string;
-  message: Record<string, unknown>;
+  output: InteractionOutput;
   routing: RoutingDecision;
   conversationId?: string;
 };
@@ -432,7 +433,7 @@ async function executeStreaming(args: {
 }): Promise<Response> {
   const { execution, reporter } = args;
   const providerStartedMs = Date.now();
-  const events = await streamInteractionModel({
+  const providerStream = await streamInteractionModel({
     model: execution.model,
     request: args.interaction,
     apiKey: execution.apiKey,
@@ -445,21 +446,25 @@ async function executeStreaming(args: {
       id: args.requestId,
       model: execution.model,
       routing: args.decision,
-      events,
+      events: providerStream.events,
       conversationId: execution.conversationId,
       onFinal: (finalMessage, errored) => {
+        const output = finalMessage && !errored
+          ? piMessageToInteractionOutput(finalMessage, providerStream.source, args.interaction)
+          : undefined;
         const responseBody =
-          finalMessage && !errored
+          output
             ? args.responseBody({
                 id: args.requestId,
                 model: execution.model,
-                message: finalMessage,
+                output,
                 routing: args.decision,
                 conversationId: execution.conversationId,
               })
             : undefined;
         reporter.reportProviderOutcome({
           message: finalMessage,
+          output,
           errored,
           providerLatencyMs: Date.now() - providerStartedMs,
           responseBody,
@@ -499,7 +504,7 @@ async function executeNonStreaming(args: {
 }): Promise<Response> {
   const { execution, reporter } = args;
   const providerStartedMs = Date.now();
-  const message = await completeInteractionModel({
+  const providerCompletion = await completeInteractionModel({
     model: execution.model,
     request: args.interaction,
     apiKey: execution.apiKey,
@@ -507,19 +512,21 @@ async function executeNonStreaming(args: {
     config: execution.config,
     sessionId: execution.sessionId,
   });
+  const { message } = providerCompletion;
   const providerLatencyMs = Date.now() - providerStartedMs;
   if (message.stopReason === "error" || message.stopReason === "aborted") {
     reporter.reportProviderOutcome({ message, providerLatencyMs });
     throw new HttpError(502, providerErrorMessage(message), "provider_execution_failed");
   }
+  const output = piMessageToInteractionOutput(message, providerCompletion.source, args.interaction);
   const responseBody = args.responseBody({
     id: args.requestId,
     model: execution.model,
-    message,
+    output,
     routing: args.decision,
     conversationId: execution.conversationId,
   });
-  reporter.reportProviderOutcome({ message, responseBody, providerLatencyMs });
+  reporter.reportProviderOutcome({ message, output, responseBody, providerLatencyMs });
   if (execution.usageContext) await reportRoutingUsage(execution.usageContext, message);
   return Response.json(responseBody, { headers: execution.headers });
 }

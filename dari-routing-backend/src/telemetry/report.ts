@@ -4,6 +4,7 @@
 
 import { HttpError } from "../http/errors";
 import { extendChain } from "../context/fingerprint";
+import type { InteractionOutput } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
 import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
@@ -121,6 +122,7 @@ export class RequestReporter {
   // client; streams reconstruct an equivalent one for the log.
   reportProviderOutcome(args: {
     message: Record<string, unknown> | null;
+    output?: InteractionOutput;
     errored?: boolean;
     responseBody?: Record<string, unknown>;
     providerLatencyMs: number;
@@ -145,18 +147,20 @@ export class RequestReporter {
       });
       return;
     }
-    const responseBody =
-      args.responseBody ??
-      chatCompletionResponse({
+    let responseBody = args.responseBody;
+    if (!responseBody && args.output) {
+      responseBody = chatCompletionResponse({
         id: this.args.requestId,
         model: this.decision?.selectedModel ?? "",
-        message,
+        output: args.output,
         routing: this.decision ?? { selectedModel: "", reason: "" },
         conversationId: this.args.conversationId,
       });
+    }
     this.send({
       status: "completed",
       providerMessage: message,
+      interactionOutput: args.output,
       responseBody,
       providerLatencyMs: args.providerLatencyMs,
     });
@@ -175,6 +179,7 @@ export class RequestReporter {
     errorCode?: string;
     errorMessage?: string;
     providerMessage?: Record<string, unknown>;
+    interactionOutput?: InteractionOutput;
     responseBody?: Record<string, unknown>;
     providerLatencyMs?: number;
   }): void {
@@ -218,13 +223,13 @@ export class RequestReporter {
 
       const prefixEntry =
         outcome.status === "completed" &&
-        outcome.providerMessage &&
+        outcome.interactionOutput &&
         selectedModel &&
         a.chain.length > 0
           ? {
               prefix_hash: extendChain(
                 a.chain[a.chain.length - 1],
-                assistantMessagePayload(outcome.providerMessage)
+                assistantMessagePayload(outcome.interactionOutput)
               ),
               conversation_id: a.conversationId,
               model: selectedModel,

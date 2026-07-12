@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { chatCompletionResponse, sseStream } from "./openai";
 import { isRecord } from "../types";
+import type { InteractionOutput } from "../interaction/types";
 
 const routing = { selectedModel: "openai/gpt-4.1-mini", reason: "fast" };
 
@@ -10,12 +11,21 @@ test("maps tool-call messages to OpenAI chat completion shape", () => {
     id: "req_1",
     model: "openai/gpt-4.1-mini",
     routing,
-    message: {
-      stopReason: "toolUse",
-      timestamp: 1_700_000_000_000,
-      usage: { input: 10, output: 3, totalTokens: 13 },
-      content: [{ type: "toolCall", id: "call_1", name: "get_weather", arguments: { city: "Oakland" } }],
-    },
+    output: interactionOutput({
+      stopReason: "tool_use",
+      createdAtMs: 1_700_000_000_000,
+      usage: { ...zeroUsage(), input: 10, output: 3, totalTokens: 13 },
+      items: [
+        {
+          type: "tool_call",
+          callId: "call_1",
+          kind: "function",
+          name: "get_weather",
+          input: { city: "Oakland" },
+          execution: "harness",
+        },
+      ],
+    }),
   });
 
   expect(response).toMatchObject({
@@ -197,4 +207,26 @@ function toolCallDeltas(frames: Record<string, unknown>[]): Record<string, unkno
 
 function arrayValue(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
+}
+
+function interactionOutput(overrides: Partial<InteractionOutput>): InteractionOutput {
+  return {
+    createdAtMs: Date.now(),
+    source: { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" },
+    items: [],
+    usage: zeroUsage(),
+    stopReason: "stop",
+    ...overrides,
+  };
+}
+
+function zeroUsage(): InteractionOutput["usage"] {
+  return {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
 }

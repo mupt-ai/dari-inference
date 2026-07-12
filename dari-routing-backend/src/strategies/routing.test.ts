@@ -15,7 +15,10 @@ mock.module("../providers/pi", () => ({
   completeInteractionModel: async (args: { request: InteractionRequest }) => {
     selectorRequests.push(interactionToOpenAIChat(args.request));
     if (selectorError) throw selectorError;
-    return selectorMessageQueue.shift() ?? selectorMessage;
+    return {
+      message: selectorMessageQueue.shift() ?? selectorMessage,
+      source: { provider: "openai", api: "openai-responses", model: "gpt-5.4-nano" },
+    };
   },
   streamInteractionModel: async () => {
     throw new Error("streamInteractionModel should not be called in routing tests");

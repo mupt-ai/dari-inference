@@ -27,6 +27,16 @@ export type ModelRuntimeMetadata = {
   supportedThinkingLevels: string[];
 };
 
+export type ProviderCompletion = {
+  message: Record<string, unknown>;
+  source: ProviderIdentity;
+};
+
+export type ProviderEventStream = {
+  events: AsyncIterable<Record<string, unknown>>;
+  source: ProviderIdentity;
+};
+
 export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | null) => ModelRuntimeMetadata;
 
 let piAiPromise: Promise<PiAi> | null = null;
@@ -43,14 +53,18 @@ export async function completeInteractionModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
-}): Promise<Record<string, unknown>> {
+}): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  return await pi.completeSimple(
-    model,
-    buildContext(args.request, modelIdentity(model)),
-    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
-  );
+  const source = modelIdentity(model);
+  return {
+    message: await pi.completeSimple(
+      model,
+      buildContext(args.request, source),
+      buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
+    ),
+    source,
+  };
 }
 
 export async function streamInteractionModel(args: {
@@ -60,14 +74,18 @@ export async function streamInteractionModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
-}): Promise<AsyncIterable<Record<string, unknown>>> {
+}): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  return pi.streamSimple(
-    model,
-    buildContext(args.request, modelIdentity(model)),
-    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
-  );
+  const source = modelIdentity(model);
+  return {
+    events: pi.streamSimple(
+      model,
+      buildContext(args.request, source),
+      buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
+    ),
+    source,
+  };
 }
 
 export async function modelContextWindow(modelId: string): Promise<number | null> {

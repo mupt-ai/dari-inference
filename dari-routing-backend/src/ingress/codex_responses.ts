@@ -22,7 +22,7 @@ export async function handleResponses(request: Request, routerId: string): Promi
       routerId,
       apiKey,
       payload,
-      responseBody: (args) => responsesResponse({ ...args, toolKinds }),
+      responseBody: responsesResponse,
       streamBody: (args) => responsesSseStream({ ...args, toolKinds }),
     });
   } catch (error) {

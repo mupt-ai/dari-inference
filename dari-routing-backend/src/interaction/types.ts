@@ -179,10 +179,18 @@ export type InteractionUsage = {
   cacheRead: number;
   cacheWrite: number;
   totalTokens: number;
+  cost: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+  };
 };
 
 export type InteractionOutput = {
   responseId?: string;
+  createdAtMs: number;
   source: ProviderIdentity;
   items: InteractionOutputItem[];
   usage: InteractionUsage;

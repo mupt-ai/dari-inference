@@ -104,12 +104,13 @@ export async function selectModel(args: {
 
   let message: Record<string, unknown>;
   try {
-    message = await completeInteractionModel({
+    const completion = await completeInteractionModel({
       model: selectorModel,
       request: chatCompletionToInteraction(selectorRequest),
       apiKey: selectorApiKey,
       sessionId: args.sessionId,
     });
+    message = completion.message;
   } catch {
     throw new HttpError(502, "Selector request failed.", "selector_execution_failed");
   }
