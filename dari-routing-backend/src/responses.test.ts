@@ -56,7 +56,8 @@ test("serializes ordered interaction output with client-carried continuation sta
       type: "message",
       id: "msg_123",
       role: "assistant",
-      content: [{ type: "output_text", text: "Reading the file." }],
+      status: "completed",
+      content: [{ type: "output_text", text: "Reading the file.", annotations: [] }],
     },
     {
       type: "function_call",
@@ -65,6 +66,7 @@ test("serializes ordered interaction output with client-carried continuation sta
       namespace: "repo",
       name: "read_file",
       arguments: JSON.stringify({ path: "README.md" }),
+      status: "completed",
     },
   ]);
   expect(decodeUntrustedProviderContinuationState(String(output[0].encrypted_content))).toEqual({
@@ -72,6 +74,54 @@ test("serializes ordered interaction output with client-carried continuation sta
     source: OPENAI,
     encryptedContent: "provider-ciphertext",
   });
+});
+
+test("serializes custom kind and message phase from output items without a tool catalog", () => {
+  const response = responsesResponse({
+    id: "request_custom",
+    model: "anthropic/claude-sonnet-4-6",
+    routing: { selectedModel: "anthropic/claude-sonnet-4-6", reason: "selected" },
+    output: interactionOutput({
+      source: { provider: "anthropic", api: "anthropic-messages", model: "claude-sonnet-4-6" },
+      items: [
+        {
+          type: "message",
+          role: "assistant",
+          phase: "commentary",
+          content: [{ type: "text", text: "Applying the patch." }],
+          contentShape: "parts",
+        },
+        {
+          type: "tool_call",
+          callId: "toolu_patch",
+          kind: "custom",
+          namespace: "repo",
+          name: "apply_patch",
+          input: "*** Begin Patch",
+          execution: "harness",
+          status: "completed",
+        },
+      ],
+    }),
+  });
+
+  expect(response.output).toMatchObject([
+    {
+      type: "message",
+      role: "assistant",
+      status: "completed",
+      phase: "commentary",
+      content: [{ type: "output_text", text: "Applying the patch.", annotations: [] }],
+    },
+    {
+      type: "custom_tool_call",
+      id: "toolu_patch",
+      call_id: "toolu_patch",
+      namespace: "repo",
+      name: "apply_patch",
+      input: "*** Begin Patch",
+    },
+  ]);
 });
 
 function interactionOutput(overrides: Partial<InteractionOutput>): InteractionOutput {

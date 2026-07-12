@@ -1,4 +1,4 @@
-import { encodeProviderContinuationState } from "./interaction/provider_continuation_state";
+import { openAIResponsesOutputItems, responseMessageOutputItem } from "./interaction/openai_responses_output";
 import type { InteractionOutput } from "./interaction/types";
 import { isRecord } from "./types";
 import type { ResolvedRouter, RoutingDecision } from "./types";
@@ -20,7 +20,7 @@ export function responsesResponse(args: {
     created_at: Math.floor(args.output.createdAtMs / 1000),
     status: "completed",
     model: args.model,
-    output: interactionResponseOutputItems(args.output),
+    output: openAIResponsesOutputItems(args.output),
     usage: responsesUsage(args.output),
     parallel_tool_calls: true,
     dari_routing: routingPayload(args.routing, args.conversationId),
@@ -294,64 +294,8 @@ function responseOutputItems(message: Record<string, unknown>, toolKinds: Respon
   return output;
 }
 
-function interactionResponseOutputItems(output: InteractionOutput): Array<Record<string, unknown>> {
-  const items: Array<Record<string, unknown>> = [];
-  for (const item of output.items) {
-    if (item.type === "message") {
-      const text = item.content.filter((part) => part.type === "text").map((part) => part.text).join("");
-      items.push(responseMessageItem(item.id ?? `msg_${output.responseId ?? items.length}`, text));
-      continue;
-    }
-    if (item.type === "reasoning") {
-      items.push({
-        type: "reasoning",
-        ...(item.id ? { id: item.id } : {}),
-        summary: item.summary.map((text) => ({ type: "summary_text", text })),
-        ...(item.content.length
-          ? { content: item.content.map((text) => ({ type: "reasoning_text", text })) }
-          : {}),
-        ...(item.continuation
-          ? { encrypted_content: encodeProviderContinuationState(item.continuation) }
-          : {}),
-      });
-      continue;
-    }
-    items.push(interactionResponseToolCall(item));
-  }
-  if (items.length === 0) items.push(responseMessageItem(`msg_${output.responseId ?? "0"}`, ""));
-  return items;
-}
-
-function interactionResponseToolCall(
-  item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>
-): Record<string, unknown> {
-  const id = item.id ?? item.callId;
-  if (item.kind === "custom") {
-    return {
-      type: "custom_tool_call",
-      id,
-      call_id: item.callId,
-      name: item.namespace ? `${item.namespace}__${item.name}` : item.name,
-      input: typeof item.input === "string" ? item.input : "",
-    };
-  }
-  return {
-    type: "function_call",
-    id,
-    call_id: item.callId,
-    ...(item.namespace ? { namespace: item.namespace } : {}),
-    name: item.name,
-    arguments: toolArgumentsString(item.input),
-  };
-}
-
 function responseMessageItem(id: string, text: string): Record<string, unknown> {
-  return {
-    type: "message",
-    role: "assistant",
-    id,
-    content: [{ type: "output_text", text }],
-  };
+  return responseMessageOutputItem(id, text);
 }
 
 function responseToolCallItem(item: Record<string, unknown>, index: number, toolKinds: ResponseToolKinds = {}): Record<string, unknown> {
