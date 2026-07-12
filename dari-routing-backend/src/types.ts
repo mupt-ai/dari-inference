@@ -1,3 +1,7 @@
+import type { ReasoningEffort, RoutingOptions } from "./interaction/types";
+
+export type { ReasoningEffort, RoutingOptions } from "./interaction/types";
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -11,12 +15,6 @@ export type ChatMessage = {
   tool_call_id?: string;
   tool_calls?: Array<Record<string, unknown>>;
 };
-
-export type RoutingOptions = {
-  instructions?: string;
-};
-
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 export type ReasoningOptions = {
   effort?: ReasoningEffort;
