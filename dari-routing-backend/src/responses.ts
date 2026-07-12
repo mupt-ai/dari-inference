@@ -41,7 +41,10 @@ function codexRouterContextWindow(router?: Pick<ResolvedRouter, "enabled_models"
   return windows.length > 0 ? Math.min(...windows) : DEFAULT_CODEX_CONTEXT_WINDOW;
 }
 
-export function codexModelsResponse(router?: Pick<ResolvedRouter, "enabled_models" | "model_configs">): Record<string, unknown> {
+export function codexModelsResponse(
+  router: Pick<ResolvedRouter, "enabled_models" | "model_configs">,
+  supportsImageInput: boolean
+): Record<string, unknown> {
   const contextWindow = codexRouterContextWindow(router);
   return {
     models: [
@@ -81,7 +84,7 @@ export function codexModelsResponse(router?: Pick<ResolvedRouter, "enabled_model
         comp_hash: null,
         effective_context_window_percent: 95,
         experimental_supported_tools: [],
-        input_modalities: ["text", "image"],
+        input_modalities: supportsImageInput ? ["text", "image"] : ["text"],
         supports_search_tool: false,
         use_responses_lite: false,
         auto_review_model_override: null,

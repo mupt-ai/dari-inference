@@ -119,6 +119,8 @@ mock.module("../providers/pi", () => ({
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
     };
   },
+  modelSupportsImageInput: (metadata: { model: Record<string, unknown> }) =>
+    Array.isArray(metadata.model.input) && metadata.model.input.includes("image"),
 }));
 
 const { handleRequest, startServer } = await import("./server");
@@ -261,6 +263,7 @@ beforeEach(() => {
         provider: "openai",
         api: "openai-responses",
         reasoning: false,
+        input: ["text", "image"],
       },
       supportedThinkingLevels: ["off"],
     },
@@ -270,6 +273,7 @@ beforeEach(() => {
         provider: "fireworks",
         api: "openai-completions",
         reasoning: true,
+        input: ["text"],
       },
       supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
     },
@@ -430,6 +434,73 @@ test("filters reasoning-incompatible candidates before selector routing", async 
     model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     apiKey: "sk-fireworks",
   });
+});
+
+test("filters text-only candidates before selector routing for image requests", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "accepts image input" }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [{
+      role: "user",
+      content: [
+        { type: "input_text", text: "describe this" },
+        { type: "input_image", image_url: "data:image/png;base64,aGVsbG8=" },
+      ],
+    }],
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-4.1-mini"]);
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("rejects image requests when no enabled model accepts image input", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: "describe this" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+      ],
+    }],
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: "unsupported_input_modality" },
+  });
+  expect(providerCalls).toHaveLength(0);
+  expect(selectorRequests).toHaveLength(0);
 });
 
 test("drops previous decision when reasoning filter removes its model", async () => {
@@ -1052,6 +1123,14 @@ test("raw internal tokens do not impersonate agent organizations", async () => {
 });
 
 test("codex models endpoint authenticates and returns conservative model metadata", async () => {
+  modelMetadataById["openai/gpt-5.5"] = {
+    model: { id: "gpt-5.5", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+  };
+  modelMetadataById["openai/gpt-5.4-mini"] = {
+    model: { id: "gpt-5.4-mini", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+  };
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.api_key).toBe("dak_router");
@@ -1132,6 +1211,32 @@ test("codex models endpoint authenticates and returns conservative model metadat
     ],
   });
   expect(body).not.toHaveProperty("data");
+});
+
+test("codex models endpoint advertises text-only input for text-only routers", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      model_configs: {
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+          provider: "fireworks",
+          native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+          api: "openai-completions",
+          context_window: 131_000,
+          cost: { input: 1.74, output: 3.48 },
+        },
+      },
+    },
+  });
+
+  const response = await getModels();
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.models[0].input_modalities).toEqual(["text"]);
 });
 
 test("codex responses websocket probe returns 426 fallback", async () => {

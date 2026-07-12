@@ -102,6 +102,7 @@ export async function handleRoutedCompletion(args: {
     const metadataLookup = await modelMetadataLookup(credentials.model_configs);
     const compatibleCandidates = resolveCompatibleCandidates({
       request: payload,
+      requiredCapabilities: args.payload.requiredCapabilities,
       candidateModels: configuredCandidateModels,
       metadataLookup,
     });

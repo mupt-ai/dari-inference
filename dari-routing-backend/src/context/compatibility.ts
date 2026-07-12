@@ -1,9 +1,10 @@
 import { HttpError } from "../http/errors";
-import type { ModelRuntimeMetadata } from "../providers/pi";
+import { modelSupportsImageInput, type ModelRuntimeMetadata } from "../providers/pi";
 import {
   effectiveReasoningForModel,
   normalizeRequestedReasoning,
 } from "../providers/reasoning";
+import type { HardCapability } from "../interaction/types";
 import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
 export type CandidateMetadataLookup = (modelId: string) => ModelRuntimeMetadata;
@@ -15,15 +16,20 @@ export type CompatibleCandidates = {
 
 export function resolveCompatibleCandidates(args: {
   request: ChatCompletionRequest;
+  requiredCapabilities: readonly HardCapability[];
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
 }): CompatibleCandidates {
   const compatible: string[] = [];
   const reasoningEffortByModel = new Map<string, ReasoningEffort | undefined>();
   let anthropicToolChoiceRejected = false;
+  let imageCompatibleCandidateFound = false;
+  const imageInputRequired = args.requiredCapabilities.includes("image_input");
 
   for (const model of args.candidateModels) {
     const metadata = args.metadataLookup(model);
+    if (imageInputRequired && !modelSupportsImageInput(metadata)) continue;
+    imageCompatibleCandidateFound = true;
     try {
       const reasoningEffort = effectiveReasoningForModel({
         request: args.request,
@@ -50,6 +56,14 @@ export function resolveCompatibleCandidates(args: {
 
   if (compatible.length > 0) {
     return { candidateModels: compatible, reasoningEffortByModel };
+  }
+
+  if (imageInputRequired && !imageCompatibleCandidateFound) {
+    throw new HttpError(
+      400,
+      "Image input is not supported by any enabled model for this router.",
+      "unsupported_input_modality"
+    );
   }
 
   if (anthropicToolChoiceRejected) {

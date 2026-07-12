@@ -4,6 +4,7 @@ import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { responsesSseStream } from "../interaction/openai_responses_stream";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
+import { modelMetadataLookup, modelSupportsImageInput } from "../providers/pi";
 import { resolveRouter } from "../strategies/routing";
 import {
   codexModelsResponse,
@@ -50,7 +51,9 @@ export async function handleModels(request: Request, routerId: string): Promise<
   try {
     const apiKey = bearerToken(request.headers);
     const router = await resolveRouter(resolveArgs({ routerId, apiKey }));
-    return Response.json(codexModelsResponse(router), {
+    const metadataLookup = await modelMetadataLookup(router.model_configs);
+    const imageInput = router.enabled_models.some((model) => modelSupportsImageInput(metadataLookup(model)));
+    return Response.json(codexModelsResponse(router, imageInput), {
       headers: {
         "Cache-Control": "no-store",
       },

@@ -13,6 +13,7 @@ const BASE_REQUEST: ChatCompletionRequest = {
 test("filters candidates that do not support explicit reasoning effort", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, reasoning_effort: "high" },
+    requiredCapabilities: ["reasoning"],
     candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
     metadataLookup: metadataLookup({
       "openai/gpt-4.1-mini": metadata(["off"]),
@@ -27,6 +28,7 @@ test("filters candidates that do not support explicit reasoning effort", () => {
 test("filters required-reasoning models when request explicitly asks for off", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, reasoning_effort: "off" },
+    requiredCapabilities: ["reasoning"],
     candidateModels: ["fireworks/zai-org/GLM-5.2", "openai/gpt-4.1-mini"],
     metadataLookup: metadataLookup({
       "fireworks/zai-org/GLM-5.2": metadata(["medium", "high"]),
@@ -41,6 +43,7 @@ test("filters required-reasoning models when request explicitly asks for off", (
 test("uses the lowest supported implicit reasoning level when medium is unavailable", () => {
   const compatible = resolveCompatibleCandidates({
     request: BASE_REQUEST,
+    requiredCapabilities: [],
     candidateModels: ["openai/o3-mini", "openai/o3"],
     metadataLookup: metadataLookup({
       "openai/o3-mini": metadata(["low", "high"]),
@@ -56,6 +59,7 @@ test("uses the lowest supported implicit reasoning level when medium is unavaila
 test("implicit default prefers medium then the closest supported level", () => {
   const lowHigh = resolveCompatibleCandidates({
     request: BASE_REQUEST,
+    requiredCapabilities: [],
     candidateModels: ["openai/o3-mini"],
     metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["low", "high"]) }),
   });
@@ -63,6 +67,7 @@ test("implicit default prefers medium then the closest supported level", () => {
 
   const highOnly = resolveCompatibleCandidates({
     request: BASE_REQUEST,
+    requiredCapabilities: [],
     candidateModels: ["openai/o3-mini"],
     metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["high", "xhigh"]) }),
   });
@@ -71,6 +76,7 @@ test("implicit default prefers medium then the closest supported level", () => {
   // Off-capable models also default to medium now, not to omission.
   const withOff = resolveCompatibleCandidates({
     request: BASE_REQUEST,
+    requiredCapabilities: [],
     candidateModels: ["openai/gpt-5.2"],
     metadataLookup: metadataLookup({ "openai/gpt-5.2": metadata(["off", "low", "medium", "high"]) }),
   });
@@ -79,6 +85,7 @@ test("implicit default prefers medium then the closest supported level", () => {
   // Non-reasoning models keep omitting the field.
   const offOnly = resolveCompatibleCandidates({
     request: BASE_REQUEST,
+    requiredCapabilities: [],
     candidateModels: ["openai/gpt-4.1-mini"],
     metadataLookup: metadataLookup({ "openai/gpt-4.1-mini": metadata(["off"]) }),
   });
@@ -89,6 +96,7 @@ test("fails before routing when no candidate can satisfy requested reasoning", (
   expect(() =>
     resolveCompatibleCandidates({
       request: { ...BASE_REQUEST, reasoning_effort: "high" },
+      requiredCapabilities: ["reasoning"],
       candidateModels: ["openai/gpt-4.1-mini"],
       metadataLookup: metadataLookup({
         "openai/gpt-4.1-mini": metadata(["off"]),
@@ -100,6 +108,7 @@ test("fails before routing when no candidate can satisfy requested reasoning", (
 test("filters Anthropic forced tool choice when reasoning is enabled", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, tool_choice: "required" },
+    requiredCapabilities: ["reasoning", "function_tools"],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "anthropic/claude-sonnet-4-6": metadata(
@@ -120,6 +129,7 @@ test("fails before selection when only reasoning-enabled Anthropic can serve for
   expect(() =>
     resolveCompatibleCandidates({
       request: { ...BASE_REQUEST, tool_choice: { type: "function", function: { name: "read_file" } } },
+      requiredCapabilities: ["reasoning", "function_tools"],
       candidateModels: ["anthropic/claude-sonnet-4-6"],
       metadataLookup: metadataLookup({
         "anthropic/claude-sonnet-4-6": metadata(
@@ -129,6 +139,33 @@ test("fails before selection when only reasoning-enabled Anthropic can serve for
       }),
     })
   ).toThrow("Forced tool choice is not supported");
+});
+
+test("filters text-only candidates when image input is required", () => {
+  const compatible = resolveCompatibleCandidates({
+    request: BASE_REQUEST,
+    requiredCapabilities: ["image_input"],
+    candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+    metadataLookup: metadataLookup({
+      "openai/gpt-5.5": metadata(["off", "medium", "high"], { input: ["text", "image"] }),
+      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "medium", "high"], { input: ["text"] }),
+    }),
+  });
+
+  expect(compatible.candidateModels).toEqual(["openai/gpt-5.5"]);
+});
+
+test("fails before selection when no enabled model accepts image input", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      request: BASE_REQUEST,
+      requiredCapabilities: ["image_input"],
+      candidateModels: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      metadataLookup: metadataLookup({
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "medium", "high"], { input: ["text"] }),
+      }),
+    })
+  ).toThrow("Image input is not supported by any enabled model");
 });
 
 function metadataLookup(entries: Record<string, ModelRuntimeMetadata>) {
