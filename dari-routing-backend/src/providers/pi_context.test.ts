@@ -197,6 +197,43 @@ test("keeps foreign state dormant across Claude to GPT to Claude conversion", ()
   expect(JSON.stringify(backToClaude)).toContain("Claude private state.");
 });
 
+test("keeps foreign state dormant across GPT to Claude to GPT conversion", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "reasoning",
+        id: "rs_roundtrip",
+        summary: ["OpenAI summary survives as readable context."],
+        content: [],
+        continuation: {
+          kind: "openai_reasoning",
+          source: OPENAI_GPT_55,
+          encryptedContent: "openai-roundtrip-state",
+        },
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "text", text: "OpenAI answer." }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "Continue." }],
+        contentShape: "parts",
+      },
+    ],
+  });
+
+  const duringClaude = buildContext(request, CLAUDE);
+  expect(JSON.stringify(duringClaude)).not.toContain("openai-roundtrip-state");
+  expect(JSON.stringify(duringClaude)).toContain("OpenAI summary survives as readable context.");
+
+  const backToGpt = buildContext(request, OPENAI_GPT_55);
+  expect(JSON.stringify(backToGpt)).toContain("openai-roundtrip-state");
+});
+
 test("does not replay continuation state through a mismatched provider API", () => {
   const request = interaction({
     items: [
