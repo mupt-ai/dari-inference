@@ -11,16 +11,16 @@ import type {
 } from "./types";
 import { requiredCapabilitiesFor } from "./capabilities";
 import { toolWireName, toolsByWireName } from "./tool_identity";
-import { validateOpenAIChatRequest } from "./openai_chat_validation";
+import { validateChatCompletionsRequest } from "./chat_completions_validation";
 
-export function openAIChatToInteraction(request: ChatCompletionRequest): InteractionRequest {
-  validateOpenAIChatRequest(request);
-  return chatCompletionToInteraction(request);
+export function chatCompletionsToInteraction(request: ChatCompletionRequest): InteractionRequest {
+  validateChatCompletionsRequest(request);
+  return internalChatCompletionsToInteraction(request);
 }
 
 // Internal Chat requests are constructed by Dari and do not use the public
 // dari/routing model constraint enforced at ingress.
-export function chatCompletionToInteraction(request: ChatCompletionRequest): InteractionRequest {
+export function internalChatCompletionsToInteraction(request: ChatCompletionRequest): InteractionRequest {
   const items: InteractionItem[] = [];
   const toolNames = new Map<string, string>();
   for (const message of request.messages ?? []) {
@@ -87,7 +87,7 @@ export function chatCompletionToInteraction(request: ChatCompletionRequest): Int
   };
 }
 
-export function interactionToOpenAIChat(request: InteractionRequest): ChatCompletionRequest {
+export function interactionToChatCompletions(request: InteractionRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
   if (request.instructions) messages.push({ role: "system", content: request.instructions });
   for (const item of request.items) {

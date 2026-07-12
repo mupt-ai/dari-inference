@@ -10,7 +10,7 @@ import {
   interactionPrefixContext,
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
-import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
 
 const OPENAI: ProviderIdentity = {
   provider: "openai",
@@ -84,7 +84,7 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     stream: false,
   };
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
-    prefixChain("rtr_1", interactionToOpenAIChat(interaction))
+    prefixChain("rtr_1", interactionToChatCompletions(interaction))
   );
 });
 

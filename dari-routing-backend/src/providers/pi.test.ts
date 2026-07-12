@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { getModel } from "@mupt-ai/pi-ai";
 
-import { openAIChatToInteraction } from "../interaction/openai_chat";
+import { chatCompletionsToInteraction } from "../interaction/chat_completions";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
@@ -641,7 +641,7 @@ function buildModelOptions(
   request: ChatCompletionRequest
 ): Record<string, unknown> {
   return buildOptions(
-    openAIChatToInteraction(request),
+    chatCompletionsToInteraction(request),
     "sk-test",
     selectedModel,
     modelFixtures[selectedModel],
@@ -650,7 +650,7 @@ function buildModelOptions(
 }
 
 function buildTestContext(request: ChatCompletionRequest): Record<string, unknown> {
-  return buildContext(openAIChatToInteraction(request), OPENAI_TARGET);
+  return buildContext(chatCompletionsToInteraction(request), OPENAI_TARGET);
 }
 
 function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {

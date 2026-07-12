@@ -1,6 +1,6 @@
 import { HttpError } from "../http/errors";
-import { chatCompletionToInteraction } from "../interaction/openai_chat";
-import { validateOpenAIChatRequest } from "../interaction/openai_chat_validation";
+import { internalChatCompletionsToInteraction } from "../interaction/chat_completions";
+import { validateChatCompletionsRequest } from "../interaction/chat_completions_validation";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeInteractionModel } from "../providers/pi";
@@ -25,7 +25,7 @@ import type {
 } from "../types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
-  validateOpenAIChatRequest(request);
+  validateChatCompletionsRequest(request);
   return requireCandidateModels(enabledModels);
 }
 
@@ -106,7 +106,7 @@ export async function selectModel(args: {
   try {
     const completion = await completeInteractionModel({
       model: selectorModel,
-      request: chatCompletionToInteraction(selectorRequest),
+      request: internalChatCompletionsToInteraction(selectorRequest),
       apiKey: selectorApiKey,
       sessionId: args.sessionId,
     });

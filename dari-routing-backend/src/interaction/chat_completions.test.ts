@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 
 import { optionsFingerprints, prefixChain } from "../context/fingerprint";
 import type { ChatCompletionRequest } from "../types";
-import { interactionToOpenAIChat, openAIChatToInteraction } from "./openai_chat";
+import { chatCompletionsToInteraction, interactionToChatCompletions } from "./chat_completions";
 
 test("Chat requests round-trip through the interaction representation without changing provider-visible history", () => {
   const request: ChatCompletionRequest = {
@@ -65,8 +65,8 @@ test("Chat requests round-trip through the interaction representation without ch
     routing: { instructions: "Prefer the stronger model." },
   };
 
-  const interaction = openAIChatToInteraction(request);
-  const rebuilt = interactionToOpenAIChat(interaction);
+  const interaction = chatCompletionsToInteraction(request);
+  const rebuilt = interactionToChatCompletions(interaction);
 
   expect(JSON.parse(JSON.stringify(rebuilt))).toEqual(request);
   expect(prefixChain("rtr_test", rebuilt)).toEqual(prefixChain("rtr_test", request));
@@ -81,14 +81,14 @@ test("Chat requests round-trip through the interaction representation without ch
 
 test("Chat validation remains at the protocol boundary", () => {
   expect(() =>
-    openAIChatToInteraction({
+    chatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }],
     })
   ).toThrow("use a base64 data URL");
 
   expect(() =>
-    openAIChatToInteraction({
+    chatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{
         role: "user",

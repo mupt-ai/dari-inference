@@ -2,8 +2,8 @@ import {
   handleModels,
   handleResponses,
   handleResponsesWebSocketFallback,
-} from "../ingress/codex_responses";
-import { handleChatCompletions } from "../ingress/openai_chat";
+} from "../ingress/codex";
+import { handleChatCompletions } from "../ingress/chat_completions";
 import { errorResponse, HttpError } from "./errors";
 
 const port = Number(process.env.PORT ?? "8080");

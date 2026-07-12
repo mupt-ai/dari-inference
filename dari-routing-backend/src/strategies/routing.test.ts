@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import type { ChatCompletionRequest } from "../types";
 
@@ -13,7 +13,7 @@ const originalFetch = globalThis.fetch;
 
 mock.module("../providers/pi", () => ({
   completeInteractionModel: async (args: { request: InteractionRequest }) => {
-    selectorRequests.push(interactionToOpenAIChat(args.request));
+    selectorRequests.push(interactionToChatCompletions(args.request));
     if (selectorError) throw selectorError;
     return {
       message: selectorMessageQueue.shift() ?? selectorMessage,

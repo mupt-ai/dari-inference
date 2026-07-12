@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { resolveArgs } from "../http/auth";
-import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -93,7 +93,7 @@ export async function handleRoutedCompletion(args: {
   const startedMs = Date.now();
   let reporter: RequestReporter | null = null;
   try {
-    const payload = interactionToOpenAIChat(args.payload);
+    const payload = interactionToChatCompletions(args.payload);
     const requestId = args.request.headers.get("x-request-id") ?? randomUUID();
     const lookupHashes = derivePrefixLookupHashes(args.routerId, args.payload);
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { interactionToOpenAIChat } from "./openai_chat";
+import { interactionToChatCompletions } from "./chat_completions";
 import { openAIResponsesToInteraction } from "./openai_responses";
 import { encodeProviderContinuationState } from "./provider_continuation_state";
 
@@ -142,7 +142,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.metadata).toEqual({ client_metadata: { originator: "codex_cli_rs" } });
   expect(request.routing).toBeUndefined();
 
-  const providerBridge = interactionToOpenAIChat(request);
+  const providerBridge = interactionToChatCompletions(request);
   expect(providerBridge.routing).toBeUndefined();
   expect(providerBridge.messages?.[0]).toEqual({ role: "system", content: "Work carefully." });
   expect(providerBridge.messages?.[1]).toEqual({ role: "assistant", content: "Checked the plan.\nReadable reasoning." });

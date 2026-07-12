@@ -1,6 +1,6 @@
 import { bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
-import { openAIChatToInteraction } from "../interaction/openai_chat";
+import { chatCompletionsToInteraction } from "../interaction/chat_completions";
 import { chatCompletionResponse, sseStream } from "../providers/openai";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { ChatCompletionRequest } from "../types";
@@ -14,7 +14,7 @@ export async function handleChatCompletions(request: Request, routerId: string):
       request,
       routerId,
       apiKey,
-      payload: openAIChatToInteraction({ ...payload, source_protocol: "openai_chat" }),
+      payload: chatCompletionsToInteraction({ ...payload, source_protocol: "openai_chat" }),
       responseBody: chatCompletionResponse,
       streamBody: sseStream,
     });

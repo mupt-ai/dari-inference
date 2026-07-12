@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionContent,
@@ -75,7 +75,7 @@ export function interactionPrefixContext(
   return {
     chainByModel,
     targetByModel: targets,
-    fingerprints: optionsFingerprints(interactionToOpenAIChat(request)),
+    fingerprints: optionsFingerprints(interactionToChatCompletions(request)),
   };
 }
 
@@ -84,7 +84,7 @@ export function interactionPrefixChain(
   request: InteractionRequest,
   target: ProviderIdentity | null
 ): string[] {
-  const chat = interactionToOpenAIChat(request);
+  const chat = interactionToChatCompletions(request);
   let hash = headHash(routerId, chat);
   const chain: string[] = [];
   const responses = request.sourceProtocol === "openai_responses";

@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { interactionToOpenAIChat } from "../interaction/openai_chat";
+import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { ChatCompletionRequest } from "../types";
@@ -37,7 +37,7 @@ type ProviderMockArgs = {
 };
 
 function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
-  return "sourceProtocol" in request ? interactionToOpenAIChat(request) : request;
+  return "sourceProtocol" in request ? interactionToChatCompletions(request) : request;
 }
 
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {

@@ -4,7 +4,7 @@ import { isRecord } from "../types";
 import type { ChatCompletionRequest } from "../types";
 import { parseDataImageUrl } from "./image";
 
-export function validateOpenAIChatRequest(request: ChatCompletionRequest): void {
+export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {
   if (request.model !== "dari/routing") {
     throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
   }
