@@ -22,8 +22,6 @@ import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
 import type {
   EvalSummary,
   ProviderKeySource,
-  ReasoningEffort,
-  RouterDefaultReasoningEffort,
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
@@ -40,6 +38,9 @@ import {
 } from "@/lib/routerHeuristics";
 import {
   THINKING_LEVEL_OPTIONS,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
+import {
   providerCredentialId,
   providerLabel,
   providerSupportsManagedKey,
@@ -225,8 +226,8 @@ export function RouterRoutingSection({
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
   onStrategyChange: (next: RoutingStrategy) => void;
-  defaultReasoningEffort: RouterDefaultReasoningEffort;
-  onDefaultReasoningEffortChange: (next: RouterDefaultReasoningEffort) => void;
+  defaultReasoningEffort: ReasoningEffort;
+  onDefaultReasoningEffortChange: (next: ReasoningEffort) => void;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
   heuristic: HeuristicFormState;
   onHeuristicChange: (next: HeuristicFormState) => void;
@@ -509,13 +510,16 @@ function RouterDefaultThinkingField({
   modelThinkingLevels,
   disabled,
 }: {
-  value: RouterDefaultReasoningEffort;
-  onChange: (next: RouterDefaultReasoningEffort) => void;
+  value: ReasoningEffort;
+  onChange: (next: ReasoningEffort) => void;
   models: string[];
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
   disabled: boolean;
 }) {
-  const selected = THINKING_LEVEL_OPTIONS.find((option) => option.value === value);
+  const options = THINKING_LEVEL_OPTIONS.filter((option) =>
+    models.some((model) => modelThinkingLevels[model]?.includes(option.value)),
+  );
+  const selected = options.find((option) => option.value === value);
   const compatibleCount = models.filter((model) =>
     modelThinkingLevels[model]?.includes(value),
   ).length;
@@ -525,8 +529,8 @@ function RouterDefaultThinkingField({
       <div className="grid gap-3 md:grid-cols-[minmax(0,18rem)_1fr] md:items-center">
         <DropdownSelect
           value={value}
-          onValueChange={(next) => onChange(next as RouterDefaultReasoningEffort)}
-          options={THINKING_LEVEL_OPTIONS.map((option) => ({
+          onValueChange={(next) => onChange(next as ReasoningEffort)}
+          options={options.map((option) => ({
             value: option.value,
             label: option.label,
           }))}

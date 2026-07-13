@@ -1,7 +1,9 @@
 import { Checkbox } from "@/components/ui/checkbox";
-import type { ReasoningEffort } from "@/lib/auth";
+import {
+  THINKING_LEVEL_OPTIONS,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
 import { cn } from "@/lib/utils";
-import { THINKING_LEVEL_OPTIONS } from "@/routes/routerModels";
 
 export function ThinkingLevelCheckboxes({
   value,

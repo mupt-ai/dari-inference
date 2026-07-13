@@ -2,7 +2,7 @@ import { HttpError } from "../http/errors";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeModel } from "../providers/pi";
-import { validateReasoningOptions } from "../providers/reasoning";
+import { requestedReasoningEffort } from "../providers/reasoning";
 import {
   buildSelectorInput,
   CUSTOM_SELECTOR_SYSTEM_PROMPT,
@@ -36,7 +36,7 @@ export function validateRoutingRequest(request: ChatCompletionRequest, enabledMo
   validateTools(request.tools);
   validateToolChoice(request.tool_choice);
   validateResponseFormat(request.response_format);
-  validateReasoningOptions(request);
+  requestedReasoningEffort(request);
   return requireCandidateModels(enabledModels);
 }
 

@@ -27,12 +27,11 @@ import {
   listRouterRequests,
   updateRouter,
   type ProviderKeySource,
-  type ReasoningEffort,
   type Router as ModelRouter,
-  type RouterDefaultReasoningEffort,
   type RouterRequest,
   type RoutingStrategy,
 } from "@/lib/auth";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
   customConfigsEqual,
@@ -50,6 +49,7 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
+  defaultThinkingLevelForModels,
   providerRequiresRouterKey,
   providerSupportsManagedKey,
   providersForModels,
@@ -86,7 +86,7 @@ export default function RouterDetail() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [defaultReasoningEffort, setDefaultReasoningEffort] =
-    useState<RouterDefaultReasoningEffort>("medium");
+    useState<ReasoningEffort>("medium");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
@@ -121,16 +121,11 @@ export default function RouterDetail() {
         if (cancelled) return;
         setRouter(item);
         setName(item.name);
-        setModelThinkingLevels(
-          item.model_thinking_levels ??
-            Object.fromEntries(
-              item.enabled_models.map((model) => [model, ["off"]]),
-            ),
-        );
+        setModelThinkingLevels(item.model_thinking_levels);
         setSpeculativeRouting(item.speculative_routing);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
-        setDefaultReasoningEffort(item.default_reasoning_effort ?? "medium");
+        setDefaultReasoningEffort(item.default_reasoning_effort);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
         setCustom(customFormStateFromConfig(item.custom_config));
       })
@@ -246,12 +241,12 @@ export default function RouterDetail() {
     ? name.trim() !== router.name ||
       !thinkingLevelMapsEqual(
         modelThinkingLevels,
-        router.model_thinking_levels ?? {},
+        router.model_thinking_levels,
       ) ||
       speculativeRouting !== router.speculative_routing ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
-      defaultReasoningEffort !== (router.default_reasoning_effort ?? "medium") ||
+      defaultReasoningEffort !== router.default_reasoning_effort ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       (strategy === "custom" &&
@@ -273,6 +268,15 @@ export default function RouterDetail() {
     source: ProviderKeySource
   ) {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
+  }
+
+  function handleModelThinkingLevelsChange(
+    next: Record<string, ReasoningEffort[]>,
+  ) {
+    setModelThinkingLevels(next);
+    setDefaultReasoningEffort((current) =>
+      defaultThinkingLevelForModels(next, current),
+    );
   }
 
   async function handleCopy(target: "curl" | "endpoint", value: string) {
@@ -346,7 +350,7 @@ export default function RouterDetail() {
       setSpeculativeRouting(updated.speculative_routing);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
-      setDefaultReasoningEffort(updated.default_reasoning_effort ?? "medium");
+      setDefaultReasoningEffort(updated.default_reasoning_effort);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setCustom(customFormStateFromConfig(updated.custom_config));
       setProviderKeys({});
@@ -532,7 +536,7 @@ export default function RouterDetail() {
           modelGroups={modelGroups}
           modelCatalogError={modelCatalogError}
           modelThinkingLevels={modelThinkingLevels}
-          onModelThinkingLevelsChange={setModelThinkingLevels}
+          onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           providers={providers}
           providerKeys={providerKeys}
           providerKeySources={resolvedProviderKeySources}

@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
     REASONING_EFFORT_VALUES,
-    ROUTER_DEFAULT_REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
@@ -614,12 +613,12 @@ class ModelRouterService:
             model_thinking_levels,
             models=normalized_models,
             model_configs=model_configs,
-            current=getattr(record, "model_thinking_levels", None),
+            current=record.model_thinking_levels,
         )
         normalized_default_reasoning = _normalize_default_reasoning_effort(
             default_reasoning_effort,
             model_thinking_levels=normalized_model_thinking_levels,
-            current=getattr(record, "default_reasoning_effort", "medium"),
+            current=record.default_reasoning_effort,
         )
         custom_key_providers = set(_custom_provider_credential_ids(model_configs))
         provider_credentials = self._build_provider_credentials(
@@ -749,11 +748,9 @@ class ModelRouterService:
             None,
             models=routable_models,
             model_configs=model_configs,
-            current=getattr(router, "model_thinking_levels", None),
+            current=router.model_thinking_levels,
         )
-        stored_default_reasoning_effort = getattr(
-            router, "default_reasoning_effort", "medium"
-        )
+        stored_default_reasoning_effort = router.default_reasoning_effort
         default_reasoning_effort = (
             _normalize_default_reasoning_effort(
                 None,
@@ -875,16 +872,14 @@ class ModelRouterService:
             None,
             models=enabled_models,
             model_configs=model_configs,
-            current=getattr(record, "model_thinking_levels", None),
+            current=record.model_thinking_levels,
         )
         routable_model_thinking_levels = {
             model: model_thinking_levels[model]
             for model in enabled_models
             if model in model_configs
         }
-        stored_default_reasoning_effort = getattr(
-            record, "default_reasoning_effort", "medium"
-        )
+        stored_default_reasoning_effort = record.default_reasoning_effort
         default_reasoning_effort = (
             _normalize_default_reasoning_effort(
                 None,
@@ -1503,11 +1498,8 @@ def _normalize_default_reasoning_effort(
     if candidate is not None and not isinstance(candidate, str):
         raise ValueError("Default thinking level must be a supported level.")
     normalized = candidate.strip().lower() if isinstance(candidate, str) else None
-    if (
-        normalized is not None
-        and normalized not in ROUTER_DEFAULT_REASONING_EFFORT_VALUES
-    ):
-        supported = ", ".join(ROUTER_DEFAULT_REASONING_EFFORT_VALUES)
+    if normalized is not None and normalized not in REASONING_EFFORT_VALUES:
+        supported = ", ".join(REASONING_EFFORT_VALUES)
         raise ValueError(f"Default thinking level must be one of: {supported}.")
     enabled_levels = {
         level for levels in model_thinking_levels.values() for level in levels

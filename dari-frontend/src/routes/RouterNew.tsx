@@ -14,10 +14,9 @@ import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
   createRouter,
   type ProviderKeySource,
-  type ReasoningEffort,
-  type RouterDefaultReasoningEffort,
   type RoutingStrategy,
 } from "@/lib/auth";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
   defaultCustomFormState,
@@ -31,6 +30,7 @@ import {
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
+  defaultThinkingLevelForModels,
   providerRequiresRouterKey,
   providerSupportsManagedKey,
   providersForModels,
@@ -61,7 +61,7 @@ export default function RouterNew() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [defaultReasoningEffort, setDefaultReasoningEffort] =
-    useState<RouterDefaultReasoningEffort>("medium");
+    useState<ReasoningEffort>("medium");
   const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
   const [custom, setCustom] = useState(defaultCustomFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
@@ -126,6 +126,15 @@ export default function RouterNew() {
     source: ProviderKeySource
   ) {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
+  }
+
+  function handleModelThinkingLevelsChange(
+    next: Record<string, ReasoningEffort[]>,
+  ) {
+    setModelThinkingLevels(next);
+    setDefaultReasoningEffort((current) =>
+      defaultThinkingLevelForModels(next, current),
+    );
   }
 
   function goBack() {
@@ -277,7 +286,7 @@ export default function RouterNew() {
           modelGroups={modelGroups}
           modelCatalogError={modelCatalogError}
           modelThinkingLevels={modelThinkingLevels}
-          onModelThinkingLevelsChange={setModelThinkingLevels}
+          onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           providers={providers}
           providerKeys={providerKeys}
           providerKeySources={resolvedProviderKeySources}

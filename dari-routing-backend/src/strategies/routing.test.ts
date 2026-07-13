@@ -159,23 +159,11 @@ test("validates reasoning request options", () => {
       {
         model: "dari/routing",
         messages: [{ role: "user", content: "hello" }],
-        reasoning: "low" as never,
-      },
-      ["openai/gpt-4.1-mini"],
-    ),
-  ).toThrow("reasoning must be an object.");
-
-  expect(() =>
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-        reasoning_effort: "low",
         reasoning: { effort: "high" },
-      },
+      } as ChatCompletionRequest,
       ["openai/gpt-4.1-mini"],
     ),
-  ).toThrow("reasoning_effort and reasoning.effort must match");
+  ).toThrow("reasoning is not supported; use reasoning_effort.");
 
   expect(
     validateRoutingRequest(

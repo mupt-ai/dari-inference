@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { RouterModel } from "../src/lib/auth";
 import {
+  defaultThinkingLevelForModels,
   supportedThinkingLevelsForModel,
   thinkingLevelForModel,
 } from "../src/routes/routerModels";
@@ -24,6 +25,25 @@ test("keeps a supported level and replaces unsupported levels safely", () => {
   expect(thinkingLevelForModel(reasoningModel, "off")).toBe("medium");
   expect(thinkingLevelForModel(nonReasoningModel, "medium")).toBe("off");
   expect(thinkingLevelForModel(null, "medium")).toBeNull();
+});
+
+test("keeps router defaults within the selected models' enabled levels", () => {
+  expect(
+    defaultThinkingLevelForModels(
+      {
+        "openai/reasoning": ["medium", "high"],
+        "openai/non-reasoning": ["off"],
+      },
+      "high",
+    ),
+  ).toBe("high");
+  expect(
+    defaultThinkingLevelForModels({ "openai/non-reasoning": ["off"] }, "medium"),
+  ).toBe("off");
+  expect(
+    defaultThinkingLevelForModels({ "openai/reasoning": ["medium", "high"] }, "off"),
+  ).toBe("medium");
+  expect(defaultThinkingLevelForModels({}, "high")).toBe("high");
 });
 
 function modelWithLevels(

@@ -161,7 +161,7 @@ test("maps tool results back to the original function name", () => {
   ]);
 });
 
-test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", async () => {
+test("maps reasoning_effort to Pi reasoning", async () => {
   const lowOptions = buildReasoningOptions(
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     requestWithReasoning({ reasoning_effort: "low" })
@@ -170,7 +170,7 @@ test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", asy
 
   const highOptions = buildReasoningOptions(
     "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-    requestWithReasoning({ reasoning: { effort: "high" } })
+    requestWithReasoning({ reasoning_effort: "high" })
   );
   expect(highOptions.reasoning).toBe("high");
 
@@ -658,7 +658,7 @@ function buildModelOptions(
   );
 }
 
-function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning" | "reasoning_effort">>): ChatCompletionRequest {
+function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning_effort">>): ChatCompletionRequest {
   return {
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],

@@ -5,30 +5,17 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type {
-  ReasoningEffort,
-  RouterModel,
-  RouterModelGroup,
-} from "@/lib/auth";
+import type { RouterModel, RouterModelGroup } from "@/lib/auth";
+import {
+  THINKING_LEVEL_OPTIONS,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
 import {
   formatCost,
   modelCostLabel,
   modelDisplayName,
   modelThinkingLevelsLabel,
 } from "@/routes/routerModels";
-
-const THINKING_LEVELS: Array<{
-  value: ReasoningEffort;
-  label: string;
-}> = [
-  { value: "off", label: "Off" },
-  { value: "minimal", label: "Minimal" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "Extra High" },
-  { value: "max", label: "Max" },
-];
 
 type ModelRow = {
   model: RouterModel;
@@ -149,7 +136,7 @@ export function RouterModelChecklist({
     if (selected.has(model.id)) {
       delete next[model.id];
     } else if (model.supported_thinking_levels == null) {
-      next[model.id] = THINKING_LEVELS.map((level) => level.value);
+      next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
     } else if (model.supported_thinking_levels.length) {
       next[model.id] = [...model.supported_thinking_levels];
     }
@@ -170,7 +157,7 @@ export function RouterModelChecklist({
     if (enabled.size === 0) {
       delete next[model.id];
     } else {
-      next[model.id] = THINKING_LEVELS.map((option) => option.value).filter(
+      next[model.id] = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
         (candidate) => enabled.has(candidate),
       );
     }
@@ -183,7 +170,7 @@ export function RouterModelChecklist({
       if (allShownSelected) {
         delete next[model.id];
       } else if (!unavailable && model.supported_thinking_levels == null) {
-        next[model.id] = THINKING_LEVELS.map((level) => level.value);
+        next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
       } else if (model.supported_thinking_levels?.length) {
         next[model.id] = [...model.supported_thinking_levels];
       }
@@ -219,7 +206,7 @@ export function RouterModelChecklist({
           onValueChange={setThinkingFilter}
           options={[
             { value: "all", label: "All Thinking Levels" },
-            ...THINKING_LEVELS,
+            ...THINKING_LEVEL_OPTIONS,
           ]}
           ariaLabel="Filter By Thinking Level"
           disabled={disabled}
@@ -268,7 +255,7 @@ export function RouterModelChecklist({
               </th>
               <th className="min-w-64 px-3 py-2 font-medium">Model</th>
               <th className="w-32 px-3 py-2 font-medium">Provider</th>
-              {THINKING_LEVELS.map((level) => (
+              {THINKING_LEVEL_OPTIONS.map((level) => (
                 <th
                   key={level.value}
                   className="w-24 px-2 py-2 text-center font-medium"
@@ -287,7 +274,9 @@ export function RouterModelChecklist({
               const displayName = modelDisplayName(model);
               const supported = new Set(
                 model.supported_thinking_levels ??
-                  (unavailable ? [] : THINKING_LEVELS.map((level) => level.value)),
+                  (unavailable
+                    ? []
+                    : THINKING_LEVEL_OPTIONS.map((level) => level.value)),
               );
               return (
                 <tr
@@ -335,7 +324,7 @@ export function RouterModelChecklist({
                     {providerLabel}
                   </td>
                   {!unavailable ? (
-                    THINKING_LEVELS.map((level) => {
+                    THINKING_LEVEL_OPTIONS.map((level) => {
                       const levelSupported = supported.has(level.value);
                       const levelEnabled = value[model.id]?.includes(level.value) ?? false;
                       const capabilityLabel = `${displayName} ${
@@ -365,7 +354,7 @@ export function RouterModelChecklist({
                     })
                   ) : (
                     <td
-                      colSpan={THINKING_LEVELS.length}
+                      colSpan={THINKING_LEVEL_OPTIONS.length}
                       className="px-3 py-2 text-center text-xs text-muted-foreground"
                     >
                       Not Configured

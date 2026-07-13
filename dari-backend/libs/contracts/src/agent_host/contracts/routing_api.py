@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .evals_api import EvalSourceKind, EvalVisibility
-from .reasoning_api import ReasoningEffort, RouterDefaultReasoningEffort
+from .reasoning_api import ReasoningEffort
 
 
 ProviderKeySource = Literal["user", "managed"]
@@ -82,7 +82,7 @@ class CreateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: RouterDefaultReasoningEffort | None = None
+    default_reasoning_effort: ReasoningEffort | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool = True
 
@@ -105,7 +105,7 @@ class UpdateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: RouterDefaultReasoningEffort | None = None
+    default_reasoning_effort: ReasoningEffort | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool | None = None
 
@@ -220,7 +220,7 @@ class RouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
-    default_reasoning_effort: RouterDefaultReasoningEffort
+    default_reasoning_effort: ReasoningEffort
     model_thinking_levels: dict[str, list[ReasoningEffort]]
     created_by_user_id: str
     created_at: datetime
@@ -403,7 +403,7 @@ class ResolveRouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: RouterDefaultReasoningEffort = "medium"
+    default_reasoning_effort: ReasoningEffort = "medium"
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict
     )

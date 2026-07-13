@@ -34,10 +34,10 @@ import {
   deleteCustomRouterModel,
   listCredentials,
   type OrganizationCredential,
-  type ReasoningEffort,
   type RouterModel,
 } from "@/lib/auth";
 import { validateCredentialName } from "@/lib/credentials";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 

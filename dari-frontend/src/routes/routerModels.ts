@@ -1,43 +1,18 @@
 import type {
   ProviderKeySource,
-  ReasoningEffort,
-  RouterDefaultReasoningEffort,
   RouterModel,
   RouterModelGroup,
 } from "@/lib/auth";
+import {
+  THINKING_LEVEL_OPTIONS,
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "../lib/reasoning";
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks",
-};
-
-export const THINKING_LEVEL_OPTIONS: {
-  value: RouterDefaultReasoningEffort;
-  label: string;
-  description: string;
-}[] = [
-  {
-    value: "off",
-    label: "Off",
-    description: "Use a non-reasoning mode when the model supports one.",
-  },
-  { value: "minimal", label: "Minimal", description: "Smallest reasoning budget." },
-  { value: "low", label: "Low", description: "Lower reasoning budget." },
-  { value: "medium", label: "Medium", description: "Balanced reasoning budget." },
-  { value: "high", label: "High", description: "Higher reasoning budget." },
-  { value: "xhigh", label: "Extra High", description: "Very high reasoning budget." },
-  { value: "max", label: "Max", description: "Maximum reasoning budget." },
-];
-
-const THINKING_LEVEL_LABELS: Record<ReasoningEffort, string> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "Extra High",
-  max: "Max",
 };
 
 export function providersForModels(
@@ -154,10 +129,6 @@ export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
   return `In ${formatCost(model.cost.input)}/M · Cached ${cachedInput} · Out ${formatCost(model.cost.output)}/M`;
 }
 
-export function thinkingLevelLabel(level: RouterDefaultReasoningEffort): string {
-  return THINKING_LEVEL_LABELS[level];
-}
-
 export function supportedThinkingLevelsForModel(
   model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
 ): ReasoningEffort[] {
@@ -175,6 +146,18 @@ export function thinkingLevelForModel(
   if (requested && supported.includes(requested)) return requested;
   if (supported.includes("medium")) return "medium";
   return supported[0] ?? null;
+}
+
+export function defaultThinkingLevelForModels(
+  modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
+  requested: ReasoningEffort,
+): ReasoningEffort {
+  const supported = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
+    (level) =>
+      Object.values(modelThinkingLevels).some((levels) => levels.includes(level)),
+  );
+  if (supported.length === 0 || supported.includes(requested)) return requested;
+  return supported.includes("medium") ? "medium" : supported[0];
 }
 
 export function modelThinkingLevelsLabel(

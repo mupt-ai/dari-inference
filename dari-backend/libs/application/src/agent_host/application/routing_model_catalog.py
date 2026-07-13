@@ -598,7 +598,10 @@ def _entry_from_record(record: RoutingModelCatalogRecord) -> RouterModelCatalogE
         credential_id=record.credential_id,
         api=record.api,
         context_window=record.context_window,
-        supported_thinking_levels=_thinking_levels_from_record(record),
+        supported_thinking_levels=_normalize_supported_thinking_levels(
+            record.supported_thinking_levels,
+            label=f"router model {record.id!r} supported_thinking_levels",
+        ),
         supports_managed_key=record.supports_managed_key,
         organization_id=record.organization_id,
         cost=RouterModelCost(
@@ -730,15 +733,6 @@ def _normalize_catalog_entries(
     if not normalized:
         raise ValueError("At least one router model is required.")
     return tuple(normalized)
-
-
-def _thinking_levels_from_record(
-    record: RoutingModelCatalogRecord,
-) -> tuple[str, ...] | None:
-    return _normalize_supported_thinking_levels(
-        record.supported_thinking_levels,
-        label=f"router model {record.id!r} supported_thinking_levels",
-    )
 
 
 def _normalize_supported_thinking_levels(

@@ -1,9 +1,6 @@
 import { offRequiresWireNone } from "../models/runtime_overrides";
-import {
-  effectiveReasoningForModel,
-  requestedOrDefaultReasoning,
-} from "./reasoning";
-import { isRecord } from "../types";
+import { effectiveReasoningForModel, requestedReasoningEffort } from "./reasoning";
+import { isReasoningEffort, isRecord } from "../types";
 import type { ChatCompletionRequest, ResponseFormat } from "../types";
 
 type PiOptionsSupport = {
@@ -42,8 +39,8 @@ export function buildOptions(
   const requestedResponseFormat = request.response_format;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
-    // pi-ai 0.79 keeps responseFormat in options but does not serialize it in
-    // simple OpenAI adapters, so patch the provider payload at the boundary.
+    // Pi keeps responseFormat in options but does not serialize it in simple
+    // OpenAI adapters, so patch the provider payload at the boundary.
     payloadPatches.push((payload) => payloadWithResponseFormat(payload, requestedResponseFormat, model));
   }
 
@@ -58,12 +55,10 @@ export function buildOptions(
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   } else if (
-    requestedOrDefaultReasoning({
-      request,
-      defaultReasoningEffort: isReasoningEffort(defaultReasoningEffort)
+    (requestedReasoningEffort(request) ??
+      (isReasoningEffort(defaultReasoningEffort)
         ? defaultReasoningEffort
-        : undefined,
-    }) === "off" &&
+        : undefined)) === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {
@@ -154,16 +149,4 @@ export function supportedThinkingLevels(
     return levels.filter((level) => typeof level === "string");
   }
   return ["off"];
-}
-
-function isReasoningEffort(value: unknown): value is "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" {
-  return (
-    value === "off" ||
-    value === "minimal" ||
-    value === "low" ||
-    value === "medium" ||
-    value === "high" ||
-    value === "xhigh" ||
-    value === "max"
-  );
 }

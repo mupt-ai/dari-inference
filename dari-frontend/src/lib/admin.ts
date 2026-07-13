@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
-import type { ReasoningEffort, RouterModelGroup } from "@/lib/auth";
+import type { RouterModelGroup } from "@/lib/auth";
+import type { ReasoningEffort } from "@/lib/reasoning";
 
 type AdminUserSummary = {
   user_id: string;

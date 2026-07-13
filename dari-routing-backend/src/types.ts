@@ -12,12 +12,12 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type RouterDefaultReasoningEffort = ReasoningEffort;
+export const REASONING_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
-type ReasoningOptions = {
-  effort?: ReasoningEffort;
-};
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return typeof value === "string" && REASONING_EFFORTS.some((effort) => effort === value);
+}
 
 export type ResponseFormat =
   | { type: "text" }
@@ -45,7 +45,6 @@ export type ChatCompletionRequest = {
   tool_choice?: string | Record<string, unknown>;
   response_format?: ResponseFormat;
   reasoning_effort?: ReasoningEffort;
-  reasoning?: ReasoningOptions;
   metadata?: Record<string, unknown>;
   user?: string;
 };
@@ -145,7 +144,7 @@ export type ResolvedRouter = {
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
-  default_reasoning_effort?: RouterDefaultReasoningEffort;
+  default_reasoning_effort?: ReasoningEffort;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;

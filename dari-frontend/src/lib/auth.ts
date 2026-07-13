@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
 import { apiFetch } from "@/lib/api";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import { getSupabaseClient, resetSupabaseClient } from "@/lib/supabase";
 
 export type OrganizationRole = "owner" | "admin" | "member";
@@ -147,8 +148,6 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type RouterDefaultReasoningEffort = ReasoningEffort;
 
 type RouterModelCost = {
   input: number;
@@ -225,7 +224,7 @@ export type Router = {
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
-  default_reasoning_effort: RouterDefaultReasoningEffort;
+  default_reasoning_effort: ReasoningEffort;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
   created_by_user_id: string;
   created_at: string;
@@ -521,7 +520,7 @@ export async function createRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
-    default_reasoning_effort?: RouterDefaultReasoningEffort;
+    default_reasoning_effort?: ReasoningEffort;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }
@@ -544,7 +543,7 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
-    default_reasoning_effort?: RouterDefaultReasoningEffort;
+    default_reasoning_effort?: ReasoningEffort;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }

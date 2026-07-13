@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-ReasoningEffort = Literal[
-    "off", "minimal", "low", "medium", "high", "xhigh", "max"
-]
-RouterDefaultReasoningEffort = ReasoningEffort
+ReasoningEffort = Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 REASONING_EFFORT_VALUES: tuple[str, ...] = (
     "off",
@@ -18,4 +15,3 @@ REASONING_EFFORT_VALUES: tuple[str, ...] = (
     "xhigh",
     "max",
 )
-ROUTER_DEFAULT_REASONING_EFFORT_VALUES = REASONING_EFFORT_VALUES

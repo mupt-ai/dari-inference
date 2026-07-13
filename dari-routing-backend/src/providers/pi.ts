@@ -6,23 +6,13 @@ import {
 import { nativeModelId, providerForModel } from "../models/ids";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
-import { isRecord } from "../types";
+import { REASONING_EFFORTS, isRecord } from "../types";
 import type { ModelPricing } from "../context/cost";
 import type { ChatCompletionRequest, ReasoningEffort, ResolvedRouterModelConfig } from "../types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
-const THINKING_LEVELS: readonly ReasoningEffort[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
   streamSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => AsyncIterable<Record<string, unknown>>;
@@ -135,7 +125,7 @@ export function buildModel(
   // value instead of silently treating an unknown model as off-only.
   const fallbackThinkingLevels =
     config !== undefined && configuredThinkingLevels == null && registered === undefined
-      ? THINKING_LEVELS
+      ? REASONING_EFFORTS
       : undefined;
   const effectiveThinkingLevels = Array.isArray(configuredThinkingLevels)
     ? configuredThinkingLevels
@@ -180,7 +170,7 @@ function thinkingMetadata(
     : {};
   const thinkingLevelMap: Record<string, string | null> = {};
 
-  for (const level of THINKING_LEVELS) {
+  for (const level of REASONING_EFFORTS) {
     if (!supported.has(level)) {
       thinkingLevelMap[level] = null;
       continue;

@@ -137,9 +137,7 @@ from .model_backend import (
 )
 from .reasoning_api import (
     REASONING_EFFORT_VALUES,
-    ROUTER_DEFAULT_REASONING_EFFORT_VALUES,
     ReasoningEffort,
-    RouterDefaultReasoningEffort,
 )
 from .routing_api import (
     CreateCustomRouterModelPayload,
@@ -478,9 +476,7 @@ __all__ = [
     "router_model_backend",
     "write_model_backend",
     "REASONING_EFFORT_VALUES",
-    "ROUTER_DEFAULT_REASONING_EFFORT_VALUES",
     "ReasoningEffort",
-    "RouterDefaultReasoningEffort",
     "CreateCustomRouterModelPayload",
     "RecordRoutingUsagePayload",
     "RecordRoutingUsageResponseBody",

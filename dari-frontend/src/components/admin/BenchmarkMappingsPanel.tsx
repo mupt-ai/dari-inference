@@ -41,14 +41,16 @@ import {
 import {
   listEvals,
   type EvalSummary,
-  type ReasoningEffort,
   type RouterModel,
 } from "@/lib/auth";
 import {
   THINKING_LEVEL_OPTIONS,
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
+import {
   supportedThinkingLevelsForModel,
   thinkingLevelForModel,
-  thinkingLevelLabel,
 } from "@/routes/routerModels";
 
 const SOURCE_LABELS: Record<PublicBenchmarkSourceId, string> = {

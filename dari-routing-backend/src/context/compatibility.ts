@@ -2,7 +2,7 @@ import { HttpError } from "../http/errors";
 import type { ModelRuntimeMetadata } from "../providers/pi";
 import {
   effectiveReasoningForModel,
-  normalizeRequestedReasoning,
+  requestedReasoningEffort,
 } from "../providers/reasoning";
 import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
@@ -51,7 +51,7 @@ export function resolveReasoningCompatibleCandidates(args: {
     return { candidateModels: compatible, reasoningEffortByModel };
   }
 
-  const requested = normalizeRequestedReasoning(args.request);
+  const requested = requestedReasoningEffort(args.request);
   const fallback = requested ?? args.defaultReasoningEffort;
   const subject =
     fallback === undefined

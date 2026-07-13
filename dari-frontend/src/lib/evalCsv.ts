@@ -1,4 +1,5 @@
-import type { EvalScoreInput } from "@/lib/auth";
+import type { EvalScoreInput } from "./auth";
+import { isReasoningEffort } from "./reasoning";
 
 const EVAL_SCORE_CSV_MAX_BYTES = 1_000_000;
 export const EVAL_SCORE_CSV_MAX_BYTES_LABEL = "1 MB";
@@ -122,8 +123,8 @@ export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
 function parseThinkingLevel(value: string, rowNumber: number): EvalScoreInput["thinking_level"] | null {
   if (!value) return null;
   const normalized = value.toLowerCase();
-  if (["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(normalized)) {
-    return normalized as EvalScoreInput["thinking_level"];
+  if (isReasoningEffort(normalized)) {
+    return normalized;
   }
   throw new Error(
     `CSV row ${rowNumber} has unsupported thinking_level ${value}. Use off, minimal, low, medium, high, xhigh, or max.`
