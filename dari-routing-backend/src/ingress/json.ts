@@ -39,7 +39,7 @@ async function requestText(request: Request): Promise<string> {
     throw new HttpError(415, "Too many Content-Encoding layers.", "unsupported_content_encoding", "content-encoding");
   }
   let stream: AsyncIterable<Uint8Array> = boundedChunks(
-    request.body ?? emptyBody(),
+    request.body ?? emptyByteStream(),
     MAX_ENCODED_JSON_REQUEST_BYTES
   );
   for (const encoding of encodings.reverse()) {
@@ -104,7 +104,7 @@ async function readText(stream: AsyncIterable<Uint8Array>): Promise<string> {
   return parts.join("");
 }
 
-async function* emptyBody(): AsyncGenerator<Uint8Array> {
+async function* emptyByteStream(): AsyncGenerator<Uint8Array> {
   return;
 }
 
