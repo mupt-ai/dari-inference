@@ -1,5 +1,5 @@
 import { HttpError } from "../http/errors";
-import type { InteractionTool } from "./types";
+import type { InteractionTool, ProviderIdentity } from "./types";
 
 export function toolWireName(namespace: string | undefined, name: string): string {
   return namespace ? `${namespace}__${name}` : name;
@@ -20,4 +20,14 @@ export function toolsByWireName(tools: InteractionTool[]): Map<string, Interacti
     indexed.set(wireName, tool);
   }
   return indexed;
+}
+
+export function providerToolCallIdentity(
+  id: string,
+  source: ProviderIdentity
+): { callId: string; itemId?: string } {
+  if (source.api !== "openai-responses" && source.api !== "azure-openai-responses") return { callId: id };
+  const separator = id.indexOf("|");
+  if (separator <= 0 || separator === id.length - 1) return { callId: id };
+  return { callId: id.slice(0, separator), itemId: id.slice(separator + 1) };
 }

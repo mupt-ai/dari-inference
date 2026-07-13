@@ -1,5 +1,6 @@
 import { isRecord } from "../types";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { providerToolCallIdentity } from "../interaction/tool_identity";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
   isProviderFailureMessage,
@@ -100,7 +101,7 @@ export function chatCompletionsSseStream(args: {
             send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
           } else if (type === "toolcall_start") {
             const index = streamIndexFor(event);
-            const delta = toolCallStartDelta(event, index);
+            const delta = toolCallStartDelta(event, index, args.source);
             if (typeof delta.id === "string" && delta.id) markKeys(event, toolCallIdsSeen);
             if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
             send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
@@ -111,7 +112,7 @@ export function chatCompletionsSseStream(args: {
           } else if (type === "toolcall_end" && isRecord(event.toolCall)) {
             const index = streamIndexFor(event);
             const keys = toolCallStreamKeys(event);
-            const delta = toolCallEndDelta(event, index, {
+            const delta = toolCallEndDelta(event, index, args.source, {
               includeArguments: !keys.some((key) => argumentDeltaSeen.has(key)),
               includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
               includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
@@ -282,9 +283,14 @@ function completionId(id: string): string {
   return `chatcmpl-${id}`;
 }
 
-function toolCallStartDelta(event: Record<string, unknown>, index: number): Record<string, unknown> {
+function toolCallStartDelta(
+  event: Record<string, unknown>,
+  index: number,
+  source: ProviderIdentity
+): Record<string, unknown> {
   const toolCall = toolCallFromEvent(event);
-  const id = stringValue(event.toolCallId) ?? stringValue(toolCall.id);
+  const providerId = stringValue(event.toolCallId) ?? stringValue(toolCall.id);
+  const id = providerId ? providerToolCallIdentity(providerId, source).callId : undefined;
   const name = toolCallNameFromEvent(event) ?? "tool";
   return {
     index,
@@ -301,10 +307,12 @@ function toolCallArgumentsDelta(event: Record<string, unknown>, index: number): 
 function toolCallEndDelta(
   event: Record<string, unknown>,
   index: number,
+  source: ProviderIdentity,
   options: { includeArguments: boolean; includeId: boolean; includeName: boolean },
 ): Record<string, unknown> {
   const toolCall = toolCallFromEvent(event);
-  const id = stringValue(toolCall.id);
+  const providerId = stringValue(toolCall.id);
+  const id = providerId ? providerToolCallIdentity(providerId, source).callId : undefined;
   const name = stringValue(toolCall.name);
   const functionDelta: Record<string, unknown> = {};
   if (options.includeName && name) functionDelta.name = name;

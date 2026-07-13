@@ -197,6 +197,37 @@ test("streams Pi tool-call partial details without content-index leakage or dupl
   expect(toolCallArgumentChunks(frames)).toEqual([JSON.stringify({ city: "Oakland" })]);
 });
 
+test("streams canonical Chat tool-call IDs from OpenAI Responses provider events", async () => {
+  async function* events() {
+    yield {
+      type: "toolcall_start",
+      contentIndex: 0,
+      partial: {
+        content: [
+          { type: "toolCall", id: "call_1|fc_1", name: "get_weather", arguments: {} },
+        ],
+      },
+    };
+    yield {
+      type: "toolcall_end",
+      contentIndex: 0,
+      toolCall: { id: "call_1|fc_1", name: "get_weather", arguments: { city: "Oakland" } },
+    };
+    yield {
+      type: "toolcall_end",
+      toolCall: { id: "call_2|fc_2", name: "lookup", arguments: { query: "Dari" } },
+    };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const deltas = toolCallDeltas(await sseFrames(streamResponse("req_responses_ids", events())));
+  expect(deltas.filter((delta) => typeof delta.id === "string").map((delta) => delta.id)).toEqual([
+    "call_1",
+    "call_2",
+  ]);
+  expect(JSON.stringify(deltas)).not.toContain("|fc_");
+});
+
 test("streams routing metadata, deltas, final stop, and done", async () => {
   async function* events() {
     yield { type: "text_delta", delta: "hello" };

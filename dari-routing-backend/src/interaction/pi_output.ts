@@ -1,6 +1,6 @@
 import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
-import { toolsByWireName } from "./tool_identity";
+import { providerToolCallIdentity, toolsByWireName } from "./tool_identity";
 import type {
   InteractionItem,
   InteractionOutput,
@@ -123,7 +123,7 @@ function toolCallItem(
 ): Extract<InteractionItem, { type: "tool_call" }> {
   const piId = requiredString(block.id, "tool call ID");
   const flattenedName = requiredString(block.name, "tool call name");
-  const identity = toolCallIdentity(piId, source);
+  const identity = providerToolCallIdentity(piId, source);
   const tool = tools.get(flattenedName);
   const kind: ToolKind = tool?.kind ?? "function";
   const argumentsValue = isRecord(block.arguments) ? block.arguments : {};
@@ -137,13 +137,6 @@ function toolCallItem(
     input: kind === "custom" ? customInput(argumentsValue) : argumentsValue,
     status: "completed",
   };
-}
-
-function toolCallIdentity(id: string, source: ProviderIdentity): { callId: string; itemId?: string } {
-  if (source.api !== "openai-responses" && source.api !== "azure-openai-responses") return { callId: id };
-  const separator = id.indexOf("|");
-  if (separator <= 0 || separator === id.length - 1) return { callId: id };
-  return { callId: id.slice(0, separator), itemId: id.slice(separator + 1) };
 }
 
 function customInput(value: Record<string, unknown>): string {
