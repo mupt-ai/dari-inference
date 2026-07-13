@@ -170,7 +170,6 @@ def _payload(
         prefix_warm_tokens=2000,
         message_count=3,
         has_tools=False,
-        instructions_present=False,
         request_metadata={"message_roles": ["system", "user", "assistant"]},
         selected_model="anthropic/claude-sonnet-4-6",
         selected_provider="anthropic",
@@ -241,6 +240,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.id == result.id
     assert row.status == "completed"
     assert row.zdr is False
+    assert row.legacy_routing_instructions_present is False
     assert row.conversation_id == "c-123"
     assert row.blob_bucket == BUCKET
 
@@ -408,6 +408,15 @@ def test_ingest_payload_requires_aware_received_at() -> None:
     data["received_at"] = datetime(2026, 6, 10, 12, 0, 0)  # noqa: DTZ001 - naive on purpose
     with pytest.raises(ValidationError):
         RoutingRequestIngestPayload.model_validate(data)
+
+
+def test_ingest_payload_ignores_fields_from_older_routing_revisions() -> None:
+    data = _payload(organization_id="org_x", router_id="rtr_x").model_dump()
+    data["instructions_present"] = True
+
+    parsed = RoutingRequestIngestPayload.model_validate(data)
+
+    assert "instructions_present" not in parsed.model_dump()
 
 
 async def test_record_request_concurrent_loser_deletes_its_blobs(

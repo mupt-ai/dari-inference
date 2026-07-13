@@ -50,7 +50,6 @@ selected_model must exactly match one candidate.`;
 export type SelectorInput = {
   candidate_models: string[];
   imported_evals: Array<Record<string, unknown>>;
-  instructions: string | null;
   previous_decision: PreviousDecision | null;
   cost_estimates: CandidateCostEstimate[] | null;
   messages: ChatMessage[];
@@ -64,7 +63,6 @@ export type CustomSelectorInput = SelectorInput & {
 export function buildSelectorInput(args: {
   candidateModels: string[];
   evals: RouterEval[];
-  instructions: string | null;
   previousDecision: PreviousDecision | null;
   costEstimates: CandidateCostEstimate[] | null;
   messages: ChatMessage[];
@@ -74,7 +72,6 @@ export function buildSelectorInput(args: {
   const input: SelectorInput = {
     candidate_models: args.candidateModels,
     imported_evals: formatImportedEvals(args.evals, new Set(args.candidateModels)),
-    instructions: args.instructions,
     previous_decision: args.previousDecision,
     cost_estimates: args.costEstimates,
     messages: args.messages,

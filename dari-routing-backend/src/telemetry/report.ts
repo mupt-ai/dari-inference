@@ -1,6 +1,7 @@
-// Fire-and-forget reporting of served routing requests to the control plane.
-// A logging failure must never fail or delay a user request: nothing here is
-// awaited on the request path and nothing throws.
+// Reporting of served routing requests to the control plane. Most callers
+// fire-and-forget; sticky speculative streams await successful or failed
+// ingest completion before terminal EOF so the immediate next turn can see
+// next_model. Reporting failures are always logged and swallowed.
 
 import { HttpError } from "../http/errors";
 import { extendChain } from "../context/fingerprint";
@@ -48,8 +49,10 @@ function errorText(error: unknown): string | null {
 export class RequestReporter {
   private selectorRun: SelectorRun | null = null;
   private decision: RoutingDecision | null = null;
+  private nextDecision: RoutingDecision | null = null;
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
+  private reportPromise: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly args: {
@@ -83,18 +86,30 @@ export class RequestReporter {
   attachSelectorRun(run: SelectorRun): void {
     this.selectorRun = run;
     this.decision = run.decision;
+    this.nextDecision = run.decision;
+  }
+
+  attachSpeculativeStreamSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void {
+    this.selectorRun = run;
+    this.decision = servingDecision;
+    this.nextDecision = run.decision;
   }
 
   // Heuristic routers decide without a selector run; the decision alone
   // drives selected-model attribution, prefix entries, and error statuses.
   attachDecision(decision: RoutingDecision): void {
     this.decision = decision;
+    this.nextDecision = decision;
   }
 
   // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
   // pruning) merged into the logged decision_details next to the strategy.
   attachDecisionDetails(details: Record<string, unknown>): void {
     this.decisionDetails = { ...this.decisionDetails, ...details };
+  }
+
+  waitForReport(): Promise<void> {
+    return this.reportPromise;
   }
 
   reportSelectorFailure(error: unknown): void {
@@ -200,6 +215,7 @@ export class RequestReporter {
       const run = this.selectorRun;
       const decision = this.decision;
       const selectedModel = decision?.selectedModel ?? null;
+      const nextModel = this.nextDecision?.selectedModel ?? selectedModel;
       const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
       const keySource = selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
@@ -228,6 +244,7 @@ export class RequestReporter {
               ),
               conversation_id: a.conversationId,
               model: selectedModel,
+              next_model: nextModel,
               message_depth: a.chain.length + 1,
               block_depth: a.blockDepth,
               input_tokens: inputTokens,
@@ -239,7 +256,7 @@ export class RequestReporter {
               reasoning_bucket: reasoningBucket,
               // Selector reasons routinely paraphrase user content; ZDR
               // reports must not carry them.
-              reason: a.zdr ? null : (decision?.reason ?? null),
+              reason: a.zdr ? null : (this.nextDecision?.reason ?? decision?.reason ?? null),
             }
           : null;
 
@@ -254,7 +271,7 @@ export class RequestReporter {
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
-      reportRoutingRequest({
+      this.reportPromise = reportRoutingRequest({
         request_id: this.args.requestId,
         organization_id: a.credentials.organization_id,
         router_id: a.routerId,
@@ -270,7 +287,6 @@ export class RequestReporter {
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
         message_count: a.payload.messages?.length ?? 0,
         has_tools: Boolean(a.payload.tools?.length),
-        instructions_present: typeof a.payload.routing?.instructions === "string",
         request_metadata: safeRequestMetadata(a.payload),
         selected_model: selectedModel,
         selected_provider: selectedProvider,
@@ -326,7 +342,6 @@ function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unk
     stream: payload.stream === true,
     message_roles: messages.map((message) => (typeof message.role === "string" ? message.role : "unknown")),
     tool_count: payload.tools?.length ?? 0,
-    has_routing_instructions: typeof payload.routing?.instructions === "string" && payload.routing.instructions.trim().length > 0,
     options,
   };
 }
@@ -384,8 +399,8 @@ export function boundedIngestBody(
   return JSON.stringify({ ...payload, client_response_json: null, selector });
 }
 
-function reportRoutingRequest(payload: Record<string, unknown>): void {
-  internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
+function reportRoutingRequest(payload: Record<string, unknown>): Promise<void> {
+  return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
     .then((response) => {
       if (!response.ok) {
         console.error(`routing log ingest failed with status ${response.status}`);

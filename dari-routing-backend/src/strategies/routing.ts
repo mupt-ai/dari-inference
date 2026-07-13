@@ -124,14 +124,6 @@ function validateRequestOptions(request: ChatCompletionRequest): void {
   if (request.user !== undefined && typeof request.user !== "string") {
     throw new HttpError(400, "user must be a string.", "invalid_request_error", "user");
   }
-  if (request.routing !== undefined) {
-    if (!isRecord(request.routing)) {
-      throw new HttpError(400, "routing must be an object.", "invalid_request_error", "routing");
-    }
-    if (request.routing.instructions !== undefined && typeof request.routing.instructions !== "string") {
-      throw new HttpError(400, "routing.instructions must be a string.", "invalid_request_error", "routing.instructions");
-    }
-  }
   const raw = request as Record<string, unknown>;
   if (raw.n !== undefined && raw.n !== 1) {
     throw new HttpError(400, "Only n=1 is supported.", "invalid_request_error", "n");
@@ -357,7 +349,6 @@ function buildSelectorRequest(args: {
   const selectorInput = buildSelectorInput({
     candidateModels: args.candidateModels,
     evals: args.evals ?? [],
-    instructions: args.request.routing?.instructions ?? null,
     previousDecision: args.previousDecision ?? null,
     costEstimates: args.costEstimates ?? null,
     messages: args.messages,

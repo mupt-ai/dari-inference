@@ -10,10 +10,12 @@ import {
   X,
 } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
@@ -53,24 +55,58 @@ const STRATEGY_OPTIONS: {
   description: string;
 }[] = [
   {
+    value: "custom",
+    label: "Describe Your Router",
+    description: "Your rules choose a model for each request.",
+  },
+  {
     value: "slm",
-    label: "SLM Router",
+    label: "Finetuned SLM Router",
     description:
-      "A small selector model reads each request and picks among the enabled models, using imported evals and routing instructions as evidence.",
+      "A selector model finetuned on coding environments chooses an enabled model for each request.",
   },
   {
     value: "heuristic",
     label: "Heuristic Router",
-    description:
-      "A deterministic weighted score over imported eval results and each request's estimated cost picks the model. Input tokens are counted at request time; no selector model call.",
-  },
-  {
-    value: "custom",
-    label: "Custom Router",
-    description:
-      "Your own rules route different phases of work to different models, e.g. planning to one model and implementation to another. Rules run most expensive model first and stay cache aware.",
+    description: "Eval scores and request cost choose the model.",
   },
 ];
+
+function RouterSpeculativeRoutingField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-speculative-routing",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <div className={`flex items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
+      <Checkbox
+        id={id}
+        checked={checked}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+        disabled={disabled}
+      />
+      <label
+        htmlFor={id}
+        className={`text-sm font-medium text-foreground ${
+          disabled ? "cursor-not-allowed" : "cursor-pointer"
+        }`}
+      >
+        Speculative Routing
+      </label>
+      <HelpTooltip label="Speculative Routing Help">
+        Starts follow-up requests on the previous model while the router decides.
+        Streaming requests finish on the model that started them; model changes
+        apply on the next turn. Available for Finetuned SLM and Custom routers.
+      </HelpTooltip>
+    </div>
+  );
+}
 
 export function RouterModelsKeysSection({
   modelGroups,
@@ -151,6 +187,9 @@ export function RouterModelsKeysSection({
 
 export function RouterRoutingSection({
   organizationId,
+  speculativeRouting,
+  onSpeculativeRoutingChange,
+  speculativeRoutingId,
   evals,
   evalsError,
   evalIds,
@@ -166,6 +205,9 @@ export function RouterRoutingSection({
   disabled,
 }: {
   organizationId: string;
+  speculativeRouting: boolean;
+  onSpeculativeRoutingChange: (next: boolean) => void;
+  speculativeRoutingId?: string;
   evals: EvalSummary[] | null;
   evalsError: string | null;
   evalIds: string[];
@@ -182,30 +224,38 @@ export function RouterRoutingSection({
 }) {
   return (
     <div>
-      <div className="space-y-2">
-        <div className="text-sm font-medium">Routing Strategy</div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {STRATEGY_OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={strategy === option.value}
-              onClick={() => onStrategyChange(option.value)}
-              disabled={disabled}
-              className={`flex flex-col rounded-md border p-3 text-left transition-colors ${
-                strategy === option.value
-                  ? "border-foreground/40 bg-foreground/5"
-                  : "border-border hover:bg-foreground/5"
-              }`}
-            >
-              <div className="text-sm font-medium">{option.label}</div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {option.description}
-              </p>
-            </button>
-          ))}
-        </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {STRATEGY_OPTIONS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={strategy === option.value}
+            onClick={() => onStrategyChange(option.value)}
+            disabled={disabled}
+            className={`flex flex-col rounded-md border p-3 text-left transition-colors ${
+              strategy === option.value
+                ? "border-foreground/40 bg-foreground/5"
+                : "border-border hover:bg-foreground/5"
+            }`}
+          >
+            <div className="text-sm font-medium">{option.label}</div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {option.description}
+            </p>
+          </button>
+        ))}
       </div>
+
+      {strategy !== "heuristic" ? (
+        <div className="mt-4">
+          <RouterSpeculativeRoutingField
+            checked={speculativeRouting}
+            onCheckedChange={onSpeculativeRoutingChange}
+            disabled={disabled}
+            id={speculativeRoutingId}
+          />
+        </div>
+      ) : null}
 
       <Separator className="my-6" />
 
@@ -328,14 +378,6 @@ function RouterCustomConfigFields({
         <ListOrdered className="h-4 w-4 text-brand" />
         Custom Rules
       </div>
-      <p className="max-w-2xl text-sm text-muted-foreground">
-        Each rule pairs a condition with the model that serves matching
-        requests, e.g. planning to a frontier model and implementation to a
-        cheaper one. A selector model matches every request against your rules,
-        considering them most expensive model first, and stays on a warm model
-        when switching would not actually save money.
-      </p>
-
       {models.length === 0 ? (
         <p className="border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
           Select at least one model on the Models &amp; Keys step to define

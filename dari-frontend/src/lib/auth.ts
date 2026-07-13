@@ -217,6 +217,7 @@ export type Router = {
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   zdr: boolean;
+  speculative_routing: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
@@ -281,7 +282,6 @@ export type RouterRequest = {
   error_message: string | null;
   message_count: number;
   has_tools: boolean;
-  instructions_present: boolean;
   request_metadata: Record<string, unknown>;
   selected_model: string | null;
   selected_provider: string | null;
@@ -513,6 +513,7 @@ export async function createRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    speculative_routing?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
@@ -533,6 +534,7 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    speculative_routing?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

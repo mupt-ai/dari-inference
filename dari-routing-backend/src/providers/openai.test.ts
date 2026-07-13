@@ -162,6 +162,45 @@ test("streams routing metadata, deltas, final stop, and done", async () => {
   expect(frames.at(-1)).toBe("data: [DONE]");
 });
 
+test("cancelling during the terminal barrier does not write to the cancelled stream", async () => {
+  let releaseBarrier: () => void = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    releaseBarrier = resolve;
+  });
+  let finalized = 0;
+  async function* events() {
+    yield { type: "text_delta", delta: "hello" };
+    yield { type: "done", message: { stopReason: "stop" } };
+  }
+  const response = new Response(
+    sseStream({
+      id: "req_cancel_barrier",
+      model: "openai/gpt-4.1-mini",
+      routing,
+      events: events(),
+      beforeClose: () => barrier,
+      onFinal: () => {
+        finalized += 1;
+      },
+    }),
+  );
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  while (!text.includes('"finish_reason":"stop"')) {
+    const chunk = await reader.read();
+    expect(chunk.done).toBe(false);
+    text += decoder.decode(chunk.value);
+  }
+
+  await reader.cancel();
+  expect(finalized).toBe(1);
+  releaseBarrier();
+  await Bun.sleep(0);
+  await Bun.sleep(0);
+  expect(finalized).toBe(1);
+});
+
 async function sseFrames(response: Response): Promise<Record<string, unknown>[]> {
   const frames: Record<string, unknown>[] = [];
   for (const frame of (await response.text()).trim().split("\n\n")) {

@@ -223,6 +223,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 enabled_models=["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 eval_ids=[benchmark.id],
+                speculative_routing=False,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -287,11 +288,13 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert found.id == router.id
     assert updated.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
     assert updated.providers == ("fireworks",)
+    assert updated.speculative_routing is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
     assert resolved.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
+    assert resolved.speculative_routing is False
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
     assert (

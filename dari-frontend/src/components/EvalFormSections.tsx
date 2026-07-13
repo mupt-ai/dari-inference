@@ -42,7 +42,7 @@ export function EvalScoreRangeLabel({ children }: { children: ReactNode }) {
   );
 }
 
-function HelpTooltip({
+export function HelpTooltip({
   children,
   label,
 }: {

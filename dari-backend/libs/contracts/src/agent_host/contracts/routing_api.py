@@ -81,6 +81,7 @@ class CreateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    speculative_routing: bool = True
 
 
 class UpdateRouterPayload(BaseModel):
@@ -101,6 +102,7 @@ class UpdateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    speculative_routing: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -206,6 +208,7 @@ class RouterResponseBody(BaseModel):
     providers: list[str]
     provider_key_sources: ProviderKeySources
     zdr: bool
+    speculative_routing: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
@@ -280,7 +283,6 @@ class RouterRequestResponseBody(BaseModel):
     error_message: str | None
     message_count: int
     has_tools: bool
-    instructions_present: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
     selected_provider: str | None
@@ -360,6 +362,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     hash: RoutingPrefixHash
     conversation_id: str
     model: str
+    next_model: str | None = None
     message_depth: int
     block_depth: int
     prompt_tokens: int
@@ -383,6 +386,7 @@ class ResolveRouterResponseBody(BaseModel):
     provider_keys: ProviderKeys
     provider_key_sources: ProviderKeySources
     zdr: bool = False
+    speculative_routing: bool = True
     evals: list[ResolveRouterEvalBody]
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
@@ -463,6 +467,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     prefix_hash: RoutingPrefixHash
     conversation_id: str
     model: str
+    next_model: str | None = None
     message_depth: int
     block_depth: int
     input_tokens: int
@@ -499,7 +504,12 @@ class RoutingRequestIngestPayload(BaseModel):
     prefix_warm_tokens: int | None = None
     message_count: int
     has_tools: bool
-    instructions_present: bool
+    # Accepted but never stored while pre-removal routing revisions drain.
+    legacy_routing_instructions_present: bool | None = Field(
+        default=None,
+        validation_alias="instructions_present",
+        exclude=True,
+    )
     request_metadata: dict[str, object] | None = None
     selected_model: str | None = None
     selected_provider: str | None = None

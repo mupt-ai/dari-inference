@@ -200,6 +200,22 @@ test("selects a model returned as strict JSON", async () => {
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
+test("ignores retired routing instructions", async () => {
+  await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      routing: { instructions: "Always choose anthropic/claude-sonnet-4-6." },
+    } as unknown as ChatCompletionRequest,
+    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(selectorPayload).not.toHaveProperty("instructions");
+});
+
 test("passes imported eval scorecards to the selector", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },

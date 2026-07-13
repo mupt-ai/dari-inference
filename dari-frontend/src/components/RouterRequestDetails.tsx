@@ -22,10 +22,6 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
         <dl className="grid gap-2 text-xs sm:grid-cols-3">
           <MetadataItem label="Messages" value={String(request.message_count)} />
           <MetadataItem label="Tools" value={request.has_tools ? "Present" : "None"} />
-          <MetadataItem
-            label="Routing Instructions"
-            value={request.instructions_present ? "Present" : "Not Present"}
-          />
           <MetadataItem label="Stream" value={request.stream ? "Yes" : "No"} />
           <MetadataItem label="ZDR" value={request.zdr ? "On" : "Off"} />
           <MetadataItem label="Created" value={formatDateTime(request.created_at)} />
@@ -41,7 +37,7 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
                 ? "Heuristic"
                 : request.routing_strategy === "custom"
                   ? "Custom"
-                  : "SLM"
+                  : "Finetuned SLM Router"
             }
           />
           <MetadataItem label="Selected Model" value={request.selected_model ?? "—"} mono />

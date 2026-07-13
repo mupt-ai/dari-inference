@@ -12,10 +12,6 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-type RoutingOptions = {
-  instructions?: string;
-};
-
 export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
 
 type ReasoningOptions = {
@@ -51,7 +47,6 @@ export type ChatCompletionRequest = {
   reasoning?: ReasoningOptions;
   metadata?: Record<string, unknown>;
   user?: string;
-  routing?: RoutingOptions;
 };
 
 export type RoutingDecision = {
@@ -79,6 +74,9 @@ export type ResolvedRouterPrefixHit = {
   hash: string;
   conversation_id: string;
   model: string;
+  // Selector recommendation to use for the next turn. The serving model
+  // remains separate because it owns this prefix's provider-cache metadata.
+  next_model?: string | null;
   message_depth: number;
   block_depth: number;
   prompt_tokens: number;
@@ -138,6 +136,7 @@ export type ResolvedRouter = {
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
+  speculative_routing?: boolean;
   evals?: RouterEval[];
   prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

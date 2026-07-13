@@ -198,7 +198,6 @@ class RoutingRequestLogService:
             ),
             message_count=payload.message_count,
             has_tools=payload.has_tools,
-            instructions_present=payload.instructions_present,
             request_metadata=_bounded_json(payload.request_metadata),
             selected_model=clip_optional_string(
                 payload.selected_model, max_chars=MODEL_NAME_MAX_CHARS
@@ -339,6 +338,9 @@ class RoutingRequestLogService:
                     ),
                     model=clip_optional_string(
                         entry.model, max_chars=MODEL_NAME_MAX_CHARS
+                    ),
+                    next_model=clip_optional_string(
+                        entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
                     ),
                     message_depth=entry.message_depth,
                     block_depth=entry.block_depth,

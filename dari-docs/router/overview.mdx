@@ -25,7 +25,7 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
 1. **Create A Router** and choose the models it can serve.
 2. **Import Evals** when you want benchmark scorecards to inform model selection.
 3. **Choose Provider Key Sources** for the providers represented by those models. Use Dari-managed keys or bring your own provider keys.
-4. **Pick A Routing Strategy**: the default SLM router, where a small selector model picks per request, or the heuristic router, a deterministic weighted score over imported eval results and model prices. See [Create A Router](/router/create-a-router#routing-strategy).
+4. **Pick A Routing Strategy**: the default Finetuned SLM Router, where a custom coding model picks per request, or the Heuristic Router, a deterministic weighted score over imported eval results and model prices. See [Create A Router](/router/create-a-router#routing-strategy).
 5. **Create A Routing API Key** for router traffic.
 6. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
 7. **Read The Routing Result** from `dari_routing.selected_model` in the response.
@@ -44,9 +44,6 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   </Card>
   <Card title="Imported Evals" href="/evals/overview">
     Structured benchmark scorecards the router can use as model-selection evidence.
-  </Card>
-  <Card title="Routing Instructions" href="/router/use-routing-instructions">
-    Per-request guidance that helps the router choose between enabled models.
   </Card>
 </CardGroup>
 

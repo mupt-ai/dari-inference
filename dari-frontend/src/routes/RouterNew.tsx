@@ -48,6 +48,7 @@ export default function RouterNew() {
   const navigate = useNavigate();
   const [step, setStep] = useState<StepKey>("name");
   const [name, setName] = useState("Production Router");
+  const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [providerKeySources, setProviderKeySources] = useState<
@@ -165,6 +166,7 @@ export default function RouterNew() {
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
+        speculative_routing: speculativeRouting,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -280,6 +282,9 @@ export default function RouterNew() {
         <div>
           <RouterRoutingSection
             organizationId={ctx.currentOrg.id}
+            speculativeRouting={speculativeRouting}
+            onSpeculativeRoutingChange={setSpeculativeRouting}
+            speculativeRoutingId="router-create-speculative-routing"
             evals={evals}
             evalsError={evalsError}
             evalIds={evalIds}

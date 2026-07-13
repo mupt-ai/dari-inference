@@ -111,6 +111,7 @@ class ModelRouterSummary:
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
+    speculative_routing: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +137,7 @@ class ResolvedRoutingPrefixHit:
     hash: str
     conversation_id: str
     model: str
+    next_model: str | None
     message_depth: int
     block_depth: int
     prompt_tokens: int
@@ -163,6 +165,7 @@ class ResolvedModelRouter:
     custom_config: CustomRouterConfig | None = None
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
+    speculative_routing: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +221,6 @@ class RouterRequestSummary:
     error_message: str | None
     message_count: int
     has_tools: bool
-    instructions_present: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
     selected_provider: str | None
@@ -452,6 +454,7 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
+        speculative_routing: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -506,6 +509,9 @@ class ModelRouterService:
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
             ),
+            speculative_routing=True
+            if speculative_routing is None
+            else speculative_routing,
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -542,6 +548,7 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
+        speculative_routing: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -604,6 +611,8 @@ class ModelRouterService:
         record.custom_config_json = (
             custom_config.to_json() if custom_config is not None else None
         )
+        if speculative_routing is not None:
+            record.speculative_routing = speculative_routing
         now = datetime.now(tz=UTC)
         record.updated_at = now
         if eval_ids is not None:
@@ -729,6 +738,7 @@ class ModelRouterService:
                 model_id: config.cost for model_id, config in model_configs.items()
             },
             model_configs=model_configs,
+            speculative_routing=router.speculative_routing,
         )
         if custom_credentials:
             await session.commit()
@@ -757,6 +767,7 @@ class ModelRouterService:
                 hash=entry.prefix_hash,
                 conversation_id=entry.conversation_id,
                 model=entry.model,
+                next_model=entry.next_model,
                 message_depth=entry.message_depth,
                 block_depth=entry.block_depth,
                 prompt_tokens=entry.prompt_tokens,
@@ -824,6 +835,7 @@ class ModelRouterService:
             routing_strategy=record.routing_strategy,
             heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
             custom_config=CustomRouterConfig.from_storage(record.custom_config_json),
+            speculative_routing=record.speculative_routing,
         )
 
     async def _current_router_eval_ids(
@@ -1192,7 +1204,6 @@ def _router_request_summary(
         error_message=None if zdr else record.error_message,
         message_count=record.message_count,
         has_tools=record.has_tools,
-        instructions_present=record.instructions_present,
         request_metadata=_request_metadata(record),
         selected_model=record.selected_model,
         selected_provider=record.selected_provider,

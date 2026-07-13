@@ -73,6 +73,7 @@ export default function RouterDetail() {
   const [router, setRouter] = useState<ModelRouter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [models, setModels] = useState<string[]>([]);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [providerKeySources, setProviderKeySources] = useState<
@@ -114,6 +115,7 @@ export default function RouterDetail() {
         if (cancelled) return;
         setRouter(item);
         setName(item.name);
+        setSpeculativeRouting(item.speculative_routing);
         setModels(item.enabled_models);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
@@ -226,6 +228,7 @@ export default function RouterDetail() {
         : customError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
+      speculativeRouting !== router.speculative_routing ||
       !sameIdSet(models, router.enabled_models) ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
@@ -313,9 +316,11 @@ export default function RouterDetail() {
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
+        speculative_routing: speculativeRouting,
       });
       setRouter(updated);
       setName(updated.name);
+      setSpeculativeRouting(updated.speculative_routing);
       setModels(updated.enabled_models);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
@@ -521,6 +526,9 @@ export default function RouterDetail() {
       {tab === "routing" ? (
         <RouterRoutingSection
           organizationId={ctx.currentOrg.id}
+          speculativeRouting={speculativeRouting}
+          onSpeculativeRoutingChange={setSpeculativeRouting}
+          speculativeRoutingId="router-detail-speculative-routing"
           evals={evals}
           evalsError={evalsError}
           evalIds={evalIds}
@@ -658,7 +666,7 @@ function RouterRequestsPanel({
                           ? "Heuristic"
                           : request.routing_strategy === "custom"
                             ? "Custom"
-                            : "SLM"}
+                            : "Finetuned SLM Router"}
                       </span>
                       {request.zdr ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">

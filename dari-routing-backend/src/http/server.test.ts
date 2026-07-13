@@ -11,8 +11,11 @@ let providerCalls: Array<{
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorResponse: Record<string, unknown>;
 let selectorDelayMs = 0;
+let selectorGate: Promise<void> | null;
 let streamGapMsByModel: Record<string, number> = {};
 let providerUsageOverride: Record<string, unknown> | null;
+let providerThrowOnceByModel: Record<string, Error>;
+let providerSoftErrorOnceByModel: Set<string>;
 let usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
 let streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
 let modelMetadataById: Record<string, {
@@ -45,8 +48,21 @@ mock.module("../providers/pi", () => ({
     }
     if (args.apiKey === "sk-selector") {
       selectorRequests.push(args.request);
+      if (selectorGate) await selectorGate;
       if (selectorDelayMs > 0) await sleep(selectorDelayMs);
       return selectorResponse;
+    }
+    const providerError = providerThrowOnceByModel[args.model];
+    if (providerError) {
+      delete providerThrowOnceByModel[args.model];
+      throw providerError;
+    }
+    if (providerSoftErrorOnceByModel.delete(args.model)) {
+      return {
+        stopReason: "error",
+        errorMessage: "transient soft provider failure",
+        content: [],
+      };
     }
     return {
       stopReason: "stop",
@@ -75,6 +91,11 @@ mock.module("../providers/pi", () => ({
       pricing: args.pricing,
       sessionId: args.sessionId,
     });
+    const providerError = providerThrowOnceByModel[args.model];
+    if (providerError) {
+      delete providerThrowOnceByModel[args.model];
+      throw providerError;
+    }
     if (streamEvents) return streamEvents();
     const gapMs = streamGapMsByModel[args.model] ?? 0;
     return {
@@ -170,8 +191,11 @@ beforeEach(() => {
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
   };
   selectorDelayMs = 0;
+  selectorGate = null;
   streamGapMsByModel = {};
   providerUsageOverride = null;
+  providerThrowOnceByModel = {};
+  providerSoftErrorOnceByModel = new Set();
   ingestPayloads = [];
   usageCalls = [];
   streamEvents = null;
@@ -261,6 +285,727 @@ test("chat completions continue when selector omits reason", async () => {
   });
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("custom routers start the previous model while the selector runs", async () => {
+  selectorDelayMs = 25;
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [{ when: "all requests", use: "openai/gpt-4.1-mini" }],
+      },
+      speculative_routing: true,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-speculative-routing",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-managed-openai",
+    sessionId: "c-speculative-routing",
+  });
+  expect(providerCalls[1]).toMatchObject({
+    model: "openai/gpt-5.4-nano",
+    apiKey: "sk-selector",
+    sessionId: "c-speculative-routing",
+  });
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "all requests", use: "openai/gpt-4.1-mini" },
+  ]);
+  const body = await response.json();
+  expect(body.dari_routing.selected_model).toBe("openai/gpt-4.1-mini");
+  expect(ingestPayloads[0].selected_model).toBe("openai/gpt-4.1-mini");
+  expect(usageCalls).toHaveLength(1);
+  const startedAt = Date.parse(String(usageCalls[0].body.started_at));
+  const endedAt = Date.parse(String(usageCalls[0].body.ended_at));
+  expect(endedAt - startedAt).toBeGreaterThanOrEqual(20);
+});
+
+test("speculative-routing routers switch when the selector rejects the previous model", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "harder follow-up" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "anthropic/claude-sonnet-4-6",
+          reason: "needs stronger reasoning",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        anthropic: "sk-managed-anthropic",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        anthropic: "managed",
+      },
+      speculative_routing: true,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-low-switch",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(3);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[2]).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    apiKey: "sk-managed-anthropic",
+    sessionId: "c-low-switch",
+  });
+  const body = await response.json();
+  expect(body.dari_routing.selected_model).toBe("anthropic/claude-sonnet-4-6");
+  expect(ingestPayloads[0].selected_model).toBe("anthropic/claude-sonnet-4-6");
+  expect(usageCalls).toHaveLength(1);
+  expect(usageCalls[0].body.model).toBe("anthropic/claude-sonnet-4-6");
+});
+
+test("custom speculative streaming finishes on the incumbent and applies a switch to the next stream", async () => {
+  streamEvents = () =>
+    (async function* () {
+      yield { type: "text_delta", delta: "hel" };
+      yield { type: "text_delta", delta: "lo" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+          content: [{ type: "text", text: "hello" }],
+        },
+      };
+    })();
+  let releaseSelector: () => void = () => {};
+  selectorGate = new Promise<void>((resolve) => {
+    releaseSelector = resolve;
+  });
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "anthropic/claude-sonnet-4-6",
+          reason: "use the stronger model next turn",
+        }),
+      },
+    ],
+  };
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    stream: true,
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "harder follow-up" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  const resolveResponse = {
+    organization_id: "org_1",
+    enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+    provider_keys: {
+      openai: "sk-managed-openai",
+      anthropic: "sk-managed-anthropic",
+    },
+    provider_key_sources: {
+      openai: "managed",
+      anthropic: "managed",
+    },
+    routing_strategy: "custom",
+    custom_config: {
+      rules: [
+        { when: "simple follow-ups", use: "openai/gpt-4.1-mini" },
+        { when: "harder follow-ups", use: "anthropic/claude-sonnet-4-6" },
+      ],
+    },
+    speculative_routing: true,
+    evals: [],
+    prefix_hits: [
+      {
+        hash: chain[1],
+        conversation_id: "c-sticky-stream",
+        model: "openai/gpt-4.1-mini",
+        message_depth: 2,
+        block_depth: 1,
+        prompt_tokens: 2000,
+        input_tokens: 0,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 500,
+        tool_choice_fp: fps.tool_choice_fp,
+        response_format_fp: fps.response_format_fp,
+        reason: "prior turn",
+        updated_at: new Date().toISOString(),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({ resolveResponse });
+
+  const response = await postChat(turn2);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let body = "";
+  while (!body.includes('"content":"hel"')) {
+    const chunk = await reader.read();
+    expect(chunk.done).toBe(false);
+    body += decoder.decode(chunk.value, { stream: true });
+  }
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  let streamCompleted = false;
+  const completedBody = (async () => {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      body += decoder.decode(chunk.value, { stream: true });
+    }
+    body += decoder.decode();
+    streamCompleted = true;
+    return body;
+  })();
+  await Bun.sleep(0);
+  await Bun.sleep(0);
+  // Incumbent tokens arrive immediately, but terminal completion waits until
+  // the selector result has been persisted for an immediate follow-up.
+  expect(streamCompleted).toBe(false);
+  expect(ingestPayloads).toHaveLength(0);
+
+  releaseSelector();
+  body = await completedBody;
+  expect(body).toContain('"selected_model":"openai/gpt-4.1-mini"');
+  expect(ingestPayloads).toHaveLength(1);
+  const ingest = ingestPayloads[0];
+  expect(ingest.selected_model).toBe("openai/gpt-4.1-mini");
+  expect(ingest.decision_details).toMatchObject({
+    speculative_stream: {
+      serving_model: "openai/gpt-4.1-mini",
+      next_model: "anthropic/claude-sonnet-4-6",
+    },
+  });
+  expect(ingest.decision_details).toHaveProperty("custom_rules");
+  expect(ingest.prefix_entry).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    next_model: "anthropic/claude-sonnet-4-6",
+  });
+
+  const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
+  providerCalls = [];
+  ingestPayloads = [];
+  selectorRequests = [];
+  selectorGate = null;
+  const turn3 = {
+    model: "dari/routing",
+    stream: true,
+    messages: [
+      ...turn2.messages,
+      { role: "assistant", content: "hello" },
+      { role: "user", content: "one more follow-up" },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...resolveResponse,
+      prefix_hits: [
+        {
+          ...prefixEntry,
+          hash: prefixEntry.prefix_hash,
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const nextResponse = await postChat(turn3);
+  expect(nextResponse.status).toBe(200);
+  expect(nextResponse.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  const nextBody = await nextResponse.text();
+  expect(nextBody).toContain('"selected_model":"anthropic/claude-sonnet-4-6"');
+  expect(providerCalls[0]).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    apiKey: "sk-managed-anthropic",
+  });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+});
+
+test("custom speculative streaming does not serve a previous model removed from its rules", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const payload = {
+    model: "dari/routing",
+    stream: true,
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "follow-up after a rule edit" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fps = optionsFingerprints(payload);
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "anthropic/claude-sonnet-4-6",
+          reason: "the only model allowed by the current rules",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        anthropic: "sk-managed-anthropic",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        anthropic: "managed",
+      },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [{ when: "all requests", use: "anthropic/claude-sonnet-4-6" }],
+      },
+      speculative_routing: true,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-custom-rule-edit",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 100,
+          input_tokens: 100,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "allowed by the old rules",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  await response.text();
+
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0]).toMatchObject({
+    model: "openai/gpt-5.4-nano",
+    apiKey: "sk-selector",
+  });
+  expect(providerCalls[1]).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    apiKey: "sk-managed-anthropic",
+  });
+});
+
+test("speculative stream setup fallback does not attribute selector failures to the incumbent", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const payload = {
+    model: "dari/routing",
+    stream: true,
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "follow-up" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fps = optionsFingerprints(payload);
+  providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
+    "incumbent stream setup failed",
+  );
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      speculative_routing: true,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-stream-setup-fallback",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 100,
+          input_tokens: 100,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(payload);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(500);
+  expect(providerCalls).toHaveLength(1);
+  expect(ingestPayloads).toHaveLength(1);
+  expect(ingestPayloads[0]).toMatchObject({
+    status: "selector_error",
+    selected_model: null,
+    provider_call: null,
+  });
+});
+
+test("speculative streaming falls back to the serving model when next_model is unavailable", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const payload = {
+    model: "dari/routing",
+    stream: true,
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "follow-up" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fps = optionsFingerprints(payload);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        anthropic: "sk-managed-anthropic",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        anthropic: "managed",
+      },
+      speculative_routing: true,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-stale-next-model",
+          model: "openai/gpt-4.1-mini",
+          next_model: "google/gemini-disabled",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 100,
+          input_tokens: 100,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "use the now-disabled model",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(providerCalls[0]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-managed-openai",
+  });
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+});
+
+test("speculative-routing false keeps the selector-first provider order", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      speculative_routing: false,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-low-disabled",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-managed-openai",
+    sessionId: "c-low-disabled",
+  });
+});
+
+test("speculative-routing falls back when the speculative provider rejects", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error("transient provider failure");
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      speculative_routing: true,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-low-retry",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(3);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[2]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-managed-openai",
+    sessionId: "c-low-retry",
+  });
+  expect(ingestPayloads[0].selected_model).toBe("openai/gpt-4.1-mini");
+});
+
+test("speculative-routing retries when the speculative provider returns a soft error", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  providerSoftErrorOnceByModel.add("openai/gpt-4.1-mini");
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      speculative_routing: true,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-low-soft-retry",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(3);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
+  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[2]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-managed-openai",
+    sessionId: "c-low-soft-retry",
+  });
+  expect(ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    selected_model: "openai/gpt-4.1-mini",
+  });
+});
+
+test("speculative-routing skips speculation when credits are exhausted", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+      provider_keys: { openai: "sk-user-openai", anthropic: "sk-managed-anthropic" },
+      provider_key_sources: { openai: "user", anthropic: "managed" },
+      credit_exhausted: true,
+      speculative_routing: true,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-low-exhausted",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+
+  expect(response.status).toBe(200);
+  expect(providerCalls).toHaveLength(2);
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    apiKey: "sk-user-openai",
+    sessionId: "c-low-exhausted",
+  });
+  expect(usageCalls).toHaveLength(0);
 });
 
 test("passes resolved eval scorecards to the selector", async () => {

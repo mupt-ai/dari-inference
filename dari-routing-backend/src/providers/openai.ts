@@ -35,6 +35,9 @@ export function sseStream(args: {
   // success, a provider error message plus errored=true when available, or
   // null + errored=false when the client disconnected (cancel) first.
   onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
+  // Optional terminal barrier. Streaming deltas are unaffected, but [DONE]
+  // and EOF are held until this settles.
+  beforeClose?: (finalMessage: Record<string, unknown> | null, errored: boolean) => Promise<void> | void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
@@ -129,13 +132,22 @@ export function sseStream(args: {
         terminalError = providerErrorFromCaught(error) ?? terminalError;
         send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
       } finally {
-        done();
-        controller.close();
         // Reaching here with no final message means the provider stream ended
         // without a done event — a provider-side anomaly, not a client
         // disconnect (disconnects arrive via cancel(), which already
         // finalized).
         if (lastMessage === null) errored = true;
+        try {
+          await args.beforeClose?.(lastMessage ?? terminalError, errored);
+        } catch (error) {
+          console.error("stream finalization barrier failed", error);
+        }
+        // cancel() already finalized the response and the controller is no
+        // longer writable. This is common when a client times out while a
+        // speculative stream waits at its terminal persistence barrier.
+        if (finalized) return;
+        done();
+        controller.close();
         finalize(lastMessage ?? terminalError);
       }
     },

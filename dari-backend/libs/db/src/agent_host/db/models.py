@@ -547,6 +547,12 @@ class ModelRouter(Base):
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
+    speculative_routing: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -2245,6 +2251,9 @@ class RoutingPrefixEntry(Base):
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    # Selector recommendation for the next request. ``model`` remains the
+    # provider that actually served this turn and owns the cache metadata.
+    next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Anthropic content-block position of the serving request's cache
     # breakpoint (its last user message), used for the lookback gate.
@@ -2337,7 +2346,15 @@ class RoutingRequest(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_count: Mapped[int] = mapped_column(Integer, nullable=False)
     has_tools: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    instructions_present: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Kept inert for one rollout because migrations run before the API and
+    # routing services deploy. A client default lets new code stop setting it
+    # explicitly without breaking old revisions that still read the column.
+    legacy_routing_instructions_present: Mapped[bool] = mapped_column(
+        "instructions_present",
+        Boolean,
+        nullable=False,
+        default=False,
+    )
     # Content-free request shape (message roles, option values, tool counts);
     # written even for ZDR routers, where it is the only request context left.
     request_metadata: Mapped[dict[str, Any] | None] = mapped_column(
