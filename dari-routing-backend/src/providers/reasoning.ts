@@ -10,10 +10,6 @@ type ReasoningRequest = {
 const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
 
-export function validateReasoningOptions(request: ReasoningRequest): void {
-  normalizeRequestedReasoning(request);
-}
-
 export function normalizeRequestedReasoning(request: ReasoningRequest): ReasoningEffort | undefined {
   const effort = request.reasoning_effort;
   if (request.reasoning !== undefined && !isRecord(request.reasoning)) {

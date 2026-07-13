@@ -1,5 +1,5 @@
 import { HttpError } from "../http/errors";
-import { validateReasoningOptions } from "../providers/reasoning";
+import { normalizeRequestedReasoning } from "../providers/reasoning";
 import { isRecord } from "../types";
 import type { ChatCompletionRequest } from "../types";
 import { parseDataImageUrl } from "./image";
@@ -16,7 +16,7 @@ export function validateChatCompletionsRequest(request: ChatCompletionRequest): 
   validateTools(request.tools);
   validateToolChoice(request.tool_choice);
   validateResponseFormat(request.response_format);
-  validateReasoningOptions(request);
+  normalizeRequestedReasoning(request);
 }
 
 function validateMessages(messages: unknown[]): void {
