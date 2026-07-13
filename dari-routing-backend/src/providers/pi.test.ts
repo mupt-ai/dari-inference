@@ -350,7 +350,18 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     parallel_tool_calls: false,
   });
 
-  const custom = buildOptions(
+  const anthropic = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    parallel_tool_calls: false,
+  });
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+  });
+});
+
+test("lowers custom tool choices to the provider-visible emulated function kind", () => {
+  const options = buildOptions(
     openAIResponsesToInteraction({
       model: "dari/routing",
       input: "apply this patch",
@@ -362,18 +373,15 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     modelFixtures["openai/gpt-4.1-mini"],
     piFixture
   );
-  expect((custom.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
-    input: [],
-    tool_choice: { type: "custom", name: "apply_patch" },
-  });
+  const declaredTool = { type: "function", name: "apply_patch" };
 
-  const anthropic = buildModelOptions("anthropic/claude-fable-5", {
-    model: "dari/routing",
-    messages: [{ role: "user", content: "hello" }],
-    parallel_tool_calls: false,
-  });
-  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
-    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+  expect((options.onPayload as (payload: unknown) => unknown)({
+    input: [],
+    tools: [declaredTool],
+  })).toEqual({
+    input: [],
+    tools: [declaredTool],
+    tool_choice: { type: "function", name: "apply_patch" },
   });
 });
 

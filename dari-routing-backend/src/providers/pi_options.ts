@@ -154,7 +154,8 @@ function payloadWithToolChoice(
   if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
     const toolChoice = typeof choice === "string"
       ? choice === "any" ? "required" : choice
-      : { type: choice.kind, name: toolWireName(choice.namespace, choice.name) };
+      // Pi currently declares both interaction tool kinds as JSON function tools.
+      : { type: "function", name: toolWireName(choice.namespace, choice.name) };
     return { ...payload, tool_choice: toolChoice };
   }
   const toolChoice = typeof choice === "string"
