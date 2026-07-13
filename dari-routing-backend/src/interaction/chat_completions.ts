@@ -153,7 +153,7 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
   };
 }
 
-function appendChatText(content: ChatMessage["content"], text: string): ChatMessage["content"] {
+export function appendChatText(content: ChatMessage["content"], text: string): ChatMessage["content"] {
   if (!text) return content ?? null;
   if (typeof content === "string") return content ? `${content}\n${text}` : text;
   if (Array.isArray(content)) return [...content, { type: "text", text }];

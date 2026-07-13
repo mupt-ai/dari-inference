@@ -210,7 +210,7 @@ test("completed output extends every ordered provider-visible item deterministic
   expect(first).not.toEqual(extendInteractionChain("a".repeat(64), output, CLAUDE, true));
 });
 
-test("stored output extension matches the next full-context request prefix", () => {
+test("reasoning-first output matches Codex tool-first replay and normalized message depth", () => {
   const initial: InteractionRequest = {
     sourceProtocol: "openai_responses",
     items: [
@@ -264,7 +264,7 @@ test("stored output extension matches the next full-context request prefix", () 
     ...initial,
     items: [
       ...initial.items,
-      ...output.items.map((item) =>
+      ...[output.items[1], output.items[0]].map((item) =>
         item.type === "tool_call"
           ? { ...item, id: undefined, input: '{"cmd":"pwd","tty":true,"login":true}' }
           : { ...item, id: undefined }
@@ -280,6 +280,11 @@ test("stored output extension matches the next full-context request prefix", () 
     ],
   };
   const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+  const normalizedMessageCount = (interactionToChatCompletions(next).messages ?? [])
+    .filter((message) => message.role !== "system" && message.role !== "developer")
+    .length;
 
+  expect(extension).toHaveLength(1);
   expect(nextChain[initialChain.length + extension.length - 1]).toBe(extension.at(-1) ?? "");
+  expect(nextChain).toHaveLength(normalizedMessageCount);
 });

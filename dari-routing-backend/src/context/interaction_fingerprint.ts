@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { appendChatText, interactionToChatCompletions } from "../interaction/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionContent,
@@ -134,13 +134,22 @@ function fingerprintMessages(
     if (item.type === "reasoning") {
       const continuation = compatibleProviderContinuation(item.continuation, target);
       const readable = continuationReadableText(item, continuation);
-      messages.push({
-        role: "assistant",
-        content: readable || null,
+      const reasoningFields = {
         ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
         ...(continuation
           ? { continuation_state_sha256: sha256(stableStringify(continuation)) }
           : {}),
+      };
+      const previous = messages.at(-1);
+      if (previous?.role === "assistant" && previous.tool_calls?.length) {
+        previous.content = appendChatText(previous.content, readable);
+        Object.assign(previous, reasoningFields);
+        continue;
+      }
+      messages.push({
+        role: "assistant",
+        content: readable || null,
+        ...reasoningFields,
       });
       continue;
     }
