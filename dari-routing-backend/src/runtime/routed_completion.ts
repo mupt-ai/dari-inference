@@ -453,7 +453,7 @@ function prepareProviderExecution(args: {
     pricing: selectedModelPricing(args.pricing, args.credentials, model),
     config: args.credentials.model_configs?.[model],
     conversationId: args.conversationId,
-    sessionId: args.promptCacheKey?.trim() || args.conversationId,
+    sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
     usageContext,
     headers: {
       "X-Dari-Selected-Model": model,

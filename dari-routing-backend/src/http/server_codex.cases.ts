@@ -185,6 +185,19 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
   expect(testState.ingestPayloads[0].request_metadata).toMatchObject({ has_routing_instructions: false });
 });
 
+test("codex responses pass a nonblank prompt_cache_key to the provider unchanged", async () => {
+  const promptCacheKey = " codex-cache-key-with-spaces ";
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    prompt_cache_key: promptCacheKey,
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].sessionId).toBe(promptCacheKey);
+});
+
 test("codex responses decode zstd-encoded JSON request bodies", async () => {
   const response = await postResponsesZstd({
     model: "dari/routing",
