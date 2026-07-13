@@ -130,6 +130,46 @@ test("emits terminal-only text and exactly one completion", async () => {
   expect(terminal.parallel_tool_calls).toBe(false);
 });
 
+test("emits the complete output-text content lifecycle", async () => {
+  const events = await streamEvents([
+    { type: "text_start", contentIndex: 0 },
+    { type: "text_delta", contentIndex: 0, delta: "Hello" },
+    { type: "text_delta", contentIndex: 0, delta: " there." },
+    { type: "text_end", contentIndex: 0 },
+    { type: "done", message: piMessage([{ type: "text", text: "Hello there." }]) },
+  ]);
+
+  expect(events.map((event) => event.event)).toEqual([
+    "response.created",
+    "response.output_item.added",
+    "response.content_part.added",
+    "response.output_text.delta",
+    "response.output_text.delta",
+    "response.output_text.done",
+    "response.content_part.done",
+    "response.output_item.done",
+    "response.completed",
+  ]);
+  expect(eventData(events, "response.content_part.added")).toMatchObject({
+    item_id: "msg_resp_request_123_0",
+    output_index: 0,
+    content_index: 0,
+    part: { type: "output_text", text: "", annotations: [] },
+  });
+  expect(eventData(events, "response.output_text.done")).toMatchObject({
+    item_id: "msg_resp_request_123_0",
+    output_index: 0,
+    content_index: 0,
+    text: "Hello there.",
+  });
+  expect(eventData(events, "response.content_part.done")).toMatchObject({
+    item_id: "msg_resp_request_123_0",
+    output_index: 0,
+    content_index: 0,
+    part: { type: "output_text", text: "Hello there.", annotations: [] },
+  });
+});
+
 test("emits an incomplete terminal response when the provider reaches its length limit", async () => {
   const events = await streamEvents([
     { type: "done", message: piMessage([{ type: "text", text: "Partial" }], "length") },
@@ -153,6 +193,21 @@ test("fails when terminal output changes an already-streamed item identity", asy
         { type: "toolCall", id: "call_changed", name: "read_file", arguments: { path: "README.md" } },
       ], "toolUse"),
     },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(1);
+  expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
+});
+
+test("fails when terminal output omits a streamed output item", async () => {
+  const events = await streamEvents([
+    { type: "text_delta", contentIndex: 0, delta: "Reading." },
+    {
+      type: "toolcall_end",
+      contentIndex: 1,
+      toolCall: { id: "call_read", name: "read_file", arguments: { path: "README.md" } },
+    },
+    { type: "done", message: piMessage([{ type: "text", text: "Reading." }]) },
   ]);
 
   expect(events.filter((event) => event.event === "response.failed")).toHaveLength(1);
@@ -203,6 +258,12 @@ function outputDone(events: StreamEvent[]): Array<Record<string, unknown>> {
 
 function completed(events: StreamEvent[]): Record<string, unknown> {
   return responseFor(events, "response.completed");
+}
+
+function eventData(events: StreamEvent[], eventName: string): Record<string, unknown> {
+  const event = events.find((candidate) => candidate.event === eventName);
+  if (!event) throw new Error(`Missing ${eventName} event.`);
+  return event.data;
 }
 
 function responseFor(events: StreamEvent[], eventName: string): Record<string, unknown> {

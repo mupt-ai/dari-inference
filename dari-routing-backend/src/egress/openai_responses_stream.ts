@@ -124,6 +124,7 @@ class ResponsesAccumulator {
   private readonly completedIndexes = new Set<number>();
   private readonly messageIds = new Map<number, string>();
   private readonly reasoningIds = new Map<number, string>();
+  private readonly messagePartStarted = new Set<number>();
   private readonly reasoningPartStarted = new Set<number>();
   private readonly reasoningSummaryCompleted = new Set<number>();
   private activeIndex: number | null = null;
@@ -192,19 +193,20 @@ class ResponsesAccumulator {
 
   complete(message: Record<string, unknown>, send: Send): InteractionOutput {
     const terminal = piMessageToInteractionOutput(message, this.args.source, this.args.request);
-    const maxIndex = Math.max(terminal.items.length - 1, ...this.items.keys(), -1);
-    const items: InteractionOutputItem[] = [];
-    for (let index = 0; index <= maxIndex; index += 1) {
+    for (const index of this.items.keys()) {
+      if (index >= terminal.items.length) {
+        throw new Error(`Provider terminal output omitted streamed output item ${index}.`);
+      }
+    }
+    const items: InteractionOutputItem[] = terminal.items.map((item, index) => {
       const streamed = this.items.get(index);
-      const item = terminal.items[index] ?? streamed;
-      if (!item) throw new Error(`Provider stream omitted output item ${index}.`);
-      if (streamed && terminal.items[index] && !sameOutputIdentity(streamed, terminal.items[index])) {
+      if (streamed && !sameOutputIdentity(streamed, item)) {
         throw new Error(`Provider terminal output changed the identity of output item ${index}.`);
       }
       const reconciled = this.withStreamedId(item, index);
-      items[index] = reconciled;
       this.items.set(index, reconciled);
-    }
+      return reconciled;
+    });
     terminal.items = items;
     this.finalOutput = terminal;
     for (const index of [...this.items.keys()].sort((a, b) => a - b)) this.sendItemDone(index, send);
@@ -249,6 +251,7 @@ class ResponsesAccumulator {
         content: [],
       },
     });
+    this.sendMessagePartAdded(index, id, send);
     return message;
   }
 
@@ -303,7 +306,38 @@ class ResponsesAccumulator {
     const serialized = openAIResponsesOutputItem(this.finalOutput ?? this.baseOutput(), item, index);
     if (!this.addedIndexes.has(index)) {
       this.addedIndexes.add(index);
-      send("response.output_item.added", { output_index: index, item: serialized });
+      if (item.type === "message") {
+        send("response.output_item.added", {
+          output_index: index,
+          item: {
+            type: "message",
+            role: "assistant",
+            id: serialized.id,
+            status: "in_progress",
+            content: [],
+          },
+        });
+      } else {
+        send("response.output_item.added", { output_index: index, item: serialized });
+      }
+    }
+    if (item.type === "message") {
+      const id = String(serialized.id);
+      const text = item.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+      const part = { type: "output_text", text, annotations: [] };
+      this.sendMessagePartAdded(index, id, send);
+      send("response.output_text.done", {
+        item_id: id,
+        output_index: index,
+        content_index: 0,
+        text,
+      });
+      send("response.content_part.done", {
+        item_id: id,
+        output_index: index,
+        content_index: 0,
+        part,
+      });
     }
     if (item.type === "reasoning" && !this.reasoningSummaryCompleted.has(index) && item.summary[0]) {
       this.reasoningSummaryCompleted.add(index);
@@ -318,6 +352,17 @@ class ResponsesAccumulator {
     send("response.output_item.done", {
       output_index: index,
       item: serialized,
+    });
+  }
+
+  private sendMessagePartAdded(index: number, id: string, send: Send): void {
+    if (this.messagePartStarted.has(index)) return;
+    this.messagePartStarted.add(index);
+    send("response.content_part.added", {
+      item_id: id,
+      output_index: index,
+      content_index: 0,
+      part: { type: "output_text", text: "", annotations: [] },
     });
   }
 
