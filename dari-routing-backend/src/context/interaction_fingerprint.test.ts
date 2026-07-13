@@ -323,10 +323,18 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
       {
         type: "reasoning",
         id: "rs_3",
-        summary: ["Use the terminal."],
+        summary: ["Inspect the task."],
         content: [],
         source: OPENAI,
         continuation: { kind: "openai_reasoning", source: OPENAI, encryptedContent: "opaque-third" },
+      },
+      {
+        type: "reasoning",
+        id: "rs_4",
+        summary: ["Use the terminal."],
+        content: [],
+        source: OPENAI,
+        continuation: { kind: "openai_reasoning", source: OPENAI, encryptedContent: "opaque-fourth" },
       },
       {
         type: "tool_call",
@@ -353,7 +361,7 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
     ...initial,
     items: [
       ...initial.items,
-      ...[output.items[1], output.items[0]].map((item) =>
+      ...[output.items[2], output.items[0], output.items[1]].map((item) =>
         item.type === "tool_call"
           ? { ...item, id: undefined, input: '{"cmd":"pwd","tty":true,"login":true}' }
           : { ...item, id: undefined }

@@ -159,7 +159,10 @@ function fingerprintMessages(
           : {}),
       };
       const previous = messages.at(-1);
-      if (previous?.role === "assistant" && previous.tool_calls?.length) {
+      if (
+        previous?.role === "assistant"
+        && (previous.tool_calls?.length || previous.reasoning_items?.length)
+      ) {
         previous.content = appendChatText(previous.content, readable);
         previous.reasoning_items = [...(previous.reasoning_items ?? []), reasoningFingerprint];
         continue;
