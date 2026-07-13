@@ -429,22 +429,22 @@ function RouterLog({ active }: { active: boolean }) {
 
 const routerTypes = [
   {
-    id: "slm",
+    id: "yaml",
     index: "01",
-    title: "Fine-Tuned SLM",
-    body: "Our small router model is trained on coding agent traces.",
+    title: "Describe Your Router",
+    body: "Your rules choose a model for each request.",
+  },
+  {
+    id: "slm",
+    index: "02",
+    title: "Finetuned SLM Router",
+    body: "A selector model finetuned on coding environments chooses an enabled model for each request.",
   },
   {
     id: "rules",
-    index: "02",
-    title: "Heuristic",
-    body: "Weight evals against price. Highest score wins.",
-  },
-  {
-    id: "yaml",
     index: "03",
-    title: "Custom",
-    body: "Describe your routing in YAML. Dari compiles it into a policy.",
+    title: "Heuristic Router",
+    body: "Eval scores and request cost choose the model.",
   },
 ] as const;
 
@@ -474,50 +474,78 @@ const heuristicEvals = [
 
 const yamlLines: CodeToken[][] = [
   [
-    { text: "router", cls: "text-muted-foreground" },
-    { text: ": support-agent" },
+    { text: "name", cls: "text-muted-foreground" },
+    { text: ": Support Agent" },
   ],
   [
-    { text: "default", cls: "text-muted-foreground" },
-    { text: ": " },
-    { text: "deepseek-v4-flash", cls: "text-brand" },
+    { text: "enabled_models", cls: "text-muted-foreground" },
+    { text: ":" },
   ],
-  [{ text: "rules", cls: "text-muted-foreground" }, { text: ":" }],
   [
-    { text: "  - when", cls: "text-muted-foreground" },
+    { text: "  - " },
+    { text: "openai/gpt-5.5", cls: "text-brand" },
+  ],
+  [
+    { text: "  - " },
+    { text: "anthropic/claude-fable-5", cls: "text-brand" },
+  ],
+  [
+    { text: "  - " },
+    {
+      text: "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+      cls: "text-brand",
+    },
+  ],
+  [
+    { text: "provider_key_sources", cls: "text-muted-foreground" },
+    { text: ":" },
+  ],
+  [
+    { text: "  openai", cls: "text-muted-foreground" },
+    { text: ": managed" },
+  ],
+  [
+    { text: "  anthropic", cls: "text-muted-foreground" },
+    { text: ": managed" },
+  ],
+  [
+    { text: "  fireworks", cls: "text-muted-foreground" },
+    { text: ": managed" },
+  ],
+  [
+    { text: "routing_strategy", cls: "text-muted-foreground" },
+    { text: ": custom" },
+  ],
+  [
+    { text: "custom_config", cls: "text-muted-foreground" },
+    { text: ":" },
+  ],
+  [{ text: "  rules", cls: "text-muted-foreground" }, { text: ":" }],
+  [
+    { text: "    - when", cls: "text-muted-foreground" },
     { text: ": code review or refactoring" },
   ],
   [
-    { text: "    use", cls: "text-muted-foreground" },
+    { text: "      use", cls: "text-muted-foreground" },
     { text: ": " },
-    { text: "gpt-5.5", cls: "text-brand" },
+    { text: "openai/gpt-5.5", cls: "text-brand" },
   ],
   [
-    { text: "  - when", cls: "text-muted-foreground" },
+    { text: "    - when", cls: "text-muted-foreground" },
     { text: ": customer-facing reply, high stakes" },
   ],
   [
-    { text: "    use", cls: "text-muted-foreground" },
+    { text: "      use", cls: "text-muted-foreground" },
     { text: ": " },
-    { text: "claude-fable-5", cls: "text-brand" },
+    { text: "anthropic/claude-fable-5", cls: "text-brand" },
   ],
   [
-    { text: "  - when", cls: "text-muted-foreground" },
-    { text: ": reply needed in under 500ms" },
-  ],
-  [
-    { text: "    use", cls: "text-muted-foreground" },
+    { text: "  default", cls: "text-muted-foreground" },
     { text: ": " },
-    { text: "deepseek-v4-flash", cls: "text-brand" },
-  ],
-  [{ text: "budgets", cls: "text-muted-foreground" }, { text: ":" }],
-  [
-    { text: "  max_cost_per_request", cls: "text-muted-foreground" },
-    { text: ": $0.02" },
-  ],
-  [
-    { text: "  p95_latency", cls: "text-muted-foreground" },
-    { text: ": 2s" },
+    {
+      text: "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+      cls: "text-brand",
+    },
   ],
 ];
 
@@ -649,7 +677,7 @@ function RulesPanel() {
 function YamlPanel() {
   return (
     <div className="flex justify-center">
-      <pre className="overflow-x-auto text-[11px] leading-[18px]">
+      <pre className="w-full max-w-xl overflow-x-auto border border-border bg-background p-4 text-[11px] leading-[18px]">
         <code>
           {yamlLines.map((line, lineIndex) => (
             <span key={lineIndex} className="block whitespace-pre">
@@ -684,7 +712,8 @@ function RouterShowcase() {
         <SectionHeading>
           Your Router. Fully Customizable.
           <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
-            A Fine-Tuned SLM, Weighted Evals, or Your Own YAML.
+            Describe Your Router, Use the Finetuned SLM Router, or Use the
+            Heuristic Router.
           </span>
         </SectionHeading>
       </Reveal>
@@ -697,7 +726,7 @@ function RouterShowcase() {
               onClick={() => setActive(index)}
               aria-current={index === active}
               className={[
-                "p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand sm:p-6",
+                "flex h-full flex-col items-stretch justify-start p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand",
                 index === active ? "bg-brand/10" : "bg-card hover:bg-muted",
               ].join(" ")}
             >
@@ -711,7 +740,7 @@ function RouterShowcase() {
               </span>
               <h3
                 className={[
-                  "mt-2 text-base font-medium transition-colors sm:mt-3",
+                  "mt-2 text-base font-medium leading-6 transition-colors",
                   index === active ? "text-brand" : "text-foreground",
                 ].join(" ")}
               >
