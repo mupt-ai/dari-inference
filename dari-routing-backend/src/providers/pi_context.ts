@@ -8,7 +8,7 @@ import type {
   ProviderIdentity,
 } from "../interaction/types";
 import { parseDataImageUrl } from "../interaction/image";
-import { toolWireName } from "../interaction/tool_identity";
+import { providerToolCallId, toolWireName } from "../interaction/tool_identity";
 import {
   compatibleProviderContinuation,
   sameProviderIdentity,
@@ -118,7 +118,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     }
     if (item.type === "tool_call") {
       const assistant = assistantFor(pending ? identityOf(pending) : UNKNOWN_SOURCE);
-      const id = piToolCallId(item.callId, item.id, target);
+      const id = providerToolCallId(item.callId, item.id, target.api);
       const name = toolWireName(item.namespace, item.name);
       assistant.content.push({
         type: "toolCall",
@@ -245,12 +245,6 @@ function toolArguments(kind: "function" | "custom", input: string | Record<strin
     throw new HttpError(400, "Function tool arguments must contain a JSON object.", "invalid_request_error", "input.arguments");
   }
   return parsed;
-}
-
-function piToolCallId(callId: string, itemId: string | undefined, target: ProviderIdentity): string {
-  return itemId && (target.api === "openai-responses" || target.api === "azure-openai-responses")
-    ? `${callId}|${itemId}`
-    : callId;
 }
 
 function textSignature(id: string, phase: "commentary" | "final_answer" | undefined): string {

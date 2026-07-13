@@ -146,6 +146,41 @@ test("lookup hashes include exact continuation and portable provider variants", 
   expect(lookup.size).toBeLessThanOrEqual(200);
 });
 
+test("Responses tool history exposes both composite and portable lookup variants", () => {
+  const interaction: InteractionRequest = {
+    sourceProtocol: "openai_responses",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "Read it." }], contentShape: "parts" },
+      {
+        type: "tool_call",
+        id: "fc_1",
+        callId: "call_1",
+        kind: "function",
+        name: "read_file",
+        input: { path: "README.md" },
+      },
+      {
+        type: "tool_result",
+        callId: "call_1",
+        kind: "function",
+        name: "read_file",
+        output: "contents",
+        outputShape: "string",
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: true,
+  };
+  const lookup = new Set(interactionPrefixLookupHashes("rtr_1", interaction));
+  const openai = interactionPrefixChain("rtr_1", interaction, OPENAI);
+  const anthropic = interactionPrefixChain("rtr_1", interaction, CLAUDE);
+
+  expect(openai).not.toEqual(anthropic);
+  expect(lookup.has(openai.at(-1) ?? "")).toBe(true);
+  expect(lookup.has(anthropic.at(-1) ?? "")).toBe(true);
+});
+
 test("model chains retain exact provider identities for hit validation", () => {
   const context = interactionPrefixContext(
     "rtr_1",

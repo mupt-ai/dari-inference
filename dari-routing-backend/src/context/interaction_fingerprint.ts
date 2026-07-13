@@ -10,7 +10,7 @@ import type {
   ProviderContinuationState,
   ProviderIdentity,
 } from "../interaction/types";
-import { toolWireName } from "../interaction/tool_identity";
+import { providerToolCallId, toolWireName } from "../interaction/tool_identity";
 import type { ChatMessage } from "../types";
 import {
   canonicalMessage,
@@ -31,7 +31,6 @@ type FingerprintMessage = ChatMessage & {
 type MessageFingerprintPolicy = {
   includeItemIds: boolean;
   canonicalizeFunctionArguments: boolean;
-  responsesItemIds: boolean;
 };
 
 export type InteractionPrefixContext = {
@@ -43,8 +42,9 @@ export type InteractionPrefixContext = {
 /**
  * Hash variants sent during router resolution. The portable chain covers
  * providers that receive readable history only. Exact continuation-source
- * variants cover a return to the originating model. Responses item ids are
- * caller-protocol state and therefore do not require provider variants.
+ * variants cover a return to the originating model. Because provider APIs
+ * are unknown before resolution, Responses tool history also contributes a
+ * composite call/item-ID variant for OpenAI-compatible Responses targets.
  */
 export function interactionPrefixLookupHashes(routerId: string, request: InteractionRequest): string[] {
   const targets: Array<ProviderIdentity | null> = [null];
@@ -60,6 +60,9 @@ export function interactionPrefixLookupHashes(routerId: string, request: Interac
   }
 
   const chains = targets.map((target) => interactionPrefixChain(routerId, request, target));
+  if (request.sourceProtocol === "openai_responses") {
+    chains.push(interactionPrefixChainFor(routerId, request, null, "openai-responses"));
+  }
   return deepestDistinctHashes(chains, MAX_LOOKUP_HASHES);
 }
 
@@ -84,14 +87,22 @@ export function interactionPrefixChain(
   request: InteractionRequest,
   target: ProviderIdentity | null
 ): string[] {
+  return interactionPrefixChainFor(routerId, request, target, target?.api ?? null);
+}
+
+function interactionPrefixChainFor(
+  routerId: string,
+  request: InteractionRequest,
+  target: ProviderIdentity | null,
+  toolCallApi: string | null
+): string[] {
   const chat = interactionToChatCompletions(request);
   let hash = headHash(routerId, chat);
   const chain: string[] = [];
   const responses = request.sourceProtocol === "openai_responses";
-  const messages = fingerprintMessages(request.items, target, {
+  const messages = fingerprintMessages(request.items, target, toolCallApi, {
     includeItemIds: true,
     canonicalizeFunctionArguments: responses,
-    responsesItemIds: responses,
   });
   for (const message of messages) {
     if (message.role === "system" || message.role === "developer") continue;
@@ -109,10 +120,9 @@ export function extendInteractionChain(
 ): string[] {
   let hash = lastHash;
   const extension: string[] = [];
-  const messages = fingerprintMessages(output.items, target, {
+  const messages = fingerprintMessages(output.items, target, target.api, {
     includeItemIds,
     canonicalizeFunctionArguments: true,
-    responsesItemIds: includeItemIds,
   });
   for (const message of messages) {
     if (message.role === "system" || message.role === "developer") continue;
@@ -125,6 +135,7 @@ export function extendInteractionChain(
 function fingerprintMessages(
   items: ReadonlyArray<InteractionItem>,
   target: ProviderIdentity | null,
+  toolCallApi: string | null,
   policy: MessageFingerprintPolicy
 ): FingerprintMessage[] {
   const messages: FingerprintMessage[] = [];
@@ -156,8 +167,7 @@ function fingerprintMessages(
     if (item.type === "tool_result") {
       messages.push({
         role: "tool",
-        tool_call_id:
-          toolCalls.get(item.callId) ?? responseToolCallId(item.callId, item.id, policy.responsesItemIds),
+        tool_call_id: toolCalls.get(item.callId) ?? item.callId,
         ...contentField(item.output, item.outputShape),
       });
       continue;
@@ -168,10 +178,10 @@ function fingerprintMessages(
         assistant = { role: "assistant", content: null };
         messages.push(assistant);
       }
-      const id = responseToolCallId(
+      const id = providerToolCallId(
         item.callId,
         policy.includeItemIds ? item.id : undefined,
-        policy.responsesItemIds
+        toolCallApi
       );
       const name = toolWireName(item.namespace, item.name);
       assistant.tool_calls = [
@@ -224,10 +234,6 @@ function canonicalFingerprintMessage(message: FingerprintMessage): string {
 
 function extendFingerprintHash(lastHash: string, message: FingerprintMessage): string {
   return sha256(`${lastHash}\u0000${canonicalFingerprintMessage(message)}`);
-}
-
-function responseToolCallId(callId: string, itemId: string | undefined, responsesItemIds: boolean): string {
-  return itemId && responsesItemIds ? `${callId}|${itemId}` : callId;
 }
 
 function toolArguments(

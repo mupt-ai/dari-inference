@@ -22,12 +22,25 @@ export function toolsByWireName(tools: InteractionTool[]): Map<string, Interacti
   return indexed;
 }
 
+export function providerToolCallId(
+  callId: string,
+  itemId: string | undefined,
+  providerApi: string | null
+): string {
+  if (!itemId || !usesResponsesToolCallIds(providerApi)) return callId;
+  return `${callId}|${itemId}`;
+}
+
 export function providerToolCallIdentity(
   id: string,
   source: ProviderIdentity
 ): { callId: string; itemId?: string } {
-  if (source.api !== "openai-responses" && source.api !== "azure-openai-responses") return { callId: id };
+  if (!usesResponsesToolCallIds(source.api)) return { callId: id };
   const separator = id.indexOf("|");
   if (separator <= 0 || separator === id.length - 1) return { callId: id };
   return { callId: id.slice(0, separator), itemId: id.slice(separator + 1) };
+}
+
+function usesResponsesToolCallIds(api: string | null): boolean {
+  return api === "openai-responses" || api === "azure-openai-responses";
 }
