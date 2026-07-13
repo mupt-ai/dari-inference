@@ -5,8 +5,15 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-AliasMapping = Mapping[str, tuple[str, ...]]
-"""Dari model slug -> upstream labels, ordered by preference (strongest first)."""
+
+@dataclass(frozen=True, slots=True)
+class PublicBenchmarkAlias:
+    upstream_label: str
+    thinking_level: str
+
+
+AliasMapping = Mapping[str, tuple[PublicBenchmarkAlias, ...]]
+"""Dari model slug -> one upstream alias for each mapped reasoning level."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +22,7 @@ class PublicBenchmarkResult:
     score: float
     row_name: str
     date: str | None
+    thinking_level: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

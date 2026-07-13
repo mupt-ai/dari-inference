@@ -114,6 +114,8 @@ async def resolve_model_router(
             if resolved.custom_config is not None
             else None
         ),
+        default_reasoning_effort=resolved.default_reasoning_effort,
+        model_thinking_levels=resolved.model_thinking_levels,
         model_prices={
             model: {
                 "input": cost.input,
@@ -130,6 +132,9 @@ async def resolve_model_router(
                 "api": config.api,
                 "base_url": config.base_url,
                 "context_window": config.context_window,
+                "supported_thinking_levels": list(config.supported_thinking_levels)
+                if config.supported_thinking_levels is not None
+                else None,
                 "cost": {
                     "input": config.cost.input,
                     "output": config.cost.output,
@@ -153,6 +158,7 @@ async def resolve_model_router(
                         "model_id": score.model_id,
                         "score": score.score,
                         "notes": score.notes,
+                        "thinking_level": score.thinking_level,
                     }
                     for score in eval_record.scores
                 ],

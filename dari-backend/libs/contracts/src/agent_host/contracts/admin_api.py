@@ -6,6 +6,8 @@ from datetime import datetime
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
+from .reasoning_api import ReasoningEffort
+
 
 class AdminAgentSummaryResponseBody(BaseModel):
     """One agent shown in the admin dashboard."""
@@ -79,42 +81,6 @@ class AdminOrganizationDetailResponseBody(BaseModel):
     routers: list[AdminRouterSummaryResponseBody]
 
 
-class AdminRouterModelCostPayload(BaseModel):
-    """Admin-managed router model price metadata."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    input: float = Field(ge=0, allow_inf_nan=False)
-    output: float = Field(ge=0, allow_inf_nan=False)
-    cached_input: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    cache_write: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-
-
-class AdminRouterModelPayload(BaseModel):
-    """One router model in the admin-managed catalog."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(min_length=1, max_length=240)
-    provider: str = Field(min_length=1, max_length=120)
-    provider_label: str | None = Field(default=None, max_length=120)
-    display_name: str = Field(min_length=1, max_length=240)
-    native_model_id: str | None = Field(default=None, max_length=240)
-    base_url: str | None = Field(default=None, max_length=1000)
-    api: str | None = Field(default=None, max_length=120)
-    context_window: int | None = Field(default=None, gt=0)
-    supports_managed_key: bool = True
-    cost: AdminRouterModelCostPayload
-
-
-class AdminUpdateRouterModelCatalogPayload(BaseModel):
-    """Replace the admin-managed router model catalog."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    models: list[AdminRouterModelPayload] = Field(min_length=1, max_length=1000)
-
-
 class AdminGrantCreditsPayload(BaseModel):
     """Grant managed-runtime credits to an organization."""
 
@@ -162,7 +128,7 @@ class AdminPublicBenchmarkAliasResponseBody(BaseModel):
     eval_id: str | None = None
     upstream_label: str
     dari_model_slug: str
-    priority: int
+    thinking_level: ReasoningEffort
     notes: str | None = None
     created_by_user_id: str | None = None
     updated_by_user_id: str | None = None
@@ -185,7 +151,7 @@ class AdminCreatePublicBenchmarkAliasPayload(BaseModel):
     eval_id: str | None = Field(default=None, min_length=1)
     upstream_label: str = Field(min_length=1, max_length=500)
     dari_model_slug: str = Field(min_length=1)
-    priority: int = Field(default=0, ge=0)
+    thinking_level: ReasoningEffort = "medium"
     notes: str | None = Field(default=None, max_length=1000)
 
 
@@ -195,7 +161,7 @@ class AdminUpdatePublicBenchmarkAliasPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dari_model_slug: str = Field(min_length=1)
-    priority: int = Field(ge=0)
+    thinking_level: ReasoningEffort
     notes: str | None = Field(default=None, max_length=1000)
 
 

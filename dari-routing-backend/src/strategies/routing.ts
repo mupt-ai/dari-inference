@@ -18,6 +18,7 @@ import type {
   ChatMessage,
   CustomRouterRule,
   PreviousDecision,
+  ReasoningEffort,
   ResolvedRouter,
   RouterEval,
   RoutingDecision,
@@ -251,9 +252,10 @@ export async function selectModel(args: {
   costEstimates?: CandidateCostEstimate[];
   customRules?: CustomRouterRule[];
   defaultModel?: string | null;
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
   sessionId?: string;
 }): Promise<SelectorRun> {
-  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.4-nano";
+  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
   const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!selectorApiKey) {
     throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
@@ -308,7 +310,11 @@ async function buildSizedSelectorRequest(args: {
   defaultModel?: string | null;
   selectorModel: string;
   messages: ChatMessage[];
-}): Promise<{ selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest }> {
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+}): Promise<{
+  selectorInput: SelectorInput | CustomSelectorInput;
+  selectorRequest: ChatCompletionRequest;
+}> {
   const contextWindowChars = await selectorContextWindowChars(args.selectorModel);
   let messages = args.messages;
   let built = buildSelectorRequest({ ...args, messages });
@@ -344,13 +350,18 @@ function buildSelectorRequest(args: {
   defaultModel?: string | null;
   selectorModel: string;
   messages: ChatMessage[];
-}): { selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest } {
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+}): {
+  selectorInput: SelectorInput | CustomSelectorInput;
+  selectorRequest: ChatCompletionRequest;
+} {
   const isCustom = args.customRules !== undefined;
   const selectorInput = buildSelectorInput({
     candidateModels: args.candidateModels,
     evals: args.evals ?? [],
     previousDecision: args.previousDecision ?? null,
     costEstimates: args.costEstimates ?? null,
+    reasoningEffortByModel: args.reasoningEffortByModel,
     messages: args.messages,
     customRules: args.customRules,
     defaultModel: args.defaultModel,

@@ -85,6 +85,40 @@ test("implicit default prefers medium then the closest supported level", () => {
   expect(offOnly.reasoningEffortByModel.get("openai/gpt-4.1-mini")).toBeUndefined();
 });
 
+test("router default thinking level filters candidates when request omits reasoning", () => {
+  const compatible = resolveReasoningCompatibleCandidates({
+    request: BASE_REQUEST,
+    candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+    metadataLookup: metadataLookup({
+      "openai/gpt-4.1-mini": metadata(["off"]),
+      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "low", "medium", "high"]),
+    }),
+    defaultReasoningEffort: "high",
+  });
+
+  expect(compatible.candidateModels).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(compatible.reasoningEffortByModel.get("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe("high");
+});
+
+test("router-enabled thinking levels narrow otherwise supported candidates", () => {
+  const compatible = resolveReasoningCompatibleCandidates({
+    request: { ...BASE_REQUEST, reasoning_effort: "high" },
+    candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+    metadataLookup: metadataLookup({
+      "openai/gpt-5.5": metadata(["off", "low", "medium", "high"]),
+      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "low", "medium", "high"]),
+    }),
+    modelThinkingLevels: {
+      "openai/gpt-5.5": ["low", "medium"],
+      "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["medium", "high"],
+    },
+  });
+
+  expect(compatible.candidateModels).toEqual([
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  ]);
+});
+
 test("fails before routing when no candidate can satisfy requested reasoning", () => {
   expect(() =>
     resolveReasoningCompatibleCandidates({

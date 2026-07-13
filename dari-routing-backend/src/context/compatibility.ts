@@ -17,6 +17,8 @@ export function resolveReasoningCompatibleCandidates(args: {
   request: ChatCompletionRequest;
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
+  defaultReasoningEffort?: ReasoningEffort;
+  modelThinkingLevels?: Readonly<Record<string, ReasoningEffort[]>>;
 }): ReasoningCompatibleCandidates {
   const compatible: string[] = [];
   const reasoningEffortByModel = new Map<string, ReasoningEffort | undefined>();
@@ -28,7 +30,13 @@ export function resolveReasoningCompatibleCandidates(args: {
         request: args.request,
         selectedModel: model,
         supportedLevels: metadata.supportedThinkingLevels,
+        defaultReasoningEffort: args.defaultReasoningEffort,
       });
+      const enabledLevels = args.modelThinkingLevels?.[model];
+      const effectiveLevel = reasoningEffort ?? "off";
+      if (enabledLevels && !enabledLevels.includes(effectiveLevel)) {
+        continue;
+      }
       compatible.push(model);
       reasoningEffortByModel.set(model, reasoningEffort);
     } catch (error) {
@@ -44,10 +52,13 @@ export function resolveReasoningCompatibleCandidates(args: {
   }
 
   const requested = normalizeRequestedReasoning(args.request);
+  const fallback = requested ?? args.defaultReasoningEffort;
   const subject =
-    requested === undefined
+    fallback === undefined
       ? "The router's implicit reasoning default"
-      : `reasoning_effort '${requested}'`;
+      : requested === undefined
+        ? `the router's default thinking level '${fallback}'`
+        : `reasoning_effort '${requested}'`;
   throw new HttpError(
     400,
     `${subject} is not supported by any enabled model for this router.`,

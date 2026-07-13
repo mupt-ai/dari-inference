@@ -11,8 +11,10 @@ Model slug aliases are admin-managed database state in the
 and Vals AI pattern); a row with an `eval_id` applies to that benchmark only
 (the Scale pattern — the same model is labeled differently per Scale
 leaderboard, and SWE-Bench Pro Private is deliberately unmapped). Alias
-`priority` orders setting variants for one slug: the lowest-priority label
-found upstream wins, so the strongest setting belongs at priority 0.
+`thinking_level` records the reasoning effort used by that exact upstream row.
+Within one source/eval scope, each Dari model slug may have at most one alias
+for a given reasoning level. Eval-scoped aliases override source-wide aliases
+for the same model and reasoning level.
 
 Public benchmarks are synced into the normal `evals` and `eval_scores` tables as
 global `dari_curated` eval scorecards. Router create/update only stores selected
@@ -53,8 +55,8 @@ Model score visibility is controlled by alias rows for enabled benchmarks:
 - Treat model variants (`mini`, `nano`, `pro`) as distinct models; never fold
   them into the base model's mapping.
 - Treat rows that differ only by inference setting (`high`, `medium`,
-  `non-reasoning`) as the same model: map them all under one slug with the
-  strongest setting at priority 0.
+  `non-reasoning`) as the same model: map them under one slug, record each
+  row's exact `thinking_level`, and sync one score row per reasoning level.
 - Prefer dateless official-release rows over dated snapshot rows.
 - Map only upstream labels that clearly correspond to exposed Dari model
   slugs; when ambiguous, verify with source docs before mapping.

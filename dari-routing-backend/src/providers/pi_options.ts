@@ -1,5 +1,8 @@
 import { offRequiresWireNone } from "../models/runtime_overrides";
-import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
+import {
+  effectiveReasoningForModel,
+  requestedOrDefaultReasoning,
+} from "./reasoning";
 import { isRecord } from "../types";
 import type { ChatCompletionRequest, ResponseFormat } from "../types";
 
@@ -13,7 +16,8 @@ export function buildOptions(
   selectedModel: string,
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
-  sessionId?: string
+  sessionId?: string,
+  defaultReasoningEffort?: string
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
@@ -47,11 +51,19 @@ export function buildOptions(
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
+    defaultReasoningEffort: isReasoningEffort(defaultReasoningEffort)
+      ? defaultReasoningEffort
+      : undefined,
   });
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   } else if (
-    normalizeRequestedReasoning(request) === "off" &&
+    requestedOrDefaultReasoning({
+      request,
+      defaultReasoningEffort: isReasoningEffort(defaultReasoningEffort)
+        ? defaultReasoningEffort
+        : undefined,
+    }) === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {
@@ -142,4 +154,16 @@ export function supportedThinkingLevels(
     return levels.filter((level) => typeof level === "string");
   }
   return ["off"];
+}
+
+function isReasoningEffort(value: unknown): value is "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" {
+  return (
+    value === "off" ||
+    value === "minimal" ||
+    value === "low" ||
+    value === "medium" ||
+    value === "high" ||
+    value === "xhigh" ||
+    value === "max"
+  );
 }

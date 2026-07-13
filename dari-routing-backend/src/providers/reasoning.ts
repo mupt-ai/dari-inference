@@ -2,7 +2,7 @@ import { HttpError } from "../http/errors";
 import { isRecord } from "../types";
 import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
-const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
 
 export function validateReasoningOptions(request: ChatCompletionRequest): void {
@@ -33,12 +33,20 @@ export function normalizeRequestedReasoning(request: ChatCompletionRequest): Rea
   return effort ?? nestedEffort;
 }
 
+export function requestedOrDefaultReasoning(args: {
+  request: ChatCompletionRequest;
+  defaultReasoningEffort?: ReasoningEffort;
+}): ReasoningEffort | undefined {
+  return normalizeRequestedReasoning(args.request) ?? args.defaultReasoningEffort;
+}
+
 export function effectiveReasoningForModel(args: {
   request: ChatCompletionRequest;
   selectedModel: string;
   supportedLevels: string[];
+  defaultReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
-  const requested = normalizeRequestedReasoning(args.request);
+  const requested = requestedOrDefaultReasoning(args);
   const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
@@ -60,7 +68,7 @@ export function effectiveReasoningForModel(args: {
 // others, and a hard provider 400 on o-series (pi-ai injects effort "none",
 // which they reject). Explicit "off" remains available on models that
 // support a true non-reasoning mode.
-const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh"];
+const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh", "max"];
 
 function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {
   // Models with no non-off level (non-reasoning models) keep omitting the

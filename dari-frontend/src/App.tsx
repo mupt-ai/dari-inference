@@ -9,7 +9,7 @@ import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
 import Credentials from "@/routes/Credentials";
-import ModelNew, { ModelEdit } from "@/routes/ModelNew";
+import ModelNew, { ModelEdit, ModelView } from "@/routes/ModelNew";
 import Models from "@/routes/Models";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
@@ -86,6 +86,7 @@ export default function App() {
           <Route path="/models" element={<Models />} />
           <Route path="/models/new" element={<ModelNew />} />
           <Route path="/models/edit" element={<ModelEdit />} />
+          <Route path="/models/view" element={<ModelView />} />
           <Route path="/evals" element={<Evals />} />
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />

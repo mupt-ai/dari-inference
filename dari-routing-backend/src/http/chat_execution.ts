@@ -49,6 +49,7 @@ export async function executeChatCompletion(args: {
     routerId: prepared.routerId,
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
+    defaultReasoningEffort: prepared.credentials.default_reasoning_effort,
   });
   const responseArgs = {
     requestId: prepared.requestId,

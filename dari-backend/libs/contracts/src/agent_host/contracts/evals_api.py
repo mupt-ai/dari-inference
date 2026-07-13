@@ -8,6 +8,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .reasoning_api import ReasoningEffort
+
 EvalVisibility = Literal["global", "organization"]
 EvalSourceKind = Literal["dari_curated", "user_upload"]
 
@@ -28,6 +30,7 @@ class EvalScorePayload(BaseModel):
     model_id: str = Field(min_length=1, max_length=EVAL_SCORE_MODEL_ID_MAX_CHARS)
     score: float = Field(allow_inf_nan=False)
     notes: str | None = Field(default=None, max_length=EVAL_SCORE_NOTES_MAX_CHARS)
+    thinking_level: ReasoningEffort | None = None
     metadata_json: dict[str, object] = Field(default_factory=dict)
 
     @field_validator("score", mode="before")
@@ -112,6 +115,7 @@ class EvalScoreResponseBody(BaseModel):
     model_id: str
     score: float
     notes: str | None
+    thinking_level: ReasoningEffort | None = None
     metadata_json: dict[str, object]
     created_at: datetime
 
@@ -148,11 +152,17 @@ class EvalsResponseBody(BaseModel):
 
 
 def _require_unique_score_model_ids(scores: Sequence[EvalScorePayload]) -> None:
-    seen: set[str] = set()
+    seen: set[tuple[str, str | None]] = set()
     for score in scores:
         model_id = score.model_id.strip()
         if not model_id:
             continue
-        if model_id in seen:
-            raise ValueError(f"Duplicate score row for model_id {model_id!r}.")
-        seen.add(model_id)
+        key = (model_id, score.thinking_level)
+        if key in seen:
+            suffix = (
+                ""
+                if score.thinking_level is None
+                else f" at thinking_level {score.thinking_level!r}"
+            )
+            raise ValueError(f"Duplicate score row for model_id {model_id!r}{suffix}.")
+        seen.add(key)

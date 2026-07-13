@@ -7,6 +7,7 @@ let providerCalls: Array<{
   apiKey: string;
   pricing?: Record<string, unknown> | null;
   sessionId?: string;
+  defaultReasoningEffort?: string;
 }>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorResponse: Record<string, unknown>;
@@ -23,6 +24,8 @@ let modelMetadataById: Record<string, {
   supportedThinkingLevels: string[];
 }>;
 
+const DEFAULT_SELECTOR_MODEL = "openai/gpt-5.6-luna";
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 mock.module("../providers/pi", () => ({
@@ -32,12 +35,14 @@ mock.module("../providers/pi", () => ({
     pricing?: Record<string, unknown> | null;
     request: Record<string, unknown>;
     sessionId?: string;
+    defaultReasoningEffort?: string;
   }) => {
     providerCalls.push({
       model: args.model,
       apiKey: args.apiKey,
       pricing: args.pricing,
       sessionId: args.sessionId,
+      defaultReasoningEffort: args.defaultReasoningEffort,
     });
     if (args.apiKey === "sk-fail") {
       return {
@@ -84,12 +89,14 @@ mock.module("../providers/pi", () => ({
     apiKey: string;
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
+    defaultReasoningEffort?: string;
   }) => {
     providerCalls.push({
       model: args.model,
       apiKey: args.apiKey,
       pricing: args.pricing,
       sessionId: args.sessionId,
+      defaultReasoningEffort: args.defaultReasoningEffort,
     });
     const providerError = providerThrowOnceByModel[args.model];
     if (providerError) {
@@ -339,7 +346,7 @@ test("custom routers start the previous model while the selector runs", async ()
     sessionId: "c-speculative-routing",
   });
   expect(providerCalls[1]).toMatchObject({
-    model: "openai/gpt-5.4-nano",
+    model: DEFAULT_SELECTOR_MODEL,
     apiKey: "sk-selector",
     sessionId: "c-speculative-routing",
   });
@@ -422,7 +429,7 @@ test("speculative-routing routers switch when the selector rejects the previous 
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(3);
   expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
-  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(providerCalls[2]).toMatchObject({
     model: "anthropic/claude-sonnet-4-6",
     apiKey: "sk-managed-anthropic",
@@ -529,7 +536,7 @@ test("custom speculative streaming finishes on the incumbent and applies a switc
     body += decoder.decode(chunk.value, { stream: true });
   }
   expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
-  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   let streamCompleted = false;
   const completedBody = (async () => {
     while (true) {
@@ -602,7 +609,7 @@ test("custom speculative streaming finishes on the incumbent and applies a switc
     model: "anthropic/claude-sonnet-4-6",
     apiKey: "sk-managed-anthropic",
   });
-  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
 });
 
 test("custom speculative streaming does not serve a previous model removed from its rules", async () => {
@@ -677,7 +684,7 @@ test("custom speculative streaming does not serve a previous model removed from 
   );
   expect(providerCalls).toHaveLength(2);
   expect(providerCalls[0]).toMatchObject({
-    model: "openai/gpt-5.4-nano",
+    model: DEFAULT_SELECTOR_MODEL,
     apiKey: "sk-selector",
   });
   expect(providerCalls[1]).toMatchObject({
@@ -839,7 +846,7 @@ test("speculative-routing false keeps the selector-first provider order", async 
 
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(2);
-  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(providerCalls[1]).toMatchObject({
     model: "openai/gpt-4.1-mini",
     apiKey: "sk-managed-openai",
@@ -890,7 +897,7 @@ test("speculative-routing falls back when the speculative provider rejects", asy
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(3);
   expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
-  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(providerCalls[2]).toMatchObject({
     model: "openai/gpt-4.1-mini",
     apiKey: "sk-managed-openai",
@@ -942,7 +949,7 @@ test("speculative-routing retries when the speculative provider returns a soft e
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(3);
   expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini" });
-  expect(providerCalls[1]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[1]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(providerCalls[2]).toMatchObject({
     model: "openai/gpt-4.1-mini",
     apiKey: "sk-managed-openai",
@@ -999,7 +1006,7 @@ test("speculative-routing skips speculation when credits are exhausted", async (
 
   expect(response.status).toBe(200);
   expect(providerCalls).toHaveLength(2);
-  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(providerCalls[1]).toMatchObject({
     model: "openai/gpt-4.1-mini",
     apiKey: "sk-user-openai",
@@ -1526,6 +1533,66 @@ test("custom routers restrict the selector to rule models ordered most expensive
   expect(ingest.selector).not.toBeNull();
 });
 
+test("custom routers honor different enabled thinking levels per model", async () => {
+  selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-5.5",
+          reason: "the high-thinking candidate",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "fast requests", use: "openai/gpt-4.1-mini" },
+          { when: "hard requests", use: "openai/gpt-5.5" },
+        ],
+        default: "openai/gpt-4.1-mini",
+      },
+      default_reasoning_effort: "high",
+      model_thinking_levels: {
+        "openai/gpt-4.1-mini": ["off"],
+        "openai/gpt-5.5": ["high"],
+      },
+      speculative_routing: false,
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "analyze a difficult architecture" }],
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(
+    String(
+      (selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content,
+    ),
+  );
+  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-5.5"]);
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "hard requests", use: "openai/gpt-5.5" },
+  ]);
+  expect(selectorPayload.default_model).toBeNull();
+  expect(providerCalls[1]).toMatchObject({
+    model: "openai/gpt-5.5",
+    apiKey: "sk-managed-openai",
+    defaultReasoningEffort: "high",
+  });
+});
+
 test("custom routers reject selector picks outside the rule models", async () => {
   selectorResponse = {
     stopReason: "stop",
@@ -1932,7 +1999,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
-  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(providerCalls[0]).toMatchObject({ model: "openai/gpt-5.6-luna", apiKey: "sk-selector" });
   expect(providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
   const selectorMessages = selectorRequests[0].messages as Array<Record<string, unknown>>;

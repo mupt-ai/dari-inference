@@ -15,6 +15,7 @@ export async function selectAndReportDecision(
       previousDecision: routing.previousDecision,
       costEstimates: routing.costEstimates,
       conversationId: routing.conversationId,
+      reasoningEffortByModel: routing.reasoningEffortByModel,
     });
     // All paths attach their decision so provider failures and prefix
     // entries are attributed correctly; only selector-backed strategies

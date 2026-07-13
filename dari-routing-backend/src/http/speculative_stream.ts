@@ -53,6 +53,7 @@ export async function tryExecuteSpeculativeStreaming(
       routerId: prepared.routerId,
       pricing: routing.pricing,
       conversationId: routing.conversationId,
+      defaultReasoningEffort: credentials.default_reasoning_effort,
     });
     return await executeSpeculativeStreaming({
       requestId: prepared.requestId,
@@ -69,6 +70,7 @@ export async function tryExecuteSpeculativeStreaming(
           previousDecision: routing.previousDecision,
           costEstimates: routing.costEstimates,
           conversationId: routing.conversationId,
+          reasoningEffortByModel: routing.reasoningEffortByModel,
         }),
     });
   } catch (error) {
@@ -101,6 +103,7 @@ export async function executeSpeculativeStreaming(args: {
     pricing: execution.pricing,
     config: execution.config,
     sessionId: execution.conversationId,
+    defaultReasoningEffort: execution.defaultReasoningEffort,
   });
   reporter.attachDecision(args.servingDecision);
   const nextDecision = args

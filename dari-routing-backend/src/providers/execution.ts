@@ -11,6 +11,7 @@ import {
 } from "../telemetry/usage";
 import type {
   ChatCompletionRequest,
+  ReasoningEffort,
   ResolvedRouter,
   ResolvedRouterModelConfig,
   RoutingDecision,
@@ -24,6 +25,7 @@ export type ProviderCallConfig = {
   pricing: ModelPricing | null;
   config: ResolvedRouterModelConfig | undefined;
   conversationId: string;
+  defaultReasoningEffort?: ReasoningEffort;
 };
 
 export type ProviderExecution = ProviderCallConfig & {
@@ -47,6 +49,7 @@ export function providerCallConfigForModel(args: {
   credentials: ResolvedRouter;
   pricing: PricingLookup | null;
   conversationId: string;
+  defaultReasoningEffort?: ReasoningEffort;
 }): ProviderCallConfig {
   return {
     model: args.model,
@@ -59,6 +62,7 @@ export function providerCallConfigForModel(args: {
       modelPricingForRouter(args.credentials, args.model),
     config: args.credentials.model_configs?.[args.model],
     conversationId: args.conversationId,
+    defaultReasoningEffort: args.defaultReasoningEffort,
   };
 }
 
@@ -69,6 +73,7 @@ export function prepareProviderExecution(args: {
   routerId: string;
   pricing: PricingLookup | null;
   conversationId: string;
+  defaultReasoningEffort?: ReasoningEffort;
 }): ProviderExecution {
   const model = args.decision.selectedModel;
   const call = providerCallConfigForModel({
@@ -76,6 +81,7 @@ export function prepareProviderExecution(args: {
     credentials: args.credentials,
     pricing: args.pricing,
     conversationId: args.conversationId,
+    defaultReasoningEffort: args.defaultReasoningEffort,
   });
   // A provider missing from provider_key_sources counts as a user key:
   // never bill or gate a key source the control plane did not declare.
@@ -116,6 +122,7 @@ export async function executeStreaming(args: {
     pricing: execution.pricing,
     config: execution.config,
     sessionId: execution.conversationId,
+    defaultReasoningEffort: execution.defaultReasoningEffort,
   });
   return new Response(
     sseStream({
@@ -167,6 +174,7 @@ export async function completeProvider(args: {
     pricing: args.execution.pricing,
     config: args.execution.config,
     sessionId: args.execution.conversationId,
+    defaultReasoningEffort: args.execution.defaultReasoningEffort,
   });
   return {
     message,

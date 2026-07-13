@@ -179,9 +179,8 @@ export default function EvalNew() {
             compact
             help={
               <>
-                Header must be exactly <code>model_id,score,notes</code>. Use{" "}
-                <code>model_id,score</code> if notes are omitted. No alternate
-                headers or extra columns.
+                Header must start with <code>model_id,score</code>. Optional
+                columns: <code>thinking_level</code> and <code>notes</code>.
               </>
             }
           />
@@ -263,6 +262,7 @@ function ScorePreview({ scores }: { scores: EvalScoreInput[] }) {
           <tr>
             <th className="px-3 py-2 font-medium">Model</th>
             <th className="px-3 py-2 font-medium">Score</th>
+            <th className="px-3 py-2 font-medium">Thinking</th>
             <th className="px-3 py-2 font-medium">Notes</th>
           </tr>
         </thead>
@@ -271,6 +271,9 @@ function ScorePreview({ scores }: { scores: EvalScoreInput[] }) {
             <tr key={`${score.model_id}-${index}`} className="border-t border-border">
               <td className="px-3 py-2 font-mono text-xs">{score.model_id}</td>
               <td className="px-3 py-2">{score.score}</td>
+              <td className="px-3 py-2 text-muted-foreground">
+                {score.thinking_level ?? "Any"}
+              </td>
               <td className="px-3 py-2 text-muted-foreground">{score.notes || "—"}</td>
             </tr>
           ))}

@@ -53,6 +53,7 @@ from .service import (
     PublicBenchmarkEvalService,
 )
 from .types import (
+    PublicBenchmarkAlias,
     PublicBenchmarkEvalConfig,
     PublicBenchmarkResult,
     PublicBenchmarkSyncResult,
@@ -78,6 +79,7 @@ __all__ = [
     "MCP_ATLAS_EVAL_ID",
     "PUBLIC_BENCHMARK_EVALS",
     "PUBLIC_BENCHMARK_SOURCE_IDS",
+    "PublicBenchmarkAlias",
     "PublicBenchmarkAliasConflictError",
     "PublicBenchmarkAliasNotFoundError",
     "PublicBenchmarkEvalConfig",

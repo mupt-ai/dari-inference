@@ -281,9 +281,8 @@ export default function EvalDetail() {
           compact
           help={
             <>
-              CSV header must be exactly <code>model_id,score,notes</code>. Use{" "}
-              <code>model_id,score</code> if notes are omitted. No alternate
-              headers or extra columns.
+              CSV header must start with <code>model_id,score</code>. Optional
+              columns: <code>thinking_level</code> and <code>notes</code>.
             </>
           }
         />
@@ -446,6 +445,7 @@ function ScoresTable({
             <th className="w-16 px-3 py-2 font-medium">Rank</th>
             <th className="px-3 py-2 font-medium">Model</th>
             <th className="px-3 py-2 font-medium">Score</th>
+            <th className="px-3 py-2 font-medium">Thinking</th>
             <th className="px-3 py-2 font-medium">Notes</th>
           </tr>
         </thead>
@@ -455,6 +455,9 @@ function ScoresTable({
               <td className="px-3 py-2 text-muted-foreground">#{index + 1}</td>
               <td className="px-3 py-2 font-mono text-xs">{score.model_id}</td>
               <td className="px-3 py-2">{formatEvalScore(score.score)}</td>
+              <td className="px-3 py-2 text-muted-foreground">
+                {score.thinking_level ?? "Any"}
+              </td>
               <td className="px-3 py-2 text-muted-foreground">{score.notes || "—"}</td>
             </tr>
           ))}

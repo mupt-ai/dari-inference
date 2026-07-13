@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { getModel } from "@mupt-ai/pi-ai";
+import {
+  clampThinkingLevel,
+  getSupportedThinkingLevels as getPiSupportedThinkingLevels,
+} from "@mupt-ai/pi-ai";
+import { getModel } from "@mupt-ai/pi-ai/compat";
 
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
@@ -63,6 +67,14 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     baseUrl: "https://api.openai.com/v1",
     reasoning: false,
     supportedThinkingLevels: ["off"],
+  },
+  "openai/gpt-5.6-terra": {
+    id: "gpt-5.6-terra",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
   },
   "anthropic/claude-fable-5": {
     id: "claude-fable-5",
@@ -161,6 +173,12 @@ test("maps reasoning_effort and Fireworks reasoning object to Pi reasoning", asy
     requestWithReasoning({ reasoning: { effort: "high" } })
   );
   expect(highOptions.reasoning).toBe("high");
+
+  const maxOptions = buildReasoningOptions(
+    "openai/gpt-5.6-terra",
+    requestWithReasoning({ reasoning_effort: "max" })
+  );
+  expect(maxOptions.reasoning).toBe("max");
 });
 
 test("defaults omitted reasoning to medium for reasoning-capable models", async () => {
@@ -240,6 +258,66 @@ test("explicit off is rejected when model metadata does not support off", async 
 
 test("unknown reasoning metadata falls back to off only", () => {
   expect(supportedThinkingLevels({ reasoning: true }, {})).toEqual(["off"]);
+});
+
+test("null catalog levels defer to known metadata and keep unknown custom models permissive", () => {
+  const registeredPi = {
+    ...piFixture,
+    getModel: (provider: string, id: string) => modelFixtures[`${provider}/${id}`],
+  };
+  const registeredConfig: ResolvedRouterModelConfig = {
+    provider: "openai",
+    native_model_id: "gpt-5.5-pro",
+    api: "openai-responses",
+    base_url: "https://api.openai.com/v1",
+    supported_thinking_levels: null,
+    supports_managed_key: true,
+    cost: { input: 1, output: 2 },
+  };
+  const registered = buildModel(
+    registeredPi,
+    "openai/gpt-5.5-pro",
+    null,
+    registeredConfig
+  );
+  expect(
+    getPiSupportedThinkingLevels(
+      registered as unknown as Parameters<typeof getPiSupportedThinkingLevels>[0]
+    )
+  ).toEqual(["medium", "high", "xhigh"]);
+
+  const customConfig: ResolvedRouterModelConfig = {
+    provider: "acme",
+    native_model_id: "reasoner-v1",
+    api: "openai-completions",
+    base_url: "https://llm.acme.example/v1",
+    supported_thinking_levels: null,
+    supports_managed_key: false,
+    cost: { input: 1, output: 2 },
+  };
+  const custom = buildModel(piFixture, "acme/reasoner-v1", null, customConfig);
+  const customPiModel = custom as unknown as Parameters<
+    typeof getPiSupportedThinkingLevels
+  >[0];
+  expect(getPiSupportedThinkingLevels(customPiModel)).toEqual([
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  expect(clampThinkingLevel(customPiModel, "max")).toBe("max");
+  expect(
+    buildOptions(
+      requestWithReasoning({ reasoning_effort: "max" }),
+      "sk-acme",
+      "acme/reasoner-v1",
+      custom,
+      piFixture
+    ).reasoning
+  ).toBe("max");
 });
 
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {
@@ -408,12 +486,33 @@ test("registry compat keys win over the fireworks defaults", () => {
 
 test("model metadata lookup uses Pi registry levels and local overrides", async () => {
   const metadata = await modelMetadataLookup({
+    "openai/gpt-5.6-terra": {
+      provider: "openai",
+      native_model_id: "gpt-5.6-terra",
+      api: "openai-responses",
+      base_url: "https://api.openai.com/v1",
+      context_window: 1_050_000,
+      supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      supports_managed_key: true,
+      cost: { input: 2.5, output: 15, cached_input: 0.25, cache_write: 3.125 },
+    },
+    "anthropic/claude-fable-5": {
+      provider: "anthropic",
+      native_model_id: "claude-fable-5",
+      api: "anthropic-messages",
+      base_url: "https://api.anthropic.com",
+      context_window: 1_000_000,
+      supported_thinking_levels: ["medium", "high", "xhigh"],
+      supports_managed_key: true,
+      cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    },
     "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
       provider: "fireworks",
       native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
       api: "openai-completions",
       base_url: "https://api.fireworks.ai/inference/v1",
       context_window: 131_000,
+      supported_thinking_levels: ["off", "low", "medium", "high"],
       supports_managed_key: true,
       cost: { input: 1.74, output: 3.48 },
     },
@@ -431,27 +530,35 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
     "high",
     "xhigh",
   ]);
-  // Live OpenAI rejects minimal for these models even though the Pi registry
-  // advertises it.
-  expect(metadata("openai/gpt-5.4-nano").supportedThinkingLevels).toEqual([
+  const terra = metadata("openai/gpt-5.6-terra");
+  expect(terra.supportedThinkingLevels).toEqual([
     "off",
     "low",
     "medium",
     "high",
     "xhigh",
+    "max",
   ]);
-  // o3/o4-mini have no true non-reasoning mode (live: effort "none" is
-  // rejected and omission still reasons), so "off" is not advertised.
-  expect(metadata("openai/o3").supportedThinkingLevels).toEqual([
+  expect(terra.model).toMatchObject({
+    reasoning: true,
+    thinkingLevelMap: {
+      minimal: null,
+      xhigh: "xhigh",
+      max: "max",
+    },
+  });
+  const terraPiModel = terra.model as unknown as Parameters<
+    typeof getPiSupportedThinkingLevels
+  >[0];
+  expect(getPiSupportedThinkingLevels(terraPiModel)).toEqual([
+    "off",
     "low",
     "medium",
     "high",
+    "xhigh",
+    "max",
   ]);
-  expect(metadata("openai/o4-mini").supportedThinkingLevels).toEqual([
-    "low",
-    "medium",
-    "high",
-  ]);
+  expect(clampThinkingLevel(terraPiModel, "max")).toBe("max");
 });
 
 test("Fireworks GLM pricing and config metadata are available to routing", async () => {
@@ -461,6 +568,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     api: "openai-completions",
     base_url: "https://api.fireworks.ai/inference/v1",
     context_window: 131_000,
+    supported_thinking_levels: ["off", "low", "medium", "high"],
     supports_managed_key: true,
     cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
   };

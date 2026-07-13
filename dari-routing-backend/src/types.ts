@@ -12,7 +12,8 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type RouterDefaultReasoningEffort = ReasoningEffort;
 
 type ReasoningOptions = {
   effort?: ReasoningEffort;
@@ -54,10 +55,11 @@ export type RoutingDecision = {
   reason: string;
 };
 
-type RouterEvalScore = {
+export type RouterEvalScore = {
   model_id: string;
   score: number;
   notes?: string | null;
+  thinking_level?: ReasoningEffort | null;
 };
 
 export type RouterEval = {
@@ -126,6 +128,7 @@ export type ResolvedRouterModelConfig = {
   api: string;
   base_url?: string | null;
   context_window?: number | null;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   cost: RouterModelPrice;
   supports_managed_key?: boolean;
 };
@@ -142,6 +145,8 @@ export type ResolvedRouter = {
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
+  default_reasoning_effort?: RouterDefaultReasoningEffort;
+  model_thinking_levels?: Record<string, ReasoningEffort[]>;
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
   credit_exhausted?: boolean;

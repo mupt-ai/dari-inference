@@ -10,7 +10,7 @@ function payload(): Record<string, unknown> {
     client_request_json: "r".repeat(400),
     client_response_json: "p".repeat(120),
     selector: {
-      selector_model: "openai/gpt-5.4-nano",
+      selector_model: "openai/gpt-5.6-luna",
       prompt_json: "s".repeat(120),
       output_text: "o".repeat(60),
       usage: { input_tokens: 12, pricing_known: true },
@@ -44,7 +44,7 @@ test("still-oversized reports shed response and selector texts but keep metadata
   expect(sent.selector.prompt_json).toBeNull();
   expect(sent.selector.output_text).toBeNull();
   // Usage, identity, and prefix state always land.
-  expect(sent.selector.selector_model).toBe("openai/gpt-5.4-nano");
+  expect(sent.selector.selector_model).toBe("openai/gpt-5.6-luna");
   expect(sent.selector.usage).toEqual({ input_tokens: 12, pricing_known: true });
   expect(sent.status).toBe("completed");
   expect(sent.prefix_entry).toEqual({ prefix_hash: "a".repeat(64) });

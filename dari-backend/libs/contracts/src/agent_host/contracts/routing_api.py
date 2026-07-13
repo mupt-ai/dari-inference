@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .evals_api import EvalSourceKind, EvalVisibility
+from .reasoning_api import ReasoningEffort, RouterDefaultReasoningEffort
 
 
 ProviderKeySource = Literal["user", "managed"]
@@ -81,6 +82,8 @@ class CreateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: RouterDefaultReasoningEffort | None = None
+    model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool = True
 
 
@@ -102,6 +105,8 @@ class UpdateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: RouterDefaultReasoningEffort | None = None
+    model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool | None = None
 
 
@@ -131,6 +136,7 @@ class RouterModelResponseBody(BaseModel):
     credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     supports_managed_key: bool = True
     custom: bool = False
 
@@ -183,6 +189,7 @@ class CreateCustomRouterModelPayload(BaseModel):
     base_url: str = Field(min_length=1, max_length=1000)
     credential_id: str = Field(min_length=1, max_length=255)
     context_window: int | None = Field(default=None, gt=0)
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
 
 
@@ -213,6 +220,8 @@ class RouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
+    default_reasoning_effort: RouterDefaultReasoningEffort
+    model_thinking_levels: dict[str, list[ReasoningEffort]]
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -330,6 +339,7 @@ class ResolveRouterEvalScoreBody(BaseModel):
     model_id: str
     score: float
     notes: str | None
+    thinking_level: ReasoningEffort | None = None
 
 
 class ResolveRouterEvalBody(BaseModel):
@@ -352,6 +362,7 @@ class ResolveRouterModelConfigBody(BaseModel):
     api: str
     base_url: str | None = None
     context_window: int | None = None
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
     supports_managed_key: bool = True
 
@@ -392,6 +403,10 @@ class ResolveRouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: RouterDefaultReasoningEffort = "medium"
+    model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
+        default_factory=dict
+    )
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     credit_exhausted: bool = False

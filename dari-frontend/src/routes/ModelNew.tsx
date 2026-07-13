@@ -14,6 +14,7 @@ import {
 import { ArrowLeft, ArrowRight, CircleHelp, Plus, Trash2 } from "lucide-react";
 
 import { TabButton } from "@/components/TabButton";
+import { ThinkingLevelCheckboxes } from "@/components/ThinkingLevelCheckboxes";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
@@ -33,6 +34,7 @@ import {
   deleteCustomRouterModel,
   listCredentials,
   type OrganizationCredential,
+  type ReasoningEffort,
   type RouterModel,
 } from "@/lib/auth";
 import { validateCredentialName } from "@/lib/credentials";
@@ -44,11 +46,12 @@ const STEPS = [
   { key: "credential", label: "Credential" },
   { key: "pricing", label: "Pricing" },
 ] as const;
+const VIEW_STEPS = [STEPS[0], STEPS[2]] as const;
 
 const DECIMAL_PATTERN = /^\d*(?:\.\d*)?$/;
 
 type StepKey = (typeof STEPS)[number]["key"];
-type FormMode = "create" | "edit";
+type FormMode = "create" | "edit" | "view";
 
 export default function ModelNew() {
   return <ModelFormPage mode="create" />;
@@ -84,6 +87,30 @@ export function ModelEdit() {
   return <ModelFormPage key={model.id} mode="edit" initialModel={model} />;
 }
 
+export function ModelView() {
+  const ctx = useOutletContext<AppContext>();
+  const [searchParams] = useSearchParams();
+  const modelId = searchParams.get("model") ?? "";
+  const { groups, error } = useRouterModelCatalog(ctx.currentOrg.id);
+  const model = useMemo(() => {
+    if (!groups || !modelId) return null;
+    return (
+      groups
+        .flatMap((group) => group.models)
+        .find((item) => !item.custom && item.id === modelId) ?? null
+    );
+  }, [groups, modelId]);
+
+  if (!modelId) return <ModelLookupMessage title="Missing Model" />;
+  if (error) {
+    return <ModelLookupMessage title="Could Not Load Model" body={error} />;
+  }
+  if (groups === null) return <ModelLookupMessage title="Loading Model…" />;
+  if (!model) return <ModelLookupMessage title="Model Not Found" />;
+
+  return <ModelFormPage key={model.id} mode="view" initialModel={model} />;
+}
+
 function ModelFormPage({
   mode,
   initialModel,
@@ -100,6 +127,7 @@ function ModelFormPage({
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [nativeModelId, setNativeModelId] = useState(initial.nativeModelId);
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
+  const [thinkingLevels, setThinkingLevels] = useState(initial.thinkingLevels);
   const [credentialMode, setCredentialMode] = useState<"existing" | "new">(
     "existing"
   );
@@ -122,8 +150,15 @@ function ModelFormPage({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const editing = mode === "edit";
   const creating = mode === "create";
+  const viewing = mode === "view";
+  const steps = viewing ? VIEW_STEPS : STEPS;
 
   useEffect(() => {
+    if (viewing) {
+      setCredentials([]);
+      setError(null);
+      return;
+    }
     let cancelled = false;
     setCredentials(null);
     setError(null);
@@ -143,7 +178,7 @@ function ModelFormPage({
     return () => {
       cancelled = true;
     };
-  }, [ctx.currentOrg.id, initial.credentialId]);
+  }, [ctx.currentOrg.id, initial.credentialId, viewing]);
 
   const credentialOptions = useMemo(
     () =>
@@ -154,9 +189,9 @@ function ModelFormPage({
     [credentials]
   );
 
-  const stepIndex = STEPS.findIndex((item) => item.key === step);
-  const nextStep = STEPS[Math.min(stepIndex + 1, STEPS.length - 1)].key;
-  const previousStep = STEPS[Math.max(stepIndex - 1, 0)].key;
+  const stepIndex = steps.findIndex((item) => item.key === step);
+  const nextStep = steps[Math.min(stepIndex + 1, steps.length - 1)].key;
+  const previousStep = steps[Math.max(stepIndex - 1, 0)].key;
   const normalizedProvider = provider.trim();
   const normalizedModelSlug = modelSlug.trim();
   const dariModelId = `${normalizedProvider}/${normalizedModelSlug}`;
@@ -187,7 +222,7 @@ function ModelFormPage({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || viewing) return;
     if (creating && step !== "pricing") {
       if (currentStepValid) setStep(nextStep);
       return;
@@ -214,6 +249,8 @@ function ModelFormPage({
         base_url: baseUrl.trim(),
         credential_id: credential?.id ?? credentialId,
         context_window: initialModel?.context_window ?? undefined,
+        supported_thinking_levels:
+          thinkingLevels.length > 0 ? thinkingLevels : null,
         cost: {
           input: Number(inputPrice),
           output: Number(outputPrice),
@@ -265,12 +302,14 @@ function ModelFormPage({
       <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-medium">
-            {editing ? "Edit Model" : "Add Model"}
+            {viewing ? "View Model" : editing ? "Edit Model" : "Add Model"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {creating
-              ? `Step ${stepIndex + 1} of ${STEPS.length}: ${STEPS[stepIndex].label}`
-              : "Configure endpoint, credential, and pricing."}
+              ? `Step ${stepIndex + 1} of ${steps.length}: ${steps[stepIndex].label}`
+              : viewing
+                ? "Review endpoint capabilities and pricing."
+                : "Configure endpoint, credential, and pricing."}
           </p>
         </div>
         {creating ? (
@@ -281,7 +320,7 @@ function ModelFormPage({
                 variant="outline"
                 size="sm"
                 onClick={() => setStep(previousStep)}
-                disabled={saving}
+                disabled={viewing || saving}
               >
                 Back
               </Button>
@@ -308,7 +347,7 @@ function ModelFormPage({
               </Button>
             )}
           </div>
-        ) : (
+        ) : editing ? (
           <Button
             type="submit"
             form="model-form"
@@ -318,11 +357,11 @@ function ModelFormPage({
           >
             {saving ? "Saving…" : "Save"}
           </Button>
-        )}
+        ) : null}
       </div>
 
       <div className="mb-6 flex gap-6 border-b border-border">
-        {STEPS.map((item, index) => (
+        {steps.map((item, index) => (
           <TabButton
             key={item.key}
             active={item.key === step}
@@ -337,7 +376,7 @@ function ModelFormPage({
       </div>
 
       {step === "endpoint" ? (
-        <section className="max-w-2xl space-y-4">
+        <section className="w-full max-w-2xl space-y-4">
           <div>
             <h2 className="text-sm font-medium">Endpoint</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -352,6 +391,7 @@ function ModelFormPage({
               value={provider}
               onChange={(event) => setProvider(event.target.value)}
               disabled={editing || saving}
+              readOnly={viewing}
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
@@ -363,6 +403,7 @@ function ModelFormPage({
               value={modelSlug}
               onChange={(event) => setModelSlug(event.target.value)}
               disabled={editing || saving}
+              readOnly={viewing}
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
@@ -378,6 +419,7 @@ function ModelFormPage({
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               disabled={saving}
+              readOnly={viewing}
               className="h-8 px-2 text-sm"
             />
           </Field>
@@ -389,6 +431,7 @@ function ModelFormPage({
               value={nativeModelId}
               onChange={(event) => setNativeModelId(event.target.value)}
               disabled={saving}
+              readOnly={viewing}
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
@@ -400,14 +443,31 @@ function ModelFormPage({
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
               disabled={saving}
+              readOnly={viewing}
+              placeholder={viewing ? "Provider Default" : undefined}
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              Supported Thinking Levels
+              <HelpTooltip label="Supported Thinking Levels Help">
+                Select every reasoning level this endpoint accepts. Leave all
+                unchecked to use provider metadata.
+              </HelpTooltip>
+            </div>
+            <ThinkingLevelCheckboxes
+              value={thinkingLevels}
+              onChange={setThinkingLevels}
+              disabled={saving}
+              readOnly={viewing}
+            />
+          </div>
         </section>
       ) : null}
 
       {step === "credential" ? (
-        <section className="max-w-2xl space-y-4">
+        <section className="w-full max-w-2xl space-y-4">
           <div>
             <h2 className="text-sm font-medium">Credential</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -481,7 +541,7 @@ function ModelFormPage({
       ) : null}
 
       {step === "pricing" ? (
-        <section className="max-w-2xl space-y-4">
+        <section className="w-full max-w-2xl space-y-4">
           <div>
             <h2 className="text-sm font-medium">Pricing</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -497,6 +557,7 @@ function ModelFormPage({
                 }
                 inputMode="decimal"
                 disabled={saving}
+                readOnly={viewing}
                 className="h-8 px-2 text-sm"
               />
             </Field>
@@ -508,6 +569,7 @@ function ModelFormPage({
                 }
                 inputMode="decimal"
                 disabled={saving}
+                readOnly={viewing}
                 className="h-8 px-2 text-sm"
               />
             </Field>
@@ -521,8 +583,9 @@ function ModelFormPage({
                   setDecimalValue(setCachedInputPrice, event.target.value)
                 }
                 inputMode="decimal"
-                placeholder="Unknown"
+                placeholder={viewing ? "Input Rate" : "Unknown"}
                 disabled={saving}
+                readOnly={viewing}
                 className="h-8 px-2 text-sm"
               />
             </Field>
@@ -536,8 +599,9 @@ function ModelFormPage({
                   setDecimalValue(setCacheWritePrice, event.target.value)
                 }
                 inputMode="decimal"
-                placeholder="Unknown"
+                placeholder={viewing ? "Input Rate" : "Unknown"}
                 disabled={saving}
+                readOnly={viewing}
                 className="h-8 px-2 text-sm"
               />
             </Field>
@@ -601,6 +665,7 @@ function initialModelState(model: RouterModel | undefined) {
       outputPrice: "0.80",
       cachedInputPrice: "",
       cacheWritePrice: "",
+      thinkingLevels: [] as ReasoningEffort[],
     };
   }
   const prefix = `${model.provider}/`;
@@ -610,13 +675,16 @@ function initialModelState(model: RouterModel | undefined) {
       ? model.id.slice(prefix.length)
       : model.id,
     displayName: model.display_name,
-    nativeModelId: model.native_model_id ?? "",
+    nativeModelId:
+      model.native_model_id ??
+      (model.id.startsWith(prefix) ? model.id.slice(prefix.length) : model.id),
     baseUrl: model.base_url ?? "",
     credentialId: model.credential_id ?? "",
     inputPrice: String(model.cost.input),
     outputPrice: String(model.cost.output),
     cachedInputPrice: model.cost.cached_input?.toString() ?? "",
     cacheWritePrice: model.cost.cache_write?.toString() ?? "",
+    thinkingLevels: [...(model.supported_thinking_levels ?? [])],
   };
 }
 
@@ -680,7 +748,7 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5 text-sm">
+    <label className="grid w-full grid-cols-1 gap-1.5 text-sm">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         {label}
         {hint ? <HelpTooltip label={`${label} Help`}>{hint}</HelpTooltip> : null}

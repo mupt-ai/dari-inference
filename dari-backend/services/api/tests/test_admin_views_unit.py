@@ -11,11 +11,8 @@ import pytest
 from agent_host.contracts import (
     AdminCreatePublicBenchmarkAliasPayload,
     AdminGrantCreditsPayload,
-    AdminRouterModelCostPayload,
-    AdminRouterModelPayload,
     AdminUpdateOrganizationLimitsPayload,
     AdminUpdatePublicBenchmarkAliasPayload,
-    AdminUpdateRouterModelCatalogPayload,
     AdminUpdateRouterRetentionPayload,
 )
 from app.routes.v1.admin import views as admin_views
@@ -39,41 +36,6 @@ class FakeAdminService:
 
     async def grant_credits(self, *args: Any, **kwargs: Any) -> object:
         raise self.error
-
-
-@pytest.mark.asyncio
-async def test_update_admin_router_model_catalog_translates_validation_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def raise_value_error(*args: Any, **kwargs: Any) -> object:
-        raise ValueError("bad catalog")
-
-    monkeypatch.setattr(
-        admin_views,
-        "replace_router_model_catalog",
-        raise_value_error,
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        await admin_views.update_admin_router_model_catalog(
-            AdminUpdateRouterModelCatalogPayload(
-                models=[
-                    AdminRouterModelPayload(
-                        id="openai/gpt-test",
-                        provider="openai",
-                        display_name="GPT Test",
-                        cost=AdminRouterModelCostPayload(
-                            input=Decimal("1"),
-                            output=Decimal("2"),
-                        ),
-                    )
-                ]
-            ),
-            _admin_user_id="admin_123",
-            session=object(),
-        )
-
-    assert exc_info.value.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -190,7 +152,8 @@ async def test_update_and_delete_admin_public_benchmark_alias_translate_missing(
         await admin_views.update_admin_public_benchmark_alias(
             "pba_missing",
             AdminUpdatePublicBenchmarkAliasPayload(
-                dari_model_slug="openai/gpt-5.5", priority=0
+                dari_model_slug="openai/gpt-5.5",
+                thinking_level="medium",
             ),
             admin_user_id="admin_123",
             session=object(),

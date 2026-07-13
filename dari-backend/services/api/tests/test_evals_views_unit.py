@@ -75,6 +75,7 @@ def _detail(*, deleted: bool = False) -> EvalDetail:
                 model_id="openai/gpt-5.5",
                 score=87.0,
                 notes="Strong run.",
+                thinking_level=None,
                 metadata_json={},
                 created_at=NOW,
             ),

@@ -79,6 +79,8 @@ export async function buildRoutingContext(args: {
     request: args.payload,
     candidateModels: configuredCandidateModels,
     metadataLookup: await modelMetadataLookup(args.credentials.model_configs),
+    defaultReasoningEffort: args.credentials.default_reasoning_effort,
+    modelThinkingLevels: args.credentials.model_thinking_levels,
   });
   const candidateModels = compatibleCandidates.candidateModels;
   const reasoningEffortByModel = compatibleCandidates.reasoningEffortByModel;

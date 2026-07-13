@@ -480,6 +480,9 @@ class RoutingModelCatalogEntry(Base):
     )
     api: Mapped[str | None] = mapped_column(Text, nullable=True)
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supported_thinking_levels: Mapped[list[str] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
     supports_managed_key: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -546,6 +549,15 @@ class ModelRouter(Base):
     )
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
+    )
+    default_reasoning_effort: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="medium",
+    )
+    model_thinking_levels: Mapped[dict[str, list[str]] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
     )
     speculative_routing: Mapped[bool] = mapped_column(
         Boolean,
@@ -760,10 +772,6 @@ class PublicBenchmarkModelAlias(Base):
             name="ck_public_benchmark_model_aliases_source_id_values",
         ),
         CheckConstraint(
-            "priority >= 0",
-            name="ck_public_benchmark_model_aliases_priority_nonnegative",
-        ),
-        CheckConstraint(
             "source_id != 'scale_ai' OR eval_id IS NOT NULL",
             name="ck_public_benchmark_model_aliases_scale_requires_eval_id",
         ),
@@ -785,10 +793,23 @@ class PublicBenchmarkModelAlias(Base):
             sqlite_where=text("eval_id is not null"),
         ),
         Index(
-            "ix_public_benchmark_model_aliases_source_slug_priority",
+            "uq_public_benchmark_model_aliases_source_slug_level",
             "source_id",
             "dari_model_slug",
-            "priority",
+            "thinking_level",
+            unique=True,
+            postgresql_where=text("eval_id is null"),
+            sqlite_where=text("eval_id is null"),
+        ),
+        Index(
+            "uq_public_benchmark_model_aliases_source_eval_slug_level",
+            "source_id",
+            "eval_id",
+            "dari_model_slug",
+            "thinking_level",
+            unique=True,
+            postgresql_where=text("eval_id is not null"),
+            sqlite_where=text("eval_id is not null"),
         ),
     )
 
@@ -800,7 +821,12 @@ class PublicBenchmarkModelAlias(Base):
     eval_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     upstream_label: Mapped[str] = mapped_column(Text, nullable=False)
     dari_model_slug: Mapped[str] = mapped_column(Text, nullable=False)
-    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    thinking_level: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="medium",
+        server_default="medium",
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)

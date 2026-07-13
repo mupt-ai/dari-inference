@@ -70,6 +70,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             json={
                 "name": "Production router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
+                "default_reasoning_effort": "off",
+                "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
                 "provider_keys": {"openai": "sk-openai"},
                 "eval_ids": [eval_card.json()["id"]],
             },
@@ -108,7 +110,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         group for group in catalog.json()["groups"] if group["provider"] == "openai"
     )
     assert any(
-        model["display_name"] == "gpt-5.5-pro" for model in openai_group["models"]
+        model["id"] == "openai/gpt-5.6-terra" for model in openai_group["models"]
     )
     assert api_key.status_code == 201
     assert api_key.json()["key_type"] == "routing"
@@ -134,6 +136,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "custom_config": None,
+        "default_reasoning_effort": "off",
+        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,
@@ -149,6 +153,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
+                "supported_thinking_levels": ["off"],
                 "cost": {
                     "input": 0.4,
                     "output": 1.6,
@@ -171,6 +176,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                         "model_id": "openai/gpt-4.1-mini",
                         "score": 91.0,
                         "notes": "internal QA",
+                        "thinking_level": None,
                     }
                 ],
             }
@@ -519,6 +525,7 @@ def test_router_can_use_managed_provider_keys() -> None:
             json={
                 "name": "Managed router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
+                "default_reasoning_effort": "off",
                 "provider_keys": {},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -545,6 +552,8 @@ def test_router_can_use_managed_provider_keys() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "custom_config": None,
+        "default_reasoning_effort": "off",
+        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,
@@ -560,6 +569,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
+                "supported_thinking_levels": ["off"],
                 "cost": {
                     "input": 0.4,
                     "output": 1.6,

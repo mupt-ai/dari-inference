@@ -11,7 +11,11 @@ import { Button } from "@/components/ui/button";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import type { RouterModel } from "@/lib/auth";
 import type { AppContext } from "@/routes/AppLayout";
-import { modelDisplayName } from "@/routes/routerModels";
+import {
+  formatCost,
+  modelDisplayName,
+  modelThinkingLevelsLabel,
+} from "@/routes/routerModels";
 
 const SORT_OPTIONS = [
   { value: "provider-asc", label: "Provider A–Z" },
@@ -235,42 +239,44 @@ function ModelTable({
   const navigate = useNavigate();
   return (
     <div className="overflow-x-auto border border-border">
-      <table className="w-full min-w-[28rem] table-fixed border-collapse text-sm">
+      <table className="w-full min-w-[44rem] table-fixed border-collapse text-sm">
         <thead>
           <tr className="border-b border-border text-left text-xs uppercase tracking-widest text-muted-foreground">
             <th className="px-3 py-2 font-normal">Model</th>
             <th className="w-32 px-3 py-2 font-normal">Input /M</th>
+            <th className="w-40 px-3 py-2 font-normal">Cached Input /M</th>
             <th className="w-32 px-3 py-2 font-normal">Output /M</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
           {models.map((model) => {
-            const editHref = `/models/edit?model=${encodeURIComponent(model.id)}`;
+            const modelHref = editable
+              ? `/models/edit?model=${encodeURIComponent(model.id)}`
+              : `/models/view?model=${encodeURIComponent(model.id)}`;
             return (
               <tr
                 key={`${model.provider}:${model.id}`}
-                onClick={editable ? () => navigate(editHref) : undefined}
-                className={
-                  editable
-                    ? "cursor-pointer transition-colors hover:bg-muted/20 focus-within:bg-muted/20"
-                    : "transition-colors hover:bg-muted/20"
-                }
+                onClick={() => navigate(modelHref)}
+                className="cursor-pointer transition-colors hover:bg-muted/20 focus-within:bg-muted/20"
               >
                 <td className="px-3 py-2">
-                  {editable ? (
-                    <Link
-                      to={editHref}
-                      onClick={(event) => event.stopPropagation()}
-                      className="block focus:outline-none focus-visible:text-brand"
-                    >
-                      <ModelIdentity model={model} />
-                    </Link>
-                  ) : (
+                  <Link
+                    to={modelHref}
+                    onClick={(event) => event.stopPropagation()}
+                    className="block focus:outline-none focus-visible:text-brand"
+                  >
                     <ModelIdentity model={model} />
-                  )}
+                  </Link>
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums text-foreground">
                   {formatCost(model.cost.input)}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2 tabular-nums text-foreground">
+                  {model.cost.cached_input == null ? (
+                    <span className="text-xs text-muted-foreground">Input Rate</span>
+                  ) : (
+                    formatCost(model.cost.cached_input)
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 tabular-nums text-foreground">
                   {formatCost(model.cost.output)}
@@ -337,6 +343,7 @@ function modelMatchesQuery(model: ModelRow, query: string): boolean {
     model.display_name,
     model.native_model_id,
     model.base_url,
+    modelThinkingLevelsLabel(model),
     model.custom ? "Your Model" : "Public Model",
     model.custom ? "Your Models" : "Public Models",
   ].some((value) => value?.toLowerCase().includes(query));
@@ -382,10 +389,4 @@ function compareProviderGroups(left: ModelProviderGroup, right: ModelProviderGro
 
 function compareStrings(left: string, right: string): number {
   return left.localeCompare(right, undefined, { sensitivity: "base" });
-}
-
-function formatCost(value: number): string {
-  return `$${value.toLocaleString(undefined, {
-    maximumFractionDigits: value < 1 ? 3 : 2,
-  })}`;
 }

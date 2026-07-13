@@ -1,5 +1,7 @@
 import type {
   ProviderKeySource,
+  ReasoningEffort,
+  RouterDefaultReasoningEffort,
   RouterModel,
   RouterModelGroup,
 } from "@/lib/auth";
@@ -8,6 +10,34 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks",
+};
+
+export const THINKING_LEVEL_OPTIONS: {
+  value: RouterDefaultReasoningEffort;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "off",
+    label: "Off",
+    description: "Use a non-reasoning mode when the model supports one.",
+  },
+  { value: "minimal", label: "Minimal", description: "Smallest reasoning budget." },
+  { value: "low", label: "Low", description: "Lower reasoning budget." },
+  { value: "medium", label: "Medium", description: "Balanced reasoning budget." },
+  { value: "high", label: "High", description: "Higher reasoning budget." },
+  { value: "xhigh", label: "Extra High", description: "Very high reasoning budget." },
+  { value: "max", label: "Max", description: "Maximum reasoning budget." },
+];
+
+const THINKING_LEVEL_LABELS: Record<ReasoningEffort, string> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+  max: "Max",
 };
 
 export function providersForModels(
@@ -117,10 +147,45 @@ export function modelDisplayName(model: RouterModel): string {
 }
 
 export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
-  return `In ${formatCost(model.cost.input)}/M · Out ${formatCost(model.cost.output)}/M`;
+  const cachedInput =
+    model.cost.cached_input == null
+      ? "Input Rate"
+      : `${formatCost(model.cost.cached_input)}/M`;
+  return `In ${formatCost(model.cost.input)}/M · Cached ${cachedInput} · Out ${formatCost(model.cost.output)}/M`;
 }
 
-function formatCost(value: number): string {
+export function thinkingLevelLabel(level: RouterDefaultReasoningEffort): string {
+  return THINKING_LEVEL_LABELS[level];
+}
+
+export function supportedThinkingLevelsForModel(
+  model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
+): ReasoningEffort[] {
+  const supported = new Set(model?.supported_thinking_levels ?? []);
+  return THINKING_LEVEL_OPTIONS.map((option) => option.value).filter((level) =>
+    supported.has(level),
+  );
+}
+
+export function thinkingLevelForModel(
+  model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
+  requested: ReasoningEffort | null | undefined,
+): ReasoningEffort | null {
+  const supported = supportedThinkingLevelsForModel(model);
+  if (requested && supported.includes(requested)) return requested;
+  if (supported.includes("medium")) return "medium";
+  return supported[0] ?? null;
+}
+
+export function modelThinkingLevelsLabel(
+  model: Pick<RouterModel, "supported_thinking_levels">,
+): string {
+  const levels = model.supported_thinking_levels;
+  if (!levels || levels.length === 0) return "Thinking Not Configured";
+  return `Thinking ${levels.map(thinkingLevelLabel).join("/")}`;
+}
+
+export function formatCost(value: number): string {
   return `$${value.toLocaleString(undefined, {
     maximumFractionDigits: value < 1 ? 3 : 2,
   })}`;

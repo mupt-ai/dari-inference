@@ -22,6 +22,8 @@ import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
 import type {
   EvalSummary,
   ProviderKeySource,
+  ReasoningEffort,
+  RouterDefaultReasoningEffort,
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
@@ -37,6 +39,7 @@ import {
   type HeuristicFormState,
 } from "@/lib/routerHeuristics";
 import {
+  THINKING_LEVEL_OPTIONS,
   providerCredentialId,
   providerLabel,
   providerSupportsManagedKey,
@@ -111,8 +114,8 @@ function RouterSpeculativeRoutingField({
 export function RouterModelsKeysSection({
   modelGroups,
   modelCatalogError,
-  models,
-  onModelsChange,
+  modelThinkingLevels,
+  onModelThinkingLevelsChange,
   providers,
   providerKeys,
   providerKeySources,
@@ -126,8 +129,10 @@ export function RouterModelsKeysSection({
 }: {
   modelGroups: RouterModelGroup[] | null;
   modelCatalogError: string | null;
-  models: string[];
-  onModelsChange: (next: string[]) => void;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  onModelThinkingLevelsChange: (
+    next: Record<string, ReasoningEffort[]>,
+  ) => void;
   providers: string[];
   providerKeys: Record<string, string>;
   providerKeySources: Record<string, ProviderKeySource>;
@@ -139,6 +144,7 @@ export function RouterModelsKeysSection({
   disabled: boolean;
   formId: string;
 }) {
+  const models = Object.keys(modelThinkingLevels);
   return (
     <div>
       {modelCatalogError ? (
@@ -152,8 +158,8 @@ export function RouterModelsKeysSection({
       ) : (
         <RouterModelChecklist
           groups={modelGroups}
-          value={models}
-          onChange={onModelsChange}
+          value={modelThinkingLevels}
+          onChange={onModelThinkingLevelsChange}
           disabled={disabled}
         />
       )}
@@ -198,6 +204,9 @@ export function RouterRoutingSection({
   modelGroups,
   strategy,
   onStrategyChange,
+  defaultReasoningEffort,
+  onDefaultReasoningEffortChange,
+  modelThinkingLevels,
   heuristic,
   onHeuristicChange,
   custom,
@@ -216,6 +225,9 @@ export function RouterRoutingSection({
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
   onStrategyChange: (next: RoutingStrategy) => void;
+  defaultReasoningEffort: RouterDefaultReasoningEffort;
+  onDefaultReasoningEffortChange: (next: RouterDefaultReasoningEffort) => void;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
   heuristic: HeuristicFormState;
   onHeuristicChange: (next: HeuristicFormState) => void;
   custom: CustomFormState;
@@ -256,6 +268,16 @@ export function RouterRoutingSection({
           />
         </div>
       ) : null}
+
+      <Separator className="my-6" />
+
+      <RouterDefaultThinkingField
+        value={defaultReasoningEffort}
+        onChange={onDefaultReasoningEffortChange}
+        models={models}
+        modelThinkingLevels={modelThinkingLevels}
+        disabled={disabled}
+      />
 
       <Separator className="my-6" />
 
@@ -476,6 +498,48 @@ function RouterCustomConfigFields({
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+function RouterDefaultThinkingField({
+  value,
+  onChange,
+  models,
+  modelThinkingLevels,
+  disabled,
+}: {
+  value: RouterDefaultReasoningEffort;
+  onChange: (next: RouterDefaultReasoningEffort) => void;
+  models: string[];
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  disabled: boolean;
+}) {
+  const selected = THINKING_LEVEL_OPTIONS.find((option) => option.value === value);
+  const compatibleCount = models.filter((model) =>
+    modelThinkingLevels[model]?.includes(value),
+  ).length;
+  return (
+    <div className="space-y-2">
+      <div className="text-sm font-medium">Default Thinking Level</div>
+      <div className="grid gap-3 md:grid-cols-[minmax(0,18rem)_1fr] md:items-center">
+        <DropdownSelect
+          value={value}
+          onValueChange={(next) => onChange(next as RouterDefaultReasoningEffort)}
+          options={THINKING_LEVEL_OPTIONS.map((option) => ({
+            value: option.value,
+            label: option.label,
+          }))}
+          ariaLabel="Default Thinking Level"
+          disabled={disabled}
+          className="h-9 w-full"
+        />
+        <p className="text-xs text-muted-foreground">
+          {selected?.description} Used when a request omits{" "}
+          <code>reasoning_effort</code>. {compatibleCount} of {models.length}{" "}
+          selected models support this level.
+        </p>
+      </div>
     </div>
   );
 }

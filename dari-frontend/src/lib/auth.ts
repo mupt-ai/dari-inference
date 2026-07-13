@@ -147,6 +147,8 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type RouterDefaultReasoningEffort = ReasoningEffort;
 
 type RouterModelCost = {
   input: number;
@@ -165,6 +167,7 @@ export type RouterModel = {
   base_url?: string | null;
   credential_id?: string | null;
   context_window?: number | null;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   api?: string | null;
   custom?: boolean;
   supports_managed_key?: boolean;
@@ -222,6 +225,8 @@ export type Router = {
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
+  default_reasoning_effort: RouterDefaultReasoningEffort;
+  model_thinking_levels: Record<string, ReasoningEffort[]>;
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -313,6 +318,7 @@ type EvalScore = {
   model_id: string;
   score: number;
   notes: string | null;
+  thinking_level?: ReasoningEffort | null;
   metadata_json: Record<string, unknown>;
   created_at: string;
 };
@@ -321,6 +327,7 @@ export type EvalScoreInput = {
   model_id: string;
   score: number;
   notes?: string | null;
+  thinking_level?: ReasoningEffort | null;
   metadata_json?: Record<string, unknown>;
 };
 
@@ -476,6 +483,7 @@ export type CreateCustomRouterModelInput = {
   base_url: string;
   credential_id: string;
   context_window?: number;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   cost: RouterModelCost;
 };
 
@@ -513,6 +521,8 @@ export async function createRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    default_reasoning_effort?: RouterDefaultReasoningEffort;
+    model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }
 ): Promise<Router> {
@@ -534,6 +544,8 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    default_reasoning_effort?: RouterDefaultReasoningEffort;
+    model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }
 ): Promise<Router> {

@@ -39,6 +39,7 @@ export function startSpeculativeRoutingProvider(args: {
       credentials: args.credentials,
       pricing: args.pricing,
       conversationId: args.conversationId,
+      defaultReasoningEffort: args.credentials.default_reasoning_effort,
     });
     const promise = completeProvider({ payload: args.payload, execution });
     // The selector may choose a different model, in which case this provider

@@ -23,7 +23,6 @@ from agent_host.application import (
     OrganizationService,
     ModelRouterService,
     RoutingRequestLogService,
-    bootstrap_default_router_model_catalog,
     SessionBatchService,
     SessionService,
     StorageBindingService,
@@ -269,11 +268,6 @@ async def initialize_database_if_needed(
         return
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
-    session_factory = build_async_session_factory(engine)
-    async with session_factory() as session:
-        seeded = await bootstrap_default_router_model_catalog(session)
-        if seeded:
-            await session.commit()
 
 
 def build_object_store(

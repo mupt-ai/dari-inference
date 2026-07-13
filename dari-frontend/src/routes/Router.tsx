@@ -17,7 +17,7 @@ import {
 import { listRouters, type Router as ModelRouter } from "@/lib/auth";
 import { errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import { providerLabel } from "@/routes/routerModels";
+import { providerLabel, thinkingLevelLabel } from "@/routes/routerModels";
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest First" },
@@ -156,6 +156,12 @@ export default function Router() {
                         {router.evals.length}
                       </span>
                     </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="uppercase tracking-widest">Thinking</span>
+                      <span className="text-foreground">
+                        {thinkingLevelLabel(router.default_reasoning_effort ?? "medium")}
+                      </span>
+                    </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="uppercase tracking-widest">Providers</span>
                       {router.providers.length > 0 ? (
@@ -226,6 +232,7 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
     router.id,
     String(router.enabled_models.length),
     String(router.evals.length),
+    thinkingLevelLabel(router.default_reasoning_effort ?? "medium"),
     ...router.enabled_models,
     ...providerTerms,
     ...evalTerms,

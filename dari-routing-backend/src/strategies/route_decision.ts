@@ -9,6 +9,7 @@ import type {
   CandidateCostEstimate,
   ChatCompletionRequest,
   PreviousDecision,
+  ReasoningEffort,
   ResolvedRouter,
   RoutingDecision,
   RoutingStrategy,
@@ -34,6 +35,7 @@ type RouteDecisionArgs = {
   previousDecision?: PreviousDecision;
   costEstimates: CandidateCostEstimate[];
   conversationId: string;
+  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 };
 
 type StrategyCandidateArgs = Pick<
@@ -69,6 +71,7 @@ function routeHeuristic(args: RouteDecisionArgs): RoutedDecision {
       config: args.credentials.heuristic_config,
       modelPrices: args.credentials.model_prices ?? {},
       costEstimates: args.costEstimates,
+      reasoningEffortByModel: args.reasoningEffortByModel,
     }),
   };
 }
@@ -99,6 +102,7 @@ async function routeCustom(args: RouteDecisionArgs): Promise<RoutedDecision> {
     costEstimates: resolved.costEstimates,
     customRules: resolved.rules,
     defaultModel: resolved.defaultModel,
+    reasoningEffortByModel: args.reasoningEffortByModel,
     sessionId: args.conversationId,
   });
   return {
@@ -127,6 +131,7 @@ async function routeSlm(args: RouteDecisionArgs): Promise<RoutedDecision> {
     evals: args.credentials.evals ?? [],
     previousDecision: args.previousDecision,
     costEstimates: args.costEstimates,
+    reasoningEffortByModel: args.reasoningEffortByModel,
     sessionId: args.conversationId,
   });
   return { decision: run.decision, run };

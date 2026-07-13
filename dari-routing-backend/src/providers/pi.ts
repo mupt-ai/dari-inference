@@ -2,17 +2,26 @@ import { HttpError } from "../http/errors";
 import {
   contextWindowOverride,
   runtimeCompat,
-  supportedThinkingLevelsOverride,
 } from "../models/runtime_overrides";
 import { nativeModelId, providerForModel } from "../models/ids";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import { isRecord } from "../types";
 import type { ModelPricing } from "../context/cost";
-import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
+import type { ChatCompletionRequest, ReasoningEffort, ResolvedRouterModelConfig } from "../types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
 const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+const THINKING_LEVELS: readonly ReasoningEffort[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -31,7 +40,7 @@ export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | nul
 let piAiPromise: Promise<PiAi> | null = null;
 
 async function piAi(): Promise<PiAi> {
-  piAiPromise ??= import("@mupt-ai/pi-ai") as unknown as Promise<PiAi>;
+  piAiPromise ??= import("@mupt-ai/pi-ai/compat") as unknown as Promise<PiAi>;
   return piAiPromise;
 }
 
@@ -42,13 +51,22 @@ export async function completeModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
+  defaultReasoningEffort?: ReasoningEffort;
 }): Promise<Record<string, unknown>> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
   return await pi.completeSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
+    buildOptions(
+      args.request,
+      args.apiKey,
+      args.model,
+      model,
+      pi,
+      args.sessionId,
+      args.defaultReasoningEffort
+    )
   );
 }
 
@@ -59,13 +77,22 @@ export async function streamModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
+  defaultReasoningEffort?: ReasoningEffort;
 }): Promise<AsyncIterable<Record<string, unknown>>> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
   return pi.streamSimple(
     model,
     buildContext(args.request),
-    buildOptions(args.request, args.apiKey, args.model, model, pi, args.sessionId)
+    buildOptions(
+      args.request,
+      args.apiKey,
+      args.model,
+      model,
+      pi,
+      args.sessionId,
+      args.defaultReasoningEffort
+    )
   );
 }
 
@@ -101,7 +128,21 @@ export function buildModel(
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
   const price = pricing ?? modelPricingFromConfig(config) ?? null;
-  const supportedThinkingLevels = supportedThinkingLevelsOverride(modelId);
+  const configuredThinkingLevels = config?.supported_thinking_levels;
+  // A null catalog value delegates to Pi's registry when it knows the model.
+  // Custom OpenAI-compatible models are not necessarily registered, so keep
+  // the public effort set permissive and let the provider validate the wire
+  // value instead of silently treating an unknown model as off-only.
+  const fallbackThinkingLevels =
+    config !== undefined && configuredThinkingLevels == null && registered === undefined
+      ? THINKING_LEVELS
+      : undefined;
+  const effectiveThinkingLevels = Array.isArray(configuredThinkingLevels)
+    ? configuredThinkingLevels
+    : fallbackThinkingLevels;
+  const configuredThinking = effectiveThinkingLevels
+    ? thinkingMetadata(effectiveThinkingLevels, registered)
+    : null;
   const api = config?.api ?? registered?.api ?? defaultApi(provider);
   const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
   if (!baseUrl) {
@@ -117,12 +158,46 @@ export function buildModel(
     provider,
     api,
     baseUrl,
-    reasoning: registered?.reasoning ?? false,
+    reasoning: configuredThinking?.reasoning ?? registered?.reasoning ?? false,
     input: registered?.input ?? ["text"],
     cost: price ?? registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens: registered?.maxTokens ?? contextWindow,
-    ...(supportedThinkingLevels ? { supportedThinkingLevels } : {}),
+    ...(configuredThinking ? { thinkingLevelMap: configuredThinking.thinkingLevelMap } : {}),
+    ...(effectiveThinkingLevels
+      ? { supportedThinkingLevels: [...effectiveThinkingLevels] }
+      : {}),
+  };
+}
+
+function thinkingMetadata(
+  supportedLevels: readonly ReasoningEffort[],
+  registered: Record<string, unknown> | undefined
+): { reasoning: boolean; thinkingLevelMap: Record<string, string | null> } {
+  const supported = new Set(supportedLevels);
+  const registeredMap = isRecord(registered?.thinkingLevelMap)
+    ? registered.thinkingLevelMap
+    : {};
+  const thinkingLevelMap: Record<string, string | null> = {};
+
+  for (const level of THINKING_LEVELS) {
+    if (!supported.has(level)) {
+      thinkingLevelMap[level] = null;
+      continue;
+    }
+    const registeredValue = registeredMap[level];
+    if (typeof registeredValue === "string") {
+      thinkingLevelMap[level] = registeredValue;
+    } else if (level === "xhigh" || level === "max") {
+      // Pi requires extended levels to be explicitly mapped. The catalog
+      // levels use the provider-native OpenAI spelling.
+      thinkingLevelMap[level] = level;
+    }
+  }
+
+  return {
+    reasoning: supportedLevels.some((level) => level !== "off"),
+    thinkingLevelMap,
   };
 }
 

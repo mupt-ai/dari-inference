@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import type { ChatCompletionRequest } from "../types";
+import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;
@@ -34,7 +34,7 @@ beforeEach(() => {
   selectorMessageQueue = [];
   selectorError = null;
   selectorContextWindows = {
-    "openai/gpt-5.4-nano": 128_000,
+    "openai/gpt-5.6-luna": 128_000,
     "fireworks/deepseek-ai/DeepSeek-V4-Pro": 131_000,
   };
   selectorMessage = {
@@ -196,7 +196,7 @@ test("selects a model returned as strict JSON", async () => {
   });
 
   expect(run.decision).toEqual({ selectedModel: "openai/gpt-4.1-mini", reason: "fast" });
-  expect(run.selectorModel).toBe("openai/gpt-5.4-nano");
+  expect(run.selectorModel).toBe("openai/gpt-5.6-luna");
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
@@ -250,6 +250,51 @@ test("passes imported eval scorecards to the selector", async () => {
       scores: [
         { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
         { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
+      ],
+    },
+  ]);
+});
+
+test("passes only matching thinking-level eval scores to the selector", async () => {
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+    evals: [
+      {
+        id: "evl_reasoning",
+        name: "Reasoning Bench",
+        description: null,
+        min_score: 0,
+        max_score: 100,
+        source_kind: "user_upload",
+        scores: [
+          { model_id: "openai/gpt-4.1-mini", score: 11, notes: "low row", thinking_level: "low" },
+          { model_id: "openai/gpt-4.1-mini", score: 67, notes: "high row", thinking_level: "high" },
+          { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: "generic" },
+          { model_id: "anthropic/claude-sonnet-4-6", score: 22, notes: "off row", thinking_level: "off" },
+        ],
+      },
+    ],
+    reasoningEffortByModel: new Map<string, ReasoningEffort | undefined>([
+      ["openai/gpt-4.1-mini", "high"],
+      ["anthropic/claude-sonnet-4-6", undefined],
+    ]),
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.imported_evals).toEqual([
+    {
+      id: "evl_reasoning",
+      name: "Reasoning Bench",
+      description: null,
+      min_score: 0,
+      max_score: 100,
+      source: "user_upload",
+      scores: [
+        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "high row", thinking_level: "high" },
+        { model_id: "anthropic/claude-sonnet-4-6", score: 22, notes: "off row", thinking_level: "off" },
       ],
     },
   ]);
@@ -529,7 +574,7 @@ test("selector sees image placeholders, never base64 bytes", async () => {
 });
 
 test("oversized selector input trims oldest messages before the selector call", async () => {
-  selectorContextWindows["openai/gpt-5.4-nano"] = 1_000;
+  selectorContextWindows["openai/gpt-5.6-luna"] = 1_000;
   const run = await selectModel({
     request: {
       model: "dari/routing",
@@ -560,7 +605,7 @@ test("single-message selector trim still shrinks when the prompt is barely over 
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
-  selectorContextWindows["openai/gpt-5.4-nano"] = Math.floor((initialInputChars - 1) / 4);
+  selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
   const run = await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
@@ -588,7 +633,7 @@ test("single-message multimodal selector trim preserves task text", async () => 
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
-  selectorContextWindows["openai/gpt-5.4-nano"] = Math.floor((initialInputChars - 1) / 4);
+  selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
   const run = await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
@@ -602,14 +647,14 @@ test("single-message multimodal selector trim preserves task text", async () => 
 });
 
 test("selector sizing requires selector context window metadata", async () => {
-  selectorContextWindows["openai/gpt-5.4-nano"] = null;
+  selectorContextWindows["openai/gpt-5.6-luna"] = null;
 
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "x".repeat(4000) }] },
       candidateModels: ["openai/gpt-4.1-mini"],
     }),
-  ).rejects.toThrow("No context window is configured for selector model openai/gpt-5.4-nano.");
+  ).rejects.toThrow("No context window is configured for selector model openai/gpt-5.6-luna.");
   expect(selectorRequests).toHaveLength(0);
 });
 

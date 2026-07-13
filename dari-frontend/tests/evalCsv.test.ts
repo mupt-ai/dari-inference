@@ -23,7 +23,8 @@ test("accepts exact eval score CSV headers with UTF-8 BOM", () => {
 });
 
 test("rejects non-exact eval score CSV headers", () => {
-  const expected = "CSV header must be exactly model_id,score or model_id,score,notes.";
+  const expected =
+    "CSV header must be model_id,score with optional thinking_level and notes columns.";
 
   expect(() => parseEvalScoreCsv("Model ID,score\nopenai/gpt-4.1-mini,87\n")).toThrow(
     expected

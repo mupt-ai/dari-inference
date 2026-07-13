@@ -51,22 +51,28 @@ export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
   }
   const headers = [...records[0]];
   if (headers.length > 0) headers[0] = headers[0].replace(/^\uFEFF/, "");
-  const includesNotes = headers.length === 3 && headers[2] === "notes";
+  const hasBaseHeaders = headers[0] === "model_id" && headers[1] === "score";
+  const thinkingIndex = headers.indexOf("thinking_level");
+  const notesIndex = headers.indexOf("notes");
+  const allowedHeaders = ["model_id", "score", "thinking_level", "notes"];
   const hasExactHeaders =
-    (headers.length === 2 || includesNotes) &&
-    headers[0] === "model_id" &&
-    headers[1] === "score";
+    hasBaseHeaders &&
+    headers.length >= 2 &&
+    headers.length <= 4 &&
+    headers.every((header) => allowedHeaders.includes(header)) &&
+    new Set(headers).size === headers.length &&
+    (thinkingIndex === -1 || thinkingIndex >= 2) &&
+    (notesIndex === -1 || notesIndex >= 2);
   if (!hasExactHeaders) {
     throw new Error(
-      "CSV header must be exactly model_id,score or model_id,score,notes."
+      "CSV header must be model_id,score with optional thinking_level and notes columns."
     );
   }
   const modelIndex = 0;
   const scoreIndex = 1;
-  const notesIndex = includesNotes ? 2 : -1;
 
   const scores: EvalScoreInput[] = [];
-  const seenModelIds = new Set<string>();
+  const seenScoreKeys = new Set<string>();
   for (const [offset, record] of records.slice(1).entries()) {
     if (record.every((cell) => cell.trim() === "")) continue;
     const rowNumber = offset + 2;
@@ -79,13 +85,19 @@ export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
         `CSV row ${rowNumber} model_id must be ${EVAL_SCORE_MODEL_ID_MAX_CHARS} characters or fewer.`
       );
     }
-    if (seenModelIds.has(modelId)) {
-      throw new Error(
-        `CSV row ${rowNumber} includes more than one score row for ${modelId}.`
-      );
-    }
     if (rawScore === "" || !Number.isFinite(score)) {
       throw new Error(`CSV row ${rowNumber} has an invalid score for ${modelId}.`);
+    }
+    const thinkingLevel =
+      thinkingIndex === -1
+        ? null
+        : parseThinkingLevel((record[thinkingIndex] ?? "").trim(), rowNumber);
+    const scoreKey = `${modelId}\u0000${thinkingLevel ?? ""}`;
+    if (seenScoreKeys.has(scoreKey)) {
+      const suffix = thinkingLevel ? ` at thinking_level ${thinkingLevel}` : "";
+      throw new Error(
+        `CSV row ${rowNumber} includes more than one score row for ${modelId}${suffix}.`
+      );
     }
     const notes = notesIndex === -1 ? null : (record[notesIndex] ?? "").trim() || null;
     if (notes && notes.length > EVAL_SCORE_NOTES_MAX_CHARS) {
@@ -93,13 +105,29 @@ export function parseEvalScoreCsv(source: string): EvalScoreInput[] {
         `CSV row ${rowNumber} notes must be ${EVAL_SCORE_NOTES_MAX_CHARS} characters or fewer.`
       );
     }
-    scores.push({ model_id: modelId, score, notes });
-    seenModelIds.add(modelId);
+    scores.push({
+      model_id: modelId,
+      score,
+      notes,
+      ...(thinkingLevel ? { thinking_level: thinkingLevel } : {}),
+    });
+    seenScoreKeys.add(scoreKey);
   }
   if (scores.length > EVAL_SCORE_MAX_ROWS) {
     throw new Error(`CSV can contain at most ${EVAL_SCORE_MAX_ROWS} score rows.`);
   }
   return scores;
+}
+
+function parseThinkingLevel(value: string, rowNumber: number): EvalScoreInput["thinking_level"] | null {
+  if (!value) return null;
+  const normalized = value.toLowerCase();
+  if (["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(normalized)) {
+    return normalized as EvalScoreInput["thinking_level"];
+  }
+  throw new Error(
+    `CSV row ${rowNumber} has unsupported thinking_level ${value}. Use off, minimal, low, medium, high, xhigh, or max.`
+  );
 }
 
 function displayNameForRouterModel(model: EvalCsvRouterModelCatalogEntry): string {

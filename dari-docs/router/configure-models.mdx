@@ -22,18 +22,19 @@ The provider prefix determines which provider key source Dari uses after the rou
 
 ```json
 [
-  "openai/gpt-5.5",
-  "openai/o4-mini",
+  "openai/gpt-5.6-sol",
+  "openai/gpt-5.6-terra",
+  "openai/gpt-5.6-luna",
+  "anthropic/claude-fable-5",
   "anthropic/claude-sonnet-4-6",
   "anthropic/claude-haiku-4-5",
   "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
-  "fireworks/zai-org/GLM-5.2",
-  "fireworks/nvidia/Nemotron-120B-A12B"
+  "fireworks/zai-org/GLM-5.2"
 ]
 ```
 
-This set gives the router a mix of stronger and faster models across providers. The default Fireworks catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, DeepSeek V4 Flash for a fast low-cost option, GLM 5.2 for Z.ai coverage, and Nemotron Super for an NVIDIA-hosted alternative.
+This set gives the router a mix of stronger and faster models across providers. The default Fireworks catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, DeepSeek V4 Flash for a fast low-cost option, and GLM 5.2 for Z.ai coverage.
 
 ## Org OpenAI-Compatible Models
 
