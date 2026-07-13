@@ -377,7 +377,7 @@ test("codex responses flatten namespace tools for the temporary chat bridge", as
       type: "function",
       function: {
         name: "mcp__repo__read_file",
-        description: "[mcp__repo] Read a file.",
+        description: "Read a file.",
         parameters: { type: "object", properties: { path: { type: "string" } } },
       },
     },

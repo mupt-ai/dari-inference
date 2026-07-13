@@ -218,7 +218,7 @@ function interactionToolToChat(tool: InteractionTool): Record<string, unknown> {
     function: {
       name: toolWireName(tool.namespace, tool.name),
       ...(tool.description !== undefined
-        ? { description: tool.namespace ? `[${tool.namespace}] ${tool.description}` : tool.description }
+        ? { description: tool.description }
         : {}),
       ...(tool.kind === "custom"
         ? {
