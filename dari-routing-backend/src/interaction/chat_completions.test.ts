@@ -172,3 +172,16 @@ test("rejects Chat tool fields on incompatible message roles", () => {
     })
   ).toThrow("tool_call_id is required for tool messages");
 });
+
+test("rejects non-boolean Chat function strict mode", () => {
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Run the tool." }],
+      tools: [{
+        type: "function",
+        function: { name: "read_file", strict: "true" },
+      }],
+    })
+  ).toThrow("function.strict must be a boolean");
+});

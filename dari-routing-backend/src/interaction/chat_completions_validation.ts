@@ -159,6 +159,9 @@ function validateTools(tools: unknown): void {
     if (fn.parameters !== undefined && !isRecord(fn.parameters)) {
       throw new HttpError(400, `tools[${index}].function.parameters must be a JSON schema object.`, "invalid_request_error", `tools.${index}.function.parameters`);
     }
+    if (fn.strict !== undefined && typeof fn.strict !== "boolean") {
+      throw new HttpError(400, `tools[${index}].function.strict must be a boolean.`, "invalid_request_error", `tools.${index}.function.strict`);
+    }
   });
 }
 
