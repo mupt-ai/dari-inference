@@ -24,13 +24,14 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
     items: [
       {
         type: "reasoning",
-        id: "rs_123",
+        id: "rs_client_stream",
         summary: ["Checked the repository."],
         content: ["Private reasoning text."],
         continuation: {
           kind: "openai_reasoning",
           source: OPENAI_GPT_55,
           encryptedContent: "encrypted-openai-state",
+          providerItemId: "rs_123",
         },
       },
       {

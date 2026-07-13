@@ -11,6 +11,7 @@ const states: ProviderContinuationState[] = [
     kind: "openai_reasoning",
     source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
     encryptedContent: "openai-opaque-state",
+    providerItemId: "rs_provider",
   },
   {
     kind: "anthropic_thinking",
@@ -36,6 +37,19 @@ test("provider continuation state encoding is deterministic and round-trips ever
 
 test("non-Dari opaque state is unknown and omitted", () => {
   expect(decodeUntrustedProviderContinuationState("provider-native-ciphertext")).toBeNull();
+});
+
+test("OpenAI continuation envelopes without provider item IDs remain valid", () => {
+  expect(decodeUntrustedProviderContinuationState(encodedEnvelope({
+    v: 1,
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    state: { encrypted_content: "openai-opaque-state" },
+  }))).toEqual({
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    encryptedContent: "openai-opaque-state",
+  });
 });
 
 test.each([

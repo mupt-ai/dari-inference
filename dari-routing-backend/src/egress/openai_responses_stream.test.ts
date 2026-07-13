@@ -101,11 +101,13 @@ test("streams reasoning once and preserves its terminal continuation state", asy
 
   const reasoningDone = outputDone(events).filter((event) => item(event).type === "reasoning");
   expect(reasoningDone).toHaveLength(1);
+  expect(item(reasoningDone[0]).id).toBe("rs_resp_request_123_0");
   expect(item(reasoningDone[0]).summary).toEqual([{ type: "summary_text", text: "Inspect first." }]);
   expect(decodeUntrustedProviderContinuationState(String(item(reasoningDone[0]).encrypted_content))).toEqual({
     kind: "openai_reasoning",
     source: OPENAI,
     encryptedContent: "provider-ciphertext",
+    providerItemId: "rs_provider",
   });
   expect(events.filter((event) => event.event === "response.reasoning_summary_text.delta")).toHaveLength(2);
   expect(events.filter((event) => event.event === "response.reasoning_summary_text.done")).toHaveLength(1);

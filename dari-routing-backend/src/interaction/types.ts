@@ -28,6 +28,7 @@ export type ProviderContinuationState =
       kind: "openai_reasoning";
       source: ProviderIdentity;
       encryptedContent: string;
+      providerItemId?: string;
     }
   | {
       kind: "anthropic_thinking";

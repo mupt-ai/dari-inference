@@ -90,6 +90,7 @@ function reasoningItem(
               kind: "openai_reasoning",
               source,
               encryptedContent: native.encryptedContent,
+              ...(native.id ? { providerItemId: native.id } : {}),
             },
           }
         : {}),

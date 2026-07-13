@@ -158,12 +158,13 @@ function thinkingContent(
   continuation: ProviderContinuationState
 ): Record<string, unknown> {
   if (continuation.kind === "openai_reasoning") {
+    const providerItemId = continuation.providerItemId ?? item.id;
     return {
       type: "thinking",
       thinking: [...item.summary, ...item.content].join("\n"),
       thinkingSignature: JSON.stringify({
         type: "reasoning",
-        ...(item.id ? { id: item.id } : {}),
+        ...(providerItemId ? { id: providerItemId } : {}),
         summary: item.summary.map((text) => ({ type: "summary_text", text })),
         ...(item.content.length
           ? { content: item.content.map((text) => ({ type: "reasoning_text", text })) }

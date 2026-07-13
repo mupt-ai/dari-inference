@@ -87,7 +87,12 @@ test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () =>
         summary: ["Inspect the file."],
         content: ["Private detail."],
         source: OPENAI,
-        continuation: { kind: "openai_reasoning", source: OPENAI, encryptedContent: "opaque-openai-state" },
+        continuation: {
+          kind: "openai_reasoning",
+          source: OPENAI,
+          encryptedContent: "opaque-openai-state",
+          providerItemId: "rs_123",
+        },
       },
       {
         type: "message",

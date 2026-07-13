@@ -9,6 +9,7 @@ const MAX_ENCODED_CHARS = Math.ceil(MAX_JSON_BYTES / 3) * 4;
 const MAX_PROVIDER_LENGTH = 128;
 const MAX_API_LENGTH = 128;
 const MAX_MODEL_LENGTH = 512;
+const MAX_ITEM_ID_LENGTH = 512;
 
 type EnvelopeV1 = {
   v: 1;
@@ -80,7 +81,15 @@ export function providerIdentityFromModel(model: Record<string, unknown>): Provi
 
 function envelopeFor(value: ProviderContinuationState): EnvelopeV1 {
   if (value.kind === "openai_reasoning") {
-    return { v: 1, kind: value.kind, source: value.source, state: { encrypted_content: value.encryptedContent } };
+    return {
+      v: 1,
+      kind: value.kind,
+      source: value.source,
+      state: {
+        encrypted_content: value.encryptedContent,
+        ...(value.providerItemId ? { item_id: value.providerItemId } : {}),
+      },
+    };
   }
   if (value.kind === "anthropic_thinking") {
     return { v: 1, kind: value.kind, source: value.source, state: { thinking: value.thinking, signature: value.signature } };
@@ -90,7 +99,12 @@ function envelopeFor(value: ProviderContinuationState): EnvelopeV1 {
 
 function stateFromEnvelope(envelope: EnvelopeV1): ProviderContinuationState {
   if (envelope.kind === "openai_reasoning") {
-    return { kind: envelope.kind, source: envelope.source, encryptedContent: envelope.state.encrypted_content };
+    return {
+      kind: envelope.kind,
+      source: envelope.source,
+      encryptedContent: envelope.state.encrypted_content,
+      ...(envelope.state.item_id ? { providerItemId: envelope.state.item_id } : {}),
+    };
   }
   if (envelope.kind === "anthropic_thinking") {
     return {
@@ -137,8 +151,15 @@ function validateState(
 ): Record<string, string> {
   if (!isRecord(value)) throw invalidState(status, "Provider continuation state payload is invalid.");
   if (kind === "openai_reasoning") {
-    if (!hasExactKeys(value, ["encrypted_content"])) throw invalidState(status, "OpenAI continuation state schema is invalid.");
-    return { encrypted_content: nonEmptyString(value.encrypted_content, status, "encrypted_content") };
+    const keysValid = hasExactKeys(value, ["encrypted_content"])
+      || hasExactKeys(value, ["encrypted_content", "item_id"]);
+    if (!keysValid) throw invalidState(status, "OpenAI continuation state schema is invalid.");
+    return {
+      encrypted_content: nonEmptyString(value.encrypted_content, status, "encrypted_content"),
+      ...(value.item_id !== undefined
+        ? { item_id: boundedString(value.item_id, MAX_ITEM_ID_LENGTH, status, "item_id") }
+        : {}),
+    };
   }
   if (kind === "anthropic_thinking") {
     if (!hasExactKeys(value, ["thinking", "signature"])) throw invalidState(status, "Anthropic thinking state schema is invalid.");
