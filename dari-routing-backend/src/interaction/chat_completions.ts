@@ -89,7 +89,12 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
   for (const item of request.items) {
     if (item.type === "reasoning") {
       const readable = [...item.summary, ...item.content].join("\n");
-      messages.push({ role: "assistant", content: readable || null });
+      const previous = messages.at(-1);
+      if (previous?.role === "assistant" && previous.tool_calls?.length) {
+        previous.content = appendChatText(previous.content, readable);
+      } else {
+        messages.push({ role: "assistant", content: readable || null });
+      }
       continue;
     }
     if (item.type === "tool_result") {
@@ -146,6 +151,13 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
     user: request.user,
     routing: request.routing,
   };
+}
+
+function appendChatText(content: ChatMessage["content"], text: string): ChatMessage["content"] {
+  if (!text) return content ?? null;
+  if (typeof content === "string") return content ? `${content}\n${text}` : text;
+  if (Array.isArray(content)) return [...content, { type: "text", text }];
+  return text;
 }
 
 function contentShape(content: ChatMessage["content"]): InteractionMessage["contentShape"] {

@@ -93,6 +93,70 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
   expect(JSON.stringify(switched)).not.toContain("encrypted-openai-state");
 });
 
+test("coalesces Codex tool-call-first history with later Anthropic reasoning", () => {
+  const items: InteractionRequest["items"] = [
+    {
+      type: "tool_call",
+      id: "toolu_123",
+      callId: "toolu_123",
+      kind: "function",
+      name: "exec_command",
+      input: { cmd: "pwd" },
+    },
+    {
+      type: "reasoning",
+      summary: ["Run the requested command."],
+      content: [],
+      continuation: {
+        kind: "anthropic_thinking",
+        source: CLAUDE,
+        thinking: "Run the requested command.",
+        signature: "anthropic-signature",
+      },
+    },
+    {
+      type: "tool_result",
+      callId: "toolu_123",
+      kind: "function",
+      name: "exec_command",
+      output: "done",
+      outputShape: "string",
+    },
+  ];
+  const context = buildContext(interaction({ items }), CLAUDE);
+
+  expect(context.messages).toMatchObject([
+    {
+      role: "assistant",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      model: "claude-sonnet-4-6",
+      content: [
+        {
+          type: "thinking",
+          thinking: "Run the requested command.",
+          thinkingSignature: "anthropic-signature",
+        },
+        { type: "toolCall", id: "toolu_123", name: "exec_command", arguments: { cmd: "pwd" } },
+      ],
+    },
+    { role: "toolResult", toolCallId: "toolu_123", toolName: "exec_command" },
+  ]);
+
+  const switched = buildContext(interaction({ items }), OPENAI_GPT_55);
+  expect(JSON.stringify(switched)).not.toContain("anthropic-signature");
+  expect(switched.messages).toMatchObject([
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Run the requested command." },
+        { type: "toolCall", id: "toolu_123|toolu_123", name: "exec_command" },
+      ],
+    },
+    { role: "toolResult", toolCallId: "toolu_123|toolu_123" },
+  ]);
+});
+
 test("restores Anthropic thinking and redacted state only for the exact Claude target", () => {
   const request = interaction({
     items: [

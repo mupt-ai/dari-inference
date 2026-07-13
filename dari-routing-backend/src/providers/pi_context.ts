@@ -58,7 +58,16 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     };
     return pending;
   };
-
+  const assistantForReasoning = (source: ProviderIdentity): PiAssistant => {
+    // Codex can persist a streamed tool call before reasoning recovered from
+    // the terminal response. Both items still belong to one assistant turn.
+    if (pending && sameProviderIdentity(pending, UNKNOWN_SOURCE)) {
+      pending.provider = source.provider;
+      pending.api = source.api;
+      pending.model = source.model;
+    }
+    return assistantFor(source);
+  };
   for (const [itemIndex, item] of request.items.entries()) {
     if (item.type === "message" && (item.role === "system" || item.role === "developer")) {
       flushAssistant();
@@ -87,11 +96,19 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
     if (item.type === "reasoning") {
       const continuation = compatibleProviderContinuation(item.continuation, target);
       if (continuation) {
-        assistantFor(continuation.source).content.push(thinkingContent(item, continuation));
+        const assistant = assistantForReasoning(continuation.source);
+        const firstNonReasoning = assistant.content.findIndex((content) => content.type !== "thinking");
+        assistant.content.splice(
+          firstNonReasoning === -1 ? assistant.content.length : firstNonReasoning,
+          0,
+          thinkingContent(item, continuation)
+        );
       } else {
         const readable = [...item.summary, ...item.content].join("\n");
         if (readable) {
-          assistantFor(item.source ?? item.continuation?.source ?? UNKNOWN_SOURCE).content.push({
+          const assistant = assistantForReasoning(item.source ?? item.continuation?.source ?? UNKNOWN_SOURCE);
+          const firstToolCall = assistant.content.findIndex((content) => content.type === "toolCall");
+          assistant.content.splice(firstToolCall === -1 ? assistant.content.length : firstToolCall, 0, {
             type: "text",
             text: readable,
           });

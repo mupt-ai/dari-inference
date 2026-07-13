@@ -80,6 +80,52 @@ test("Chat requests round-trip through the interaction representation without ch
   ]);
 });
 
+test("keeps late Codex reasoning on the assistant tool-call message", () => {
+  const request = interactionToChatCompletions({
+    sourceProtocol: "openai_responses",
+    model: "dari/routing",
+    items: [
+      {
+        type: "tool_call",
+        callId: "call_1",
+        kind: "function",
+        name: "exec_command",
+        input: { cmd: "pwd" },
+      },
+      {
+        type: "reasoning",
+        summary: ["Run the command."],
+        content: [],
+      },
+      {
+        type: "tool_result",
+        callId: "call_1",
+        kind: "function",
+        output: "done",
+        outputShape: "string",
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: true,
+  });
+
+  expect(request.messages).toEqual([
+    {
+      role: "assistant",
+      content: "Run the command.",
+      tool_calls: [
+        {
+          id: "call_1",
+          type: "function",
+          function: { name: "exec_command", arguments: { cmd: "pwd" } },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "call_1", content: "done" },
+  ]);
+});
+
 test("Chat validation remains at the protocol boundary", () => {
   expect(() =>
     chatCompletionsToInteraction({
