@@ -133,7 +133,7 @@ export function chatCompletionsSseStream(args: {
                 created,
                 model: args.model,
                 delta: {},
-                finishReason: finishReason(event.message),
+                finishReason: interactionFinishReason(output),
                 usage: usagePayload(event.message),
               }));
             }
@@ -228,16 +228,6 @@ export function assistantMessagePayload(output: InteractionOutput): Record<strin
 
 function toolCallMessage(item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>, index: number): Record<string, unknown> {
   const name = item.namespace ? `${item.namespace}__${item.name}` : item.name;
-  if (item.kind === "custom") {
-    return {
-      id: item.callId || `call_${index}`,
-      type: "custom",
-      custom: {
-        name,
-        input: typeof item.input === "string" ? item.input : "",
-      },
-    };
-  }
   return {
     id: item.callId || `call_${index}`,
     type: "function",
@@ -269,13 +259,6 @@ function interactionFinishReason(output: InteractionOutput): string {
   if (output.stopReason === "length") return "length";
   if (output.stopReason === "tool_use") return "tool_calls";
   if (output.stopReason === "error" || output.stopReason === "aborted") return "error";
-  return "stop";
-}
-
-function finishReason(message: Record<string, unknown>): string {
-  if (message.stopReason === "length") return "length";
-  if (message.stopReason === "toolUse") return "tool_calls";
-  if (message.stopReason === "error" || message.stopReason === "aborted") return "error";
   return "stop";
 }
 
