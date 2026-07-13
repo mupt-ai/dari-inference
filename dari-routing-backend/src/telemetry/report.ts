@@ -17,10 +17,8 @@ import type {
   CandidateCostEstimate,
   ChainHits,
   ChatCompletionRequest,
-  PreviousDecision,
   ReasoningEffort,
   ResolvedRouter,
-  RouterEval,
   RoutingDecision,
   RoutingStrategy,
 } from "../types";
@@ -69,12 +67,10 @@ export class RequestReporter {
       startedMs: number;
       conversationId: string;
       hits: ChainHits;
-      evals: RouterEval[];
       costEstimates: CandidateCostEstimate[];
       // Cache-aware selector-candidate pruning outcome; null for strategies
       // that never prune (heuristic).
       pruning: CandidatePruningAudit | null;
-      previousDecision?: PreviousDecision;
       pricing: PricingLookup | null;
       chainByModel: ReadonlyMap<string, string[]>;
       targetByModel: ReadonlyMap<string, ProviderIdentity>;
