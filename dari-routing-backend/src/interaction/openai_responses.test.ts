@@ -172,6 +172,24 @@ test("Responses ingress rejects unsupported models at the protocol boundary", ()
   );
 });
 
+test("Responses ingress rejects service tiers instead of silently ignoring them", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    service_tier: "priority",
+  })).toThrow("service_tier is not supported by this router endpoint");
+});
+
+test("Responses ingress treats a null service tier as absent", () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "hello",
+    service_tier: null,
+  });
+
+  expect(request.metadata).toBeUndefined();
+});
+
 test("Responses ingress rejects unsupported hosted tool declarations", () => {
   for (const type of [
     "web_search",

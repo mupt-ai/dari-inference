@@ -49,6 +49,14 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
       "previous_response_id"
     );
   }
+  if (payload.service_tier !== undefined && payload.service_tier !== null) {
+    throw new HttpError(
+      400,
+      "service_tier is not supported by this router endpoint.",
+      "invalid_request_error",
+      "service_tier"
+    );
+  }
 
   const items = responseItems(payload.input);
   const tools = responseTools(payload.tools);
@@ -348,7 +356,6 @@ function responseMetadata(payload: Record<string, unknown>): Record<string, unkn
   const metadata: Record<string, unknown> = {};
   if (isRecord(payload.metadata)) Object.assign(metadata, payload.metadata);
   if (isRecord(payload.client_metadata)) metadata.client_metadata = payload.client_metadata;
-  if (typeof payload.service_tier === "string") metadata.service_tier = payload.service_tier;
   return Object.keys(metadata).length ? metadata : undefined;
 }
 
