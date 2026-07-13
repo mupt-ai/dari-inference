@@ -135,6 +135,59 @@ test("compatible continuation state changes only its exact provider-visible chai
   );
 });
 
+test("fingerprints every ordered reasoning state coalesced with a tool call", () => {
+  const withReasoning = (encryptedContents: [string, string]): InteractionRequest => ({
+    sourceProtocol: "openai_responses",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "Inspect this." }], contentShape: "parts" },
+      {
+        type: "tool_call",
+        id: "fc_1",
+        callId: "call_1",
+        kind: "function",
+        name: "read_file",
+        input: '{"path":"a.ts"}',
+      },
+      {
+        type: "reasoning",
+        id: "rs_1",
+        summary: [],
+        content: [],
+        continuation: {
+          kind: "openai_reasoning",
+          source: OPENAI,
+          encryptedContent: encryptedContents[0],
+        },
+      },
+      {
+        type: "reasoning",
+        id: "rs_2",
+        summary: [],
+        content: [],
+        continuation: {
+          kind: "openai_reasoning",
+          source: OPENAI,
+          encryptedContent: encryptedContents[1],
+        },
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: true,
+  });
+
+  const first = withReasoning(["opaque-first", "opaque-last"]);
+  const changedFirst = withReasoning(["opaque-changed", "opaque-last"]);
+  const reordered = withReasoning(["opaque-last", "opaque-first"]);
+
+  const firstOpenAI = interactionPrefixChain("rtr_1", first, OPENAI);
+  expect(firstOpenAI).not.toEqual(interactionPrefixChain("rtr_1", changedFirst, OPENAI));
+  expect(firstOpenAI).not.toEqual(interactionPrefixChain("rtr_1", reordered, OPENAI));
+  expect(interactionPrefixChain("rtr_1", first, CLAUDE)).toEqual(
+    interactionPrefixChain("rtr_1", changedFirst, CLAUDE)
+  );
+});
+
 test("lookup hashes include exact continuation and portable provider variants", () => {
   const interaction = request();
   const lookup = new Set(interactionPrefixLookupHashes("rtr_1", interaction));

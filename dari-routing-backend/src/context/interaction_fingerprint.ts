@@ -23,9 +23,15 @@ const MAX_LOOKUP_HASHES = 200;
 const MAX_CONTINUATION_TARGETS = 16;
 
 type FingerprintMessage = ChatMessage & {
-  continuation_state_sha256?: string;
   item_id?: string;
   phase?: "commentary" | "final_answer";
+  reasoning_items?: ReasoningFingerprint[];
+};
+
+type ReasoningFingerprint = {
+  item_id?: string;
+  readable_sha256: string;
+  continuation_state_sha256?: string;
 };
 
 type MessageFingerprintPolicy = {
@@ -145,8 +151,9 @@ function fingerprintMessages(
     if (item.type === "reasoning") {
       const continuation = compatibleProviderContinuation(item.continuation, target);
       const readable = continuationReadableText(item, continuation);
-      const reasoningFields = {
+      const reasoningFingerprint: ReasoningFingerprint = {
         ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
+        readable_sha256: sha256(readable),
         ...(continuation
           ? { continuation_state_sha256: sha256(stableStringify(continuation)) }
           : {}),
@@ -154,13 +161,13 @@ function fingerprintMessages(
       const previous = messages.at(-1);
       if (previous?.role === "assistant" && previous.tool_calls?.length) {
         previous.content = appendChatText(previous.content, readable);
-        Object.assign(previous, reasoningFields);
+        previous.reasoning_items = [...(previous.reasoning_items ?? []), reasoningFingerprint];
         continue;
       }
       messages.push({
         role: "assistant",
         content: readable || null,
-        ...reasoningFields,
+        reasoning_items: [reasoningFingerprint],
       });
       continue;
     }
@@ -218,7 +225,7 @@ function continuationReadableText(
 }
 
 function canonicalFingerprintMessage(message: FingerprintMessage): string {
-  if (!message.continuation_state_sha256 && !message.item_id && !message.phase) {
+  if (!message.item_id && !message.phase && !message.reasoning_items) {
     return canonicalMessage(message);
   }
   const base = JSON.parse(canonicalMessage(message)) as Record<string, unknown>;
@@ -226,9 +233,7 @@ function canonicalFingerprintMessage(message: FingerprintMessage): string {
     ...base,
     ...(message.item_id ? { item_id: message.item_id } : {}),
     ...(message.phase ? { phase: message.phase } : {}),
-    ...(message.continuation_state_sha256
-      ? { continuation_state_sha256: message.continuation_state_sha256 }
-      : {}),
+    ...(message.reasoning_items ? { reasoning_items: message.reasoning_items } : {}),
   });
 }
 
