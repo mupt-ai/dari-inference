@@ -11,7 +11,7 @@ import type { CandidateCostEstimate, PreviousDecision } from "../types";
 
 export const MIN_SWITCH_SAVINGS_RATIO = 0.1;
 
-export type PrunedCandidate = {
+type PrunedCandidate = {
   model: string;
   fixed_turn_cost_usd: number;
   savings_ratio: number;

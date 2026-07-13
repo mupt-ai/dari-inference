@@ -28,7 +28,7 @@ from agent_host.domain import (
     build_source_snapshot_object_key,
     generate_prefixed_id,
 )
-from agent_host.execution import SourceSnapshotObjectStore
+from agent_host.execution import ObjectStore
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from .bundle_inspection import load_bundle_details_from_archive_path
@@ -75,7 +75,7 @@ class SourceSnapshotService:
         self,
         *,
         bucket: str,
-        object_store: SourceSnapshotObjectStore,
+        object_store: ObjectStore,
         max_archive_size_bytes: int = DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
     ) -> None:
         if max_archive_size_bytes <= 0:

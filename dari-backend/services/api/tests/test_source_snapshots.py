@@ -6,7 +6,7 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from agent_host.db import SourceSnapshot
-from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import InMemoryObjectStore
 from tests.helpers import (
     build_archive_bytes,
     build_test_app,
@@ -217,7 +217,7 @@ def test_get_source_snapshot_manifest_rechecks_snapshot_integrity() -> None:
             archive_bytes=archive_bytes,
         )
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         snapshot = asyncio.run(
             _load_source_snapshot(app, created_payload["source_snapshot_id"])
         )
@@ -301,7 +301,7 @@ def test_delete_source_snapshot_removes_unreferenced_ready_snapshot() -> None:
         )
 
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         snapshot = asyncio.run(
             _load_source_snapshot(app, created_payload["source_snapshot_id"])
         )
@@ -339,7 +339,7 @@ def test_delete_source_snapshot_rejects_referenced_ready_snapshot() -> None:
         )
 
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         snapshot = asyncio.run(
             _load_source_snapshot(app, created_payload["source_snapshot_id"])
         )

@@ -16,8 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.contracts import (
     AgentManifest,
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
-    RuntimeToolExecutionContext,
-    PreparedSessionExecution,
 )
 from agent_host.db import (
     Session,
@@ -106,41 +104,6 @@ class SessionSandboxManager:
             max_source_snapshot_archive_size_bytes
         )
         self._cost_tracker = cost_tracker
-
-    async def acquire_for_tool_execution(
-        self,
-        tool_context: RuntimeToolExecutionContext,
-        *,
-        runtime_environment: dict[str, str],
-    ) -> SessionSandboxAcquireResult:
-        context = await self._load_prepare_context(
-            tool_context=tool_context,
-            session_sandbox_id=tool_context.session_sandbox_id,
-        )
-        return await self._reconnect_or_provision(
-            context=context,
-            session_id=tool_context.session_id,
-            message_id=tool_context.message_id,
-            attempt=tool_context.attempt,
-            runtime_environment=runtime_environment,
-        )
-
-    async def acquire_for_prepared_execution(
-        self,
-        prepared: PreparedSessionExecution,
-        *,
-        runtime_environment: dict[str, str],
-    ) -> SessionSandboxAcquireResult:
-        """Acquire one session sandbox and materialize prepared attachments."""
-        acquisition = await self.acquire_for_tool_execution(
-            prepared.as_tool_execution_context(),
-            runtime_environment=runtime_environment,
-        )
-        await self._materialize_prepared_message_attachments(
-            sandbox=acquisition.sandbox,
-            message_parts=prepared.message_parts,
-        )
-        return acquisition
 
     async def acquire_existing_session_sandbox(
         self,
@@ -575,38 +538,6 @@ class SessionSandboxManager:
             + (f" error: {extraction.error}" if extraction.error else "")
         )
 
-    async def _materialize_prepared_message_attachments(
-        self,
-        *,
-        sandbox: RuntimeSandbox,
-        message_parts: list[dict[str, Any]],
-    ) -> None:
-        for part in message_parts:
-            if not isinstance(part, dict):
-                raise RuntimeError("Prepared session message parts must be objects.")
-            if part.get("type") not in {"file", "image"}:
-                continue
-            bucket = _require_non_empty_string(part.get("bucket"), "bucket")
-            storage_key = _require_non_empty_string(
-                part.get("storage_key"), "storage_key"
-            )
-            workspace_path = _require_relative_workspace_path(
-                part.get("workspace_path")
-            )
-            await sandbox.write_file(
-                _sandbox_path(sandbox.workspace_root, workspace_path),
-                await self._read_object_bytes(bucket=bucket, object_key=storage_key),
-            )
-
-    async def _read_object_bytes(self, *, bucket: str, object_key: str) -> bytes:
-        chunks: list[bytes] = []
-        async for chunk in self._object_store.read_object_chunks(
-            bucket=bucket,
-            object_key=object_key,
-        ):
-            chunks.append(chunk)
-        return b"".join(chunks)
-
     async def _read_source_bundle_bytes(
         self,
         *,
@@ -749,31 +680,6 @@ class SessionSandboxManager:
             + (f" stdout: {stdout_text}" if stdout_text else "")
             + (f" error: {mount_result.error}" if mount_result.error else "")
         )
-
-    async def _load_prepare_context(
-        self,
-        *,
-        tool_context: RuntimeToolExecutionContext,
-        session_sandbox_id: str | None,
-    ) -> "_LoadedSessionSandboxContext":
-        async with self._session_factory() as session:
-            version = await session.get(Version, tool_context.version_id)
-            if version is None:
-                raise RuntimeError(f"Unknown version {tool_context.version_id!r}.")
-            session_record = await session.get(Session, tool_context.session_id)
-            if session_record is None:
-                raise RuntimeError(f"Unknown session {tool_context.session_id!r}.")
-            session_sandbox = await self._load_session_sandbox_record(
-                session,
-                session_id=tool_context.session_id,
-                session_sandbox_id=session_sandbox_id,
-            )
-            return await self._build_loaded_context(
-                session,
-                session_record=session_record,
-                version=version,
-                session_sandbox=session_sandbox,
-            )
 
     async def _load_existing_context(
         self,
@@ -1279,25 +1185,6 @@ def _build_gcsfuse_mount_script(
             '  "$MOUNT_TARGET"',
         ]
     )
-
-
-def _require_non_empty_string(value: object, name: str) -> str:
-    if isinstance(value, str) and value.strip():
-        return value
-    raise RuntimeError(f"Prepared session attachment field {name!r} is required.")
-
-
-def _require_relative_workspace_path(value: object) -> PurePosixPath:
-    if not isinstance(value, str) or not value.strip():
-        raise RuntimeError(
-            "Prepared session attachment field 'workspace_path' is required."
-        )
-    path = PurePosixPath(value)
-    if path.is_absolute() or any(part in {"", ".."} for part in path.parts):
-        raise RuntimeError(
-            "Prepared session attachment workspace_path must stay within the workspace."
-        )
-    return path
 
 
 async def _resolve_explicit_one(

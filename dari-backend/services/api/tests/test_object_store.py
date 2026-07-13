@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from google.auth import credentials as google_auth_credentials
 
-from agent_host.execution import GcsSourceSnapshotObjectStore
+from agent_host.execution import GcsObjectStore
 from agent_host.execution.storage import SIGNED_URL_SIGNING_SCOPES
 
 
@@ -98,7 +98,7 @@ class _FakeClient:
 async def test_gcs_signed_upload_rescopes_non_signing_client_credentials() -> None:
     blob = _FakeBlob()
     credentials = _FakeTokenCredentials()
-    store = GcsSourceSnapshotObjectStore(
+    store = GcsObjectStore(
         client=_FakeClient(credentials, blob),
         upload_url_ttl=timedelta(minutes=5),
     )
@@ -132,7 +132,7 @@ async def test_gcs_signed_upload_rescopes_non_signing_client_credentials() -> No
 async def test_gcs_signed_upload_keeps_direct_signing_credentials_path() -> None:
     blob = _FakeBlob()
     credentials = _FakeSigningCredentials()
-    store = GcsSourceSnapshotObjectStore(
+    store = GcsObjectStore(
         client=_FakeClient(credentials, blob),
         upload_url_ttl=timedelta(minutes=5),
     )

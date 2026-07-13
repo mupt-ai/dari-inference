@@ -16,5 +16,3 @@ export const FIXED_TURN_CACHE_HIT_PROBABILITY = {
   anthropic: 0.99,
   fireworks: 0.88,
 } as const;
-
-export type FixedTurnCacheProvider = keyof typeof FIXED_TURN_CACHE_HIT_PROBABILITY;

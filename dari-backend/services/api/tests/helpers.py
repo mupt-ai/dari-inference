@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from agent_host.application import OrganizationInvitationEmail, OrganizationService
 from agent_host.db import Organization, OrganizationCredential
-from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import InMemoryObjectStore
 from app.auth import VerifiedSupabaseUser
 from app.main import create_app
 from app.settings import Settings
@@ -255,7 +255,7 @@ def create_ready_source_snapshot(
     reserved_payload = reserve.json()
 
     store = client.app.state.object_store
-    assert isinstance(store, InMemorySourceSnapshotObjectStore)
+    assert isinstance(store, InMemoryObjectStore)
     asyncio.run(store.upload_bytes(reserved_payload["upload_url"], archive_bytes))
 
     finalized = client.post(

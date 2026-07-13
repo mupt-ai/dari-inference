@@ -233,7 +233,7 @@ function buildSelectorRequest(args: {
 // raw content, so a changed image still predicts (and causes) a cache miss,
 // while the selector's own prompt stays byte-stable regardless of image
 // bytes and keeps cache-hitting.
-export function selectorSafeMessages(messages: ChatMessage[]): ChatMessage[] {
+function selectorSafeMessages(messages: ChatMessage[]): ChatMessage[] {
   return messages.map((message) => {
     if (!Array.isArray(message.content)) return message;
     return {

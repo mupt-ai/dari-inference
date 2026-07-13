@@ -419,7 +419,7 @@ export function boundedIngestBody(
   return JSON.stringify({ ...payload, client_response_json: null, selector });
 }
 
-export function reportRoutingRequest(payload: Record<string, unknown>): void {
+function reportRoutingRequest(payload: Record<string, unknown>): void {
   internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
     .then((response) => {
       if (!response.ok) {
@@ -434,7 +434,7 @@ export function reportRoutingRequest(payload: Record<string, unknown>): void {
 // pi-ai usage -> RoutingUsageIngest. Costs ride along as strings so the
 // backend's Decimal columns parse them exactly; pricing_known=false marks
 // catalog-missing models whose pi-ai cost would otherwise read as $0.
-export function usageIngest(
+function usageIngest(
   usage: Record<string, unknown> | null,
   pricingKnown: boolean
 ): Record<string, unknown> | null {
@@ -455,7 +455,7 @@ export function usageIngest(
   };
 }
 
-export function tokenCount(value: unknown): number | null {
+function tokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
 }
 

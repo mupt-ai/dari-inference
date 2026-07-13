@@ -12,12 +12,6 @@ MODEL_BACKEND_METADATA_KEY = "model_backend"
 MODEL_BACKEND_KIND_DIRECT = "direct"
 MODEL_BACKEND_KIND_ROUTER = "router"
 MANIFEST_MODEL_BACKEND_FIELDS = frozenset({"kind", "router_id"})
-ROUTER_LLM_MODEL = "dari/routing"
-ROUTER_LLM_PROVIDER = "fireworks"
-ROUTER_ORGANIZATION_HEADER = "X-Dari-Organization-Id"
-ROUTING_INTERNAL_TOKEN_CREDENTIAL_NAME = "DARI_ROUTING_INTERNAL_TOKEN"
-
-
 @dataclass(frozen=True, slots=True)
 class AgentModelBackend:
     """Normalized model backend selection for an agent version."""

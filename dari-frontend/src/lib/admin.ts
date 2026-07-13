@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { RouterModelGroup } from "@/lib/auth";
 
-export type AdminUserSummary = {
+type AdminUserSummary = {
   user_id: string;
   email: string;
   display_name: string | null;
@@ -26,7 +26,7 @@ export type AdminOrganizationSummary = {
   session_count: number;
 };
 
-export type AdminAgentSummary = {
+type AdminAgentSummary = {
   id: string;
   name: string;
   organization_id: string;

@@ -1,6 +1,6 @@
 import type { ReasoningEffort, RoutingOptions } from "./interaction/types";
 
-export type { ReasoningEffort, RoutingOptions } from "./interaction/types";
+export type { ReasoningEffort } from "./interaction/types";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -16,7 +16,7 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-export type ReasoningOptions = {
+type ReasoningOptions = {
   effort?: ReasoningEffort;
 };
 
@@ -60,7 +60,7 @@ export type RoutingDecision = {
   reason: string;
 };
 
-export type RouterEvalScore = {
+type RouterEvalScore = {
   model_id: string;
   score: number;
   notes?: string | null;

@@ -28,7 +28,6 @@ from agent_host.application import (
     WorkspaceArchiveUnavailableError,
 )
 from agent_host.contracts import (
-    ExternalToolResultSignal,
     SessionTranscriptResponseBody,
     SendSessionEventResponseBody,
     SendSessionEventsPayload,
@@ -155,8 +154,6 @@ async def append_session_event(
 ) -> SendSessionEventResponseBody:
     """Append one session event for the TypeScript Flue worker to process."""
     event_type = payload.type
-    should_signal_tool_result = False
-    tool_result_signal: ExternalToolResultSignal | None = None
     try:
         if event_type == "user.message":
             created = await message_service.send_session_events(
@@ -178,21 +175,11 @@ async def append_session_event(
                 result=payload.result,
                 is_error=payload.is_error,
             )
-            (
-                created,
-                should_signal_tool_result,
-            ) = await message_service.submit_tool_result_event(
+            created, _ = await message_service.submit_tool_result_event(
                 session,
                 session_id=session_id,
                 principal_id=principal_id,
                 event=submitted,
-            )
-            tool_result_signal = ExternalToolResultSignal(
-                session_id=session_id,
-                message_id=submitted.message_id,
-                tool_call_id=submitted.tool_call_id,
-                result=submitted.result,
-                is_error=submitted.is_error,
             )
     except (SessionNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -222,8 +209,6 @@ async def append_session_event(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    del should_signal_tool_result, tool_result_signal
 
     response_event = build_session_event_response(created[0])
     session_body = await session_service.get_session(

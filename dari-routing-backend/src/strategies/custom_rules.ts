@@ -15,7 +15,7 @@ import type {
   RouterModelPrice,
 } from "../types";
 
-export type CustomRuleAudit = {
+type CustomRuleAudit = {
   // Rules referencing models that are not routable for this request
   // (disabled, catalog-removed, or reasoning-incompatible).
   dropped_rules: CustomRouterRule[];

@@ -9,7 +9,7 @@ export type CreditRequiredEventDetail = {
   path: string;
 };
 
-export class ApiError extends Error {
+class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
 
@@ -26,7 +26,7 @@ type RequestOptions = {
   signal?: AbortSignal;
 };
 
-export async function currentAccessToken(): Promise<string | null> {
+async function currentAccessToken(): Promise<string | null> {
   const client = await getSupabaseClient();
   const { data } = await client.auth.getSession();
   return data.session?.access_token ?? null;

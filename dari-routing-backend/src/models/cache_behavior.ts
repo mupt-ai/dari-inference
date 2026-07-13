@@ -6,8 +6,8 @@ import { nativeModelId, providerForModel } from "./ids";
 // billing.
 export const ANTHROPIC_LOOKBACK_BLOCKS = 19;
 export const CROSS_TOKENIZER_RATIO = 1.1;
-export const OPENAI_MIN_CACHE_TOKENS = 1024;
-export const OPENAI_CACHE_INCREMENT_TOKENS = 128;
+const OPENAI_MIN_CACHE_TOKENS = 1024;
+const OPENAI_CACHE_INCREMENT_TOKENS = 128;
 
 export type PromptCacheProvider = "openai" | "anthropic" | "fireworks";
 
@@ -27,7 +27,7 @@ export function isOpenAiFamily(model: string): boolean {
   return providerPrefix(model) === "openai";
 }
 
-export function isFireworksFamily(model: string): boolean {
+function isFireworksFamily(model: string): boolean {
   return providerPrefix(model) === "fireworks";
 }
 

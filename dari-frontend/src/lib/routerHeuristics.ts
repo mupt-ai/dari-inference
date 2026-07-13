@@ -5,7 +5,7 @@ export type HeuristicFormState = {
   evalWeights: Record<string, string>;
 };
 
-export const DEFAULT_PERFORMANCE_WEIGHT = 0.7;
+const DEFAULT_PERFORMANCE_WEIGHT = 0.7;
 const DEFAULT_EVAL_WEIGHT = 1;
 
 export function defaultHeuristicFormState(): HeuristicFormState {

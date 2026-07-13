@@ -601,10 +601,3 @@ def _copy_file_exclusive(fileobj: BinaryIO, path: Path) -> int:
             copied_size += len(chunk)
             output.write(chunk)
     return copied_size
-
-
-# Backward-compatible aliases while source snapshot code still uses the older names.
-SourceSnapshotObjectStore = ObjectStore
-InMemorySourceSnapshotObjectStore = InMemoryObjectStore
-FileSystemSourceSnapshotObjectStore = FileSystemObjectStore
-GcsSourceSnapshotObjectStore = GcsObjectStore

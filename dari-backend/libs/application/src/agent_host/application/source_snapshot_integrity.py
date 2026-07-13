@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_host.execution import SourceSnapshotObjectStore
+from agent_host.execution import ObjectStore
 from pathlib import Path
 
 from agent_host.execution.storage.object_integrity import (
@@ -25,7 +25,7 @@ class SourceSnapshotIntegrityError(ValueError):
 
 
 async def read_verified_source_snapshot_archive(
-    object_store: SourceSnapshotObjectStore,
+    object_store: ObjectStore,
     snapshot: SourceSnapshot,
     *,
     max_size_bytes: int,
@@ -52,7 +52,7 @@ async def read_verified_source_snapshot_archive(
 
 
 async def copy_verified_source_snapshot_archive_to_path(
-    object_store: SourceSnapshotObjectStore,
+    object_store: ObjectStore,
     snapshot: SourceSnapshot,
     destination_path: Path,
     *,
@@ -81,7 +81,7 @@ async def copy_verified_source_snapshot_archive_to_path(
 
 
 async def verify_source_snapshot_object(
-    object_store: SourceSnapshotObjectStore,
+    object_store: ObjectStore,
     snapshot: SourceSnapshot,
     *,
     max_size_bytes: int,

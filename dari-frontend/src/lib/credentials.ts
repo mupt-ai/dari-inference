@@ -1,4 +1,4 @@
-export const CREDENTIAL_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+const CREDENTIAL_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
 
 export function normalizedCredentialName(value: string): string {
   return value.trim();

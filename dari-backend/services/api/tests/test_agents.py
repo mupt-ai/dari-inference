@@ -28,7 +28,7 @@ from agent_host.domain import (
     SourceSnapshotOrigin,
     SourceSnapshotStatus,
 )
-from agent_host.execution import InMemorySourceSnapshotObjectStore
+from agent_host.execution import InMemoryObjectStore
 from agent_host.application.starter_agents import _build_hello_flue_archive_bytes
 from tests.helpers import (
     build_archive_bytes,
@@ -326,7 +326,7 @@ def test_create_agent_persists_ready_source_snapshot_and_active_version() -> Non
         )
 
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         assert list(store._objects.values()) == [archive_bytes]
 
         agent, versions, snapshots = asyncio.run(_load_agent_state(app, payload["id"]))
@@ -444,7 +444,7 @@ def test_publish_version_stores_new_snapshot_and_updates_active_version() -> Non
         )
 
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         assert list(store._objects.values()) == [initial_archive, next_archive]
 
         agent, versions, snapshots = asyncio.run(
@@ -590,7 +590,7 @@ def test_create_agent_rejects_pending_source_snapshot() -> None:
         )
 
         store = app.state.object_store
-        assert isinstance(store, InMemorySourceSnapshotObjectStore)
+        assert isinstance(store, InMemoryObjectStore)
         assert store._objects == {}
 
 

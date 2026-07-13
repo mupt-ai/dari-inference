@@ -11,7 +11,7 @@ import {
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 
-export type ListSortOption<Value extends string> = {
+type ListSortOption<Value extends string> = {
   value: Value;
   label: string;
 };

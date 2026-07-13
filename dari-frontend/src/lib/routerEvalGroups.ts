@@ -2,7 +2,7 @@ import type { EvalSummary } from "./auth";
 import { formatEvalSourceKind } from "./evalSourceKind";
 import { sortedPublicEvals } from "./evalOrdering";
 
-export type EvalGroupKind = "organization" | "global";
+type EvalGroupKind = "organization" | "global";
 
 export type EvalGroup = {
   kind: EvalGroupKind;
