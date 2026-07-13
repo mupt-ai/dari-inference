@@ -6,7 +6,7 @@ export function modelSupportsImageInput(metadata: ModelCapabilityMetadata): bool
   return Array.isArray(metadata.model.input) && metadata.model.input.includes("image");
 }
 
-export function modelSupportsStructuredOutput(metadata: ModelCapabilityMetadata): boolean {
+export function providerApiCanSerializeResponseFormat(metadata: ModelCapabilityMetadata): boolean {
   return (
     metadata.model.api === "openai-responses" ||
     metadata.model.api === "azure-openai-responses" ||

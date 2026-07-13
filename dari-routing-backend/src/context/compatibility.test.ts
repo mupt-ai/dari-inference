@@ -13,7 +13,7 @@ const BASE_REQUEST: ChatCompletionRequest = {
 test("filters candidates that do not support explicit reasoning effort", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, reasoning_effort: "high" },
-    requiredCapabilities: ["reasoning"],
+    requiredCapabilities: [],
     candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
     metadataLookup: metadataLookup({
       "openai/gpt-4.1-mini": metadata(["off"]),
@@ -28,7 +28,7 @@ test("filters candidates that do not support explicit reasoning effort", () => {
 test("filters required-reasoning models when request explicitly asks for off", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, reasoning_effort: "off" },
-    requiredCapabilities: ["reasoning"],
+    requiredCapabilities: [],
     candidateModels: ["fireworks/zai-org/GLM-5.2", "openai/gpt-4.1-mini"],
     metadataLookup: metadataLookup({
       "fireworks/zai-org/GLM-5.2": metadata(["medium", "high"]),
@@ -96,7 +96,7 @@ test("fails before routing when no candidate can satisfy requested reasoning", (
   expect(() =>
     resolveCompatibleCandidates({
       request: { ...BASE_REQUEST, reasoning_effort: "high" },
-      requiredCapabilities: ["reasoning"],
+      requiredCapabilities: [],
       candidateModels: ["openai/gpt-4.1-mini"],
       metadataLookup: metadataLookup({
         "openai/gpt-4.1-mini": metadata(["off"]),
@@ -108,7 +108,7 @@ test("fails before routing when no candidate can satisfy requested reasoning", (
 test("filters Anthropic forced tool choice when reasoning is enabled", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, tool_choice: "required" },
-    requiredCapabilities: ["reasoning", "function_tools"],
+    requiredCapabilities: [],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "anthropic/claude-sonnet-4-6": metadata(
@@ -129,7 +129,7 @@ test("fails before selection when only reasoning-enabled Anthropic can serve for
   expect(() =>
     resolveCompatibleCandidates({
       request: { ...BASE_REQUEST, tool_choice: { type: "function", function: { name: "read_file" } } },
-      requiredCapabilities: ["reasoning", "function_tools"],
+      requiredCapabilities: [],
       candidateModels: ["anthropic/claude-sonnet-4-6"],
       metadataLookup: metadataLookup({
         "anthropic/claude-sonnet-4-6": metadata(

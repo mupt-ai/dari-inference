@@ -73,9 +73,7 @@ test("Chat requests round-trip through the interaction representation without ch
   expect(prefixChain("rtr_test", rebuilt)).toEqual(prefixChain("rtr_test", request));
   expect(optionsFingerprints(rebuilt)).toEqual(optionsFingerprints(request));
   expect(requiredCapabilitiesFor(interaction)).toEqual([
-    "reasoning",
     "image_input",
-    "function_tools",
     "structured_output",
   ]);
 });

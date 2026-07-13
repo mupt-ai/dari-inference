@@ -139,7 +139,7 @@ export type ReasoningControls = {
   effort?: ReasoningEffort;
 };
 
-export type HardCapability = "reasoning" | "image_input" | "function_tools" | "custom_tools" | "structured_output";
+export type HardCapability = "image_input" | "structured_output";
 
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;

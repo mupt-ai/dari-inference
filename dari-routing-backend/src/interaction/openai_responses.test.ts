@@ -130,10 +130,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.reasoning).toEqual({ effort: "high" });
   expect(request.responseFormat).toEqual({ type: "json_schema", name: "result", schema: { type: "object" }, strict: true });
   expect(requiredCapabilitiesFor(request)).toEqual([
-    "reasoning",
     "image_input",
-    "function_tools",
-    "custom_tools",
     "structured_output",
   ]);
   expect(request.promptCacheKey).toBe("thread-1");

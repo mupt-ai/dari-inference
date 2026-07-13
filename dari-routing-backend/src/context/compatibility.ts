@@ -1,7 +1,7 @@
 import { HttpError } from "../http/errors";
 import {
   modelSupportsImageInput,
-  modelSupportsStructuredOutput,
+  providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
 import type { ModelRuntimeMetadata } from "../providers/pi";
 import {
@@ -41,7 +41,7 @@ export function resolveCompatibleCandidates(args: {
   }
 
   if (args.requiredCapabilities.includes("structured_output")) {
-    candidates = candidates.filter(({ metadata }) => modelSupportsStructuredOutput(metadata));
+    candidates = candidates.filter(({ metadata }) => providerApiCanSerializeResponseFormat(metadata));
     if (candidates.length === 0) {
       throw new HttpError(
         400,
