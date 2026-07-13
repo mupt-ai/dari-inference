@@ -73,6 +73,6 @@ function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | u
   return IMPLICIT_REASONING_PREFERENCE.find((level) => supportedLevels.includes(level));
 }
 
-function isReasoningEffort(value: string): value is ReasoningEffort {
+export function isReasoningEffort(value: string): value is ReasoningEffort {
   return REASONING_EFFORTS.has(value);
 }

@@ -148,6 +148,24 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   });
 });
 
+test("Responses ingress maps the OpenAI none reasoning effort to Dari off", () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "answer directly",
+    reasoning: { effort: "none" },
+  });
+
+  expect(request.reasoning).toEqual({ effort: "off" });
+});
+
+test("Responses ingress rejects Dari's internal off spelling on the OpenAI wire", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "answer directly",
+    reasoning: { effort: "off" },
+  })).toThrow("reasoning.effort is not supported");
+});
+
 test("Responses ingress rejects unsupported models at the protocol boundary", () => {
   expect(() => openAIResponsesToInteraction({ model: "gpt-5.5", input: "hello" })).toThrow(
     "Only model 'dari/routing' is supported."

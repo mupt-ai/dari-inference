@@ -1,6 +1,6 @@
 import { HttpError } from "../http/errors";
+import { isReasoningEffort } from "../providers/reasoning";
 import { isRecord } from "../types";
-import type { ReasoningEffort } from "../types";
 import { parseDataImageUrl } from "./image";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import { toolsByWireName } from "./tool_identity";
@@ -12,6 +12,7 @@ import type {
   InteractionResponseFormat,
   InteractionTool,
   InteractionToolChoice,
+  ReasoningEffort,
   ToolKind,
 } from "./types";
 
@@ -34,8 +35,6 @@ const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
   "compaction_trigger",
   "context_compaction",
 ]);
-
-const REASONING_EFFORTS = new Set<ReasoningEffort>(["off", "minimal", "low", "medium", "high", "xhigh"]);
 
 export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
   const model = optionalString(payload.model, "model");
@@ -283,8 +282,16 @@ function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) throw new HttpError(400, "reasoning must be an object.", "invalid_request_error", "reasoning");
   const effort = value.effort;
-  if (effort !== undefined && (typeof effort !== "string" || !REASONING_EFFORTS.has(effort as ReasoningEffort))) {
-    throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
+  let normalizedEffort: ReasoningEffort | undefined;
+  if (effort !== undefined) {
+    if (typeof effort !== "string" || effort === "off") {
+      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
+    }
+    const candidate = effort === "none" ? "off" : effort;
+    if (!isReasoningEffort(candidate)) {
+      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
+    }
+    normalizedEffort = candidate;
   }
   const summary = value.summary;
   if (summary !== undefined) {
@@ -295,7 +302,7 @@ function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
       "reasoning.summary"
     );
   }
-  return effort === undefined ? undefined : { effort: effort as ReasoningEffort };
+  return normalizedEffort === undefined ? undefined : { effort: normalizedEffort };
 }
 
 function validateTextControls(value: unknown): void {
