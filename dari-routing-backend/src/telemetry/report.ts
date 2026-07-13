@@ -8,7 +8,7 @@ import { extendChain } from "../context/fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
-import { assistantMessagePayload, chatCompletionResponse } from "../egress/chat_completions";
+import { assistantMessagePayload } from "../egress/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 import type { SelectorRun } from "../strategies/routing";
@@ -22,6 +22,15 @@ import type {
   RoutingDecision,
   RoutingStrategy,
 } from "../types";
+
+type ReportableProviderOutcome =
+  | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
+      responseBody: Record<string, unknown>;
+      providerLatencyMs: number;
+    })
+  | (Exclude<ProviderStreamOutcome, { status: "completed" }> & {
+      providerLatencyMs: number;
+    });
 
 export function scrubSecrets(text: string): string {
   // Include base64 chars so keys containing +/= are removed whole rather
@@ -118,10 +127,7 @@ export class RequestReporter {
   // Stream serializers and the non-stream runtime classify the terminal
   // outcome before reporting. This method persists that exact classification
   // instead of re-inferring it from nullable messages and error flags.
-  reportProviderOutcome(args: ProviderStreamOutcome & {
-    responseBody?: Record<string, unknown>;
-    providerLatencyMs: number;
-  }): void {
+  reportProviderOutcome(args: ReportableProviderOutcome): void {
     if (args.status === "aborted") {
       this.send({
         status: "aborted",
@@ -141,21 +147,11 @@ export class RequestReporter {
       });
       return;
     }
-    let responseBody = args.responseBody;
-    if (!responseBody) {
-      responseBody = chatCompletionResponse({
-        id: this.args.requestId,
-        model: this.decision?.selectedModel ?? "",
-        output: args.output,
-        routing: this.decision ?? { selectedModel: "", reason: "" },
-        conversationId: this.args.conversationId,
-      });
-    }
     this.send({
       status: "completed",
       providerMessage: args.message,
       interactionOutput: args.output,
-      responseBody,
+      responseBody: args.responseBody,
       providerLatencyMs: args.providerLatencyMs,
     });
   }

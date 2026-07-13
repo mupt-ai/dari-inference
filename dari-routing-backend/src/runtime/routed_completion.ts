@@ -492,25 +492,23 @@ async function executeStreaming(args: {
       request: args.interaction,
       conversationId: execution.conversationId,
       onFinal: (outcome) => {
-        const responseBody =
-          outcome.status === "completed"
-            ? args.responseBody({
-                id: args.requestId,
-                model: execution.model,
-                output: outcome.output,
-                request: args.interaction,
-                routing: args.decision,
-                conversationId: execution.conversationId,
-              })
-            : undefined;
-        reporter.reportProviderOutcome({
-          ...outcome,
-          providerLatencyMs: Date.now() - providerStartedMs,
-          responseBody,
-        });
-        if (execution.usageContext && outcome.status === "completed") {
-          void reportRoutingUsage(execution.usageContext, outcome.message);
+        const providerLatencyMs = Date.now() - providerStartedMs;
+        if (outcome.status === "completed") {
+          const responseBody = args.responseBody({
+            id: args.requestId,
+            model: execution.model,
+            output: outcome.output,
+            request: args.interaction,
+            routing: args.decision,
+            conversationId: execution.conversationId,
+          });
+          reporter.reportProviderOutcome({ ...outcome, providerLatencyMs, responseBody });
+          if (execution.usageContext) {
+            void reportRoutingUsage(execution.usageContext, outcome.message);
+          }
+          return;
         }
+        reporter.reportProviderOutcome({ ...outcome, providerLatencyMs });
       },
     }),
     {
