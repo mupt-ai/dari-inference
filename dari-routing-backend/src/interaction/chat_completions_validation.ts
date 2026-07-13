@@ -28,9 +28,12 @@ function validateMessages(messages: unknown[]): void {
       throw new HttpError(400, `Unsupported message role at messages[${messageIndex}].role.`, "invalid_request_error", `messages.${messageIndex}.role`);
     }
     validateMessageContent(message.content, messageIndex);
-    validateMessageToolCalls(message.tool_calls, messageIndex);
+    validateMessageToolCalls(message.tool_calls, messageIndex, message.role);
     if (message.role === "tool" && (typeof message.tool_call_id !== "string" || message.tool_call_id.trim() === "")) {
       throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
+    }
+    if (message.role !== "tool" && message.tool_call_id !== undefined) {
+      throw new HttpError(400, `messages[${messageIndex}].tool_call_id is only supported for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
     }
   });
 }
@@ -66,8 +69,11 @@ function validateMessageContent(content: unknown, messageIndex: number): void {
   });
 }
 
-function validateMessageToolCalls(toolCalls: unknown, messageIndex: number): void {
+function validateMessageToolCalls(toolCalls: unknown, messageIndex: number, role: string): void {
   if (toolCalls === undefined) return;
+  if (role !== "assistant") {
+    throw new HttpError(400, `messages[${messageIndex}].tool_calls is only supported for assistant messages.`, "invalid_request_error", `messages.${messageIndex}.tool_calls`);
+  }
   if (!Array.isArray(toolCalls)) {
     throw new HttpError(400, `messages[${messageIndex}].tool_calls must be an array.`, "invalid_request_error", `messages.${messageIndex}.tool_calls`);
   }

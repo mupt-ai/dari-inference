@@ -145,3 +145,30 @@ test("Chat validation remains at the protocol boundary", () => {
     })
   ).toThrow("image_url.detail must be omitted or 'auto'");
 });
+
+test("rejects Chat tool fields on incompatible message roles", () => {
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{
+        role: "user",
+        content: "Run the tool.",
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "read_file", arguments: "{}" } }],
+      }],
+    })
+  ).toThrow("tool_calls is only supported for assistant messages");
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "assistant", content: "Done.", tool_call_id: "call_1" }],
+    })
+  ).toThrow("tool_call_id is only supported for tool messages");
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "tool", content: "result" }],
+    })
+  ).toThrow("tool_call_id is required for tool messages");
+});
