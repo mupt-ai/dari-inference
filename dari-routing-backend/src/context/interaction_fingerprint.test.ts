@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { prefixChain } from "./fingerprint";
 import {
   extendInteractionChain,
@@ -196,7 +197,7 @@ test("lookup hashes include exact continuation and portable provider variants", 
 
   expect(lookup.has(openai.at(-1) ?? "")).toBe(true);
   expect(lookup.has(claude.at(-1) ?? "")).toBe(true);
-  expect(lookup.size).toBeLessThanOrEqual(200);
+  expect(lookup.size).toBeLessThanOrEqual(ROUTING_PREFIX_HASHES_MAX_COUNT);
 });
 
 test("Responses tool history exposes both composite and portable lookup variants", () => {

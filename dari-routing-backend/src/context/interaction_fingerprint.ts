@@ -11,6 +11,7 @@ import type {
   ProviderIdentity,
 } from "../interaction/types";
 import { providerToolCallId, toolWireName } from "../interaction/tool_identity";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import type { ChatMessage } from "../types";
 import {
   canonicalMessage,
@@ -19,7 +20,6 @@ import {
   stableStringify,
 } from "./fingerprint";
 
-const MAX_LOOKUP_HASHES = 200;
 const MAX_CONTINUATION_TARGETS = 16;
 
 type FingerprintMessage = ChatMessage & {
@@ -69,7 +69,7 @@ export function interactionPrefixLookupHashes(routerId: string, request: Interac
   if (request.sourceProtocol === "openai_responses") {
     chains.push(interactionPrefixChainFor(routerId, request, null, "openai-responses"));
   }
-  return deepestDistinctHashes(chains, MAX_LOOKUP_HASHES);
+  return deepestDistinctHashes(chains, ROUTING_PREFIX_HASHES_MAX_COUNT);
 }
 
 export function interactionPrefixContext(

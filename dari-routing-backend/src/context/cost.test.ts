@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 
 import {
   deriveModelChainHits,
-  deriveChainHits,
   estimateCandidateCosts,
   type PricingLookup,
 } from "./cost";
@@ -51,6 +50,17 @@ function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPr
   };
 }
 
+function sharedChainHits(
+  chain: string[],
+  hits: ResolvedRouterPrefixHit[]
+) {
+  const models = [...new Set(hits.map((entry) => entry.model))];
+  return deriveModelChainHits(
+    new Map(models.map((model) => [model, chain])),
+    hits
+  );
+}
+
 function estimates(args: {
   hits?: ResolvedRouterPrefixHit[];
   chain?: string[];
@@ -65,7 +75,7 @@ function estimates(args: {
   const candidates = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
   return estimateCandidateCosts({
     candidates,
-    hits: deriveChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
+    hits: sharedChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
     incomingBlockCount: args.incomingBlockCount ?? 3,
     newTailCharsByModel: new Map(candidates.map((candidate) => [candidate, args.newTailChars ?? 4000])),
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
@@ -296,7 +306,7 @@ test("fixed-turn estimates require metadata-derived candidate reasoning", () => 
   expect(() =>
     estimateCandidateCosts({
       candidates: ["openai/gpt-5.2"],
-      hits: deriveChainHits(["h1"], []),
+      hits: sharedChainHits(["h1"], []),
       incomingBlockCount: 1,
       newTailCharsByModel: new Map([["openai/gpt-5.2", 4000]]),
       toolChoiceFp: TOOL_FP,
@@ -663,7 +673,7 @@ test("no hits estimates from raw characters", () => {
 });
 
 test("hits not present in the incoming chain are ignored", () => {
-  const derived = deriveChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
+  const derived = sharedChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
   expect(derived.deepest).toBeUndefined();
   expect(derived.perModel.size).toBe(0);
 });

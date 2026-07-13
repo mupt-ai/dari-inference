@@ -49,14 +49,6 @@ export type PricingLookup = (model: string) => ModelPricing | null;
 // and cross-contaminate their warm prefixes (an unsafe over-claim), whereas
 // raw keying can at worst under-claim warmth if an id is ever re-spelled
 // mid-conversation.
-export function deriveChainHits(
-  chain: string[],
-  hits: ResolvedRouterPrefixHit[] | undefined
-): ChainHits {
-  const depthByHash = new Map(chain.map((hash, index) => [hash, index + 1]));
-  return collectChainHits(hits, (entry) => depthByHash.get(entry.hash));
-}
-
 // Provider-visible chains can differ when one candidate receives compatible
 // opaque continuation state and another sees readable history only. A hit is
 // accepted solely against the chain for the model that originally wrote it;

@@ -2,6 +2,7 @@ import { HttpError } from "../http/errors";
 import { internalChatCompletionsToInteraction } from "../interaction/chat_completions";
 import { validateChatCompletionsRequest } from "../interaction/chat_completions_validation";
 import { internalBackendFetch } from "../platform/internal_backend";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeInteractionModel } from "../providers/pi";
 import {
@@ -29,13 +30,9 @@ export function validateRoutingRequest(request: ChatCompletionRequest, enabledMo
   return requireCandidateModels(enabledModels);
 }
 
-// The backend caps prefix_hashes; send the deepest entries, which carry the
-// most recent conversation state. A warm prefix older than 200 messages can
-// fall outside the window, but that gap is ~10x beyond Anthropic's 19-block
-// breakpoint lookback, so the truncated hit could not have been served warm
-// anyway; estimates merely degrade to cold.
-const PREFIX_HASHES_MAX_COUNT = 200;
-
+// The backend enforces the same limit defensively. Fingerprint lookup variants
+// are already capped and ordered by their caller; this slice protects other
+// internal callers from exceeding the control-plane contract.
 export async function resolveRouter(args: {
   routerId: string;
   apiKey?: string;
@@ -46,7 +43,7 @@ export async function resolveRouter(args: {
   const body = {
     ...identity,
     ...(args.prefixHashes?.length
-      ? { prefix_hashes: args.prefixHashes.slice(-PREFIX_HASHES_MAX_COUNT) }
+      ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
   };
 

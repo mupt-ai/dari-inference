@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import type { ChatCompletionRequest } from "../types";
 
 let selectorMessage: Record<string, unknown>;
@@ -421,6 +422,24 @@ test("masks backend resolve errors before returning them to clients", async () =
   }) as unknown as typeof fetch;
 
   await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
+});
+
+test("caps router prefix lookups to the internal contract limit", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+  const hashes = Array.from(
+    { length: ROUTING_PREFIX_HASHES_MAX_COUNT + 2 },
+    (_, index) => index.toString(16).padStart(64, "0")
+  );
+  let body: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return Response.json({});
+  }) as typeof fetch;
+
+  await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1", prefixHashes: hashes });
+
+  expect(body?.prefix_hashes).toEqual(hashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT));
 });
 
 test("requires a stored provider key for the selected model", () => {

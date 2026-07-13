@@ -8,6 +8,7 @@ from agent_host.contracts import (
     ResolveRouterPayload,
     ResolveRouterResponseBody,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    ROUTING_PREFIX_HASHES_MAX_COUNT,
     RouterHeuristicConfigBody,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
@@ -141,6 +142,17 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.routing_strategy == "slm"
     assert response.heuristic_config is None
     assert response.model_prices == {}
+
+
+def test_resolve_router_payload_limits_prefix_hashes() -> None:
+    hashes = ["a" * 64] * ROUTING_PREFIX_HASHES_MAX_COUNT
+    assert (
+        ResolveRouterPayload(api_key="dak_router", prefix_hashes=hashes).prefix_hashes
+        == hashes
+    )
+
+    with pytest.raises(ValidationError):
+        ResolveRouterPayload(api_key="dak_router", prefix_hashes=[*hashes, "b" * 64])
 
 
 def test_router_mutation_payloads_reject_unknown_fields() -> None:
