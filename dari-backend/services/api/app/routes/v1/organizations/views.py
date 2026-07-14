@@ -35,6 +35,8 @@ from agent_host.contracts import (
     OrganizationMembersResponseBody,
     OrganizationResponseBody,
     OrganizationsResponseBody,
+    SetOrganizationApiKeyAttributionPayload,
+    SetOrganizationApiKeyAttributionRequest,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -362,6 +364,40 @@ async def revoke_api_key(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return OrganizationApiKeyResponseBody.model_validate(
         revoked,
+        from_attributes=True,
+    )
+
+
+@router.put(
+    "/{organization_id}/api-keys/{api_key_id}/attribution",
+    response_model=OrganizationApiKeyResponseBody,
+)
+async def set_api_key_attribution(
+    api_key_id: str,
+    payload: SetOrganizationApiKeyAttributionPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationApiKeyResponseBody:
+    """Assign or clear the team member administratively tied to one API key."""
+    try:
+        updated = await organization_service.set_api_key_attribution(
+            session,
+            org.organization_id,
+            api_key_id,
+            SetOrganizationApiKeyAttributionRequest(user_id=payload.user_id),
+            user_id=org.user_id,
+        )
+    except OrganizationApiKeyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationApiKeyResponseBody.model_validate(
+        updated,
         from_attributes=True,
     )
 

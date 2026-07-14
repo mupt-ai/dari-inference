@@ -24,6 +24,7 @@ from agent_host.contracts import (
     OrganizationInvitationSummary,
     OrganizationMemberSummary,
     OrganizationSummary,
+    SetOrganizationApiKeyAttributionRequest,
 )
 from agent_host.db import (
     Agent,
@@ -579,6 +580,48 @@ class OrganizationService:
             metadata=self._build_api_key_summary(issued.record),
         )
 
+    async def set_api_key_attribution(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        api_key_id: str,
+        request: SetOrganizationApiKeyAttributionRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationApiKeySummary:
+        """Assign or clear the team member administratively tied to one key."""
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await session.get(OrganizationApiKey, api_key_id)
+        if record is None or record.organization_id != organization_id:
+            raise OrganizationApiKeyNotFoundError(
+                f"Unknown organization API key {api_key_id!r}."
+            )
+        if record.key_kind != OrganizationApiKeyKind.MANUAL:
+            raise ValueError("Only manually created API keys can be attributed.")
+        if record.revoked_at is not None:
+            raise ValueError("Revoked API keys cannot be attributed.")
+
+        if request.user_id is not None:
+            membership = await session.get(
+                OrganizationMembership,
+                {
+                    "organization_id": organization_id,
+                    "user_id": request.user_id,
+                },
+            )
+            if membership is None:
+                raise ValueError(
+                    "The attributed user must be a current organization member."
+                )
+
+        record.attributed_to_user_id = request.user_id
+        await session.commit()
+        return self._build_api_key_summary(record)
+
     async def ensure_managed_cli_api_key(
         self,
         session: AsyncSession,
@@ -1023,6 +1066,7 @@ class OrganizationService:
             key_type=_validate_api_key_type(record.key_type),
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
+            attributed_to_user_id=record.attributed_to_user_id,
             device_name=record.device_name,
             created_at=normalize_utc(record.created_at),
             last_used_at=normalize_utc(record.last_used_at),

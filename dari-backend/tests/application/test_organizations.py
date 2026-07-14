@@ -34,6 +34,7 @@ from agent_host.contracts import (
     CreateOrganizationRequest,
     EnsureManagedCliApiKeyRequest,
     InviteOrganizationMemberRequest,
+    SetOrganizationApiKeyAttributionRequest,
 )
 from agent_host.db import (
     Agent,
@@ -463,6 +464,122 @@ async def test_api_key_revoke_and_authentication_edges() -> None:
                 )
                 is None
             )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_api_key_attribution_is_administrative_and_clearable() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            owner = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_attribution_owner",
+                    email="attribution-owner@example.test",
+                    display_name="Attribution Owner",
+                ),
+            )
+            organization_id = owner.organizations[0].id
+            member = User(
+                id="usr_attributed_member",
+                supabase_user_id="sup_attributed_member",
+                email="attributed@example.test",
+                display_name="Attributed Member",
+            )
+            outsider = User(
+                id="usr_attribution_outsider",
+                supabase_user_id="sup_attribution_outsider",
+                email="outsider@example.test",
+                display_name="Outsider",
+            )
+            session.add_all([member, outsider])
+            session.add(
+                OrganizationMembership(
+                    organization_id=organization_id,
+                    user_id=member.id,
+                    role=OrganizationRole.MEMBER,
+                )
+            )
+            await session.commit()
+
+            issued = await service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="Attributed Key"),
+                user_id=owner.user_id,
+            )
+            attributed = await service.set_api_key_attribution(
+                session,
+                organization_id,
+                issued.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=member.id),
+                user_id=owner.user_id,
+            )
+
+            assert attributed.attributed_to_user_id == member.id
+
+            authenticated = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            assert authenticated is not None
+            assert authenticated.effective_user_id == owner.user_id
+
+            with pytest.raises(OrganizationPermissionError):
+                await service.set_api_key_attribution(
+                    session,
+                    organization_id,
+                    issued.metadata.id,
+                    SetOrganizationApiKeyAttributionRequest(user_id=member.id),
+                    user_id=member.id,
+                )
+
+            listed = await service.list_api_keys(
+                session,
+                organization_id,
+                user_id=owner.user_id,
+            )
+            listed_key = next(item for item in listed if item.id == issued.metadata.id)
+            assert listed_key.attributed_to_user_id == member.id
+
+            with pytest.raises(ValueError, match="current organization member"):
+                await service.set_api_key_attribution(
+                    session,
+                    organization_id,
+                    issued.metadata.id,
+                    SetOrganizationApiKeyAttributionRequest(user_id=outsider.id),
+                    user_id=owner.user_id,
+                )
+
+            cleared = await service.set_api_key_attribution(
+                session,
+                organization_id,
+                issued.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=owner.user_id,
+            )
+            assert cleared.attributed_to_user_id is None
+
+            await service.revoke_api_key(
+                session,
+                organization_id,
+                issued.metadata.id,
+                user_id=owner.user_id,
+            )
+            for attributed_user_id in (member.id, None):
+                with pytest.raises(ValueError, match="Revoked API keys"):
+                    await service.set_api_key_attribution(
+                        session,
+                        organization_id,
+                        issued.metadata.id,
+                        SetOrganizationApiKeyAttributionRequest(
+                            user_id=attributed_user_id
+                        ),
+                        user_id=owner.user_id,
+                    )
     finally:
         await engine.dispose()
 

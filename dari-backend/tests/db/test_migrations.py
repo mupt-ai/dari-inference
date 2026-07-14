@@ -53,6 +53,14 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     ) in sql
     assert "ALTER TABLE organizations ADD COLUMN credit_limit_usd" not in sql
     assert "CREATE TABLE organization_api_keys" in sql
+    assert (
+        "ALTER TABLE organization_api_keys ADD COLUMN attributed_to_user_id TEXT" in sql
+    )
+    assert "fk_organization_api_keys_attributed_to_user_id_users" in sql
+    assert (
+        "CREATE INDEX ix_organization_api_keys_attributed_to_user_id "
+        "ON organization_api_keys (attributed_to_user_id)"
+    ) in sql
     assert "CREATE TABLE organization_credentials" in sql
     assert "CREATE TABLE routing_model_catalog_entries" in sql
     assert (

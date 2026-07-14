@@ -98,6 +98,7 @@ class OrganizationApiKeyResponseBody(BaseModel):
     key_type: OrganizationApiKeyType
     created_by_user_id: str
     created_for_user_id: str | None = None
+    attributed_to_user_id: str | None = None
     device_name: str | None = None
     created_at: datetime
     last_used_at: datetime | None = None
@@ -122,6 +123,14 @@ class CreateOrganizationApiKeyPayload(BaseModel):
     label: str = Field(min_length=1)
     key_type: CreatableOrganizationApiKeyType = "management"
     expires_at: datetime | None = None
+
+
+class SetOrganizationApiKeyAttributionPayload(BaseModel):
+    """Assign or clear an API key's administrative attribution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str | None = Field(min_length=1)
 
 
 class IssuedOrganizationApiKeyResponseBody(OrganizationApiKeyResponseBody):
