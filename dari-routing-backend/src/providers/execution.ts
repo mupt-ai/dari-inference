@@ -18,9 +18,13 @@ import type {
   ResolvedRouterModelConfig,
   RoutingDecision,
 } from "../types";
-import { completeInteractionModel, streamInteractionModel } from "./pi";
+import {
+  completeInteractionModel,
+  streamInteractionModel,
+  type ProviderEventStream,
+} from "./pi";
 
-export type ProviderCallConfig = {
+type ProviderCallConfig = {
   model: string;
   apiKey: string;
   pricing: ModelPricing | null;
@@ -42,33 +46,14 @@ type CompletedProviderCall = {
   providerStartedAt: Date;
 };
 
-export type SpeculativeProvider = {
-  model: string;
-  reasoningEffort: ReasoningEffort;
+export type StartedCompletion = {
   promise: Promise<CompletedProviderCall>;
 };
 
-export function providerCallConfigForModel(args: {
-  model: string;
-  credentials: ResolvedRouter;
-  pricing: PricingLookup;
-  conversationId: string;
-  promptCacheKey?: string;
-  reasoningEffort: ReasoningEffort;
-}): ProviderCallConfig {
-  return {
-    model: args.model,
-    apiKey: providerKeyForSelectedModel({
-      selectedModel: args.model,
-      credentials: args.credentials,
-    }),
-    pricing: args.pricing(args.model),
-    config: args.credentials.model_configs?.[args.model],
-    conversationId: args.conversationId,
-    sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
-    reasoningEffort: args.reasoningEffort,
-  };
-}
+export type StartedStream = {
+  providerStream: ProviderEventStream;
+  providerStartedMs: number;
+};
 
 export function prepareProviderExecution(args: {
   decision: RoutingDecision;
@@ -80,19 +65,17 @@ export function prepareProviderExecution(args: {
   promptCacheKey?: string;
 }): ProviderExecution {
   const model = args.decision.selectedModel;
-  const call = providerCallConfigForModel({
-    model,
-    credentials: args.credentials,
-    pricing: args.pricing,
-    conversationId: args.conversationId,
-    promptCacheKey: args.promptCacheKey,
-    reasoningEffort: args.decision.reasoningEffort,
-  });
   // A missing key-source declaration is treated as a user-owned key, so an
   // unknown control-plane value can never trigger managed-key billing.
   const keySource = args.credentials.provider_key_sources?.[providerForModel(model)] ?? "user";
   return {
-    ...call,
+    model,
+    apiKey: providerKeyForSelectedModel({ selectedModel: model, credentials: args.credentials }),
+    pricing: args.pricing(model),
+    config: args.credentials.model_configs?.[model],
+    conversationId: args.conversationId,
+    sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
+    reasoningEffort: args.decision.reasoningEffort,
     usageContext: usageContextFor({
       billable: args.billable,
       credentials: args.credentials,
@@ -109,7 +92,7 @@ export function prepareProviderExecution(args: {
   };
 }
 
-export async function completeProvider(args: {
+async function completeProvider(args: {
   interaction: InteractionRequest;
   execution: ProviderCallConfig;
 }): Promise<CompletedProviderCall> {
@@ -130,6 +113,32 @@ export async function completeProvider(args: {
   };
 }
 
+export function startProviderCompletion(args: {
+  interaction: InteractionRequest;
+  execution: ProviderExecution;
+}): StartedCompletion {
+  const promise = completeProvider(args);
+  promise.catch(() => undefined);
+  return { promise };
+}
+
+export async function startProviderStream(args: {
+  interaction: InteractionRequest;
+  execution: ProviderExecution;
+}): Promise<StartedStream> {
+  const providerStartedMs = Date.now();
+  const providerStream = await streamInteractionModel({
+    model: args.execution.model,
+    request: args.interaction,
+    apiKey: args.execution.apiKey,
+    pricing: args.execution.pricing,
+    config: args.execution.config,
+    sessionId: args.execution.sessionId,
+    selectedReasoningEffort: args.execution.reasoningEffort,
+  });
+  return { providerStream, providerStartedMs };
+}
+
 export async function executeNonStreaming(args: {
   requestId: string;
   interaction: InteractionRequest;
@@ -137,16 +146,14 @@ export async function executeNonStreaming(args: {
   execution: ProviderExecution;
   reporter: RequestReporter;
   protocol: RoutedProtocol;
-  speculativeProvider: SpeculativeProvider | null;
+  startedCompletion?: StartedCompletion;
+  reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
   const { execution, reporter } = args;
   let completion: CompletedProviderCall;
-  if (
-    args.speculativeProvider?.model === execution.model &&
-    args.speculativeProvider.reasoningEffort === execution.reasoningEffort
-  ) {
+  if (args.startedCompletion) {
     try {
-      completion = await args.speculativeProvider.promise;
+      completion = await args.startedCompletion.promise;
       if (providerFailed(completion.message)) {
         completion = await completeProvider({ interaction: args.interaction, execution });
       }
@@ -156,6 +163,7 @@ export async function executeNonStreaming(args: {
   } else {
     completion = await completeProvider({ interaction: args.interaction, execution });
   }
+  if (args.reportBarrier) await args.reportBarrier;
 
   if (providerFailed(completion.message)) {
     reporter.reportProviderOutcome({
@@ -192,6 +200,7 @@ export async function executeNonStreaming(args: {
       completion.message,
     );
   }
+  if (args.reportBarrier) await reporter.waitForReport();
   return Response.json(responseBody, { headers: execution.headers });
 }
 
@@ -202,45 +211,50 @@ export async function executeStreaming(args: {
   execution: ProviderExecution;
   reporter: RequestReporter;
   protocol: RoutedProtocol;
+  startedStream?: StartedStream;
+  reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
   const { execution, reporter } = args;
-  const providerStartedMs = Date.now();
-  const providerStream = await streamInteractionModel({
-    model: execution.model,
-    request: args.interaction,
-    apiKey: execution.apiKey,
-    pricing: execution.pricing,
-    config: execution.config,
-    sessionId: execution.sessionId,
-    selectedReasoningEffort: execution.reasoningEffort,
-  });
+  const started = args.startedStream ?? await startProviderStream(args);
+  let settled = false;
+  const finalize = async (
+    outcome: ProviderStreamOutcome,
+    waitForIngest: boolean,
+  ): Promise<void> => {
+    if (settled) return;
+    settled = true;
+    if (args.reportBarrier) await args.reportBarrier;
+    reportStreamOutcome({
+      outcome,
+      requestId: args.requestId,
+      interaction: args.interaction,
+      decision: args.decision,
+      execution,
+      reporter,
+      protocol: args.protocol,
+      providerLatencyMs: Date.now() - started.providerStartedMs,
+    });
+    if (waitForIngest) await reporter.waitForReport();
+  };
   return new Response(
     args.protocol.streamBody({
       id: args.requestId,
       model: execution.model,
       routing: args.decision,
-      events: providerStream.events,
-      source: providerStream.source,
+      events: started.providerStream.events,
+      source: started.providerStream.source,
       request: args.interaction,
       conversationId: execution.conversationId,
+      beforeClose: args.reportBarrier ? (outcome) => finalize(outcome, true) : undefined,
       onFinal: (outcome) => {
-        reportStreamOutcome({
-          outcome,
-          requestId: args.requestId,
-          interaction: args.interaction,
-          decision: args.decision,
-          execution,
-          reporter,
-          protocol: args.protocol,
-          providerLatencyMs: Date.now() - providerStartedMs,
-        });
+        void finalize(outcome, false);
       },
     }),
     { headers: streamHeaders(execution) },
   );
 }
 
-export function reportStreamOutcome(args: {
+function reportStreamOutcome(args: {
   outcome: ProviderStreamOutcome;
   requestId: string;
   interaction: InteractionRequest;
@@ -275,7 +289,7 @@ export function reportStreamOutcome(args: {
   });
 }
 
-export function streamHeaders(execution: ProviderExecution): Record<string, string> {
+function streamHeaders(execution: ProviderExecution): Record<string, string> {
   return {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",

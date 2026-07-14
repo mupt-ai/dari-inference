@@ -54,7 +54,7 @@ test("custom routers start the previous model while the selector runs", async ()
   expect(testState.providerCalls).toHaveLength(2);
 });
 
-test("speculative routing discards the incumbent when the selector switches models", async () => {
+test("speculative non-streaming serves the incumbent and persists the next decision", async () => {
   const payload = chatTurn("harder follow-up");
   selectAnthropic();
   globalThis.fetch = routerFetchMock({
@@ -76,11 +76,16 @@ test("speculative routing discards the incumbent when the selector switches mode
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
     DEFAULT_SELECTOR_MODEL,
-    "anthropic/claude-sonnet-4-6",
   ]);
-  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
   expect(testState.usageCalls).toHaveLength(1);
-  expect(testState.usageCalls[0].body.model).toBe("anthropic/claude-sonnet-4-6");
+  expect(testState.usageCalls[0].body.model).toBe("openai/gpt-4.1-mini");
+  expect(testState.ingestPayloads[0].prefix_entry).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    reasoning_bucket: "off",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+  });
 });
 
 test("speculative Chat streaming serves the incumbent and persists the next model before EOF", async () => {
@@ -270,11 +275,8 @@ test("a failed speculative provider attempt is retried after selection", async (
 
   const response = await postChat(payload);
   expect(response.status).toBe(200);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-4.1-mini",
-    DEFAULT_SELECTOR_MODEL,
-    "openai/gpt-4.1-mini",
-  ]);
+  expect(testState.providerCalls.filter((call) => call.model === "openai/gpt-4.1-mini")).toHaveLength(2);
+  expect(testState.providerCalls.filter((call) => call.model === DEFAULT_SELECTOR_MODEL)).toHaveLength(1);
 });
 
 test("a soft-error speculative result is retried after selection", async () => {
@@ -290,11 +292,38 @@ test("a soft-error speculative result is retried after selection", async () => {
 
   const response = await postChat(payload);
   expect(response.status).toBe(200);
+  expect(testState.providerCalls.filter((call) => call.model === "openai/gpt-4.1-mini")).toHaveLength(2);
+  expect(testState.providerCalls.filter((call) => call.model === DEFAULT_SELECTOR_MODEL)).toHaveLength(1);
+});
+
+test("a speculative selector failure keeps the incumbent for non-streaming", async () => {
+  const payload = chatTurn();
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-selector-fallback" })],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
-    DEFAULT_SELECTOR_MODEL,
-    "openai/gpt-4.1-mini",
   ]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    selected_model: "openai/gpt-4.1-mini",
+    decision_details: {
+      speculative_routing: {
+        serving_model: "openai/gpt-4.1-mini",
+        next_model: "openai/gpt-4.1-mini",
+        selector_error_code: "configuration_error",
+      },
+    },
+  });
 });
 
 test("a stale next_model falls back to the prefix's serving model", async () => {

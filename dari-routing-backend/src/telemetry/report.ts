@@ -1,7 +1,7 @@
 // Reporting of served routing requests to the control plane. Most callers
-// fire-and-forget; sticky speculative streams await successful or failed
-// ingest completion before terminal EOF so the immediate next turn can see
-// next_model. Reporting failures are always logged and swallowed.
+// fire-and-forget; speculative completions await successful or failed ingest
+// completion before returning so the immediate next turn can see next_model.
+// Reporting failures are always logged and swallowed.
 
 import { HttpError } from "../http/errors";
 import { extendInteractionChain } from "../context/interaction_fingerprint";
@@ -95,7 +95,7 @@ export class RequestReporter {
     this.nextDecision = run.decision;
   }
 
-  attachSpeculativeStreamSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void {
+  attachSpeculativeSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void {
     this.selectorRun = run;
     this.decision = servingDecision;
     this.nextDecision = run.decision;
