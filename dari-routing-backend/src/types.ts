@@ -1,7 +1,3 @@
-import type { ReasoningEffort, RoutingOptions } from "./interaction/types";
-
-export type { ReasoningEffort } from "./interaction/types";
-
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -16,9 +12,12 @@ export type ChatMessage = {
   tool_calls?: Array<Record<string, unknown>>;
 };
 
-type ReasoningOptions = {
-  effort?: ReasoningEffort;
-};
+export const REASONING_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+export function isReasoningEffort(value: unknown): value is ReasoningEffort {
+  return typeof value === "string" && REASONING_EFFORTS.some((effort) => effort === value);
+}
 
 export type ResponseFormat =
   | { type: "text" }
@@ -49,10 +48,8 @@ export type ChatCompletionRequest = {
   parallel_tool_calls?: boolean;
   response_format?: ResponseFormat;
   reasoning_effort?: ReasoningEffort;
-  reasoning?: ReasoningOptions;
   metadata?: Record<string, unknown>;
   user?: string;
-  routing?: RoutingOptions;
 };
 
 export type RoutingDecision = {
@@ -60,10 +57,11 @@ export type RoutingDecision = {
   reason: string;
 };
 
-type RouterEvalScore = {
+export type RouterEvalScore = {
   model_id: string;
   score: number;
   notes?: string | null;
+  thinking_level?: ReasoningEffort | null;
 };
 
 export type RouterEval = {
@@ -80,6 +78,9 @@ export type ResolvedRouterPrefixHit = {
   hash: string;
   conversation_id: string;
   model: string;
+  // Selector recommendation to use for the next turn. The serving model
+  // remains separate because it owns this prefix's provider-cache metadata.
+  next_model?: string | null;
   message_depth: number;
   block_depth: number;
   prompt_tokens: number;
@@ -129,6 +130,7 @@ export type ResolvedRouterModelConfig = {
   api: string;
   base_url?: string | null;
   context_window?: number | null;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   cost: RouterModelPrice;
   supports_managed_key?: boolean;
 };
@@ -139,11 +141,14 @@ export type ResolvedRouter = {
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
+  speculative_routing?: boolean;
   evals?: RouterEval[];
   prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
+  default_reasoning_effort?: ReasoningEffort;
+  model_thinking_levels?: Record<string, ReasoningEffort[]>;
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
   credit_exhausted?: boolean;

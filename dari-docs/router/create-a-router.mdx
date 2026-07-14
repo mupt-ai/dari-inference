@@ -54,9 +54,9 @@ The manifest fields mostly match the router creation payload. `provider_key_envs
 | `provider_key_sources` | Required for every provider in `enabled_models`. A map from provider name to `managed` or `user`. Providers are derived from enabled model prefixes such as `openai`, `anthropic`, and `baseten`, and are matched case-insensitively. `managed` uses a Dari-managed provider key. `user` uses a BYOK value stored on the router. |
 | `provider_keys` | Optional. Include a provider key only when that provider is marked `user`. Omit managed providers from this map. Avoid committing real provider keys to files. |
 | `provider_key_envs` | Optional CLI-only helper for local manifests. Map a provider to an environment variable name, and the CLI reads the provider key from that variable before creating the router. |
-| `routing_strategy` | Optional. `slm` by default, `heuristic` for deterministic weighted scoring, or `custom` for user-authored routing rules. `slm` means the small selector model router: it reads request content and chooses one enabled model. |
+| `routing_strategy` | Optional. `slm` by default, `heuristic` for deterministic weighted scoring, or `custom` for user-authored routing rules. `slm` means the Finetuned SLM Router: a custom coding model reads request content and chooses one enabled model. |
 | `eval_ids` | Optional. Existing eval IDs to import into the router. Create and copy these IDs from [Evals](/evals/overview). |
-| `heuristic_config` | Required only when `routing_strategy` is `heuristic`. Use `null` for SLM and Custom routers. |
+| `heuristic_config` | Required only when `routing_strategy` is `heuristic`. Use `null` for Finetuned SLM and Custom routers. |
 | `custom_config` | Required only when `routing_strategy` is `custom`. Contains `rules` and an optional `default` model. Every rule `use` value and `default` must be in `enabled_models`. |
 
 If one provider uses BYOK, set that provider to `user` and point `provider_key_envs` at a local environment variable. Do not include keys for managed providers:
@@ -134,13 +134,13 @@ The dashboard asks for these settings:
 | Evals | Optional benchmark scorecards imported from [Evals](/evals/overview). A router can import up to 10 evals. At request time, the router considers score rows whose `model_id` exactly matches enabled models as structured selection evidence. |
 | Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. Requests served with a Dari-managed key are billed against your organization's credits; when credits run out, those requests fail with `402 credit_exhausted` until you add credits. BYOK requests bill your own provider account directly. |
 | Data Retention | By default Dari stores routed request and response content for routing logs. Enable **Zero Data Retention** to skip storing content; token counts and costs are still recorded. The setting can be changed at any time and corresponds to the `zdr` field on the router. |
-| Routing Strategy | **SLM router** (default), **Heuristic router**, or **Custom router**. A heuristic router with a non-zero performance weight needs at least one imported eval. See [Routing Strategy](#routing-strategy). |
+| Routing Strategy | **Finetuned SLM Router** (default), **Heuristic Router**, or **Custom Router**. A heuristic router with a non-zero performance weight needs at least one imported eval. See [Routing Strategy](#routing-strategy). |
 
 ## Routing Strategy
 
 The **Routing** step offers three strategies:
 
-- **SLM router** (default). A small selector model reads each request and picks one enabled model, using imported evals and per-request [routing instructions](/router/use-routing-instructions) as evidence. It can make different choices for different request content. Routers created before this option existed behave this way.
+- **Finetuned SLM Router** (default). A custom coding model reads each request and picks one enabled model, using the request content and imported evals as evidence. It can make different choices for different request content. Routers created before this option existed behave this way.
 - **Heuristic router**. A deterministic weighted score picks the model with no selector model call. Every request with the same configuration ranks models the same way; request content does not affect the choice.
 - **Custom router**. Your own routing rules map different kinds of work to different enabled models — for example planning to a frontier model and implementation to a cheaper one. A selector model matches each request against your rules. See [Custom Rules](#custom-rules).
 

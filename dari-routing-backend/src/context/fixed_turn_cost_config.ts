@@ -9,6 +9,7 @@ export const FIXED_TURN_OUTPUT_TOKENS_BY_REASONING: Record<ReasoningEffort, numb
   medium: 2500,
   high: 4000,
   xhigh: 6500,
+  max: 10_000,
 };
 
 export const FIXED_TURN_CACHE_HIT_PROBABILITY = {

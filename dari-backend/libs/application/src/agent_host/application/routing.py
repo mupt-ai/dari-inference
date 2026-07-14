@@ -13,6 +13,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
@@ -111,6 +112,9 @@ class ModelRouterSummary:
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
+    default_reasoning_effort: str = "medium"
+    model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
+    speculative_routing: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +122,7 @@ class ResolvedRouterEvalScore:
     model_id: str
     score: float
     notes: str | None
+    thinking_level: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +141,7 @@ class ResolvedRoutingPrefixHit:
     hash: str
     conversation_id: str
     model: str
+    next_model: str | None
     message_depth: int
     block_depth: int
     prompt_tokens: int
@@ -161,8 +167,11 @@ class ResolvedModelRouter:
     routing_strategy: str = ROUTING_STRATEGY_SLM
     heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
+    default_reasoning_effort: str = "medium"
+    model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
+    speculative_routing: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +227,6 @@ class RouterRequestSummary:
     error_message: str | None
     message_count: int
     has_tools: bool
-    instructions_present: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
     selected_provider: str | None
@@ -452,6 +460,9 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
+        default_reasoning_effort: str | None = None,
+        model_thinking_levels: dict[str, list[str]] | None = None,
+        speculative_routing: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -482,6 +493,15 @@ class ModelRouterService:
             normalized_models,
             organization_id=organization_id,
         )
+        normalized_model_thinking_levels = _normalize_model_thinking_levels(
+            model_thinking_levels,
+            models=normalized_models,
+            model_configs=model_configs,
+        )
+        normalized_default_reasoning = _normalize_default_reasoning_effort(
+            default_reasoning_effort,
+            model_thinking_levels=normalized_model_thinking_levels,
+        )
         custom_key_providers = set(_custom_provider_credential_ids(model_configs))
         provider_credentials = self._build_provider_credentials(
             normalized_models,
@@ -506,6 +526,11 @@ class ModelRouterService:
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
             ),
+            default_reasoning_effort=normalized_default_reasoning,
+            model_thinking_levels=normalized_model_thinking_levels,
+            speculative_routing=True
+            if speculative_routing is None
+            else speculative_routing,
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -542,6 +567,9 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
+        default_reasoning_effort: str | None = None,
+        model_thinking_levels: dict[str, list[str]] | None = None,
+        speculative_routing: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -581,6 +609,17 @@ class ModelRouterService:
             normalized_models,
             organization_id=organization_id,
         )
+        normalized_model_thinking_levels = _normalize_model_thinking_levels(
+            model_thinking_levels,
+            models=normalized_models,
+            model_configs=model_configs,
+            current=record.model_thinking_levels,
+        )
+        normalized_default_reasoning = _normalize_default_reasoning_effort(
+            default_reasoning_effort,
+            model_thinking_levels=normalized_model_thinking_levels,
+            current=record.default_reasoning_effort,
+        )
         custom_key_providers = set(_custom_provider_credential_ids(model_configs))
         provider_credentials = self._build_provider_credentials(
             normalized_models,
@@ -604,6 +643,10 @@ class ModelRouterService:
         record.custom_config_json = (
             custom_config.to_json() if custom_config is not None else None
         )
+        record.default_reasoning_effort = normalized_default_reasoning
+        record.model_thinking_levels = normalized_model_thinking_levels
+        if speculative_routing is not None:
+            record.speculative_routing = speculative_routing
         now = datetime.now(tz=UTC)
         record.updated_at = now
         if eval_ids is not None:
@@ -689,31 +732,43 @@ class ModelRouterService:
             enabled_models,
             organization_id=router.organization_id,
         )
+        routable_models = tuple(
+            model for model in enabled_models if model in model_configs
+        )
         custom_credentials = await self._custom_provider_credentials(
             session,
             organization_id=router.organization_id,
             model_configs=model_configs,
         )
         active_credentials = _credentials_for_models(
-            credentials | custom_credentials, enabled_models
+            credentials | custom_credentials, routable_models
         )
-        missing_configs = [
-            model for model in enabled_models if model not in model_configs
-        ]
-        if missing_configs:
-            raise ValueError(
-                f"Router model {missing_configs[0]!r} is no longer in the model catalog."
-            )
         _validate_managed_key_sources_supported(active_credentials, model_configs)
+        model_thinking_levels = _normalize_model_thinking_levels(
+            None,
+            models=routable_models,
+            model_configs=model_configs,
+            current=router.model_thinking_levels,
+        )
+        stored_default_reasoning_effort = router.default_reasoning_effort
+        default_reasoning_effort = (
+            _normalize_default_reasoning_effort(
+                None,
+                model_thinking_levels=model_thinking_levels,
+                current=stored_default_reasoning_effort,
+            )
+            if model_thinking_levels
+            else stored_default_reasoning_effort
+        )
         resolved = ResolvedModelRouter(
             organization_id=router.organization_id,
-            enabled_models=enabled_models,
+            enabled_models=routable_models,
             provider_keys=self._resolved_provider_keys(active_credentials),
             provider_key_sources=_provider_key_sources(active_credentials),
             zdr=router.zdr,
             evals=tuple(
                 await self._resolved_router_evals(
-                    session, router_id=router.id, enabled_models=enabled_models
+                    session, router_id=router.id, enabled_models=routable_models
                 )
             ),
             prefix_hits=await self._fresh_prefix_hits(
@@ -725,10 +780,13 @@ class ModelRouterService:
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
             custom_config=CustomRouterConfig.from_storage(router.custom_config_json),
+            default_reasoning_effort=default_reasoning_effort,
+            model_thinking_levels=model_thinking_levels,
             model_prices={
                 model_id: config.cost for model_id, config in model_configs.items()
             },
             model_configs=model_configs,
+            speculative_routing=router.speculative_routing,
         )
         if custom_credentials:
             await session.commit()
@@ -757,6 +815,7 @@ class ModelRouterService:
                 hash=entry.prefix_hash,
                 conversation_id=entry.conversation_id,
                 model=entry.model,
+                next_model=entry.next_model,
                 message_depth=entry.message_depth,
                 block_depth=entry.block_depth,
                 prompt_tokens=entry.prompt_tokens,
@@ -809,6 +868,27 @@ class ModelRouterService:
             for provider in sorted(_providers_for_models(enabled_models))
             if provider in all_credentials
         }
+        model_thinking_levels = _normalize_model_thinking_levels(
+            None,
+            models=enabled_models,
+            model_configs=model_configs,
+            current=record.model_thinking_levels,
+        )
+        routable_model_thinking_levels = {
+            model: model_thinking_levels[model]
+            for model in enabled_models
+            if model in model_configs
+        }
+        stored_default_reasoning_effort = record.default_reasoning_effort
+        default_reasoning_effort = (
+            _normalize_default_reasoning_effort(
+                None,
+                model_thinking_levels=routable_model_thinking_levels,
+                current=stored_default_reasoning_effort,
+            )
+            if routable_model_thinking_levels
+            else stored_default_reasoning_effort
+        )
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
@@ -824,6 +904,9 @@ class ModelRouterService:
             routing_strategy=record.routing_strategy,
             heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
             custom_config=CustomRouterConfig.from_storage(record.custom_config_json),
+            default_reasoning_effort=default_reasoning_effort,
+            model_thinking_levels=model_thinking_levels,
+            speculative_routing=record.speculative_routing,
         )
 
     async def _current_router_eval_ids(
@@ -952,6 +1035,7 @@ class ModelRouterService:
                 model_id=score.model_id,
                 score=score.score,
                 notes=score.notes,
+                thinking_level=_eval_score_thinking_level(score.metadata_json),
             )
             for score in await visible_eval_scores(
                 session, eval_id, model_ids=enabled_models
@@ -1192,7 +1276,6 @@ def _router_request_summary(
         error_message=None if zdr else record.error_message,
         message_count=record.message_count,
         has_tools=record.has_tools,
-        instructions_present=record.instructions_present,
         request_metadata=_request_metadata(record),
         selected_model=record.selected_model,
         selected_provider=record.selected_provider,
@@ -1322,6 +1405,125 @@ def _request_routing_strategy(decision_details: dict[str, Any]) -> str:
 
 def _cost_text(value: object) -> str | None:
     return None if value is None else str(value)
+
+
+def _normalize_model_thinking_levels(
+    value: object,
+    *,
+    models: tuple[str, ...],
+    model_configs: dict[str, RouterModelExecutionConfig],
+    current: object = None,
+) -> dict[str, list[str]]:
+    explicit = value is not None
+    source = value if explicit else current
+    if source is not None and not isinstance(source, dict):
+        raise ValueError("Model thinking levels must be an object keyed by model ID.")
+    configured = source if isinstance(source, dict) else {}
+    if explicit and set(configured) != set(models):
+        raise ValueError(
+            "Model thinking levels must contain exactly the router's enabled models."
+        )
+
+    normalized: dict[str, list[str]] = {}
+    for model in models:
+        config = model_configs.get(model)
+        supported = config.supported_thinking_levels if config is not None else None
+        if model in configured:
+            raw_levels = configured[model]
+        else:
+            raw_levels = (
+                list(supported)
+                if supported is not None
+                else list(REASONING_EFFORT_VALUES)
+            )
+        if not isinstance(raw_levels, list):
+            raise ValueError(f"Thinking levels for model {model!r} must be a list.")
+
+        levels: set[str] = set()
+        stale_levels: set[str] = set()
+        for raw_level in raw_levels:
+            if not isinstance(raw_level, str):
+                raise ValueError(
+                    f"Thinking levels for model {model!r} must be strings."
+                )
+            level = raw_level.strip().lower()
+            if level not in REASONING_EFFORT_VALUES:
+                supported_values = ", ".join(REASONING_EFFORT_VALUES)
+                raise ValueError(
+                    f"Thinking level {raw_level!r} for model {model!r} must be one of: "
+                    f"{supported_values}."
+                )
+            if supported is not None and level not in supported:
+                if explicit:
+                    raise ValueError(
+                        f"Thinking level {level!r} is not supported by router model "
+                        f"{model!r}."
+                    )
+                stale_levels.add(level)
+                continue
+            levels.add(level)
+        if not levels and stale_levels and supported:
+            effort_positions = {
+                effort: index for index, effort in enumerate(REASONING_EFFORT_VALUES)
+            }
+            for stale_level in stale_levels:
+                nearest_supported = min(
+                    supported,
+                    key=lambda candidate: (
+                        abs(
+                            effort_positions[candidate] - effort_positions[stale_level]
+                        ),
+                        effort_positions[candidate],
+                    ),
+                )
+                levels.add(nearest_supported)
+        if not levels:
+            raise ValueError(
+                f"Router model {model!r} must enable at least one thinking level."
+            )
+        normalized[model] = [
+            level for level in REASONING_EFFORT_VALUES if level in levels
+        ]
+    return normalized
+
+
+def _normalize_default_reasoning_effort(
+    value: object,
+    *,
+    model_thinking_levels: dict[str, list[str]],
+    current: str | None = None,
+) -> str:
+    explicit = value is not None
+    candidate = value if explicit else current
+    if candidate is not None and not isinstance(candidate, str):
+        raise ValueError("Default thinking level must be a supported level.")
+    normalized = candidate.strip().lower() if isinstance(candidate, str) else None
+    if normalized is not None and normalized not in REASONING_EFFORT_VALUES:
+        supported = ", ".join(REASONING_EFFORT_VALUES)
+        raise ValueError(f"Default thinking level must be one of: {supported}.")
+    enabled_levels = {
+        level for levels in model_thinking_levels.values() for level in levels
+    }
+    if normalized in enabled_levels:
+        return normalized
+    if explicit:
+        raise ValueError(
+            f"Default thinking level {normalized!r} must be enabled for at least one model."
+        )
+    for fallback in ("medium", "off", "minimal", "low", "high", "xhigh", "max"):
+        if fallback in enabled_levels:
+            return fallback
+    raise ValueError("At least one model thinking level must be enabled.")
+
+
+def _eval_score_thinking_level(metadata_json: object) -> str | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    value = metadata_json.get("thinking_level")
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    return normalized if normalized in REASONING_EFFORT_VALUES else None
 
 
 def _normalize_eval_ids(eval_ids: list[str] | None) -> tuple[str, ...]:

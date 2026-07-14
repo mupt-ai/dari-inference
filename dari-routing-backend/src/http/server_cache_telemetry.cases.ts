@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  DEFAULT_SELECTOR_MODEL,
   postChat,
   routerBase,
   routerFetchMock,
@@ -222,7 +223,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
-  expect(testState.providerCalls[0]).toMatchObject({ model: "openai/gpt-5.4-nano", apiKey: "sk-selector" });
+  expect(testState.providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(testState.providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
   const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;

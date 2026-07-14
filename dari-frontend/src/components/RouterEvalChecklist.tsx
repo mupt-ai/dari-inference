@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 
 import { TabButton } from "@/components/TabButton";
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
@@ -76,7 +77,13 @@ export function RouterEvalChecklist({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="text-sm font-medium">Evals</div>
+        <div className="inline-flex items-center gap-1.5 text-sm font-medium">
+          <span>Evals</span>
+          <HelpTooltip label="Evals Help">
+            Pick evals that are important to your task. The router uses them to
+            inform routing decisions.
+          </HelpTooltip>
+        </div>
         <span className="shrink-0 text-xs text-muted-foreground">
           {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} Selected
         </span>

@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -16,10 +15,11 @@ import pytest
 from agent_host.application import (
     EvalNotFoundError,
     OrganizationService,
-    bootstrap_default_router_model_catalog,
 )
 from agent_host.application.routing import (
     ModelRouterService,
+    _normalize_default_reasoning_effort,
+    _normalize_model_thinking_levels,
     _stored_heuristic_config,
     normalize_heuristic_config,
 )
@@ -27,12 +27,21 @@ from agent_host.application.custom_router_config import CustomRouterConfig
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCost,
+    RouterModelExecutionConfig,
+    _default_api,
+    _default_base_url,
+    _execution_native_model_id,
+    _normalize_supported_thinking_levels,
+    _optional_base_url,
+    _optional_string,
+    _required_string,
+    _validate_platform_execution_metadata,
+    _validate_provider_name,
     default_router_model_catalog_entries,
     delete_custom_router_model,
+    list_router_model_catalog,
     provider_for_model,
-    replace_router_model_catalog,
     router_model_execution_configs,
-    upsert_custom_router_model,
 )
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
 from agent_host.db import (
@@ -70,10 +79,6 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as session:
-        seeded = await bootstrap_default_router_model_catalog(session)
-        if seeded:
-            await session.commit()
     return engine, session_factory
 
 
@@ -206,7 +211,19 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     "anthropic/claude-sonnet-4-6",
                 ],
                 provider_keys={"OpenAI": " sk-openai ", "anthropic": "sk-anthropic"},
+                model_thinking_levels={
+                    "openai/gpt-4.1-mini": ["off"],
+                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                },
                 eval_ids=[benchmark.id],
+            )
+            off_only_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Off-Only Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-openai"},
             )
             listed = await router_service.list_routers(
                 session, organization_id, user_id=bootstrapped.user_id
@@ -214,6 +231,17 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             found = await router_service.get_router(
                 session, organization_id, router.id, user_id=bootstrapped.user_id
             )
+            with pytest.raises(ValueError, match="is not supported"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Invalid Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    model_thinking_levels={"openai/gpt-4.1-mini": ["high"]},
+                    provider_keys={"openai": ""},
+                )
             updated = await router_service.update_router(
                 session,
                 organization_id,
@@ -221,8 +249,13 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 user_id=bootstrapped.user_id,
                 name="Updated Router",
                 enabled_models=["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+                model_thinking_levels={
+                    "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
+                },
+                default_reasoning_effort="high",
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 eval_ids=[benchmark.id],
+                speculative_routing=False,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -282,16 +315,31 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         "anthropic/claude-sonnet-4-6",
     )
     assert router.providers == ("anthropic", "openai")
+    assert router.default_reasoning_effort == "medium"
+    assert router.model_thinking_levels == {
+        "openai/gpt-4.1-mini": ["off"],
+        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+    }
+    assert off_only_router.default_reasoning_effort == "off"
+    assert off_only_router.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
-    assert [item.id for item in listed] == [router.id]
+    assert {item.id for item in listed} == {router.id, off_only_router.id}
     assert found.id == router.id
     assert updated.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
+    assert updated.model_thinking_levels == {
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
+    }
     assert updated.providers == ("fireworks",)
+    assert updated.speculative_routing is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
     assert resolved.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
+    assert resolved.model_thinking_levels == {
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
+    }
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
+    assert resolved.speculative_routing is False
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
     assert (
@@ -493,6 +541,17 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
         assert resolved is not None
         assert resolved.provider_keys == {"acme": "sk-acme"}
         assert resolved.provider_key_sources == {"acme": "user"}
+        assert resolved.model_thinking_levels == {
+            "acme/qwen3-coder": [
+                "off",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+            ]
+        }
         assert resolved.model_configs["acme/qwen3-coder"].base_url == (
             "https://llm.acme.example/v1"
         )
@@ -700,60 +759,32 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
 
 
 @pytest.mark.asyncio
-async def test_bootstrap_catalog_ignores_custom_rows() -> None:
+async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, _ = _services()
     try:
         async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_bootstrap_custom_only",
-                    email="router-bootstrap-custom-only@example.test",
-                    display_name="Router Bootstrap Custom Only",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            await _add_credential(
-                session,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-                credential_id="cred_bootstrap_acme",
-                name="BOOTSTRAP_ACME_API_KEY",
-                value="sk-bootstrap-acme",
-            )
-            await upsert_custom_router_model(
-                session,
-                organization_id,
-                RouterModelCatalogEntry(
-                    id="acme/custom-bootstrap",
-                    provider="acme",
-                    display_name="Custom Bootstrap",
-                    base_url="https://llm.acme.example/v1",
-                    credential_id="cred_bootstrap_acme",
-                    cost=RouterModelCost(input=0.2, output=0.8),
-                ),
-            )
-            await session.execute(
-                delete(RoutingModelCatalogRecord).where(
-                    RoutingModelCatalogRecord.organization_id.is_(None)
+            session.add(
+                RoutingModelCatalogRecord(
+                    id="openai/o3",
+                    organization_id=None,
+                    provider="openai",
+                    display_name="OpenAI o3",
+                    supported_thinking_levels=["off", "low", "medium", "high"],
+                    input_cost_per_mtok=1,
+                    output_cost_per_mtok=2,
                 )
             )
             await session.commit()
 
-            seeded = await bootstrap_default_router_model_catalog(session)
-            await session.commit()
-            records = list(await session.scalars(select(RoutingModelCatalogRecord)))
+            groups = await list_router_model_catalog(session)
+            configs = await router_model_execution_configs(
+                session, ["openai/o3", "openai/gpt-5.6-terra"]
+            )
 
-        global_model_ids = {
-            record.id for record in records if record.organization_id is None
-        }
-        custom_records = [record for record in records if record.organization_id]
-        assert seeded is True
-        assert len(global_model_ids) == len(default_router_model_catalog_entries())
-        assert "openai/gpt-4.1-mini" in global_model_ids
-        assert len(custom_records) == 1
-        assert custom_records[0].id == "acme/custom-bootstrap"
+        model_ids = {model.id for group in groups for model in group.models}
+        assert "openai/o3" not in model_ids
+        assert configs["openai/o3"].native_model_id == "o3"
+        assert "openai/gpt-5.6-terra" in configs
     finally:
         await engine.dispose()
 
@@ -934,6 +965,127 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
         "openai": "managed",
         "fireworks": "user",
     }
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {"OPENAI_API_KEY": "managed-openai"}
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_stale_thinking",
+                    email="router-stale-thinking@example.test",
+                    display_name="Router Stale Thinking",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Stale Thinking Router",
+                enabled_models=["openai/gpt-5.5"],
+                provider_keys={},
+                provider_key_sources={"openai": "managed"},
+            )
+            record = await session.get(ModelRouter, router.id)
+            assert record is not None
+            record.model_thinking_levels = {"openai/gpt-5.5": ["max"]}
+            record.default_reasoning_effort = "max"
+            await session.commit()
+
+            summary = await router_service.get_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+    finally:
+        await engine.dispose()
+
+    assert summary.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
+    assert summary.default_reasoning_effort == "xhigh"
+    assert resolved is not None
+    assert resolved.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
+    assert resolved.default_reasoning_effort == "xhigh"
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_omits_models_missing_execution_configs() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        {"OPENAI_API_KEY": "managed-openai"}
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_delisted_model",
+                    email="router-delisted-model@example.test",
+                    display_name="Router Delisted Model",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Delisted Model Router",
+                enabled_models=["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+                provider_keys={},
+                provider_key_sources={"openai": "managed"},
+            )
+            removed_link = await session.get(
+                ModelRouterEnabledModel,
+                (router.id, "openai/gpt-5.5"),
+            )
+            assert removed_link is not None
+            await session.delete(removed_link)
+            await session.flush()
+            session.add(
+                ModelRouterEnabledModel(
+                    router_id=router.id,
+                    model_id="openai/delisted-model",
+                    row_index=removed_link.row_index,
+                )
+            )
+            await session.commit()
+
+            summary = await router_service.get_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+    finally:
+        await engine.dispose()
+
+    assert summary.enabled_models == (
+        "openai/gpt-4.1-mini",
+        "openai/delisted-model",
+    )
+    assert summary.default_reasoning_effort == "off"
+    assert resolved is not None
+    assert resolved.enabled_models == ("openai/gpt-4.1-mini",)
+    assert resolved.default_reasoning_effort == "off"
+    assert resolved.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
+    assert set(resolved.model_configs) == {"openai/gpt-4.1-mini"}
 
 
 @pytest.mark.asyncio
@@ -1203,132 +1355,6 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
 
 
 @pytest.mark.asyncio
-async def test_replace_router_model_catalog_rejects_org_model_id_collision() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, _router_service = _services()
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_catalog_collision",
-                    email="router-catalog-collision@example.test",
-                    display_name="Router Catalog Collision",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            await _add_credential(
-                session,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-                credential_id="cred_collision_acme",
-                name="COLLISION_ACME_API_KEY",
-                value="sk-collision-acme",
-            )
-            await upsert_custom_router_model(
-                session,
-                organization_id,
-                RouterModelCatalogEntry(
-                    id="acme/qwen3-coder",
-                    provider="acme",
-                    display_name="Qwen3 Coder",
-                    native_model_id="Qwen/Qwen3-Coder",
-                    base_url="https://models.example.com/v1",
-                    credential_id="cred_collision_acme",
-                    context_window=262_000,
-                    cost=RouterModelCost(input=0.25, output=1.0),
-                ),
-            )
-
-            with pytest.raises(ValueError, match="already defined"):
-                await replace_router_model_catalog(
-                    session,
-                    [
-                        RouterModelCatalogEntry(
-                            id="acme/qwen3-coder",
-                            provider="acme",
-                            display_name="Platform Qwen3 Coder",
-                            cost=RouterModelCost(input=0.3, output=1.2),
-                        )
-                    ],
-                )
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_model_router_catalog_removal_prunes_existing_routers() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, router_service = _services()
-    removed_model = "openai/gpt-4.1-mini"
-    remaining_model = "openai/gpt-5.4-nano"
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_catalog_prune",
-                    email="router-catalog-prune@example.test",
-                    display_name="Router Catalog Prune",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Catalog Prune Router",
-                enabled_models=[removed_model, remaining_model],
-                provider_keys={"openai": "sk-openai"},
-            )
-
-            await replace_router_model_catalog(
-                session,
-                [
-                    model
-                    for model in default_router_model_catalog_entries()
-                    if model.id != removed_model
-                ],
-            )
-
-            summary = await router_service.get_router(
-                session,
-                organization_id,
-                router.id,
-                user_id=bootstrapped.user_id,
-            )
-            resolved = await router_service.resolve_router_for_organization(
-                session,
-                organization_id=organization_id,
-                router_id=router.id,
-            )
-            linked_models = await session.scalars(
-                select(ModelRouterEnabledModel.model_id)
-                .where(ModelRouterEnabledModel.router_id == router.id)
-                .order_by(ModelRouterEnabledModel.row_index.asc())
-            )
-
-            with pytest.raises(ValueError, match="Unsupported routing model"):
-                await router_service.update_router(
-                    session,
-                    organization_id,
-                    router.id,
-                    user_id=bootstrapped.user_id,
-                    name="Bad Existing Model Router",
-                    enabled_models=[removed_model, remaining_model],
-                    provider_keys={"openai": ""},
-                )
-    finally:
-        await engine.dispose()
-
-    assert summary.enabled_models == (remaining_model,)
-    assert summary.providers == ("openai",)
-    assert resolved is not None
-    assert resolved.enabled_models == (remaining_model,)
-    assert tuple(linked_models) == (remaining_model,)
-
-
-@pytest.mark.asyncio
 async def test_model_router_service_validation_edges() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
@@ -1468,6 +1494,117 @@ def test_provider_for_model() -> None:
         provider_for_model("gpt-4.1-mini")
 
 
+@pytest.fixture
+def thinking_model_configs() -> dict[str, RouterModelExecutionConfig]:
+    return {
+        "openai/test-model": RouterModelExecutionConfig(
+            provider="openai",
+            native_model_id="test-model",
+            api="openai-responses",
+            base_url="https://api.openai.com/v1",
+            context_window=128_000,
+            cost=RouterModelCost(input=1, output=2),
+            supported_thinking_levels=("off", "medium"),
+            supports_managed_key=True,
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    ("value", "current", "message"),
+    [
+        (None, [], "object keyed by model ID"),
+        ({}, None, "exactly the router's enabled models"),
+        ({"openai/test-model": "off"}, None, "must be a list"),
+        ({"openai/test-model": [1]}, None, "must be strings"),
+        ({"openai/test-model": ["turbo"]}, None, "must be one of"),
+        ({"openai/test-model": []}, None, "enable at least one"),
+    ],
+)
+def test_model_thinking_level_validation_errors(
+    thinking_model_configs: dict[str, RouterModelExecutionConfig],
+    value: object,
+    current: object,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_model_thinking_levels(
+            value,
+            models=("openai/test-model",),
+            model_configs=thinking_model_configs,
+            current=current,
+        )
+
+
+@pytest.mark.parametrize(
+    ("value", "current", "levels", "message"),
+    [
+        (1, None, {"openai/test-model": ["off"]}, "supported level"),
+        ("turbo", None, {"openai/test-model": ["off"]}, "must be one of"),
+        ("high", None, {"openai/test-model": ["off"]}, "enabled for at least one"),
+        (None, None, {}, "At least one model thinking level"),
+    ],
+)
+def test_default_thinking_level_validation_errors(
+    value: object,
+    current: str | None,
+    levels: dict[str, list[str]],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_default_reasoning_effort(
+            value,
+            model_thinking_levels=levels,
+            current=current,
+        )
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("off", "must be a list"),
+        (["off", 1], "must be a string"),
+        (["turbo"], "must be one of"),
+        ([], "at least one thinking level"),
+    ],
+)
+def test_catalog_thinking_level_validation_errors(value: object, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_supported_thinking_levels(value, label="Test model levels")
+
+
+def test_catalog_execution_metadata_validation_errors() -> None:
+    fireworks = RouterModelCatalogEntry(
+        id="fireworks/example/model",
+        provider="fireworks",
+        display_name="Example",
+        cost=RouterModelCost(input=1, output=2),
+    )
+    custom = RouterModelCatalogEntry(
+        id="acme/example",
+        provider="acme",
+        display_name="Example",
+        cost=RouterModelCost(input=1, output=2),
+    )
+
+    with pytest.raises(ValueError, match="missing native_model_id"):
+        _validate_platform_execution_metadata(fireworks)
+    with pytest.raises(ValueError, match="missing native_model_id"):
+        _execution_native_model_id(fireworks)
+    with pytest.raises(ValueError, match="missing base_url"):
+        _validate_platform_execution_metadata(custom)
+    assert _default_api("acme") == "openai-completions"
+    assert _default_base_url("acme") is None
+    with pytest.raises(ValueError, match="non-empty string"):
+        _required_string("", "Model ID")
+    with pytest.raises(ValueError, match="must be a string"):
+        _optional_string(1, "Display name")
+    with pytest.raises(ValueError, match="HTTPS URL"):
+        _optional_base_url("https://example.com:bad", "Base URL")
+    with pytest.raises(ValueError, match="must start with a lowercase letter"):
+        _validate_provider_name("Bad Provider", label="Provider")
+
+
 def test_default_router_model_catalog_includes_claude_fable() -> None:
     fable = {entry.id: entry for entry in default_router_model_catalog_entries()}[
         "anthropic/claude-fable-5"
@@ -1479,6 +1616,45 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     assert fable.cost.output == 50
     assert fable.cost.cached_input == 1
     assert fable.cost.cache_write == 12.5
+    assert fable.supported_thinking_levels == ("medium", "high", "xhigh")
+
+
+def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:
+    entries = {entry.id: entry for entry in default_router_model_catalog_entries()}
+
+    assert entries["openai/gpt-4.1-mini"].supported_thinking_levels == ("off",)
+    assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert entries["anthropic/claude-sonnet-4-6"].supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+    )
+    assert entries[
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro"
+    ].supported_thinking_levels == ("off", "low", "medium", "high")
+
+
+def test_default_router_model_catalog_has_current_openai_models() -> None:
+    model_ids = {entry.id for entry in default_router_model_catalog_entries()}
+
+    assert {
+        "openai/gpt-5.6-sol",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+    } <= model_ids
+    assert "openai/gpt-5.5-pro" not in model_ids
+    assert "openai/o3" not in model_ids
+    assert "openai/o4-mini" not in model_ids
+    assert "openai/gpt-5.4-mini" not in model_ids
+    assert "openai/gpt-5.4-nano" not in model_ids
 
 
 def test_normalize_heuristic_config_canonicalizes_valid_configs() -> None:

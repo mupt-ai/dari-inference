@@ -32,17 +32,11 @@ from agent_host.contracts import (
     AdminOrganizationSummaryResponseBody,
     AdminRouterSummaryResponseBody,
     AdminUpdateOrganizationLimitsPayload,
-    AdminUpdateRouterModelCatalogPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
     RouterModelCatalogResponseBody,
 )
-from agent_host.application.routing_model_catalog import (
-    RouterModelCatalogEntry,
-    RouterModelCost,
-    list_router_model_catalog,
-    replace_router_model_catalog,
-)
+from agent_host.application.routing_model_catalog import list_router_model_catalog
 from app.dependencies import (
     get_admin_service,
     get_admin_user_id,
@@ -59,44 +53,6 @@ async def get_admin_router_model_catalog(
 ) -> RouterModelCatalogResponseBody:
     """Return the platform-managed router model catalog."""
     groups = await list_router_model_catalog(session)
-    return RouterModelCatalogResponseBody.from_groups(groups)
-
-
-@router.put("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
-async def update_admin_router_model_catalog(
-    payload: AdminUpdateRouterModelCatalogPayload,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-) -> RouterModelCatalogResponseBody:
-    """Replace the platform-managed router model catalog."""
-    try:
-        groups = await replace_router_model_catalog(
-            session,
-            [
-                RouterModelCatalogEntry(
-                    id=model.id,
-                    provider=model.provider,
-                    provider_label=model.provider_label,
-                    display_name=model.display_name,
-                    native_model_id=model.native_model_id,
-                    base_url=model.base_url,
-                    api=model.api,
-                    context_window=model.context_window,
-                    supports_managed_key=model.supports_managed_key,
-                    cost=RouterModelCost(
-                        input=model.cost.input,
-                        output=model.cost.output,
-                        cached_input=model.cost.cached_input,
-                        cache_write=model.cost.cache_write,
-                        cached_input_set="cached_input" in model.cost.model_fields_set,
-                        cache_write_set="cache_write" in model.cost.model_fields_set,
-                    ),
-                )
-                for model in payload.models
-            ],
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RouterModelCatalogResponseBody.from_groups(groups)
 
 
@@ -293,7 +249,7 @@ async def create_admin_public_benchmark_alias(
             eval_id=payload.eval_id,
             upstream_label=payload.upstream_label,
             dari_model_slug=payload.dari_model_slug,
-            priority=payload.priority,
+            thinking_level=payload.thinking_level,
             notes=payload.notes,
             admin_user_id=admin_user_id,
         )
@@ -322,7 +278,7 @@ async def update_admin_public_benchmark_alias(
             session,
             alias_id,
             dari_model_slug=payload.dari_model_slug,
-            priority=payload.priority,
+            thinking_level=payload.thinking_level,
             notes=payload.notes,
             admin_user_id=admin_user_id,
         )

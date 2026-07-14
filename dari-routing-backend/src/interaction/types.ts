@@ -1,6 +1,6 @@
-export type SourceProtocol = "openai_chat" | "openai_responses";
+import type { ReasoningEffort } from "../types";
 
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type SourceProtocol = "openai_chat" | "openai_responses";
 
 export type InteractionResponseFormat =
   | { type: "text" }
@@ -12,10 +12,6 @@ export type InteractionResponseFormat =
       strict?: boolean;
       description?: string;
     };
-
-export type RoutingOptions = {
-  instructions?: string;
-};
 
 export type ProviderIdentity = {
   provider: string;
@@ -157,7 +153,6 @@ export type InteractionRequest = {
   stream: boolean;
   metadata?: Record<string, unknown>;
   user?: string;
-  routing?: RoutingOptions;
 };
 
 export type InteractionUsage = {

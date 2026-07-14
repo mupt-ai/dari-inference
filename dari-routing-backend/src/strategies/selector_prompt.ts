@@ -9,7 +9,9 @@ import type {
   ChatMessage,
   CustomRouterRule,
   PreviousDecision,
+  ReasoningEffort,
   RouterEval,
+  RouterEvalScore,
 } from "../types";
 
 export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model for the user's request.
@@ -50,7 +52,6 @@ selected_model must exactly match one candidate.`;
 export type SelectorInput = {
   candidate_models: string[];
   imported_evals: Array<Record<string, unknown>>;
-  instructions: string | null;
   previous_decision: PreviousDecision | null;
   cost_estimates: CandidateCostEstimate[] | null;
   messages: ChatMessage[];
@@ -64,17 +65,20 @@ export type CustomSelectorInput = SelectorInput & {
 export function buildSelectorInput(args: {
   candidateModels: string[];
   evals: RouterEval[];
-  instructions: string | null;
   previousDecision: PreviousDecision | null;
   costEstimates: CandidateCostEstimate[] | null;
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
   messages: ChatMessage[];
   customRules?: CustomRouterRule[];
   defaultModel?: string | null;
 }): SelectorInput | CustomSelectorInput {
   const input: SelectorInput = {
     candidate_models: args.candidateModels,
-    imported_evals: formatImportedEvals(args.evals, new Set(args.candidateModels)),
-    instructions: args.instructions,
+    imported_evals: formatImportedEvals(
+      args.evals,
+      new Set(args.candidateModels),
+      args.reasoningEffortByModel,
+    ),
     previous_decision: args.previousDecision,
     cost_estimates: args.costEstimates,
     messages: args.messages,
@@ -88,14 +92,19 @@ export function buildSelectorInput(args: {
 
 function formatImportedEvals(
   evals: RouterEval[],
-  candidateModels: ReadonlySet<string>
+  candidateModels: ReadonlySet<string>,
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
 ): Array<Record<string, unknown>> {
   return evals.flatMap((evalCard) => {
     // Scores for models outside the candidate set must not reach the
     // selector: a pruned (or otherwise filtered) model would leak back into
     // the prompt as scorecard evidence, and the selector could pick a model
     // it is forbidden to return. Cards with no remaining scores are dropped.
-    const scores = evalCard.scores.filter((score) => candidateModels.has(score.model_id));
+    const scores = matchingEvalScores(
+      evalCard.scores,
+      candidateModels,
+      reasoningEffortByModel,
+    );
     if (scores.length === 0) return [];
     return [
       {
@@ -109,8 +118,35 @@ function formatImportedEvals(
           model_id: score.model_id,
           score: score.score,
           notes: score.notes ?? null,
+          ...(score.thinking_level ? { thinking_level: score.thinking_level } : {}),
         })),
       },
     ];
+  });
+}
+
+function matchingEvalScores(
+  scores: RouterEvalScore[],
+  candidateModels: ReadonlySet<string>,
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
+): RouterEvalScore[] {
+  const byModel = new Map<string, RouterEvalScore[]>();
+  for (const score of scores) {
+    if (!candidateModels.has(score.model_id)) continue;
+    const modelScores = byModel.get(score.model_id) ?? [];
+    modelScores.push(score);
+    byModel.set(score.model_id, modelScores);
+  }
+  return [...byModel.entries()].flatMap(([model, modelScores]) => {
+    const effectiveLevel = reasoningEffortByModel?.has(model)
+      ? (reasoningEffortByModel.get(model) ?? "off")
+      : null;
+    const generic = modelScores.find((score) => score.thinking_level == null);
+    if (effectiveLevel) {
+      const exact = modelScores.find((score) => score.thinking_level === effectiveLevel);
+      const match = exact ?? generic;
+      return match ? [match] : [];
+    }
+    return [generic ?? modelScores[0]];
   });
 }

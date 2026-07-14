@@ -6,10 +6,10 @@ import {
 import type { ModelRuntimeMetadata } from "../providers/pi";
 import {
   effectiveReasoningForModel,
-  normalizeRequestedReasoning,
+  requestedReasoningEffort,
 } from "../providers/reasoning";
-import type { HardCapability } from "../interaction/types";
-import type { ChatCompletionRequest, ReasoningEffort } from "../types";
+import type { HardCapability, InteractionRequest } from "../interaction/types";
+import type { ReasoningEffort } from "../types";
 
 export type CandidateMetadataLookup = (modelId: string) => ModelRuntimeMetadata;
 
@@ -19,10 +19,12 @@ export type CompatibleCandidates = {
 };
 
 export function resolveCompatibleCandidates(args: {
-  request: ChatCompletionRequest;
+  request: InteractionRequest;
   requiredCapabilities: readonly HardCapability[];
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
+  defaultReasoningEffort?: ReasoningEffort;
+  modelThinkingLevels?: Readonly<Record<string, ReasoningEffort[]>>;
 }): CompatibleCandidates {
   const compatible: string[] = [];
   const reasoningEffortByModel = new Map<string, ReasoningEffort | undefined>();
@@ -58,13 +60,19 @@ export function resolveCompatibleCandidates(args: {
         request: args.request,
         selectedModel: model,
         supportedLevels: metadata.supportedThinkingLevels,
+        defaultReasoningEffort: args.defaultReasoningEffort,
       });
       if (
         reasoningEffort !== undefined &&
         metadata.model.api === "anthropic-messages" &&
-        forcesToolUse(args.request.tool_choice)
+        forcesToolUse(args.request.toolChoice)
       ) {
         anthropicToolChoiceRejected = true;
+        continue;
+      }
+      const enabledLevels = args.modelThinkingLevels?.[model];
+      const effectiveLevel = reasoningEffort ?? "off";
+      if (enabledLevels && !enabledLevels.includes(effectiveLevel)) {
         continue;
       }
       compatible.push(model);
@@ -90,11 +98,14 @@ export function resolveCompatibleCandidates(args: {
     );
   }
 
-  const requested = normalizeRequestedReasoning(args.request);
+  const requested = requestedReasoningEffort(args.request);
+  const fallback = requested ?? args.defaultReasoningEffort;
   const subject =
-    requested === undefined
+    fallback === undefined
       ? "The router's implicit reasoning default"
-      : `reasoning_effort '${requested}'`;
+      : requested === undefined
+        ? `the router's default thinking level '${fallback}'`
+        : `reasoning_effort '${requested}'`;
   throw new HttpError(
     400,
     `${subject} is not supported by any enabled model for this router.`,
@@ -103,6 +114,6 @@ export function resolveCompatibleCandidates(args: {
   );
 }
 
-function forcesToolUse(choice: ChatCompletionRequest["tool_choice"]): boolean {
+function forcesToolUse(choice: InteractionRequest["toolChoice"]): boolean {
   return choice === "required" || choice === "any" || (typeof choice === "object" && choice !== null);
 }

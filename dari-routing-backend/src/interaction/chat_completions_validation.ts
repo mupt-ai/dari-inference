@@ -1,6 +1,5 @@
 import { HttpError } from "../http/errors";
-import { normalizeRequestedReasoning } from "../providers/reasoning";
-import { isRecord } from "../types";
+import { isReasoningEffort, isRecord } from "../types";
 import type { ChatCompletionRequest } from "../types";
 import { parseDataImageUrl } from "./image";
 
@@ -16,7 +15,7 @@ export function validateChatCompletionsRequest(request: ChatCompletionRequest): 
   validateTools(request.tools);
   validateToolChoice(request.tool_choice);
   validateResponseFormat(request.response_format);
-  normalizeRequestedReasoning(request);
+  validateReasoning(request);
 }
 
 function validateMessages(messages: unknown[]): void {
@@ -120,17 +119,29 @@ function validateRequestOptions(request: ChatCompletionRequest): void {
   if (request.user !== undefined && typeof request.user !== "string") {
     throw new HttpError(400, "user must be a string.", "invalid_request_error", "user");
   }
-  if (request.routing !== undefined) {
-    if (!isRecord(request.routing)) {
-      throw new HttpError(400, "routing must be an object.", "invalid_request_error", "routing");
-    }
-    if (request.routing.instructions !== undefined && typeof request.routing.instructions !== "string") {
-      throw new HttpError(400, "routing.instructions must be a string.", "invalid_request_error", "routing.instructions");
-    }
-  }
   const raw = request as Record<string, unknown>;
   if (raw.n !== undefined && raw.n !== 1) {
     throw new HttpError(400, "Only n=1 is supported.", "invalid_request_error", "n");
+  }
+}
+
+function validateReasoning(request: ChatCompletionRequest): void {
+  const raw = request as Record<string, unknown>;
+  if (raw.reasoning !== undefined) {
+    throw new HttpError(
+      400,
+      "reasoning is not supported; use reasoning_effort.",
+      "invalid_request_error",
+      "reasoning"
+    );
+  }
+  if (request.reasoning_effort !== undefined && !isReasoningEffort(request.reasoning_effort)) {
+    throw new HttpError(
+      400,
+      "reasoning_effort is not supported.",
+      "unsupported_reasoning_effort",
+      "reasoning_effort"
+    );
   }
 }
 

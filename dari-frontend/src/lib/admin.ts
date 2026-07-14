@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { RouterModelGroup } from "@/lib/auth";
+import type { ReasoningEffort } from "@/lib/reasoning";
 
 type AdminUserSummary = {
   user_id: string;
@@ -71,24 +72,6 @@ export type AdminCreditGrant = {
   created_by_user_id: string;
 };
 
-export type AdminRouterModelInput = {
-  id: string;
-  provider: string;
-  provider_label?: string | null;
-  display_name: string;
-  native_model_id?: string | null;
-  base_url?: string | null;
-  api?: string | null;
-  context_window?: number | null;
-  supports_managed_key?: boolean;
-  cost: {
-    input: number;
-    output: number;
-    cached_input?: number | null;
-    cache_write?: number | null;
-  };
-};
-
 type RouterModelCatalogResponse = {
   groups: RouterModelGroup[];
 };
@@ -96,19 +79,6 @@ type RouterModelCatalogResponse = {
 export async function getAdminRouterModelCatalog(): Promise<RouterModelGroup[]> {
   const resp = await apiFetch<RouterModelCatalogResponse>(
     "/v1/admin/router-model-catalog",
-  );
-  return resp.groups;
-}
-
-export async function updateAdminRouterModelCatalog(
-  models: AdminRouterModelInput[],
-): Promise<RouterModelGroup[]> {
-  const resp = await apiFetch<RouterModelCatalogResponse>(
-    "/v1/admin/router-model-catalog",
-    {
-      method: "PUT",
-      body: { models },
-    },
   );
   return resp.groups;
 }
@@ -174,7 +144,7 @@ export type AdminPublicBenchmarkAlias = {
   eval_id: string | null;
   upstream_label: string;
   dari_model_slug: string;
-  priority: number;
+  thinking_level: ReasoningEffort;
   notes: string | null;
   created_by_user_id: string | null;
   updated_by_user_id: string | null;
@@ -187,13 +157,13 @@ export type AdminCreatePublicBenchmarkAliasInput = {
   eval_id: string | null;
   upstream_label: string;
   dari_model_slug: string;
-  priority: number;
+  thinking_level: ReasoningEffort;
   notes: string | null;
 };
 
 export type AdminUpdatePublicBenchmarkAliasInput = {
   dari_model_slug: string;
-  priority: number;
+  thinking_level: ReasoningEffort;
   notes: string | null;
 };
 

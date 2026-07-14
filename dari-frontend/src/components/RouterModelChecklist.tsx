@@ -2,92 +2,186 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { RouterModel, RouterModelGroup } from "@/lib/auth";
-import { modelCostLabel, modelDisplayName } from "@/routes/routerModels";
+import {
+  THINKING_LEVEL_OPTIONS,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
+import {
+  formatCost,
+  modelCostLabel,
+  modelDisplayName,
+  modelThinkingLevelsLabel,
+} from "@/routes/routerModels";
+
+type ModelRow = {
+  model: RouterModel;
+  providerLabel: string;
+  unavailable: boolean;
+};
 
 export function RouterModelChecklist({
-  groups: catalogGroups,
+  groups,
   value,
   onChange,
   disabled,
 }: {
   groups: RouterModelGroup[];
-  value: string[];
-  onChange: (next: string[]) => void;
+  value: Record<string, ReasoningEffort[]>;
+  onChange: (next: Record<string, ReasoningEffort[]>) => void;
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
-  const selected = useMemo(() => new Set(value), [value]);
+  const [providerFilter, setProviderFilter] = useState("all");
+  const [thinkingFilter, setThinkingFilter] = useState("all");
+  const [visibilityFilter, setVisibilityFilter] = useState("all");
+  const selected = useMemo(
+    () =>
+      new Set(
+        Object.entries(value)
+          .filter(([, levels]) => levels.length > 0)
+          .map(([modelId]) => modelId),
+      ),
+    [value],
+  );
 
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  const rows = useMemo<ModelRow[]>(() => {
     const catalogIds = new Set(
-      catalogGroups.flatMap((group) => group.models.map((model) => model.id))
+      groups.flatMap((group) => group.models.map((model) => model.id)),
     );
-    const unavailableModels = value
+    const catalogRows = groups.flatMap((group) =>
+      group.models.map((model) => ({
+        model,
+        providerLabel: group.provider_label,
+        unavailable: false,
+      })),
+    );
+    const unavailableRows = Object.keys(value)
       .filter((modelId) => !catalogIds.has(modelId))
       .map((modelId) => ({
-        id: modelId,
-        provider: "unavailable",
-        display_name: modelId,
-        cost: { input: 0, output: 0 },
+        model: {
+          id: modelId,
+          provider: "unavailable",
+          display_name: modelId,
+          cost: { input: 0, output: 0 },
+          supported_thinking_levels: null,
+        },
+        providerLabel: "Unavailable",
+        unavailable: true,
       }));
-    return [
-      ...catalogGroups,
-      ...(unavailableModels.length > 0
-        ? [
-            {
-              provider: "unavailable",
-              provider_label: "Unavailable Models",
-              models: unavailableModels,
-            },
-          ]
-        : []),
-    ].map((group) => {
-      const provider = group.provider_label.toLowerCase();
-      return {
-        provider: group.provider,
-        provider_label: group.provider_label,
-        models: q
-          ? group.models.filter(
-              (model) =>
-                model.id.toLowerCase().includes(q) ||
-                modelDisplayName(model).toLowerCase().includes(q) ||
-                provider.includes(q) ||
-                modelCostLabel(model).toLowerCase().includes(q)
-            )
-          : [...group.models],
-      };
-    }).filter((group) => group.models.length > 0);
-  }, [catalogGroups, query, value]);
+    return [...catalogRows, ...unavailableRows];
+  }, [groups, value]);
 
-  const toggle = (model: string) => {
-    const next = new Set(selected);
-    if (next.has(model)) {
-      next.delete(model);
-    } else {
-      next.add(model);
+  const providerOptions = useMemo(
+    () => [
+      { value: "all", label: "All Providers" },
+      ...groups.map((group) => ({
+        value: group.provider,
+        label: group.provider_label,
+      })),
+      ...(rows.some((row) => row.unavailable)
+        ? [{ value: "unavailable", label: "Unavailable" }]
+        : []),
+    ],
+    [groups, rows],
+  );
+
+  const filteredRows = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return rows.filter(({ model, providerLabel }) => {
+      if (providerFilter !== "all" && model.provider !== providerFilter) {
+        return false;
+      }
+      if (visibilityFilter === "selected" && !selected.has(model.id)) {
+        return false;
+      }
+      if (
+        thinkingFilter !== "all" &&
+        model.supported_thinking_levels != null &&
+        !model.supported_thinking_levels.includes(thinkingFilter as ReasoningEffort)
+      ) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      return [
+        model.id,
+        modelDisplayName(model),
+        providerLabel,
+        modelCostLabel(model),
+        modelThinkingLevelsLabel(model),
+      ].some((term) => term.toLowerCase().includes(normalizedQuery));
+    });
+  }, [providerFilter, query, rows, selected, thinkingFilter, visibilityFilter]);
+
+  const shownIds = filteredRows
+    .filter(
+      ({ model, unavailable }) =>
+        selected.has(model.id) ||
+        (!unavailable &&
+          (model.supported_thinking_levels == null ||
+            Boolean(model.supported_thinking_levels.length))),
+    )
+    .map(({ model }) => model.id);
+  const shownSelectedCount = shownIds.filter((modelId) =>
+    selected.has(modelId),
+  ).length;
+  const allShownSelected =
+    shownIds.length > 0 && shownSelectedCount === shownIds.length;
+
+  const toggle = (model: RouterModel) => {
+    const next = { ...value };
+    if (selected.has(model.id)) {
+      delete next[model.id];
+    } else if (model.supported_thinking_levels == null) {
+      next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
+    } else if (model.supported_thinking_levels.length) {
+      next[model.id] = [...model.supported_thinking_levels];
     }
-    onChange([...next]);
+    onChange(next);
   };
 
-  const setGroup = (models: readonly RouterModel[], enabled: boolean) => {
-    const next = new Set(selected);
-    for (const model of models) {
-      if (enabled) {
-        next.add(model.id);
-      } else {
-        next.delete(model.id);
+  const toggleLevel = (model: RouterModel, level: ReasoningEffort) => {
+    if (
+      model.supported_thinking_levels != null &&
+      !model.supported_thinking_levels.includes(level)
+    ) {
+      return;
+    }
+    const enabled = new Set(value[model.id] ?? []);
+    if (enabled.has(level)) enabled.delete(level);
+    else enabled.add(level);
+    const next = { ...value };
+    if (enabled.size === 0) {
+      delete next[model.id];
+    } else {
+      next[model.id] = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
+        (candidate) => enabled.has(candidate),
+      );
+    }
+    onChange(next);
+  };
+
+  const toggleShown = () => {
+    const next = { ...value };
+    for (const { model, unavailable } of filteredRows) {
+      if (allShownSelected) {
+        delete next[model.id];
+      } else if (!unavailable && model.supported_thinking_levels == null) {
+        next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
+      } else if (model.supported_thinking_levels?.length) {
+        next[model.id] = [...model.supported_thinking_levels];
       }
     }
-    onChange([...next]);
+    onChange(next);
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        <div className="relative flex-1">
+    <div className="space-y-3">
+      <div className="grid gap-2 lg:grid-cols-[minmax(16rem,1fr)_13rem_12rem_11rem]">
+        <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
@@ -99,75 +193,207 @@ export function RouterModelChecklist({
             disabled={disabled}
           />
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {value.length} Selected
-        </span>
+        <DropdownSelect
+          value={providerFilter}
+          onValueChange={setProviderFilter}
+          options={providerOptions}
+          ariaLabel="Filter By Provider"
+          disabled={disabled}
+          className="w-full"
+        />
+        <DropdownSelect
+          value={thinkingFilter}
+          onValueChange={setThinkingFilter}
+          options={[
+            { value: "all", label: "All Thinking Levels" },
+            ...THINKING_LEVEL_OPTIONS,
+          ]}
+          ariaLabel="Filter By Thinking Level"
+          disabled={disabled}
+          className="w-full"
+        />
+        <DropdownSelect
+          value={visibilityFilter}
+          onValueChange={setVisibilityFilter}
+          options={[
+            { value: "all", label: "All Models" },
+            { value: "selected", label: "Selected Models" },
+          ]}
+          ariaLabel="Filter By Selection"
+          disabled={disabled}
+          className="w-full"
+        />
       </div>
 
-      <div className="space-y-4">
-        {groups.length === 0 ? (
-          <div className="py-6 text-center text-sm text-muted-foreground">
-            No Models Match “{query}”.
-          </div>
-        ) : (
-          groups.map((group) => {
-            const total = group.models.length;
-            const count = group.models.filter((model) => selected.has(model.id)).length;
-            const allEnabled = count === total;
-            const filtered = query.trim().length > 0;
-            const unavailable = group.provider === "unavailable";
-            const actionLabel = filtered
-              ? allEnabled
-                ? "Clear Shown"
-                : "Select Shown"
-              : allEnabled
-                ? "Clear"
-                : "Select All";
-            return (
-              <div key={group.provider} className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 border-b border-border pb-2">
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    {group.provider_label}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {count}/{total}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setGroup(group.models, unavailable ? false : !allEnabled)}
-                    disabled={disabled}
-                    className="text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-                  >
-                    {unavailable ? "Clear" : actionLabel}
-                  </button>
-                </div>
-                <div className="grid gap-x-6 gap-y-1.5 md:grid-cols-2">
-                  {group.models.map((model) => (
-                    <label
-                      key={model.id}
-                      title={unavailable ? model.id : `${model.id}\n${modelCostLabel(model)}`}
-                      className="group/model flex h-7 min-w-0 cursor-pointer items-center gap-2 text-sm"
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>
+          {selected.size} Selected · {filteredRows.length} Shown
+        </span>
+        <button
+          type="button"
+          onClick={toggleShown}
+          disabled={disabled || shownIds.length === 0}
+          className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+        >
+          {allShownSelected ? "Clear Shown" : "Select Shown"}
+        </button>
+      </div>
+
+      <div className="overflow-x-auto border border-border">
+        <table className="w-full min-w-[89rem] border-collapse text-left text-sm">
+          <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
+            <tr>
+              <th className="w-10 px-3 py-2 font-medium">
+                <Checkbox
+                  checked={allShownSelected}
+                  onChange={toggleShown}
+                  disabled={disabled || shownIds.length === 0}
+                  aria-label={
+                    allShownSelected ? "Clear Shown Models" : "Select Shown Models"
+                  }
+                />
+              </th>
+              <th className="min-w-64 px-3 py-2 font-medium">Model</th>
+              <th className="w-32 px-3 py-2 font-medium">Provider</th>
+              {THINKING_LEVEL_OPTIONS.map((level) => (
+                <th
+                  key={level.value}
+                  className="w-24 px-2 py-2 text-center font-medium"
+                >
+                  {level.label}
+                </th>
+              ))}
+              <th className="w-24 px-3 py-2 font-medium">Input /M</th>
+              <th className="w-32 px-3 py-2 font-medium">Cached Input /M</th>
+              <th className="w-24 px-3 py-2 font-medium">Output /M</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {filteredRows.map(({ model, providerLabel, unavailable }) => {
+              const modelSelected = selected.has(model.id);
+              const displayName = modelDisplayName(model);
+              const supported = new Set(
+                model.supported_thinking_levels ??
+                  (unavailable
+                    ? []
+                    : THINKING_LEVEL_OPTIONS.map((level) => level.value)),
+              );
+              return (
+                <tr
+                  key={model.id}
+                  className={cn(
+                    "transition-colors hover:bg-muted/20",
+                    modelSelected && "bg-muted/20",
+                  )}
+                >
+                  <td className="px-3 py-2">
+                    <Checkbox
+                      checked={modelSelected}
+                      onChange={() => toggle(model)}
+                      disabled={
+                        disabled ||
+                        (!modelSelected &&
+                          (unavailable ||
+                            model.supported_thinking_levels?.length === 0))
+                      }
+                      aria-label={`${modelSelected ? "Remove" : "Add"} ${displayName}`}
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => toggle(model)}
+                      disabled={
+                        disabled ||
+                        (!modelSelected &&
+                          (unavailable ||
+                            model.supported_thinking_levels?.length === 0))
+                      }
+                      className="block w-full text-left disabled:cursor-not-allowed"
+                      title={model.id}
                     >
-                      <Checkbox
-                        checked={selected.has(model.id)}
-                        onChange={() => toggle(model.id)}
-                        disabled={disabled}
-                      />
-                      <code className="min-w-0 flex-1 truncate font-mono text-sm leading-none text-foreground">
-                        {modelDisplayName(model)}
+                      <span className="block truncate text-foreground">
+                        {displayName}
+                      </span>
+                      <code className="block truncate text-xs text-muted-foreground">
+                        {model.id}
                       </code>
-                      {!unavailable ? (
-                        <span className="hidden shrink-0 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/model:opacity-100 lg:inline">
-                          {modelCostLabel(model)}
-                        </span>
-                      ) : null}
-                    </label>
-                  ))}
-                </div>
-              </div>
-            );
-          })
-        )}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
+                    {providerLabel}
+                  </td>
+                  {!unavailable ? (
+                    THINKING_LEVEL_OPTIONS.map((level) => {
+                      const levelSupported = supported.has(level.value);
+                      const levelEnabled = value[model.id]?.includes(level.value) ?? false;
+                      const capabilityLabel = `${displayName} ${
+                        levelSupported ? "supports" : "does not support"
+                      } ${level.label}`;
+                      return (
+                        <td key={level.value} className="px-2 py-2 text-center">
+                          {levelSupported ? (
+                            <Checkbox
+                              checked={levelEnabled}
+                              onChange={() => toggleLevel(model, level.value)}
+                              disabled={disabled}
+                              aria-label={`${levelEnabled ? "Disable" : "Enable"} ${level.label} for ${displayName}`}
+                              title={`${levelEnabled ? "Disable" : "Enable"} ${level.label} for ${displayName}`}
+                            />
+                          ) : (
+                            <span
+                              aria-label={capabilityLabel}
+                              title={capabilityLabel}
+                              className="text-muted-foreground/30"
+                            >
+                              —
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })
+                  ) : (
+                    <td
+                      colSpan={THINKING_LEVEL_OPTIONS.length}
+                      className="px-3 py-2 text-center text-xs text-muted-foreground"
+                    >
+                      Not Configured
+                    </td>
+                  )}
+                  {unavailable ? (
+                    <td
+                      colSpan={3}
+                      className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground"
+                    >
+                      Unavailable
+                    </td>
+                  ) : (
+                    <>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
+                        {formatCost(model.cost.input)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
+                        {model.cost.cached_input == null ? (
+                          <span className="text-muted-foreground">Input Rate</span>
+                        ) : (
+                          formatCost(model.cost.cached_input)
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
+                        {formatCost(model.cost.output)}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {filteredRows.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            No Models Match These Filters.
+          </div>
+        ) : null}
       </div>
     </div>
   );

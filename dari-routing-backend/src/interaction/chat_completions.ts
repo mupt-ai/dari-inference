@@ -59,7 +59,7 @@ export function internalChatCompletionsToInteraction(request: ChatCompletionRequ
   const tools = chatTools(request.tools);
   toolsByWireName(tools);
   const responseFormat = toInteractionResponseFormat(request.response_format);
-  const reasoningEffort = request.reasoning_effort ?? request.reasoning?.effort;
+  const reasoningEffort = request.reasoning_effort;
   return {
     sourceProtocol: request.source_protocol ?? "openai_chat",
     model: request.model,
@@ -79,7 +79,6 @@ export function internalChatCompletionsToInteraction(request: ChatCompletionRequ
     stream: request.stream === true,
     metadata: request.metadata,
     user: request.user,
-    routing: request.routing,
   };
 }
 
@@ -149,7 +148,6 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
     response_format: toChatResponseFormat(request.responseFormat),
     metadata: request.metadata,
     user: request.user,
-    routing: request.routing,
   };
 }
 

@@ -21,13 +21,13 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none flex h-4 w-4 items-center justify-center rounded border border-border bg-background transition-colors",
-          "peer-checked:border-neutral-500 peer-checked:bg-neutral-950 peer-checked:[&>svg]:opacity-100",
+          "pointer-events-none flex h-4 w-4 items-center justify-center rounded border border-muted-foreground/40 bg-muted/20 transition-colors",
+          "peer-checked:border-muted-foreground/70 peer-checked:bg-muted peer-checked:[&>svg]:opacity-100",
           "peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring",
           disabled && "opacity-50"
         )}
       >
-        <Check className="h-3 w-3 text-white opacity-0 transition-opacity" />
+        <Check className="h-3 w-3 text-foreground opacity-0 transition-opacity" />
       </span>
     </span>
   )

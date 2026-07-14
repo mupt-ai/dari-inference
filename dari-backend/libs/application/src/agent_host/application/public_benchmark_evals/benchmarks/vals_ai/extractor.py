@@ -12,6 +12,7 @@ from agent_host.application.public_benchmark_evals.label_matching import (
 )
 from agent_host.application.public_benchmark_evals.types import (
     AliasMapping,
+    PublicBenchmarkAlias,
     PublicBenchmarkExtraction,
     PublicBenchmarkResult,
 )
@@ -30,21 +31,24 @@ def extract_vals_ai_results(
     results: list[PublicBenchmarkResult] = []
     claimed_row_names: set[str] = set()
     for model_id, aliases in model_aliases.items():
-        row_name = _matching_row_name(overall_results, aliases)
-        if row_name is None:
-            continue
-        claimed_row_names.add(row_name)
-        score = _accuracy(overall_results[row_name])
-        if score is None:
-            continue
-        results.append(
-            PublicBenchmarkResult(
-                model_id=model_id,
-                score=score,
-                row_name=row_name,
-                date=_date(updated_at),
+        for alias in aliases:
+            match = _matching_row(overall_results, (alias,))
+            if match is None:
+                continue
+            row_name, matched_alias = match
+            claimed_row_names.add(row_name)
+            score = _accuracy(overall_results[row_name])
+            if score is None:
+                continue
+            results.append(
+                PublicBenchmarkResult(
+                    model_id=model_id,
+                    score=score,
+                    row_name=row_name,
+                    date=_date(updated_at),
+                    thinking_level=matched_alias.thinking_level,
+                )
             )
-        )
     unmapped_labels = tuple(
         row_name for row_name in overall_results if row_name not in claimed_row_names
     )
@@ -110,9 +114,10 @@ def _decode_astro_value(value: object) -> object:
     return [_decode_astro_value(item) for item in value]
 
 
-def _matching_row_name(
-    overall_results: Mapping[str, object], aliases: Sequence[str]
-) -> str | None:
+def _matching_row(
+    overall_results: Mapping[str, object],
+    aliases: Sequence[PublicBenchmarkAlias],
+) -> tuple[str, PublicBenchmarkAlias] | None:
     rows_by_normalized_name: dict[str, str] = {}
     for row_name in overall_results:
         rows_by_normalized_name.setdefault(
@@ -120,10 +125,10 @@ def _matching_row_name(
         )
     for alias in aliases:
         row_name = rows_by_normalized_name.get(
-            normalize_upstream_label(SOURCE_ID, alias)
+            normalize_upstream_label(SOURCE_ID, alias.upstream_label)
         )
         if row_name is not None:
-            return row_name
+            return row_name, alias
     return None
 
 

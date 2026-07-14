@@ -19,6 +19,7 @@ RUN apt-get update \
     && pip install --no-cache-dir uv
 
 COPY pyproject.toml uv.lock README.md ./
+COPY config ./config
 COPY libs ./libs
 COPY services/api/pyproject.toml ./services/api/pyproject.toml
 COPY services/api/uv.lock ./services/api/uv.lock

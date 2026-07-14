@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 
 import { apiFetch } from "@/lib/api";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import { getSupabaseClient, resetSupabaseClient } from "@/lib/supabase";
 
 export type OrganizationRole = "owner" | "admin" | "member";
@@ -165,6 +166,7 @@ export type RouterModel = {
   base_url?: string | null;
   credential_id?: string | null;
   context_window?: number | null;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   api?: string | null;
   custom?: boolean;
   supports_managed_key?: boolean;
@@ -217,10 +219,13 @@ export type Router = {
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   zdr: boolean;
+  speculative_routing: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
+  default_reasoning_effort: ReasoningEffort;
+  model_thinking_levels: Record<string, ReasoningEffort[]>;
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -281,7 +286,6 @@ export type RouterRequest = {
   error_message: string | null;
   message_count: number;
   has_tools: boolean;
-  instructions_present: boolean;
   request_metadata: Record<string, unknown>;
   selected_model: string | null;
   selected_provider: string | null;
@@ -313,6 +317,7 @@ type EvalScore = {
   model_id: string;
   score: number;
   notes: string | null;
+  thinking_level?: ReasoningEffort | null;
   metadata_json: Record<string, unknown>;
   created_at: string;
 };
@@ -321,6 +326,7 @@ export type EvalScoreInput = {
   model_id: string;
   score: number;
   notes?: string | null;
+  thinking_level?: ReasoningEffort | null;
   metadata_json?: Record<string, unknown>;
 };
 
@@ -476,6 +482,7 @@ export type CreateCustomRouterModelInput = {
   base_url: string;
   credential_id: string;
   context_window?: number;
+  supported_thinking_levels?: ReasoningEffort[] | null;
   cost: RouterModelCost;
 };
 
@@ -513,6 +520,9 @@ export async function createRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    default_reasoning_effort?: ReasoningEffort;
+    model_thinking_levels?: Record<string, ReasoningEffort[]>;
+    speculative_routing?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
@@ -533,6 +543,9 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
+    default_reasoning_effort?: ReasoningEffort;
+    model_thinking_levels?: Record<string, ReasoningEffort[]>;
+    speculative_routing?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

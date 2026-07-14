@@ -113,7 +113,6 @@ def _request_summary(
         error_message=None,
         message_count=1,
         has_tools=False,
-        instructions_present=False,
         request_metadata={},
         selected_model="openai/gpt-4.1-mini",
         selected_provider="openai",
@@ -290,6 +289,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.evals[0].id == "evl_123"
     assert created.routing_strategy == "slm"
     assert created.heuristic_config is None
+    assert created.speculative_routing is True
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
@@ -416,6 +416,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=FakeCostEventService(),
     )
     assert response.provider_key_sources == {"openai": "managed"}
+    assert response.speculative_routing is True
     assert response.credit_exhausted is False
 
     exhausted = await internal_routing_views.resolve_model_router(

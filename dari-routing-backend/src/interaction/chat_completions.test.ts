@@ -63,7 +63,6 @@ test("Chat requests round-trip through the interaction representation without ch
     reasoning_effort: "high",
     metadata: { request_kind: "test" },
     user: "user-1",
-    routing: { instructions: "Prefer the stronger model." },
   };
 
   const interaction = chatCompletionsToInteraction(request);

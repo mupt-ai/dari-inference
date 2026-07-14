@@ -480,6 +480,9 @@ class RoutingModelCatalogEntry(Base):
     )
     api: Mapped[str | None] = mapped_column(Text, nullable=True)
     context_window: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supported_thinking_levels: Mapped[list[str] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
     supports_managed_key: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -546,6 +549,21 @@ class ModelRouter(Base):
     )
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
+    )
+    default_reasoning_effort: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="medium",
+    )
+    model_thinking_levels: Mapped[dict[str, list[str]] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
+    speculative_routing: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
     )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
@@ -754,10 +772,6 @@ class PublicBenchmarkModelAlias(Base):
             name="ck_public_benchmark_model_aliases_source_id_values",
         ),
         CheckConstraint(
-            "priority >= 0",
-            name="ck_public_benchmark_model_aliases_priority_nonnegative",
-        ),
-        CheckConstraint(
             "source_id != 'scale_ai' OR eval_id IS NOT NULL",
             name="ck_public_benchmark_model_aliases_scale_requires_eval_id",
         ),
@@ -779,10 +793,23 @@ class PublicBenchmarkModelAlias(Base):
             sqlite_where=text("eval_id is not null"),
         ),
         Index(
-            "ix_public_benchmark_model_aliases_source_slug_priority",
+            "uq_public_benchmark_model_aliases_source_slug_level",
             "source_id",
             "dari_model_slug",
-            "priority",
+            "thinking_level",
+            unique=True,
+            postgresql_where=text("eval_id is null"),
+            sqlite_where=text("eval_id is null"),
+        ),
+        Index(
+            "uq_public_benchmark_model_aliases_source_eval_slug_level",
+            "source_id",
+            "eval_id",
+            "dari_model_slug",
+            "thinking_level",
+            unique=True,
+            postgresql_where=text("eval_id is not null"),
+            sqlite_where=text("eval_id is not null"),
         ),
     )
 
@@ -794,7 +821,12 @@ class PublicBenchmarkModelAlias(Base):
     eval_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     upstream_label: Mapped[str] = mapped_column(Text, nullable=False)
     dari_model_slug: Mapped[str] = mapped_column(Text, nullable=False)
-    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    thinking_level: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="medium",
+        server_default="medium",
+    )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_by_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -2245,6 +2277,9 @@ class RoutingPrefixEntry(Base):
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    # Selector recommendation for the next request. ``model`` remains the
+    # provider that actually served this turn and owns the cache metadata.
+    next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Anthropic content-block position of the serving request's cache
     # breakpoint (its last user message), used for the lookback gate.
@@ -2337,7 +2372,15 @@ class RoutingRequest(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_count: Mapped[int] = mapped_column(Integer, nullable=False)
     has_tools: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    instructions_present: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # Kept inert for one rollout because migrations run before the API and
+    # routing services deploy. A client default lets new code stop setting it
+    # explicitly without breaking old revisions that still read the column.
+    legacy_routing_instructions_present: Mapped[bool] = mapped_column(
+        "instructions_present",
+        Boolean,
+        nullable=False,
+        default=False,
+    )
     # Content-free request shape (message roles, option values, tool counts);
     # written even for ZDR routers, where it is the only request context left.
     request_metadata: Mapped[dict[str, Any] | None] = mapped_column(

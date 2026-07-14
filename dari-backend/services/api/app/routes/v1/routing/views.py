@@ -90,6 +90,9 @@ async def create_router(
                 if payload.custom_config is not None
                 else None
             ),
+            default_reasoning_effort=payload.default_reasoning_effort,
+            model_thinking_levels=payload.model_thinking_levels,
+            speculative_routing=payload.speculative_routing,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -142,6 +145,11 @@ async def upsert_custom_router_model(
                 credential_id=payload.credential_id,
                 api="openai-completions",
                 context_window=payload.context_window,
+                supported_thinking_levels=(
+                    tuple(payload.supported_thinking_levels)
+                    if payload.supported_thinking_levels is not None
+                    else None
+                ),
                 supports_managed_key=False,
                 cost=RouterModelCost(
                     input=payload.cost.input,
@@ -321,6 +329,9 @@ async def update_router(
                 if payload.custom_config is not None
                 else None
             ),
+            default_reasoning_effort=payload.default_reasoning_effort,
+            model_thinking_levels=payload.model_thinking_levels,
+            speculative_routing=payload.speculative_routing,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -379,6 +390,9 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),
+            "default_reasoning_effort": item.default_reasoning_effort,
+            "model_thinking_levels": item.model_thinking_levels,
+            "speculative_routing": item.speculative_routing,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,
             "updated_at": item.updated_at,

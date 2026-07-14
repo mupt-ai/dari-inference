@@ -38,7 +38,20 @@ import {
   type AdminPublicBenchmarkSyncResult,
   type PublicBenchmarkSourceId,
 } from "@/lib/admin";
-import { listEvals, type EvalSummary } from "@/lib/auth";
+import {
+  listEvals,
+  type EvalSummary,
+  type RouterModel,
+} from "@/lib/auth";
+import {
+  THINKING_LEVEL_OPTIONS,
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
+import {
+  supportedThinkingLevelsForModel,
+  thinkingLevelForModel,
+} from "@/routes/routerModels";
 
 const SOURCE_LABELS: Record<PublicBenchmarkSourceId, string> = {
   artificial_analysis: "Artificial Analysis",
@@ -130,7 +143,7 @@ export function BenchmarkMappingsPanel({
   const [syncResults, setSyncResults] = useState<
     AdminPublicBenchmarkSyncResult[] | null
   >(null);
-  const [modelSlugs, setModelSlugs] = useState<string[]>([]);
+  const [models, setModels] = useState<RouterModel[]>([]);
   const [benchmarks, setBenchmarks] = useState<BenchmarkOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -181,9 +194,7 @@ export function BenchmarkMappingsPanel({
       .then(([aliasRows, groups, evals]) => {
         if (cancelled) return;
         setAliases(aliasRows);
-        setModelSlugs(
-          groups.flatMap((group) => group.models.map((model) => model.id)),
-        );
+        setModels(groups.flatMap((group) => group.models));
         setBenchmarks(publicBenchmarkOptions(evals));
       })
       .catch((e) => {
@@ -223,6 +234,7 @@ export function BenchmarkMappingsPanel({
       return (
         alias.upstream_label.toLowerCase().includes(needle) ||
         alias.dari_model_slug.toLowerCase().includes(needle) ||
+        thinkingLevelLabel(alias.thinking_level).toLowerCase().includes(needle) ||
         (alias.eval_id ?? "").toLowerCase().includes(needle) ||
         benchmarkName.toLowerCase().includes(needle)
       );
@@ -344,8 +356,9 @@ export function BenchmarkMappingsPanel({
               <div>
                 <CardTitle className="text-base">Benchmark Mappings</CardTitle>
                 <CardDescription className="mt-1">
-                  Map upstream leaderboard model labels to Dari model slugs.
-                  Mapping changes take effect on the next sync run.
+                  Map upstream leaderboard model labels to Dari model slugs and
+                  reasoning levels. Mapping changes take effect on the next sync
+                  run.
                 </CardDescription>
               </div>
             </div>
@@ -409,14 +422,14 @@ export function BenchmarkMappingsPanel({
             </div>
           ) : (
             <div className="overflow-x-auto border border-border">
-              <table className="w-full min-w-[960px] text-sm">
+              <table className="w-full min-w-[1000px] text-sm">
                 <thead>
                   <tr className="border-b border-border text-left">
                     <Th>Source</Th>
                     <Th>Benchmark</Th>
                     <Th>Upstream Label</Th>
                     <Th>Dari Model Slug</Th>
-                    <Th>Priority</Th>
+                    <Th>Reasoning Effort</Th>
                     <Th>Notes</Th>
                     <Th>Updated</Th>
                     <Th>
@@ -441,7 +454,9 @@ export function BenchmarkMappingsPanel({
                       <td className="whitespace-nowrap px-3 py-2 font-mono">
                         {alias.dari_model_slug}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">{alias.priority}</td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {thinkingLevelLabel(alias.thinking_level)}
+                      </td>
                       <td className="max-w-48 truncate px-3 py-2 text-muted-foreground">
                         {alias.notes ?? ""}
                       </td>
@@ -561,7 +576,7 @@ export function BenchmarkMappingsPanel({
         }}
         editing={editing}
         draft={draft}
-        modelSlugs={modelSlugs}
+        models={models}
         benchmarks={benchmarks}
         onSaved={handleSaved}
       />
@@ -676,7 +691,7 @@ function AliasSheet({
   onOpenChange,
   editing,
   draft,
-  modelSlugs,
+  models,
   benchmarks,
   onSaved,
 }: {
@@ -684,7 +699,7 @@ function AliasSheet({
   onOpenChange: (open: boolean) => void;
   editing: AdminPublicBenchmarkAlias | null;
   draft: AliasDraft | null;
-  modelSlugs: string[];
+  models: RouterModel[];
   benchmarks: BenchmarkOption[];
   onSaved: (message: string) => void;
 }) {
@@ -692,7 +707,7 @@ function AliasSheet({
   const [evalId, setEvalId] = useState<string>(ALL_BENCHMARKS);
   const [upstreamLabel, setUpstreamLabel] = useState("");
   const [modelSlug, setModelSlug] = useState("");
-  const [priority, setPriority] = useState("0");
+  const [thinkingLevel, setThinkingLevel] = useState<ReasoningEffort | "">("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
@@ -702,11 +717,24 @@ function AliasSheet({
     setSourceId(editing?.source_id ?? draft?.sourceId ?? "");
     setEvalId(editing?.eval_id ?? draft?.evalId ?? ALL_BENCHMARKS);
     setUpstreamLabel(editing?.upstream_label ?? draft?.upstreamLabel ?? "");
-    setModelSlug(editing?.dari_model_slug ?? "");
-    setPriority(String(editing?.priority ?? 0));
+    const nextModelSlug = editing?.dari_model_slug ?? "";
+    const nextModel = models.find((model) => model.id === nextModelSlug);
+    setModelSlug(nextModelSlug);
+    setThinkingLevel(
+      thinkingLevelForModel(nextModel, editing?.thinking_level) ?? "",
+    );
     setNotes(editing?.notes ?? "");
     setSheetError(null);
-  }, [draft, editing, open]);
+  }, [draft, editing, models, open]);
+
+  const selectedModel = useMemo(
+    () => models.find((model) => model.id === modelSlug),
+    [modelSlug, models],
+  );
+  const supportedThinkingLevels = useMemo(
+    () => supportedThinkingLevelsForModel(selectedModel),
+    [selectedModel],
+  );
 
   const benchmarkOptions = useMemo(
     () => [
@@ -725,13 +753,8 @@ function AliasSheet({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const parsedPriority = Number.parseInt(priority.trim(), 10);
     const trimmedUpstreamLabel = upstreamLabel.trim();
     const trimmedNotes = notes.trim();
-    if (!Number.isFinite(parsedPriority) || parsedPriority < 0) {
-      setSheetError("Priority must be a non-negative integer.");
-      return;
-    }
     if (!editing && !sourceId) {
       setSheetError("Choose a source.");
       return;
@@ -748,8 +771,12 @@ function AliasSheet({
       setSheetError("Choose a Scale AI benchmark.");
       return;
     }
-    if (!modelSlug) {
+    if (!selectedModel) {
       setSheetError("Choose a Dari model slug.");
+      return;
+    }
+    if (!thinkingLevel || !supportedThinkingLevels.includes(thinkingLevel)) {
+      setSheetError("Choose a reasoning effort supported by this model.");
       return;
     }
     setBusy(true);
@@ -758,7 +785,7 @@ function AliasSheet({
       if (editing) {
         await updateAdminPublicBenchmarkAlias(editing.id, {
           dari_model_slug: modelSlug,
-          priority: parsedPriority,
+          thinking_level: thinkingLevel,
           notes: trimmedNotes ? trimmedNotes : null,
         });
         onSaved(`Updated mapping for ${editing.upstream_label}.`);
@@ -768,7 +795,7 @@ function AliasSheet({
           eval_id: evalId === ALL_BENCHMARKS ? null : evalId,
           upstream_label: trimmedUpstreamLabel,
           dari_model_slug: modelSlug,
-          priority: parsedPriority,
+          thinking_level: thinkingLevel,
           notes: trimmedNotes ? trimmedNotes : null,
         });
         onSaved(`Created mapping for ${trimmedUpstreamLabel}.`);
@@ -788,7 +815,7 @@ function AliasSheet({
           <SheetDescription>
             {editing
               ? `${SOURCE_LABELS[editing.source_id]} · ${editing.upstream_label}`
-              : "Map one upstream leaderboard label to a Dari model slug."}
+              : "Map one upstream leaderboard label to a Dari model slug and reasoning level."}
           </SheetDescription>
         </SheetHeader>
 
@@ -849,44 +876,63 @@ function AliasSheet({
             <DropdownSelect
               ariaLabel="Dari model slug"
               value={modelSlug}
-              onValueChange={setModelSlug}
+              onValueChange={(value) => {
+                const nextModel = models.find((model) => model.id === value);
+                setModelSlug(value);
+                setThinkingLevel(
+                  thinkingLevelForModel(
+                    nextModel,
+                    thinkingLevel || undefined,
+                  ) ?? "",
+                );
+              }}
               placeholder="Select a model…"
-              options={modelSlugs.map((slug) => ({
-                value: slug,
-                label: slug,
+              options={models.map((model) => ({
+                value: model.id,
+                label: model.id,
               }))}
               className="w-full"
             />
           </Field>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Priority" htmlFor="alias-priority">
-              <Input
-                id="alias-priority"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-                inputMode="numeric"
-                type="number"
-                min={0}
-                required
-              />
-            </Field>
-            <Field label="Notes" htmlFor="alias-notes" optional>
-              <Input
-                id="alias-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="e.g. official dateless row"
-              />
-            </Field>
-          </div>
+          <Field
+            label="Reasoning Effort"
+            hint="The reasoning level used for this exact upstream leaderboard row."
+          >
+            <DropdownSelect
+              ariaLabel="Reasoning effort"
+              value={thinkingLevel}
+              onValueChange={(value) =>
+                setThinkingLevel(value as ReasoningEffort)
+              }
+              options={THINKING_LEVEL_OPTIONS.filter((option) =>
+                supportedThinkingLevels.includes(option.value),
+              ).map((option) => ({
+                value: option.value,
+                label: option.label,
+              }))}
+              placeholder="Select a model first…"
+              disabled={!selectedModel || supportedThinkingLevels.length === 0}
+              className="w-full"
+            />
+          </Field>
+
+          <Field label="Notes" htmlFor="alias-notes" optional>
+            <Input
+              id="alias-notes"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="e.g. official leaderboard row"
+            />
+          </Field>
 
           <div className="border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">Mapping rules.</span>{" "}
             Variants (mini/nano) are distinct models — never fold them in.
-            Setting rows (high/medium/non-reasoning) are the same model: map
-            them all, strongest at priority 0. Prefer dateless official-release
-            rows over dated ones.
+            Setting rows (high/medium/non-reasoning) are the same model, but
+            each mapping keeps its exact reasoning level. Each model can have
+            only one upstream row at a given reasoning level for this benchmark
+            scope.
           </div>
 
           {sheetError ? (

@@ -12,12 +12,16 @@ export const testState: {
     apiKey: string;
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
+    defaultReasoningEffort?: string;
     request?: Record<string, unknown>;
   }>;
   selectorRequests: Array<Record<string, unknown>>;
   selectorResponse: Record<string, unknown>;
   selectorDelayMs: number;
+  selectorGate: Promise<void> | null;
   streamGapMsByModel: Record<string, number>;
+  providerThrowOnceByModel: Record<string, Error>;
+  providerSoftErrorOnceByModel: Set<string>;
   providerUsageOverride: Record<string, unknown> | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
   streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
@@ -32,7 +36,10 @@ export const testState: {
   selectorRequests: [],
   selectorResponse: {},
   selectorDelayMs: 0,
+  selectorGate: null,
   streamGapMsByModel: {},
+  providerThrowOnceByModel: {},
+  providerSoftErrorOnceByModel: new Set(),
   providerUsageOverride: null,
   usageCalls: [],
   streamEvents: null,
@@ -49,6 +56,7 @@ type ProviderMockArgs = {
   pricing?: Record<string, unknown> | null;
   request: ChatCompletionRequest | InteractionRequest;
   sessionId?: string;
+  defaultReasoningEffort?: string;
 };
 
 function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
@@ -57,7 +65,14 @@ function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRe
 
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
   const request = recordedRequest(args.request);
-  testState.providerCalls.push({ model: args.model, apiKey: args.apiKey, pricing: args.pricing, sessionId: args.sessionId, request });
+  testState.providerCalls.push({
+    model: args.model,
+    apiKey: args.apiKey,
+    pricing: args.pricing,
+    sessionId: args.sessionId,
+    defaultReasoningEffort: args.defaultReasoningEffort,
+    request,
+  });
   let message: Record<string, unknown>;
   if (args.apiKey === "sk-fail") {
     message = {
@@ -67,9 +82,25 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
     };
   } else if (args.apiKey === "sk-selector") {
     testState.selectorRequests.push(request);
+    if (testState.selectorGate) await testState.selectorGate;
     if (testState.selectorDelayMs > 0) await sleep(testState.selectorDelayMs);
     message = testState.selectorResponse;
   } else {
+    const providerError = testState.providerThrowOnceByModel[args.model];
+    if (providerError) {
+      delete testState.providerThrowOnceByModel[args.model];
+      throw providerError;
+    }
+    if (testState.providerSoftErrorOnceByModel.delete(args.model)) {
+      return {
+        message: {
+          stopReason: "error",
+          errorMessage: "transient soft provider failure",
+          content: [],
+        },
+        source: mockProviderSource(args.model),
+      };
+    }
     message = testState.completionResponseOverride ?? {
       stopReason: "stop",
       timestamp: 1_700_000_000_000,
@@ -94,8 +125,14 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     apiKey: args.apiKey,
     pricing: args.pricing,
     sessionId: args.sessionId,
+    defaultReasoningEffort: args.defaultReasoningEffort,
     request: recordedRequest(args.request),
   });
+  const providerError = testState.providerThrowOnceByModel[args.model];
+  if (providerError) {
+    delete testState.providerThrowOnceByModel[args.model];
+    throw providerError;
+  }
   const events = testState.streamEvents ? testState.streamEvents() : defaultStreamEvents(args.model);
   return { events, source: mockProviderSource(args.model) };
 }
@@ -169,6 +206,8 @@ export const routerBase = {
   provider_keys: { openai: "sk-managed-openai" },
   provider_key_sources: { openai: "managed" },
 };
+
+export const DEFAULT_SELECTOR_MODEL = "openai/gpt-5.6-luna";
 
 export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
   return handleRequest(
@@ -261,7 +300,10 @@ beforeEach(() => {
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
   };
   testState.selectorDelayMs = 0;
+  testState.selectorGate = null;
   testState.streamGapMsByModel = {};
+  testState.providerThrowOnceByModel = {};
+  testState.providerSoftErrorOnceByModel = new Set();
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];
   testState.usageCalls = [];

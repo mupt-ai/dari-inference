@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from .evals_api import EvalSourceKind, EvalVisibility
+from .reasoning_api import ReasoningEffort
 
 
 ProviderKeySource = Literal["user", "managed"]
@@ -81,6 +82,9 @@ class CreateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: ReasoningEffort | None = None
+    model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    speculative_routing: bool = True
 
 
 class UpdateRouterPayload(BaseModel):
@@ -101,6 +105,9 @@ class UpdateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: ReasoningEffort | None = None
+    model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    speculative_routing: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -129,6 +136,7 @@ class RouterModelResponseBody(BaseModel):
     credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     supports_managed_key: bool = True
     custom: bool = False
 
@@ -181,6 +189,7 @@ class CreateCustomRouterModelPayload(BaseModel):
     base_url: str = Field(min_length=1, max_length=1000)
     credential_id: str = Field(min_length=1, max_length=255)
     context_window: int | None = Field(default=None, gt=0)
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
 
 
@@ -206,10 +215,13 @@ class RouterResponseBody(BaseModel):
     providers: list[str]
     provider_key_sources: ProviderKeySources
     zdr: bool
+    speculative_routing: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
+    default_reasoning_effort: ReasoningEffort
+    model_thinking_levels: dict[str, list[ReasoningEffort]]
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -280,7 +292,6 @@ class RouterRequestResponseBody(BaseModel):
     error_message: str | None
     message_count: int
     has_tools: bool
-    instructions_present: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
     selected_provider: str | None
@@ -328,6 +339,7 @@ class ResolveRouterEvalScoreBody(BaseModel):
     model_id: str
     score: float
     notes: str | None
+    thinking_level: ReasoningEffort | None = None
 
 
 class ResolveRouterEvalBody(BaseModel):
@@ -350,6 +362,7 @@ class ResolveRouterModelConfigBody(BaseModel):
     api: str
     base_url: str | None = None
     context_window: int | None = None
+    supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
     supports_managed_key: bool = True
 
@@ -360,6 +373,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     hash: RoutingPrefixHash
     conversation_id: str
     model: str
+    next_model: str | None = None
     message_depth: int
     block_depth: int
     prompt_tokens: int
@@ -383,11 +397,16 @@ class ResolveRouterResponseBody(BaseModel):
     provider_keys: ProviderKeys
     provider_key_sources: ProviderKeySources
     zdr: bool = False
+    speculative_routing: bool = True
     evals: list[ResolveRouterEvalBody]
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
+    default_reasoning_effort: ReasoningEffort = "medium"
+    model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
+        default_factory=dict
+    )
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     credit_exhausted: bool = False
@@ -463,6 +482,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     prefix_hash: RoutingPrefixHash
     conversation_id: str
     model: str
+    next_model: str | None = None
     message_depth: int
     block_depth: int
     input_tokens: int
@@ -499,7 +519,12 @@ class RoutingRequestIngestPayload(BaseModel):
     prefix_warm_tokens: int | None = None
     message_count: int
     has_tools: bool
-    instructions_present: bool
+    # Accepted but never stored while pre-removal routing revisions drain.
+    legacy_routing_instructions_present: bool | None = Field(
+        default=None,
+        validation_alias="instructions_present",
+        exclude=True,
+    )
     request_metadata: dict[str, object] | None = None
     selected_model: str | None = None
     selected_provider: str | None = None

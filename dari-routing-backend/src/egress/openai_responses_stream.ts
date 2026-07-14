@@ -32,6 +32,9 @@ type StreamArgs = {
   request: InteractionRequest;
   conversationId?: string;
   onFinal?: (outcome: ProviderStreamOutcome) => void;
+  // Optional terminal barrier. Streaming deltas are unaffected, but the
+  // terminal Responses event and EOF are held until this settles.
+  beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
 };
 
 type Send = (event: string, value: Record<string, unknown>) => void;
@@ -57,6 +60,7 @@ export function openAIResponsesSseStream(args: StreamArgs): ReadableStream<Uint8
     },
     async start(controller) {
       let sequenceNumber = 0;
+      let emitTerminal: (() => void) | null = null;
       const send: Send = (event, value) => {
         if (cancelled) return;
         const data = { type: event, ...value, sequence_number: sequenceNumber++ };
@@ -72,29 +76,32 @@ export function openAIResponsesSseStream(args: StreamArgs): ReadableStream<Uint8
           if (event.type === "done") {
             if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
             if (isProviderFailureMessage(event.message)) {
-              terminalOutcome = { status: "provider_error", message: event.message };
-              sendFailure(send, args, responseId, createdAt, accumulator, event.message);
+              const message = event.message;
+              terminalOutcome = { status: "provider_error", message };
+              emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
               break;
             }
             const output = accumulator.complete(event.message, send);
             terminalOutcome = { status: "completed", message: event.message, output };
             const terminal = openAIResponsesTerminal(output);
-            send(`response.${terminal.status}`, {
-              response: responseEnvelope(
-                args,
-                responseId,
-                createdAt,
-                terminal.status,
-                openAIResponsesOutputItems(output),
-                output
-              ),
-            });
+            emitTerminal = () => {
+              send(`response.${terminal.status}`, {
+                response: responseEnvelope(
+                  args,
+                  responseId,
+                  createdAt,
+                  terminal.status,
+                  openAIResponsesOutputItems(output),
+                  output
+                ),
+              });
+            };
             break;
           }
           if (event.type === "error") {
             const message = providerFailureFromEvent(event);
             terminalOutcome = { status: "provider_error", message };
-            sendFailure(send, args, responseId, createdAt, accumulator, message);
+            emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
             break;
           }
           accumulator.consume(event, send);
@@ -102,17 +109,27 @@ export function openAIResponsesSseStream(args: StreamArgs): ReadableStream<Uint8
         if (!terminalOutcome && !cancelled) {
           const message = providerFailure("Provider stream ended without a terminal event.");
           terminalOutcome = { status: "provider_error", message };
-          sendFailure(send, args, responseId, createdAt, accumulator, message);
+          emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
         }
       } catch (error) {
         if (!cancelled) {
           const message = providerFailureFromCaught(error);
           terminalOutcome = { status: "provider_error", message };
-          sendFailure(send, args, responseId, createdAt, accumulator, message);
+          emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
         }
       } finally {
-        if (!cancelled) controller.close();
-        finalize(terminalOutcome ?? { status: "aborted", message: null });
+        const outcome = terminalOutcome ?? { status: "aborted", message: null };
+        if (!finalized) {
+          try {
+            await args.beforeClose?.(outcome);
+          } catch (error) {
+            console.error("stream finalization barrier failed", error);
+          }
+        }
+        if (finalized) return;
+        emitTerminal?.();
+        controller.close();
+        finalize(outcome);
       }
     },
   });

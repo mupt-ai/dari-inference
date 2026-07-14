@@ -99,12 +99,21 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
     )
+    speculative_routing_disabled = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        speculative_routing=False,
+    )
 
     assert default_strategy.routing_strategy == "slm"
     assert default_strategy.heuristic_config is None
+    assert default_strategy.speculative_routing is True
+    assert speculative_routing_disabled.speculative_routing is False
     assert heuristic.heuristic_config is not None
     assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
     assert update_default.routing_strategy is None
+    assert update_default.speculative_routing is None
 
     with pytest.raises(ValidationError):
         CreateRouterPayload(
@@ -141,6 +150,7 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
 
     assert response.routing_strategy == "slm"
     assert response.heuristic_config is None
+    assert response.speculative_routing is True
     assert response.model_prices == {}
 
 

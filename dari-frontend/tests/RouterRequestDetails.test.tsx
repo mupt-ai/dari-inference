@@ -31,7 +31,6 @@ test("renders cache cost components that explain provider usage total cost", asy
     error_message: null,
     message_count: 1,
     has_tools: false,
-    instructions_present: false,
     request_metadata: {},
     selected_model: "anthropic/claude-sonnet-4-6",
     selected_provider: "anthropic",
@@ -75,6 +74,7 @@ test("renders cache cost components that explain provider usage total cost", asy
   const html = renderToStaticMarkup(<RouterRequestDetails request={request} />);
 
   expect(html).toContain("Input Cost");
+  expect(html).toContain("Finetuned SLM Router");
   expect(html).toContain("Cache Read Cost");
   expect(html).toContain("Cache Write Cost");
   expect(html).toContain("Output Cost");

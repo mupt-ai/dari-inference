@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 
 import { estimateInputTokens, selectModelHeuristic } from "./heuristic";
-import type { ChatCompletionRequest, HeuristicRouterConfig, RouterEval } from "../types";
+import type {
+  ChatCompletionRequest,
+  HeuristicRouterConfig,
+  ReasoningEffort,
+  RouterEval,
+} from "../types";
 
 const sweBench: RouterEval = {
   id: "evl_swe",
@@ -98,6 +103,36 @@ test("candidates missing an eval score are treated as the lowest score", () => {
   });
 
   expect(decision.selectedModel).toBe("openai/gpt-4.1-mini");
+});
+
+test("performance routing prefers matching thinking-level eval scores with generic fallback", () => {
+  const decision = selectModelHeuristic({
+    request: request("hello"),
+    candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+    evals: [
+      {
+        id: "evl_reasoning",
+        name: "Reasoning Bench",
+        min_score: 0,
+        max_score: 100,
+        source_kind: "user_upload",
+        scores: [
+          { model_id: "openai/gpt-5.5", score: 20 },
+          { model_id: "openai/gpt-5.5", score: 90, thinking_level: "high" },
+          { model_id: "openai/gpt-4.1-mini", score: 80 },
+        ],
+      },
+    ],
+    config: config({ eval_weights: { evl_reasoning: 1 } }),
+    modelPrices: {},
+    reasoningEffortByModel: new Map<string, ReasoningEffort | undefined>([
+      ["openai/gpt-5.5", "high"],
+      ["openai/gpt-4.1-mini", "high"],
+    ]),
+  });
+
+  expect(decision.selectedModel).toBe("openai/gpt-5.5");
+  expect(decision.reason).toContain("performance 0.900");
 });
 
 test("price-only routing picks the cheapest estimated request cost", () => {

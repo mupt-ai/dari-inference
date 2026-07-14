@@ -44,6 +44,9 @@ export function chatCompletionsSseStream(args: {
   request: InteractionRequest;
   conversationId?: string;
   onFinal?: (outcome: ProviderStreamOutcome) => void;
+  // Optional terminal barrier. Streaming deltas are unaffected, but [DONE]
+  // and EOF are held until this settles.
+  beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
@@ -157,11 +160,21 @@ export function chatCompletionsSseStream(args: {
           send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
         }
       } finally {
-        if (!cancelled) {
-          done();
-          controller.close();
+        const outcome = terminalOutcome ?? { status: "aborted", message: null };
+        if (!finalized) {
+          try {
+            await args.beforeClose?.(outcome);
+          } catch (error) {
+            console.error("stream finalization barrier failed", error);
+          }
         }
-        finalize(terminalOutcome ?? { status: "aborted", message: null });
+        // cancel() already finalized the response and the controller is no
+        // longer writable. This is common when a client times out while a
+        // speculative stream waits at its terminal persistence barrier.
+        if (finalized) return;
+        done();
+        controller.close();
+        finalize(outcome);
       }
     },
   });

@@ -328,11 +328,6 @@ export default function AppLayout({ session }: { session: Session }) {
                     icon={Building2}
                   />
                   <SidebarNavItem
-                    to="/admin/router-models"
-                    label="Manage Models"
-                    icon={Cpu}
-                  />
-                  <SidebarNavItem
                     to="/admin/benchmark-mappings"
                     label="Manage Evals"
                     icon={Tags}

@@ -3,6 +3,11 @@ import type {
   RouterModel,
   RouterModelGroup,
 } from "@/lib/auth";
+import {
+  THINKING_LEVEL_OPTIONS,
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "../lib/reasoning";
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
@@ -117,10 +122,53 @@ export function modelDisplayName(model: RouterModel): string {
 }
 
 export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
-  return `In ${formatCost(model.cost.input)}/M · Out ${formatCost(model.cost.output)}/M`;
+  const cachedInput =
+    model.cost.cached_input == null
+      ? "Input Rate"
+      : `${formatCost(model.cost.cached_input)}/M`;
+  return `In ${formatCost(model.cost.input)}/M · Cached ${cachedInput} · Out ${formatCost(model.cost.output)}/M`;
 }
 
-function formatCost(value: number): string {
+export function supportedThinkingLevelsForModel(
+  model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
+): ReasoningEffort[] {
+  const supported = new Set(model?.supported_thinking_levels ?? []);
+  return THINKING_LEVEL_OPTIONS.map((option) => option.value).filter((level) =>
+    supported.has(level),
+  );
+}
+
+export function thinkingLevelForModel(
+  model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
+  requested: ReasoningEffort | null | undefined,
+): ReasoningEffort | null {
+  const supported = supportedThinkingLevelsForModel(model);
+  if (requested && supported.includes(requested)) return requested;
+  if (supported.includes("medium")) return "medium";
+  return supported[0] ?? null;
+}
+
+export function defaultThinkingLevelForModels(
+  modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
+  requested: ReasoningEffort,
+): ReasoningEffort {
+  const supported = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
+    (level) =>
+      Object.values(modelThinkingLevels).some((levels) => levels.includes(level)),
+  );
+  if (supported.length === 0 || supported.includes(requested)) return requested;
+  return supported.includes("medium") ? "medium" : supported[0];
+}
+
+export function modelThinkingLevelsLabel(
+  model: Pick<RouterModel, "supported_thinking_levels">,
+): string {
+  const levels = model.supported_thinking_levels;
+  if (!levels || levels.length === 0) return "Thinking Not Configured";
+  return `Thinking ${levels.map(thinkingLevelLabel).join("/")}`;
+}
+
+export function formatCost(value: number): string {
   return `$${value.toLocaleString(undefined, {
     maximumFractionDigits: value < 1 ? 3 : 2,
   })}`;

@@ -676,6 +676,63 @@ test("custom routers restrict the selector to rule models ordered most expensive
   expect(ingest.selector).not.toBeNull();
 });
 
+test("custom routers honor different enabled thinking levels per model", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-5.5",
+          reason: "the high-thinking candidate",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "fast requests", use: "openai/gpt-4.1-mini" },
+          { when: "hard requests", use: "openai/gpt-5.5" },
+        ],
+        default: "openai/gpt-4.1-mini",
+      },
+      default_reasoning_effort: "high",
+      model_thinking_levels: {
+        "openai/gpt-4.1-mini": ["off"],
+        "openai/gpt-5.5": ["high"],
+      },
+      speculative_routing: false,
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "analyze a difficult architecture" }],
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(
+    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-5.5"]);
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "hard requests", use: "openai/gpt-5.5" },
+  ]);
+  expect(selectorPayload.default_model).toBeNull();
+  expect(testState.providerCalls[1]).toMatchObject({
+    model: "openai/gpt-5.5",
+    defaultReasoningEffort: "high",
+  });
+});
+
 test("custom routers reject selector picks outside the rule models", async () => {
   testState.selectorResponse = {
     stopReason: "stop",

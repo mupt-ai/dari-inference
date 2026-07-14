@@ -1,45 +1,20 @@
 import { HttpError } from "../http/errors";
-import { isRecord } from "../types";
+import type { InteractionRequest } from "../interaction/types";
 import type { ReasoningEffort } from "../types";
 
-type ReasoningRequest = {
-  reasoning_effort?: ReasoningEffort;
-  reasoning?: { effort?: ReasoningEffort };
-};
+type ReasoningRequest = Pick<InteractionRequest, "reasoning">;
 
-const REASONING_EFFORT_ORDER: readonly ReasoningEffort[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
-const REASONING_EFFORTS: ReadonlySet<string> = new Set(REASONING_EFFORT_ORDER);
-
-export function normalizeRequestedReasoning(request: ReasoningRequest): ReasoningEffort | undefined {
-  const effort = request.reasoning_effort;
-  if (request.reasoning !== undefined && !isRecord(request.reasoning)) {
-    throw new HttpError(400, "reasoning must be an object.", "invalid_request_error", "reasoning");
-  }
-  const nestedEffort = request.reasoning?.effort;
-
-  if (effort !== undefined && !isReasoningEffort(effort)) {
-    throw new HttpError(400, "reasoning_effort is not supported.", "unsupported_reasoning_effort", "reasoning_effort");
-  }
-  if (nestedEffort !== undefined && !isReasoningEffort(nestedEffort)) {
-    throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
-  }
-  if (effort !== undefined && nestedEffort !== undefined && effort !== nestedEffort) {
-    throw new HttpError(
-      400,
-      "reasoning_effort and reasoning.effort must match when both are provided.",
-      "invalid_request_error",
-      "reasoning_effort"
-    );
-  }
-  return effort ?? nestedEffort;
+export function requestedReasoningEffort(request: ReasoningRequest): ReasoningEffort | undefined {
+  return request.reasoning?.effort;
 }
 
 export function effectiveReasoningForModel(args: {
   request: ReasoningRequest;
   selectedModel: string;
   supportedLevels: string[];
+  defaultReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
-  const requested = normalizeRequestedReasoning(args.request);
+  const requested = requestedReasoningEffort(args.request) ?? args.defaultReasoningEffort;
   const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
@@ -61,14 +36,10 @@ export function effectiveReasoningForModel(args: {
 // others, and a hard provider 400 on o-series (pi-ai injects effort "none",
 // which they reject). Explicit "off" remains available on models that
 // support a true non-reasoning mode.
-const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh"];
+const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh", "max"];
 
 function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {
   // Models with no non-off level (non-reasoning models) keep omitting the
   // reasoning field entirely.
   return IMPLICIT_REASONING_PREFERENCE.find((level) => supportedLevels.includes(level));
-}
-
-export function isReasoningEffort(value: string): value is ReasoningEffort {
-  return REASONING_EFFORTS.has(value);
 }

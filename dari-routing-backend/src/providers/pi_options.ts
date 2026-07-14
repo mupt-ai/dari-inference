@@ -1,8 +1,9 @@
 import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
+import { effectiveReasoningForModel, requestedReasoningEffort } from "./reasoning";
 import { isRecord } from "../types";
-import { effectiveReasoningForModel, normalizeRequestedReasoning } from "./reasoning";
+import type { ReasoningEffort } from "../types";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -14,7 +15,8 @@ export function buildOptions(
   selectedModel: string,
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
-  sessionId?: string
+  sessionId?: string,
+  defaultReasoningEffort?: ReasoningEffort
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
@@ -43,8 +45,8 @@ export function buildOptions(
   const requestedResponseFormat = request.responseFormat;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
-    // pi-ai 0.79 keeps responseFormat in options but does not serialize it in
-    // simple OpenAI adapters, so patch the provider payload at the boundary.
+    // Pi keeps responseFormat in options but does not serialize it in simple
+    // OpenAI adapters, so patch the provider payload at the boundary.
     payloadPatches.push((payload) => payloadWithResponseFormat(payload, requestedResponseFormat, model));
   }
   const parallelToolCalls = request.parallelToolCalls;
@@ -56,11 +58,12 @@ export function buildOptions(
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
+    defaultReasoningEffort,
   });
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   } else if (
-    normalizeRequestedReasoning(request) === "off" &&
+    (requestedReasoningEffort(request) ?? defaultReasoningEffort) === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {

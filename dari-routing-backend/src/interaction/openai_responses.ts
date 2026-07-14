@@ -1,6 +1,6 @@
 import { HttpError } from "../http/errors";
-import { isReasoningEffort } from "../providers/reasoning";
-import { isRecord } from "../types";
+import { isReasoningEffort, isRecord } from "../types";
+import type { ReasoningEffort } from "../types";
 import { parseDataImageUrl } from "./image";
 import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
 import { toolsByWireName } from "./tool_identity";
@@ -12,7 +12,6 @@ import type {
   InteractionResponseFormat,
   InteractionTool,
   InteractionToolChoice,
-  ReasoningEffort,
   ToolKind,
 } from "./types";
 

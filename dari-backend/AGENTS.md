@@ -90,6 +90,7 @@ uv run alembic -c libs/db/alembic.ini upgrade head
 
 ## Database and migrations
 
+- Before creating any structural Alembic migration, start and upgrade the root Compose database, then run `revision --autogenerate` against that live database; never hand-write the initial migration.
 - Generate migrations with Alembic autogenerate; do not hand-write new migrations from scratch.
 - If a generated migration is wrong, fix SQLAlchemy metadata and regenerate.
 - Keep migration graph linear. When rebasing onto a newer head, repoint `down_revision` rather than adding a merge revision unless explicitly requested.

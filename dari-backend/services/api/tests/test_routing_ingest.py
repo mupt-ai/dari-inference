@@ -106,7 +106,6 @@ def _ingest_payload(
         "prefix_warm_tokens": 2000,
         "message_count": 3,
         "has_tools": False,
-        "instructions_present": False,
         "selected_model": "openai/gpt-4.1-mini",
         "selected_provider": "openai",
         "provider_key_source": "user",
@@ -140,6 +139,7 @@ def _ingest_payload(
             "prefix_hash": PREFIX_HASH,
             "conversation_id": "c-123",
             "model": "openai/gpt-4.1-mini",
+            "next_model": "openai/gpt-5.4-mini",
             "message_depth": 4,
             "block_depth": 3,
             "input_tokens": 10,
@@ -259,6 +259,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert hit["hash"] == PREFIX_HASH
         assert hit["conversation_id"] == "c-123"
         assert hit["model"] == "openai/gpt-4.1-mini"
+        assert hit["next_model"] == "openai/gpt-5.4-mini"
         assert hit["prompt_tokens"] == 2510
         assert hit["block_depth"] == 3
         assert hit["tool_choice_fp"] == "t" * 64

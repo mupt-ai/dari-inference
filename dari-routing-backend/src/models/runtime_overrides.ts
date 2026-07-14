@@ -1,27 +1,9 @@
 import { isRecord } from "../types";
 
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
-  "anthropic/claude-fable-5": 1_000_000,
-};
-
-// Live-provider validation showed these providers reject
-// reasoning_effort=minimal even though the Pi registry advertises it. Override
-// so the router filters `minimal` before provider execution instead of
-// surfacing a provider 400.
-// o3/o4-mini additionally drop "off": they have no non-reasoning mode at all
-// (explicit effort "none" is rejected live, and omitting the field still
-// reasons at the provider default), so advertising "off" only produced
-// provider 400s. Requests asking for off are filtered to models with a true
-// quiet mode instead.
-const MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES: Record<string, string[]> = {
-  "anthropic/claude-fable-5": ["medium", "high", "xhigh"],
-  "openai/o3": ["low", "medium", "high"],
-  "openai/o4-mini": ["low", "medium", "high"],
-  "openai/gpt-5.4-mini": ["off", "low", "medium", "high", "xhigh"],
-  "openai/gpt-5.4-nano": ["off", "low", "medium", "high", "xhigh"],
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["off", "low", "medium", "high"],
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["off", "low", "medium", "high"],
-  "fireworks/zai-org/GLM-5.2": ["off", "low", "medium", "high"],
+  // The selector is not one of the router's candidate model configs, so it
+  // needs a local context window until the bundled Pi registry includes it.
+  "openai/gpt-5.6-luna": 1_050_000,
 };
 
 // Models whose true non-reasoning mode is the provider-literal effort "none"
@@ -59,11 +41,10 @@ export type ReasoningCacheScope = "effort_keyed" | "shared";
 // Unlisted models default to effort_keyed: the safe direction is to
 // under-claim warmth, never to price a cold prefix as a cache read.
 const REASONING_CACHE_SCOPE: Record<string, ReasoningCacheScope> = {
+  "openai/gpt-5.6-sol": "effort_keyed",
+  "openai/gpt-5.6-terra": "effort_keyed",
+  "openai/gpt-5.6-luna": "effort_keyed",
   "openai/gpt-5.5": "effort_keyed",
-  "openai/gpt-5.4-mini": "effort_keyed",
-  "openai/gpt-5.4-nano": "effort_keyed",
-  "openai/o3": "effort_keyed",
-  "openai/o4-mini": "effort_keyed",
   "openai/gpt-4.1-mini": "shared", // single reasoning mode; nothing to key on
   "anthropic/claude-opus-4-8": "effort_keyed",
   "anthropic/claude-sonnet-4-6": "effort_keyed",
@@ -88,10 +69,6 @@ export function reasoningCacheScope(modelId: string): ReasoningCacheScope {
 
 export function contextWindowOverride(modelId: string): number | undefined {
   return MODEL_CONTEXT_OVERRIDES[canonicalModelId(modelId)];
-}
-
-export function supportedThinkingLevelsOverride(modelId: string): string[] | undefined {
-  return MODEL_SUPPORTED_THINKING_LEVEL_OVERRIDES[canonicalModelId(modelId)];
 }
 
 export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined): unknown {

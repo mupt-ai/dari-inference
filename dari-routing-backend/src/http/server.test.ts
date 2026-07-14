@@ -6,3 +6,4 @@ await import("./server_routing.cases");
 await import("./server_codex.cases");
 await import("./server_cache_telemetry.cases");
 await import("./server_stream_billing.cases");
+await import("./server_speculative.cases");

@@ -29,6 +29,10 @@ from .types import (
     PublicBenchmarkSyncResult,
 )
 
+# Internal sort/dedup key only; an absent legacy level must not collide with
+# the explicit "medium" rows produced by the level-aware extractors.
+_UNSPECIFIED_THINKING_LEVEL_KEY = ""
+
 
 class BenchmarkFetchError(Exception):
     """Raised when a public benchmark source cannot be fetched safely."""
@@ -328,12 +332,25 @@ async def _upsert_scores(
     scores: Sequence[PublicBenchmarkResult],
 ) -> int:
     now = datetime.now(tz=UTC)
+    score_keys = [_public_score_key(score) for score in scores]
+    if len(score_keys) != len(set(score_keys)):
+        raise BenchmarkSyncError(
+            f"Public benchmark {config.id!r} produced duplicate model/reasoning rows."
+        )
     result = await session.execute(
         select(EvalScore).where(EvalScore.eval_id == config.id)
     )
-    existing = {score.model_id: score for score in result.scalars()}
-    active_model_ids = {score.model_id for score in scores}
-    for row_index, score in enumerate(sorted(scores, key=lambda item: item.model_id)):
+    existing: dict[tuple[str, str], EvalScore] = {}
+    duplicate_existing: list[EvalScore] = []
+    for stored_score in sorted(result.scalars(), key=lambda item: item.row_index):
+        key = _stored_public_score_key(stored_score)
+        if key in existing:
+            duplicate_existing.append(stored_score)
+        else:
+            existing[key] = stored_score
+    active_keys = set(score_keys)
+    ordered_scores = sorted(scores, key=_public_score_key)
+    for row_index, score in enumerate(ordered_scores):
         metadata = {
             PUBLIC_BENCHMARK_METADATA_KEY: True,
             PUBLIC_BENCHMARK_SYNC_STATUS_KEY: PUBLIC_BENCHMARK_SYNC_STATUS_ACTIVE,
@@ -345,7 +362,9 @@ async def _upsert_scores(
             "source_date": score.date,
             "last_synced_at": now.isoformat(),
         }
-        existing_score = existing.get(score.model_id)
+        if score.thinking_level is not None:
+            metadata["thinking_level"] = score.thinking_level
+        existing_score = existing.get(_public_score_key(score))
         if existing_score is None:
             session.add(
                 EvalScore(
@@ -366,8 +385,8 @@ async def _upsert_scores(
         existing_score.metadata_json = metadata
 
     inactive_count = 0
-    for model_id, existing_score in existing.items():
-        if model_id in active_model_ids:
+    for key, existing_score in existing.items():
+        if key in active_keys:
             continue
         metadata = dict(existing_score.metadata_json)
         if metadata.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
@@ -378,7 +397,31 @@ async def _upsert_scores(
         metadata["last_missing_upstream_at"] = now.isoformat()
         existing_score.metadata_json = metadata
         inactive_count += 1
+    for duplicate in duplicate_existing:
+        metadata = dict(duplicate.metadata_json)
+        if metadata.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
+            continue
+        metadata[PUBLIC_BENCHMARK_SYNC_STATUS_KEY] = (
+            PUBLIC_BENCHMARK_SYNC_STATUS_INACTIVE
+        )
+        metadata["last_missing_upstream_at"] = now.isoformat()
+        duplicate.metadata_json = metadata
+        inactive_count += 1
     return inactive_count
+
+
+def _public_score_key(score: PublicBenchmarkResult) -> tuple[str, str]:
+    return (score.model_id, score.thinking_level or _UNSPECIFIED_THINKING_LEVEL_KEY)
+
+
+def _stored_public_score_key(score: EvalScore) -> tuple[str, str]:
+    thinking_level = score.metadata_json.get("thinking_level")
+    return (
+        score.model_id,
+        thinking_level
+        if isinstance(thinking_level, str)
+        else _UNSPECIFIED_THINKING_LEVEL_KEY,
+    )
 
 
 def _score_notes(score: PublicBenchmarkResult) -> str:

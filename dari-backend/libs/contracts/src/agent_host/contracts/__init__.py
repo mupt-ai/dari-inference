@@ -5,9 +5,6 @@ from .admin_api import (
     AdminCreditGrantResponseBody,
     AdminGrantCreditsPayload,
     AdminRouterSummaryResponseBody,
-    AdminRouterModelCostPayload,
-    AdminRouterModelPayload,
-    AdminUpdateRouterModelCatalogPayload,
     AdminCreatePublicBenchmarkAliasPayload,
     AdminPublicBenchmarkAliasListResponseBody,
     AdminPublicBenchmarkAliasResponseBody,
@@ -137,6 +134,10 @@ from .model_backend import (
     read_model_backend,
     router_model_backend,
     write_model_backend,
+)
+from .reasoning_api import (
+    REASONING_EFFORT_VALUES,
+    ReasoningEffort,
 )
 from .routing_api import (
     CreateCustomRouterModelPayload,
@@ -309,9 +310,6 @@ __all__ = [
     "AdminCreditGrantResponseBody",
     "AdminRouterSummaryResponseBody",
     "AdminGrantCreditsPayload",
-    "AdminRouterModelCostPayload",
-    "AdminRouterModelPayload",
-    "AdminUpdateRouterModelCatalogPayload",
     "AdminCreatePublicBenchmarkAliasPayload",
     "AdminPublicBenchmarkAliasListResponseBody",
     "AdminPublicBenchmarkAliasResponseBody",
@@ -477,6 +475,8 @@ __all__ = [
     "read_model_backend",
     "router_model_backend",
     "write_model_backend",
+    "REASONING_EFFORT_VALUES",
+    "ReasoningEffort",
     "CreateCustomRouterModelPayload",
     "RecordRoutingUsagePayload",
     "RecordRoutingUsageResponseBody",

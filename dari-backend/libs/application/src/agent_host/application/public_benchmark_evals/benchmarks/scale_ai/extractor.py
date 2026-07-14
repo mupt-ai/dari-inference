@@ -11,6 +11,7 @@ from agent_host.application.public_benchmark_evals.label_matching import (
 )
 from agent_host.application.public_benchmark_evals.types import (
     AliasMapping,
+    PublicBenchmarkAlias,
     PublicBenchmarkExtraction,
     PublicBenchmarkResult,
 )
@@ -26,26 +27,29 @@ def extract_scale_leaderboard_results(
     results: list[PublicBenchmarkResult] = []
     claimed_labels: set[str] = set()
     for model_id, aliases in model_aliases.items():
-        matches = [
-            entry
-            for entry in entries
-            if _entry_matches_any_alias(_model(entry), aliases)
-        ]
-        claimed_labels.update(_model(entry) for entry in matches)
-        selected = _best_entry(matches)
-        if selected is None:
-            continue
-        score = _float_field(selected, "score")
-        if score is None:
-            continue
-        results.append(
-            PublicBenchmarkResult(
-                model_id=model_id,
-                score=score,
-                row_name=_model(selected),
-                date=_date_field(selected, "createdAt"),
+        for alias in aliases:
+            matches = [
+                (entry, alias)
+                for entry in entries
+                if _matching_alias(_model(entry), (alias,)) is not None
+            ]
+            claimed_labels.update(_model(entry) for entry, _ in matches)
+            selected = _best_entry(matches)
+            if selected is None:
+                continue
+            selected_entry, selected_alias = selected
+            score = _float_field(selected_entry, "score")
+            if score is None:
+                continue
+            results.append(
+                PublicBenchmarkResult(
+                    model_id=model_id,
+                    score=score,
+                    row_name=_model(selected_entry),
+                    date=_date_field(selected_entry, "createdAt"),
+                    thinking_level=selected_alias.thinking_level,
+                )
             )
-        )
     seen_labels: list[str] = []
     for entry in entries:
         label = _model(entry)
@@ -96,12 +100,17 @@ def _find_escaped_json_array_end(source_text: str, array_start: int) -> int | No
     return None
 
 
-def _best_entry(entries: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
+def _best_entry(
+    entries: Sequence[tuple[Mapping[str, object], PublicBenchmarkAlias]],
+) -> tuple[Mapping[str, object], PublicBenchmarkAlias] | None:
     if not entries:
         return None
     return max(
         entries,
-        key=lambda entry: (_float_field(entry, "score") or 0.0, _date_key(entry)),
+        key=lambda match: (
+            _float_field(match[0], "score") or 0.0,
+            _date_key(match[0]),
+        ),
     )
 
 
@@ -115,12 +124,16 @@ def _date_key(entry: Mapping[str, object]) -> datetime:
         return datetime.min
 
 
-def _entry_matches_any_alias(model: str, aliases: Sequence[str]) -> bool:
+def _matching_alias(
+    model: str, aliases: Sequence[PublicBenchmarkAlias]
+) -> PublicBenchmarkAlias | None:
     normalized_model = normalize_upstream_label(SOURCE_ID, model)
-    return any(
-        normalized_model == normalize_upstream_label(SOURCE_ID, alias)
-        for alias in aliases
-    )
+    for alias in aliases:
+        if normalized_model == normalize_upstream_label(
+            SOURCE_ID, alias.upstream_label
+        ):
+            return alias
+    return None
 
 
 def _model(entry: Mapping[str, object]) -> str:

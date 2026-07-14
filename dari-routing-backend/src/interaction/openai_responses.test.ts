@@ -136,10 +136,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.promptCacheKey).toBe("thread-1");
   expect(request.parallelToolCalls).toBe(true);
   expect(request.metadata).toEqual({ client_metadata: { originator: "codex_cli_rs" } });
-  expect(request.routing).toBeUndefined();
-
   const providerBridge = interactionToChatCompletions(request);
-  expect(providerBridge.routing).toBeUndefined();
   expect(providerBridge.messages?.[0]).toEqual({ role: "system", content: "Work carefully." });
   expect(providerBridge.messages?.[1]).toEqual({ role: "assistant", content: "Checked the plan.\nReadable reasoning." });
   expect(providerBridge.messages?.[2]).toMatchObject({

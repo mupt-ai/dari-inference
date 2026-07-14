@@ -18,6 +18,7 @@ from agent_host.contracts import (
     EVAL_SCORE_MODEL_ID_MAX_CHARS,
     EVAL_SCORE_NOTES_MAX_CHARS,
     EVAL_SCORE_ROWS_MAX_COUNT,
+    REASONING_EFFORT_VALUES,
 )
 from agent_host.contracts.helpers.strings import (
     normalize_optional_string,
@@ -42,6 +43,7 @@ class EvalScoreSummary:
     model_id: str
     score: float
     notes: str | None
+    thinking_level: str | None
     metadata_json: dict[str, object]
     created_at: datetime
 
@@ -262,13 +264,23 @@ class EvalService:
             raise ValueError(
                 f"An eval can contain at most {EVAL_SCORE_ROWS_MAX_COUNT} score rows."
             )
-        existing_model_ids = await self._score_model_ids(session, record.id)
-        duplicate_model_ids = sorted(
-            existing_model_ids & {str(score["model_id"]) for score in normalized_scores}
+        existing_score_keys = await self._score_keys(session, record.id)
+        duplicate_score_keys = sorted(
+            existing_score_keys
+            & {
+                (str(score["model_id"]), _score_thinking_level(score))
+                for score in normalized_scores
+            }
         )
-        if duplicate_model_ids:
+        if duplicate_score_keys:
+            model_id, thinking_level = duplicate_score_keys[0]
+            suffix = (
+                ""
+                if thinking_level is None
+                else f" at thinking_level {thinking_level!r}"
+            )
             raise ValueError(
-                f"An eval scorecard already contains a score for model_id {duplicate_model_ids[0]!r}."
+                f"An eval scorecard already contains a score for model_id {model_id!r}{suffix}."
             )
         now = datetime.now(tz=UTC)
         self._add_scores(
@@ -349,11 +361,16 @@ class EvalService:
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
         return await visible_eval_score_count(session, eval_id)
 
-    async def _score_model_ids(self, session: AsyncSession, eval_id: str) -> set[str]:
+    async def _score_keys(
+        self, session: AsyncSession, eval_id: str
+    ) -> set[tuple[str, str | None]]:
         result = await session.execute(
-            select(EvalScore.model_id).where(EvalScore.eval_id == eval_id)
+            select(EvalScore).where(EvalScore.eval_id == eval_id)
         )
-        return {str(model_id) for model_id in result.scalars()}
+        return {
+            (score.model_id, _metadata_thinking_level(score.metadata_json))
+            for score in result.scalars()
+        }
 
     async def _ensure_existing_scores_in_range(
         self, session: AsyncSession, eval_id: str, score_range: tuple[float, float]
@@ -382,6 +399,7 @@ class EvalService:
                 model_id=score.model_id,
                 score=score.score,
                 notes=score.notes,
+                thinking_level=_metadata_thinking_level(score.metadata_json),
                 metadata_json=dict(score.metadata_json),
                 created_at=score.created_at,
             )
@@ -432,12 +450,19 @@ def _normalize_score_rows(
     normalized = [
         _normalize_score_row(score, score_range=score_range) for score in scores
     ]
-    seen_model_ids: set[str] = set()
+    seen_score_keys: set[tuple[str, str | None]] = set()
     for score in normalized:
         model_id = str(score["model_id"])
-        if model_id in seen_model_ids:
-            raise ValueError(f"Duplicate score row for model_id {model_id!r}.")
-        seen_model_ids.add(model_id)
+        thinking_level = _score_thinking_level(score)
+        key = (model_id, thinking_level)
+        if key in seen_score_keys:
+            suffix = (
+                ""
+                if thinking_level is None
+                else f" at thinking_level {thinking_level!r}"
+            )
+            raise ValueError(f"Duplicate score row for model_id {model_id!r}{suffix}.")
+        seen_score_keys.add(key)
     return normalized
 
 
@@ -468,9 +493,17 @@ def _normalize_score_row(
     if raw_metadata_json is None:
         metadata_json: dict[str, object] = {}
     elif isinstance(raw_metadata_json, dict):
-        metadata_json = raw_metadata_json
+        metadata_json = dict(raw_metadata_json)
     else:
         raise ValueError("Eval score metadata_json must be an object.")
+    thinking_level = _normalize_thinking_level(
+        value.get("thinking_level", metadata_json.get("thinking_level")),
+        label=f"Eval score thinking_level for model_id {model_id!r}",
+    )
+    if thinking_level is None:
+        metadata_json.pop("thinking_level", None)
+    else:
+        metadata_json["thinking_level"] = thinking_level
     return {
         "model_id": model_id,
         "score": normalized_score,
@@ -479,8 +512,39 @@ def _normalize_score_row(
             label="Eval score notes",
             max_chars=EVAL_SCORE_NOTES_MAX_CHARS,
         ),
-        "metadata_json": dict(metadata_json),
+        "thinking_level": thinking_level,
+        "metadata_json": metadata_json,
     }
+
+
+def _score_thinking_level(score: dict[str, object]) -> str | None:
+    value = score.get("thinking_level")
+    return value if isinstance(value, str) else None
+
+
+def _metadata_thinking_level(metadata_json: object) -> str | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    try:
+        return _normalize_thinking_level(
+            metadata_json.get("thinking_level"), label="thinking_level"
+        )
+    except ValueError:
+        return None
+
+
+def _normalize_thinking_level(value: object, *, label: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a string.")
+    normalized = value.strip().lower()
+    if not normalized:
+        return None
+    if normalized not in REASONING_EFFORT_VALUES:
+        supported = ", ".join(REASONING_EFFORT_VALUES)
+        raise ValueError(f"{label} must be one of: {supported}.")
+    return normalized
 
 
 def _normalize_score_range(min_score: object, max_score: object) -> tuple[float, float]:
@@ -505,6 +569,7 @@ def _object_attributes(value: object) -> dict[str, object]:
         "model_id": getattr(value, "model_id", None),
         "score": getattr(value, "score", None),
         "notes": getattr(value, "notes", None),
+        "thinking_level": getattr(value, "thinking_level", None),
         "metadata_json": getattr(value, "metadata_json", None),
     }
 

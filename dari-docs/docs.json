@@ -42,8 +42,7 @@
             "pages": [
               "router/create-a-router",
               "router/configure-models",
-              "router/configure-provider-keys",
-              "router/use-routing-instructions"
+              "router/configure-provider-keys"
             ]
           },
           {

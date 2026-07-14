@@ -10,7 +10,10 @@ const port = Number(process.env.PORT ?? "8080");
 
 export async function handleRequest(request: Request): Promise<Response> {
   const url = new URL(request.url);
-  if (request.method === "GET" && (url.pathname === "/healthz" || url.pathname === "/health")) {
+  if (
+    request.method === "GET" &&
+    (url.pathname === "/healthz" || url.pathname === "/health")
+  ) {
     return Response.json({ status: "ok" });
   }
 

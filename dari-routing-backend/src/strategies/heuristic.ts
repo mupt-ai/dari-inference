@@ -4,7 +4,9 @@ import type {
   ChatCompletionRequest,
   ChatMessage,
   HeuristicRouterConfig,
+  ReasoningEffort,
   RouterEval,
+  RouterEvalScore,
   RouterModelPrice,
   RoutingDecision,
 } from "../types";
@@ -26,11 +28,17 @@ export function selectModelHeuristic(args: {
   config: HeuristicRouterConfig;
   modelPrices: Record<string, RouterModelPrice>;
   costEstimates?: CandidateCostEstimate[];
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): RoutingDecision {
   const [performanceWeight, priceWeight] = normalizedPair(args.config.performance_weight, args.config.price_weight);
   const inputTokens = estimateInputTokens(args.request);
   const outputTokens = outputTokenBudget(args.request);
-  const performanceScores = performanceScoresByModel(args.candidateModels, args.evals, args.config.eval_weights ?? {});
+  const performanceScores = performanceScoresByModel(
+    args.candidateModels,
+    args.evals,
+    args.config.eval_weights ?? {},
+    args.reasoningEffortByModel
+  );
   const priceScores = priceScoresByModel({
     candidateModels: args.candidateModels,
     modelPrices: args.modelPrices,
@@ -92,6 +100,7 @@ function performanceScoresByModel(
   candidateModels: string[],
   evals: RouterEval[],
   evalWeights: Record<string, number>,
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
 ): Map<string, number> {
   const weightedEvals: Array<{ card: RouterEval; weight: number }> = [];
   for (const card of evals) {
@@ -110,18 +119,42 @@ function performanceScoresByModel(
     }
     let score = 0;
     for (const { card, weight } of weightedEvals) {
-      score += (weight / totalWeight) * normalizedEvalScore(card, model);
+      score +=
+        (weight / totalWeight) *
+        normalizedEvalScore(card, model, reasoningEffortByModel);
     }
     scores.set(model, score);
   }
   return scores;
 }
 
-function normalizedEvalScore(card: RouterEval, model: string): number {
-  const row = card.scores.find((score) => score.model_id === model);
+function normalizedEvalScore(
+  card: RouterEval,
+  model: string,
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
+): number {
+  const row = matchingEvalScore(card.scores, model, reasoningEffortByModel);
   if (!row || typeof row.score !== "number" || !Number.isFinite(row.score)) return 0;
   const normalized = (row.score - card.min_score) / (card.max_score - card.min_score);
   return Math.min(1, Math.max(0, normalized));
+}
+
+function matchingEvalScore(
+  scores: RouterEvalScore[],
+  model: string,
+  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
+): RouterEvalScore | undefined {
+  const modelScores = scores.filter((score) => score.model_id === model);
+  if (modelScores.length === 0) return undefined;
+  const effectiveLevel = reasoningEffortByModel?.has(model)
+    ? (reasoningEffortByModel.get(model) ?? "off")
+    : null;
+  const generic = modelScores.find((score) => score.thinking_level == null);
+  if (effectiveLevel) {
+    const exact = modelScores.find((score) => score.thinking_level === effectiveLevel);
+    return exact ?? generic;
+  }
+  return generic ?? modelScores[0];
 }
 
 function priceScoresByModel(args: {

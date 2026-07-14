@@ -31,6 +31,7 @@ import {
   type RouterRequest,
   type RoutingStrategy,
 } from "@/lib/auth";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
   customConfigsEqual,
@@ -48,6 +49,7 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
+  defaultThinkingLevelForModels,
   providerRequiresRouterKey,
   providerSupportsManagedKey,
   providersForModels,
@@ -73,13 +75,18 @@ export default function RouterDetail() {
   const [router, setRouter] = useState<ModelRouter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [models, setModels] = useState<string[]>([]);
+  const [modelThinkingLevels, setModelThinkingLevels] = useState<
+    Record<string, ReasoningEffort[]>
+  >({});
+  const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
   const [providerKeySources, setProviderKeySources] = useState<
     Record<string, ProviderKeySource>
   >({});
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
+  const [defaultReasoningEffort, setDefaultReasoningEffort] =
+    useState<ReasoningEffort>("medium");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
@@ -114,9 +121,11 @@ export default function RouterDetail() {
         if (cancelled) return;
         setRouter(item);
         setName(item.name);
-        setModels(item.enabled_models);
+        setModelThinkingLevels(item.model_thinking_levels);
+        setSpeculativeRouting(item.speculative_routing);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
+        setDefaultReasoningEffort(item.default_reasoning_effort);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
         setCustom(customFormStateFromConfig(item.custom_config));
       })
@@ -157,6 +166,7 @@ export default function RouterDetail() {
     };
   }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
+  const models = Object.keys(modelThinkingLevels);
   const providers = useMemo(
     () => providersForModels(models, modelGroups),
     [models, modelGroups]
@@ -219,16 +229,24 @@ export default function RouterDetail() {
   const customConfig =
     strategy === "custom" ? buildCustomConfig(custom, models) : null;
   const routingValid =
-    strategy === "slm"
+    models.some((model) =>
+      modelThinkingLevels[model]?.includes(defaultReasoningEffort),
+    ) &&
+    (strategy === "slm"
       ? true
       : strategy === "heuristic"
         ? heuristicError === null
-        : customError === null;
+        : customError === null);
   const hasChanges = router
     ? name.trim() !== router.name ||
-      !sameIdSet(models, router.enabled_models) ||
+      !thinkingLevelMapsEqual(
+        modelThinkingLevels,
+        router.model_thinking_levels,
+      ) ||
+      speculativeRouting !== router.speculative_routing ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
+      defaultReasoningEffort !== router.default_reasoning_effort ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       (strategy === "custom" &&
@@ -250,6 +268,15 @@ export default function RouterDetail() {
     source: ProviderKeySource
   ) {
     setProviderKeySources((current) => ({ ...current, [provider]: source }));
+  }
+
+  function handleModelThinkingLevelsChange(
+    next: Record<string, ReasoningEffort[]>,
+  ) {
+    setModelThinkingLevels(next);
+    setDefaultReasoningEffort((current) =>
+      defaultThinkingLevelForModels(next, current),
+    );
   }
 
   async function handleCopy(target: "curl" | "endpoint", value: string) {
@@ -313,12 +340,17 @@ export default function RouterDetail() {
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
+        default_reasoning_effort: defaultReasoningEffort,
+        model_thinking_levels: modelThinkingLevels,
+        speculative_routing: speculativeRouting,
       });
       setRouter(updated);
       setName(updated.name);
-      setModels(updated.enabled_models);
+      setModelThinkingLevels(updated.model_thinking_levels);
+      setSpeculativeRouting(updated.speculative_routing);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
+      setDefaultReasoningEffort(updated.default_reasoning_effort);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setCustom(customFormStateFromConfig(updated.custom_config));
       setProviderKeys({});
@@ -503,8 +535,8 @@ export default function RouterDetail() {
         <RouterModelsKeysSection
           modelGroups={modelGroups}
           modelCatalogError={modelCatalogError}
-          models={models}
-          onModelsChange={setModels}
+          modelThinkingLevels={modelThinkingLevels}
+          onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           providers={providers}
           providerKeys={providerKeys}
           providerKeySources={resolvedProviderKeySources}
@@ -521,6 +553,9 @@ export default function RouterDetail() {
       {tab === "routing" ? (
         <RouterRoutingSection
           organizationId={ctx.currentOrg.id}
+          speculativeRouting={speculativeRouting}
+          onSpeculativeRoutingChange={setSpeculativeRouting}
+          speculativeRoutingId="router-detail-speculative-routing"
           evals={evals}
           evalsError={evalsError}
           evalIds={evalIds}
@@ -529,6 +564,9 @@ export default function RouterDetail() {
           modelGroups={modelGroups}
           strategy={strategy}
           onStrategyChange={setStrategy}
+          defaultReasoningEffort={defaultReasoningEffort}
+          onDefaultReasoningEffortChange={setDefaultReasoningEffort}
+          modelThinkingLevels={modelThinkingLevels}
           heuristic={heuristic}
           onHeuristicChange={setHeuristic}
           custom={custom}
@@ -658,7 +696,7 @@ function RouterRequestsPanel({
                           ? "Heuristic"
                           : request.routing_strategy === "custom"
                             ? "Custom"
-                            : "SLM"}
+                            : "Finetuned SLM Router"}
                       </span>
                       {request.zdr ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
@@ -763,12 +801,22 @@ function CopyIconButton({
 }
 
 
-function sameIdSet(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  const left = new Set(a);
-  const right = new Set(b);
-  if (left.size !== right.size) return false;
-  return [...left].every((item) => right.has(item));
+function thinkingLevelMapsEqual(
+  a: Record<string, ReasoningEffort[]>,
+  b: Record<string, ReasoningEffort[]>,
+): boolean {
+  const aModels = Object.keys(a);
+  const bModels = Object.keys(b);
+  if (aModels.length !== bModels.length) return false;
+  return aModels.every((model) => {
+    const aLevels = a[model];
+    const bLevels = b[model];
+    return (
+      bLevels !== undefined &&
+      aLevels.length === bLevels.length &&
+      aLevels.every((level) => bLevels.includes(level))
+    );
+  });
 }
 
 function sameOrderedIds(a: string[], b: string[]): boolean {

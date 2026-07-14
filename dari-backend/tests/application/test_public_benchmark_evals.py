@@ -30,6 +30,7 @@ from agent_host.application.public_benchmark_evals import (
     AA_TERMINALBENCH_HARD_EVAL_ID,
     HIL_EVAL_ID,
     MCP_ATLAS_EVAL_ID,
+    PublicBenchmarkAlias,
     PublicBenchmarkEvalService,
     SWE_BENCH_PRO_PRIVATE_EVAL_ID,
     SWE_BENCH_PRO_PUBLIC_EVAL_ID,
@@ -84,68 +85,92 @@ from agent_host.application.public_benchmark_evals.service import (
 from agent_host.db import Eval, EvalScore, PublicBenchmarkModelAlias, metadata
 
 
-AA_TEST_ALIASES = {
-    "openai/gpt-5.5-pro": ("gpt-5-5-pro",),
-    "openai/gpt-5.5": (
-        "gpt-5-5",
-        "gpt-5-5-high",
-        "gpt-5-5-medium",
-        "gpt-5-5-low",
-        "gpt-5-5-non-reasoning",
-    ),
-    "openai/gpt-4.1-mini": ("gpt-4-1-mini",),
-    "openai/o3": ("o3",),
-    "openai/o4-mini": ("o4-mini-high", "o4-mini"),
-    "openai/gpt-5.4-mini": (
-        "gpt-5-4-mini",
-        "gpt-5-4-mini-medium",
-        "gpt-5-4-mini-non-reasoning",
-    ),
-    "anthropic/claude-fable-5": ("claude-fable-5",),
-    "anthropic/claude-sonnet-4-6": (
-        "claude-sonnet-4-6-adaptive",
-        "claude-sonnet-4-6",
-    ),
-}
-VALS_TEST_ALIASES = {
-    "openai/gpt-5.5": ("openai/gpt-5.5", "openai/gpt-5.5-high"),
-    "openai/gpt-4.1-mini": (
-        "openai/gpt-4.1-mini",
-        "openai/gpt-4.1-mini-2025-04-14",
-    ),
-    "openai/o4-mini": ("openai/o4-mini", "openai/o4-mini-2025-04-16"),
-    "anthropic/claude-fable-5": ("anthropic/claude-fable-5",),
-    "anthropic/claude-haiku-4-5": (
-        "anthropic/claude-haiku-4-5",
-        "anthropic/claude-haiku-4-5-20251001",
-        "anthropic/claude-haiku-4-5-20251001-thinking",
-    ),
-}
-HIL_TEST_ALIASES = {
-    "openai/gpt-5.5": ("GPT-5.5",),
-    "anthropic/claude-opus-4-8": ("Claude Opus 4.8",),
-}
-MCP_ATLAS_TEST_ALIASES = {
-    "openai/gpt-5.5": ("gpt-5.5 (xhigh)",),
-    "openai/gpt-5.4-mini": ("gpt-5.4-mini (xhigh)",),
-    "anthropic/claude-opus-4-8": ("claude-opus-4-8 (max)",),
-    "anthropic/claude-sonnet-4-6": ("claude-sonnet-4-6",),
-    "anthropic/claude-haiku-4-5": ("claude-haiku-4-5",),
-}
-SWE_BENCH_PRO_PUBLIC_TEST_ALIASES = {
-    "anthropic/claude-haiku-4-5": ("claude-4-5-haiku",),
-}
-SWE_ATLAS_QNA_TEST_ALIASES = {
-    "openai/gpt-5.5": ("GPT 5.5 (Codex) xHigh",),
-    "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
-    "anthropic/claude-sonnet-4-6": ("Sonnet 4.6 (Claude Code)",),
-}
-SWE_ATLAS_CODE_TEST_ALIASES = {
-    "openai/gpt-5.5": ("GPT-5.5 (Codex) xHigh",),
-    "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
-    "anthropic/claude-sonnet-4-6": ("Sonnet-4.6 (Claude Code)",),
-}
-SEED_TEST_ALIASES: tuple[tuple[str, str | None, dict[str, tuple[str, ...]]], ...] = (
+def _alias_mapping(
+    aliases: dict[str, tuple[str | tuple[str, str], ...]],
+    *,
+    thinking_level: str = "medium",
+) -> dict[str, tuple[PublicBenchmarkAlias, ...]]:
+    return {
+        slug: tuple(
+            PublicBenchmarkAlias(
+                entry if isinstance(entry, str) else entry[0],
+                thinking_level if isinstance(entry, str) else entry[1],
+            )
+            for entry in upstream_labels
+        )
+        for slug, upstream_labels in aliases.items()
+    }
+
+
+AA_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5-pro": ("gpt-5-5-pro",),
+        "openai/gpt-5.5": (
+            "gpt-5-5",
+            ("gpt-5-5-high", "high"),
+            ("gpt-5-5-low", "low"),
+            ("gpt-5-5-non-reasoning", "off"),
+        ),
+        "openai/gpt-4.1-mini": ("gpt-4-1-mini",),
+        "openai/o3": ("o3",),
+        "openai/o4-mini": (("o4-mini-high", "high"), "o4-mini"),
+        "openai/gpt-5.4-mini": (
+            "gpt-5-4-mini",
+            ("gpt-5-4-mini-non-reasoning", "off"),
+        ),
+        "anthropic/claude-fable-5": ("claude-fable-5",),
+        "anthropic/claude-sonnet-4-6": (
+            ("claude-sonnet-4-6-adaptive", "high"),
+            "claude-sonnet-4-6",
+        ),
+    }
+)
+VALS_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": ("openai/gpt-5.5",),
+        "openai/gpt-4.1-mini": ("openai/gpt-4.1-mini-2025-04-14",),
+        "openai/o4-mini": ("openai/o4-mini-2025-04-16",),
+        "anthropic/claude-fable-5": ("anthropic/claude-fable-5",),
+        "anthropic/claude-haiku-4-5": ("anthropic/claude-haiku-4-5-20251001-thinking",),
+    }
+)
+HIL_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": ("GPT-5.5",),
+        "anthropic/claude-opus-4-8": ("Claude Opus 4.8",),
+    }
+)
+MCP_ATLAS_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": ("gpt-5.5 (xhigh)",),
+        "openai/gpt-5.4-mini": ("gpt-5.4-mini (xhigh)",),
+        "anthropic/claude-opus-4-8": ("claude-opus-4-8 (max)",),
+        "anthropic/claude-sonnet-4-6": ("claude-sonnet-4-6",),
+        "anthropic/claude-haiku-4-5": ("claude-haiku-4-5",),
+    }
+)
+SWE_BENCH_PRO_PUBLIC_TEST_ALIASES = _alias_mapping(
+    {
+        "anthropic/claude-haiku-4-5": ("claude-4-5-haiku",),
+    }
+)
+SWE_ATLAS_QNA_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": ("GPT 5.5 (Codex) xHigh",),
+        "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
+        "anthropic/claude-sonnet-4-6": ("Sonnet 4.6 (Claude Code)",),
+    }
+)
+SWE_ATLAS_CODE_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": ("GPT-5.5 (Codex) xHigh",),
+        "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
+        "anthropic/claude-sonnet-4-6": ("Sonnet-4.6 (Claude Code)",),
+    }
+)
+SEED_TEST_ALIASES: tuple[
+    tuple[str, str | None, dict[str, tuple[PublicBenchmarkAlias, ...]]], ...
+] = (
     ("artificial_analysis", None, AA_TEST_ALIASES),
     ("vals_ai", None, VALS_TEST_ALIASES),
     ("scale_ai", HIL_EVAL_ID, HIL_TEST_ALIASES),
@@ -160,18 +185,18 @@ SEED_TEST_ALIASES: tuple[tuple[str, str | None, dict[str, tuple[str, ...]]], ...
 def _seed_alias_records() -> list[PublicBenchmarkModelAlias]:
     records: list[PublicBenchmarkModelAlias] = []
     for source_id, eval_id, aliases in SEED_TEST_ALIASES:
-        for slug, labels in aliases.items():
-            for priority, label in enumerate(labels):
+        for slug, aliases_for_slug in aliases.items():
+            for alias_index, alias in enumerate(aliases_for_slug):
                 records.append(
                     PublicBenchmarkModelAlias(
-                        id=f"pba_{source_id}_{eval_id or 'all'}_{slug}_{priority}".replace(
+                        id=f"pba_{source_id}_{eval_id or 'all'}_{slug}_{alias_index}".replace(
                             "/", "_"
                         ),
                         source_id=source_id,
                         eval_id=eval_id,
-                        upstream_label=label,
+                        upstream_label=alias.upstream_label,
                         dari_model_slug=slug,
-                        priority=priority,
+                        thinking_level=alias.thinking_level,
                     )
                 )
     return records
@@ -892,14 +917,14 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert (
         vals_ai_extractor.extract_vals_ai_results(
             "no astro props",
-            {"router/model": ("model a",)},
+            _alias_mapping({"router/model": ("model a",)}),
         ).results
         == ()
     )
     assert (
         vals_ai_extractor.extract_vals_ai_results(
             '<astro-island props="not-json">',
-            {"router/model": ("model a",)},
+            _alias_mapping({"router/model": ("model a",)}),
         ).results
         == ()
     )
@@ -926,11 +951,14 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
 
     extraction = vals_ai_extractor.extract_vals_ai_results(
         source_text,
-        {
-            "router/model-a": (" model a ",),
-            "router/model-b": ("model b",),
-            "router/model-c": ("missing",),
-        },
+        _alias_mapping(
+            {
+                "router/model-a": (" model a ",),
+                "router/model-b": ("model b",),
+                "router/model-c": ("missing",),
+            },
+            thinking_level="low",
+        ),
     )
     results = extraction.results
 
@@ -939,6 +967,7 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert results[0].score == 12.5
     assert results[0].row_name == "Model A"
     assert results[0].date == "2026-06-09"
+    assert results[0].thinking_level == "low"
 
 
 def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
@@ -961,12 +990,15 @@ def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
 
     extraction = scale_ai_extractor.extract_scale_leaderboard_results(
         source_text,
-        {
-            "router/alpha": ("alpha model",),
-            "router/beta": ("beta",),
-            "router/gamma": ("gamma",),
-            "router/missing": ("missing",),
-        },
+        _alias_mapping(
+            {
+                "router/alpha": ("alpha model",),
+                "router/beta": ("beta",),
+                "router/gamma": ("gamma",),
+                "router/missing": ("missing",),
+            },
+            thinking_level="high",
+        ),
     )
     results = extraction.results
 
@@ -974,6 +1006,7 @@ def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
     assert by_model["router/alpha"].score == 12.0
     assert by_model["router/alpha"].row_name == "alpha_model"
     assert by_model["router/alpha"].date == "2026-01-01"
+    assert by_model["router/alpha"].thinking_level == "high"
     assert by_model["router/gamma"].score == 7.0
     assert by_model["router/gamma"].date is None
     assert "router/beta" not in by_model
@@ -1007,10 +1040,42 @@ def test_artificial_analysis_metadata_segment_does_not_bleed_neighbors() -> None
     extraction = extract_artificial_analysis_results(
         source_text,
         CRITPT_SPEC,
-        {"test/router-model": ("missing-score",)},
+        _alias_mapping({"test/router-model": ("missing-score",)}),
     )
 
     assert extraction.results == ()
+
+
+def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="deepseek-v4-pro-high",
+                name="DeepSeek V4 Pro High",
+                fields={"critpt": 0.8},
+            ),
+            _aa_model_segment(
+                alias="deepseek-v4-pro-medium",
+                name="DeepSeek V4 Pro Medium",
+                fields={"critpt": 0.6},
+            ),
+        ]
+    )
+    aliases = _alias_mapping(
+        {
+            "fireworks/deepseek-ai/DeepSeek-V4-Pro": (
+                ("deepseek-v4-pro-high", "high"),
+                ("deepseek-v4-pro-medium", "medium"),
+            )
+        }
+    )
+
+    extraction = extract_critpt_results(source_text, aliases)
+
+    by_level = {result.thinking_level: result for result in extraction.results}
+    assert set(by_level) == {"high", "medium"}
+    assert by_level["high"].score == 80.0
+    assert by_level["medium"].score == 60.0
 
 
 def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:
@@ -1038,10 +1103,14 @@ def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:
     )
 
     extraction = extract_critpt_results(
-        source_text, {"test/router-model": ("claimed-meta",)}
+        source_text,
+        _alias_mapping(
+            {"test/router-model": ("claimed-meta",)}, thinking_level="xhigh"
+        ),
     )
 
     assert extraction.unmapped_labels == ("unmapped-meta", "unmapped-jsonld")
+    assert extraction.results[0].thinking_level == "xhigh"
 
 
 def test_artificial_analysis_index_extractor_skips_null_scores() -> None:

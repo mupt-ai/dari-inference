@@ -251,7 +251,7 @@ export function OrganizationDetail({
                   <div className="text-right text-xs text-muted-foreground">
                     <div className="uppercase tracking-widest text-foreground">
                       {router.routing_strategy === "slm"
-                        ? "SLM"
+                        ? "Finetuned SLM Router"
                         : router.routing_strategy === "custom"
                           ? "Custom"
                           : "Heuristic"}

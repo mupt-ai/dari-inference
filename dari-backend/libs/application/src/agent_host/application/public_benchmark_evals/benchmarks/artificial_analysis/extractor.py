@@ -9,6 +9,7 @@ import re
 
 from agent_host.application.public_benchmark_evals.types import (
     AliasMapping,
+    PublicBenchmarkAlias,
     PublicBenchmarkExtraction,
     PublicBenchmarkResult,
 )
@@ -170,16 +171,19 @@ def extract_artificial_analysis_results(
     json_ld_rows = _json_ld_rows(source_text, spec)
     results: list[PublicBenchmarkResult] = []
     for model_id, aliases in model_aliases.items():
-        result, has_explicit_null_score = _metadata_result(
-            source_text, spec, model_id, aliases
-        )
-        if result is None:
-            if has_explicit_null_score:
-                continue
-            result = _json_ld_result(json_ld_rows, spec, model_id, aliases)
-        if result is not None:
-            results.append(result)
-    claimed_labels = {alias for aliases in model_aliases.values() for alias in aliases}
+        for alias in aliases:
+            result, has_explicit_null_score = _metadata_result(
+                source_text, spec, model_id, (alias,)
+            )
+            if result is None:
+                if has_explicit_null_score:
+                    continue
+                result = _json_ld_result(json_ld_rows, spec, model_id, (alias,))
+            if result is not None:
+                results.append(result)
+    claimed_labels = {
+        alias.upstream_label for aliases in model_aliases.values() for alias in aliases
+    }
     upstream_labels = (*_metadata_score_slugs(source_text, spec), *json_ld_rows.keys())
     return PublicBenchmarkExtraction(
         results=tuple(results),
@@ -191,14 +195,14 @@ def _metadata_result(
     source_text: str,
     spec: ArtificialAnalysisBenchmarkSpec,
     model_id: str,
-    aliases: Sequence[str],
+    aliases: Sequence[PublicBenchmarkAlias],
 ) -> tuple[PublicBenchmarkResult | None, bool]:
     if spec.field is None:
         return None, False
     field_pattern = re.compile(rf'\\"{re.escape(spec.field)}\\":(null|-?\d+(?:\.\d+)?)')
     has_explicit_null_score = False
     for alias in aliases:
-        segment = _model_metadata_segment(source_text, alias)
+        segment = _model_metadata_segment(source_text, alias.upstream_label)
         if segment is None:
             continue
         score, alias_has_explicit_null_score = _direct_score(
@@ -212,8 +216,9 @@ def _metadata_result(
         return PublicBenchmarkResult(
             model_id=model_id,
             score=score,
-            row_name=_metadata_row_name(segment, alias),
+            row_name=_metadata_row_name(segment, alias.upstream_label),
             date=None,
+            thinking_level=alias.thinking_level,
         ), False
     return None, has_explicit_null_score
 
@@ -365,10 +370,10 @@ def _json_ld_result(
     rows: Mapping[str, tuple[str, float]],
     spec: ArtificialAnalysisBenchmarkSpec,
     model_id: str,
-    aliases: Sequence[str],
+    aliases: Sequence[PublicBenchmarkAlias],
 ) -> PublicBenchmarkResult | None:
     for alias in aliases:
-        row = rows.get(alias)
+        row = rows.get(alias.upstream_label)
         if row is None:
             continue
         row_name, score = row
@@ -377,5 +382,6 @@ def _json_ld_result(
             score=score,
             row_name=row_name,
             date=None,
+            thinking_level=alias.thinking_level,
         )
     return None
