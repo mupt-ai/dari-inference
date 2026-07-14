@@ -1,0 +1,160 @@
+{
+  "metrics": [
+    {
+      "key": "artificial_analysis_intelligence_index",
+      "description": "Artificial Analysis Intelligence Index, a weighted composite of agentic, coding, reasoning, and knowledge evals (normalized from 0-100)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.5804178832116789,
+        "anthropic/claude-fable-5:xhigh": 0.599,
+        "fireworks/deepseek-v4-flash:minimal": 0.287,
+        "fireworks/deepseek-v4-flash:high": 0.374,
+        "fireworks/deepseek-v4-pro:minimal": 0.312,
+        "fireworks/deepseek-v4-pro:high": 0.408,
+        "fireworks/glm-5p2:medium": 0.46997080291970805,
+        "fireworks/glm-5p2:high": 0.4951478102189782,
+        "fireworks/glm-5p2:xhigh": 0.511,
+        "openai/gpt-5.5:off": 0.354,
+        "openai/gpt-5.5:high": 0.531,
+        "openai/gpt-5.5:medium": 0.504,
+        "openai/gpt-5.5:xhigh": 0.5479999999999999
+      }
+    },
+    {
+      "key": "gpqa",
+      "description": "GPQA Diamond, 198 graduate-level 'Google-proof' science questions (fraction correct)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.9230288770053476,
+        "anthropic/claude-fable-5:xhigh": 0.926,
+        "fireworks/deepseek-v4-flash:minimal": 0.716,
+        "fireworks/deepseek-v4-flash:high": 0.867,
+        "fireworks/deepseek-v4-pro:minimal": 0.717,
+        "fireworks/deepseek-v4-pro:high": 0.905,
+        "fireworks/glm-5p2:medium": 0.8863850267379678,
+        "fireworks/glm-5p2:high": 0.8921283422459894,
+        "fireworks/glm-5p2:xhigh": 0.895,
+        "openai/gpt-5.5:off": 0.768,
+        "openai/gpt-5.5:high": 0.932,
+        "openai/gpt-5.5:medium": 0.926,
+        "openai/gpt-5.5:xhigh": 0.935
+      }
+    },
+    {
+      "key": "hle",
+      "description": "Humanity's Last Exam, 2,500 frontier-difficulty academic questions across many subjects (fraction correct)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.5173589164785554,
+        "anthropic/claude-fable-5:xhigh": 0.533,
+        "fireworks/deepseek-v4-flash:minimal": 0.07,
+        "fireworks/deepseek-v4-flash:high": 0.278,
+        "fireworks/deepseek-v4-pro:minimal": 0.077,
+        "fireworks/deepseek-v4-pro:high": 0.335,
+        "fireworks/glm-5p2:medium": 0.36750790067720096,
+        "fireworks/glm-5p2:high": 0.38923250564334083,
+        "fireworks/glm-5p2:xhigh": 0.401,
+        "openai/gpt-5.5:off": 0.126,
+        "openai/gpt-5.5:high": 0.43,
+        "openai/gpt-5.5:medium": 0.406,
+        "openai/gpt-5.5:xhigh": 0.443
+      }
+    },
+    {
+      "key": "ifbench",
+      "description": "IFBench, following novel verifiable output constraints like counts, ratios, and formatting (fraction of constraints satisfied)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.5994014825661206,
+        "anthropic/claude-fable-5:xhigh": 0.63469387755102,
+        "fireworks/deepseek-v4-flash:minimal": 0.472108843537415,
+        "fireworks/deepseek-v4-flash:high": 0.734693877551021,
+        "fireworks/deepseek-v4-pro:minimal": 0.457823129251701,
+        "fireworks/deepseek-v4-pro:high": 0.712925170068027,
+        "fireworks/glm-5p2:medium": 0.6859790732436476,
+        "fireworks/glm-5p2:high": 0.6925560538116593,
+        "fireworks/glm-5p2:xhigh": 0.733333333333333,
+        "openai/gpt-5.5:off": 0.461224489795918,
+        "openai/gpt-5.5:high": 0.716326530612245,
+        "openai/gpt-5.5:medium": 0.70952380952381,
+        "openai/gpt-5.5:xhigh": 0.758503401360544
+      }
+    },
+    {
+      "key": "lcr",
+      "description": "AA-LCR, reasoning over ~100k tokens of multi-document input: reports, legal, and academic texts (fraction correct)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.6905829596412556,
+        "anthropic/claude-fable-5:xhigh": 0.7,
+        "fireworks/deepseek-v4-flash:minimal": 0.333333333333333,
+        "fireworks/deepseek-v4-flash:high": 0.626666666666667,
+        "fireworks/deepseek-v4-pro:minimal": 0.45,
+        "fireworks/deepseek-v4-pro:high": 0.65,
+        "fireworks/glm-5p2:medium": 0.6941405082212254,
+        "fireworks/glm-5p2:high": 0.7037369207772792,
+        "fireworks/glm-5p2:xhigh": 0.713333333333333,
+        "openai/gpt-5.5:off": 0.563333333333333,
+        "openai/gpt-5.5:high": 0.733333333333333,
+        "openai/gpt-5.5:medium": 0.723333333333333,
+        "openai/gpt-5.5:xhigh": 0.743333333333333
+      }
+    },
+    {
+      "key": "scicode",
+      "description": "SciCode, implementing code for research-level physics/math/biology problems (fraction of subproblems solved)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.5998538324420678,
+        "anthropic/claude-fable-5:xhigh": 0.602,
+        "fireworks/deepseek-v4-flash:minimal": 0.373,
+        "fireworks/deepseek-v4-flash:high": 0.42,
+        "fireworks/deepseek-v4-pro:minimal": 0.424,
+        "fireworks/deepseek-v4-pro:high": 0.464,
+        "fireworks/glm-5p2:medium": 0.4815953654188948,
+        "fireworks/glm-5p2:high": 0.5031996434937611,
+        "fireworks/glm-5p2:xhigh": 0.505,
+        "openai/gpt-5.5:off": 0.473,
+        "openai/gpt-5.5:high": 0.559,
+        "openai/gpt-5.5:medium": 0.535,
+        "openai/gpt-5.5:xhigh": 0.561
+      }
+    },
+    {
+      "key": "tau2",
+      "description": "tau2-bench, agentic tool use with simulated users in telecom, retail, and airline domains (fraction of tasks completed)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.9761709569874845,
+        "anthropic/claude-fable-5:xhigh": 0.985380116959064,
+        "fireworks/deepseek-v4-flash:minimal": 0.944444444444445,
+        "fireworks/deepseek-v4-flash:high": 0.956140350877193,
+        "fireworks/deepseek-v4-pro:minimal": 0.912280701754386,
+        "fireworks/deepseek-v4-pro:high": 0.941520467836257,
+        "fireworks/glm-5p2:medium": 0.9696125047822051,
+        "fireworks/glm-5p2:high": 0.9819642564354821,
+        "fireworks/glm-5p2:xhigh": 0.991228070175439,
+        "openai/gpt-5.5:off": 0.692982456140351,
+        "openai/gpt-5.5:high": 0.929824561403509,
+        "openai/gpt-5.5:medium": 0.91812865497076,
+        "openai/gpt-5.5:xhigh": 0.93859649122807
+      }
+    },
+    {
+      "key": "terminalbench_hard",
+      "description": "Terminal-Bench Hard, agentic coding and ops tasks executed in a terminal (fraction solved)",
+      "scores": {
+        "anthropic/claude-fable-5:high": 0.6209280303030311,
+        "anthropic/claude-fable-5:xhigh": 0.628787878787879,
+        "fireworks/deepseek-v4-flash:minimal": 0.340909090909091,
+        "fireworks/deepseek-v4-flash:high": 0.386363636363636,
+        "fireworks/deepseek-v4-pro:minimal": 0.363636363636364,
+        "fireworks/deepseek-v4-pro:high": 0.416666666666667,
+        "fireworks/glm-5p2:medium": 0.48219696969697046,
+        "fireworks/glm-5p2:high": 0.5012310606060615,
+        "fireworks/glm-5p2:xhigh": 0.507575757575758,
+        "openai/gpt-5.5:off": 0.492424242424242,
+        "openai/gpt-5.5:high": 0.598484848484849,
+        "openai/gpt-5.5:medium": 0.575757575757576,
+        "openai/gpt-5.5:xhigh": 0.606060606060606
+      }
+    }
+  ],
+  "meta": {
+    "source": "artificialanalysis.ai /v2/data/llms/models",
+    "fetchedAt": "2026-07-07T05:07:15.330Z"
+  }
+}

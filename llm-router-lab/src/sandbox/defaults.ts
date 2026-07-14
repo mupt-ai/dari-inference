@@ -1,0 +1,17 @@
+export const DEFAULT_SANDBOX_OPERATION_TIMEOUT_MS = 10 * 60_000;
+export const DEFAULT_SANDBOX_CLEANUP_TIMEOUT_MS = 30_000;
+export const DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS = 3;
+export const DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_INITIAL_BACKOFF_MS = 1_000;
+export const DEFAULT_SETUP_OUTPUT_SNIPPET_CHARS = 2_000;
+export const DEFAULT_SANDBOX_UPLOAD_ARCHIVE_NAME = "repo.tgz";
+export const DEFAULT_SANDBOX_REMOTE_UPLOAD_ARCHIVE_PATH = "/tmp/llm-router-lab-repo.tgz";
+export const BASE_SNAPSHOT_PROGRESS_FILE = "base_snapshot_progress.jsonl";
+export const DEFAULT_BASE_SNAPSHOT_HEARTBEAT_INTERVAL_MS = 60_000;
+export const DEFAULT_BASE_SNAPSHOT_STALE_WARNING_MS = 10 * 60_000;
+export const DEFAULT_SANDBOX_PROVIDER = "modal";
+export const DEFAULT_SANDBOX_CLI_MAX_TURNS = 100;
+export const DEFAULT_SANDBOX_SESSION_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_PROJECT_UPLOAD_EXCLUDES = ["node_modules", "dist", "coverage", ".next", ".turbo", ".venv", "__pycache__"];
+export const MANDATORY_UPLOAD_EXCLUDES = [".DS_Store", "*/.DS_Store", "._*", "*/._*"];
+export const DEFAULT_UPLOAD_EXCLUDES = [...DEFAULT_PROJECT_UPLOAD_EXCLUDES, ...MANDATORY_UPLOAD_EXCLUDES];
+export const DEFAULT_WORKDIR = "/workspace/repo";

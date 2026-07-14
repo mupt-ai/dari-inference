@@ -221,6 +221,37 @@ jobs:
       - name: build
         run: bun run build
 
+  router-lab:
+    name: llm-router-lab
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: llm-router-lab
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+
+      - name: bun install
+        run: bun install --frozen-lockfile
+
+      - name: typecheck
+        run: bun run typecheck
+
+      - name: test
+        run: bun run test
+
+      - name: build
+        run: bun run build
+
   e2e:
     name: e2e
     runs-on: blacksmith-4vcpu-ubuntu-2404

@@ -1,0 +1,10 @@
+node_modules
+dist/
+data/
+runs/
+.env
+.DS_Store
+*.log
+coverage/
+tmp/
+reports/

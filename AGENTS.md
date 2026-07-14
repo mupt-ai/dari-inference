@@ -10,6 +10,7 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
+- `llm-router-lab/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on the lab. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `llm-router-lab/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
 - `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
@@ -56,6 +57,9 @@ Run commands from the relevant subproject unless shown otherwise.
 
 # Routing backend
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
+
+# Router lab
+(cd llm-router-lab && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
 
 # Docs
 (cd dari-docs && npm install && npx mint dev)
@@ -124,7 +128,7 @@ To validate that an example in `dari-dev-examples/` deploys and runs against the
 
 Root CI lives in `.github/workflows/`:
 
-- `pr-checks.yml` runs `dari-backend/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, and Terraform fmt/plan when Terraform or workflow files changed.
+- `pr-checks.yml` runs `dari-backend/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, routing backend and router lab checks, and Terraform fmt/plan when Terraform or workflow files changed.
 - `deploy-dev.yml`, `deploy-prod.yml`, and `deploy-reusable.yml` deploy the private stack. Keep `dari-backend/...` path prefixes intact.
 - `mirror-public.yml` publishes the public subtrees.
 - `bootstrap.yml` is the one-time GCP bootstrap helper.
@@ -138,5 +142,6 @@ When moving paths referenced by CI, grep `.github/workflows/` and update every h
 - Do not leave one-line pass-through wrappers, alias functions, compatibility shims, dead imports, or other refactor remnants in production code unless there is a concrete compatibility requirement. If a user points out a simplification or asks to inline/remove something, remove the surrounding remnants too and check for the same pattern nearby instead of only fixing the exact line called out.
 - Avoid no-op/default implementations in regular application wiring. If a dependency is required for real behavior (email delivery, billing, auth, credentials, external APIs), make missing configuration fail explicitly rather than silently succeeding with a `Noop*`, `Disabled*`, or fake implementation. Use test fakes only inside tests, and keep local-dev shortcuts explicit at the boundary.
 - Prefer documented, reproducible commands over ad-hoc scripts.
+- Keep the router lab dependency one-way: experiments may reuse `dari-routing-backend` behavior, but runtime or deployment code must not import from `llm-router-lab`.
 - For changes crossing service boundaries, validate with root Compose when practical.
 - For Terraform, use the Terraform skill/instructions and keep infrastructure changes in Terraform rather than console-only drift.
