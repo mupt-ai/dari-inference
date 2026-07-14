@@ -4,7 +4,11 @@ import { chatCompletionResponse, chatCompletionsSseStream } from "./chat_complet
 import { isRecord } from "../types";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 
-const routing = { selectedModel: "openai/gpt-4.1-mini", reason: "fast" };
+const routing = {
+  selectedModel: "openai/gpt-4.1-mini",
+  reasoningEffort: "off" as const,
+  reason: "fast",
+};
 const streamContext: { source: ProviderIdentity; request: InteractionRequest } = {
   source: { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" },
   request: {

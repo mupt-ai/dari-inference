@@ -27,8 +27,11 @@ import type {
 } from "@/lib/auth";
 import {
   CUSTOM_RULES_MAX_COUNT,
+  thinkingLevelOptions,
   validateCustomForm,
   type CustomFormState,
+  type CustomFormRule,
+  type CustomThinkingLevel,
 } from "@/lib/routerCustomRules";
 import {
   normalizedEvalWeights,
@@ -36,10 +39,7 @@ import {
   validateHeuristicForm,
   type HeuristicFormState,
 } from "@/lib/routerHeuristics";
-import {
-  THINKING_LEVEL_OPTIONS,
-  type ReasoningEffort,
-} from "@/lib/reasoning";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   providerCredentialId,
   providerLabel,
@@ -61,18 +61,18 @@ const STRATEGY_OPTIONS: {
   {
     value: "custom",
     label: "Describe Your Router",
-    description: "Your rules choose a model for each request.",
+    description: "Your rules choose a model and thinking level for each request.",
   },
   {
     value: "slm",
     label: "Finetuned SLM Router",
     description:
-      "A selector model finetuned on coding environments chooses an enabled model for each request.",
+      "A selector model finetuned on coding environments chooses a model and thinking level for each request.",
   },
   {
     value: "heuristic",
     label: "Heuristic Router",
-    description: "Eval scores and request cost choose the model.",
+    description: "Eval scores and request cost choose a model and thinking level.",
   },
 ];
 
@@ -205,8 +205,6 @@ export function RouterRoutingSection({
   modelGroups,
   strategy,
   onStrategyChange,
-  defaultReasoningEffort,
-  onDefaultReasoningEffortChange,
   modelThinkingLevels,
   heuristic,
   onHeuristicChange,
@@ -226,8 +224,6 @@ export function RouterRoutingSection({
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
   onStrategyChange: (next: RoutingStrategy) => void;
-  defaultReasoningEffort: ReasoningEffort;
-  onDefaultReasoningEffortChange: (next: ReasoningEffort) => void;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
   heuristic: HeuristicFormState;
   onHeuristicChange: (next: HeuristicFormState) => void;
@@ -269,16 +265,6 @@ export function RouterRoutingSection({
           />
         </div>
       ) : null}
-
-      <Separator className="my-6" />
-
-      <RouterDefaultThinkingField
-        value={defaultReasoningEffort}
-        onChange={onDefaultReasoningEffortChange}
-        models={models}
-        modelThinkingLevels={modelThinkingLevels}
-        disabled={disabled}
-      />
 
       <Separator className="my-6" />
 
@@ -328,6 +314,7 @@ export function RouterRoutingSection({
           <RouterCustomConfigFields
             models={models}
             modelGroups={modelGroups}
+            modelThinkingLevels={modelThinkingLevels}
             custom={custom}
             onCustomChange={onCustomChange}
             disabled={disabled}
@@ -367,12 +354,14 @@ function modelsByCostDesc(
 function RouterCustomConfigFields({
   models,
   modelGroups,
+  modelThinkingLevels,
   custom,
   onCustomChange,
   disabled,
 }: {
   models: string[];
   modelGroups: RouterModelGroup[] | null;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
   custom: CustomFormState;
   onCustomChange: (next: CustomFormState) => void;
   disabled: boolean;
@@ -391,9 +380,9 @@ function RouterCustomConfigFields({
       </span>
     ),
   }));
-  const validationError = validateCustomForm(custom, models);
+  const validationError = validateCustomForm(custom, modelThinkingLevels);
 
-  function updateRule(index: number, next: { when?: string; use?: string }) {
+  function updateRule(index: number, next: Partial<CustomFormRule>) {
     onCustomChange({
       ...custom,
       rules: custom.rules.map((rule, ruleIndex) =>
@@ -437,12 +426,35 @@ function RouterCustomConfigFields({
                 </span>
                 <DropdownSelect
                   value={rule.use}
-                  onValueChange={(value) => updateRule(index, { use: value })}
+                  onValueChange={(value) => {
+                    const levels = modelThinkingLevels[value];
+                    updateRule(index, {
+                      use: value,
+                      thinkingLevel:
+                        rule.thinkingLevel === "auto" ||
+                        levels?.includes(rule.thinkingLevel)
+                          ? rule.thinkingLevel
+                          : "auto",
+                    });
+                  }}
                   options={modelOptions}
                   ariaLabel={`Rule ${index + 1} Model`}
                   placeholder="Select Model"
                   disabled={disabled}
-                  className="h-8 w-full px-2 text-sm font-normal sm:w-72"
+                  className="h-8 w-full px-2 text-sm font-normal sm:w-64"
+                />
+                <DropdownSelect
+                  value={rule.thinkingLevel}
+                  onValueChange={(value) =>
+                    updateRule(index, {
+                      thinkingLevel: value as CustomThinkingLevel,
+                    })
+                  }
+                  options={thinkingLevelOptions(modelThinkingLevels[rule.use])}
+                  ariaLabel={`Rule ${index + 1} Thinking Level`}
+                  placeholder="Thinking Level"
+                  disabled={disabled || !rule.use}
+                  className="h-8 w-full px-2 text-sm font-normal sm:w-36"
                 />
                 <Button
                   type="button"
@@ -472,7 +484,10 @@ function RouterCustomConfigFields({
               onClick={() =>
                 onCustomChange({
                   ...custom,
-                  rules: [...custom.rules, { when: "", use: "" }],
+                  rules: [
+                    ...custom.rules,
+                    { when: "", use: "", thinkingLevel: "auto" },
+                  ],
                 })
               }
               disabled={disabled || custom.rules.length >= CUSTOM_RULES_MAX_COUNT}
@@ -482,21 +497,46 @@ function RouterCustomConfigFields({
             </Button>
             <div className="flex items-center gap-2">
               <span className="text-xs uppercase tracking-widest text-muted-foreground">
-                Default
+                Fallback
               </span>
               <DropdownSelect
                 value={custom.defaultModel}
-                onValueChange={(value) =>
-                  onCustomChange({ ...custom, defaultModel: value })
-                }
+                onValueChange={(value) => {
+                  const levels = modelThinkingLevels[value];
+                  onCustomChange({
+                    ...custom,
+                    defaultModel: value,
+                    defaultThinkingLevel:
+                      custom.defaultThinkingLevel === "auto" ||
+                      levels?.includes(custom.defaultThinkingLevel)
+                        ? custom.defaultThinkingLevel
+                        : "auto",
+                  });
+                }}
                 options={[
-                  { value: "", label: "No Default" },
+                  { value: "", label: "No Fallback" },
                   ...modelOptions,
                 ]}
-                ariaLabel="Default Model"
-                placeholder="No Default"
+                ariaLabel="Fallback Model"
+                placeholder="No Fallback"
                 disabled={disabled}
-                className="h-8 w-full px-2 text-sm font-normal sm:w-72"
+                className="h-8 w-full px-2 text-sm font-normal sm:w-64"
+              />
+              <DropdownSelect
+                value={custom.defaultThinkingLevel}
+                onValueChange={(value) =>
+                  onCustomChange({
+                    ...custom,
+                    defaultThinkingLevel: value as CustomThinkingLevel,
+                  })
+                }
+                options={thinkingLevelOptions(
+                  modelThinkingLevels[custom.defaultModel],
+                )}
+                ariaLabel="Fallback Thinking Level"
+                placeholder="Thinking Level"
+                disabled={disabled || !custom.defaultModel}
+                className="h-8 w-full px-2 text-sm font-normal sm:w-36"
               />
             </div>
           </div>
@@ -506,51 +546,6 @@ function RouterCustomConfigFields({
           ) : null}
         </>
       )}
-    </div>
-  );
-}
-
-function RouterDefaultThinkingField({
-  value,
-  onChange,
-  models,
-  modelThinkingLevels,
-  disabled,
-}: {
-  value: ReasoningEffort;
-  onChange: (next: ReasoningEffort) => void;
-  models: string[];
-  modelThinkingLevels: Record<string, ReasoningEffort[]>;
-  disabled: boolean;
-}) {
-  const options = THINKING_LEVEL_OPTIONS.filter((option) =>
-    models.some((model) => modelThinkingLevels[model]?.includes(option.value)),
-  );
-  const selected = options.find((option) => option.value === value);
-  const compatibleCount = models.filter((model) =>
-    modelThinkingLevels[model]?.includes(value),
-  ).length;
-  return (
-    <div className="space-y-2">
-      <div className="text-sm font-medium">Default Thinking Level</div>
-      <div className="grid gap-3 md:grid-cols-[minmax(0,18rem)_1fr] md:items-center">
-        <DropdownSelect
-          value={value}
-          onValueChange={(next) => onChange(next as ReasoningEffort)}
-          options={options.map((option) => ({
-            value: option.value,
-            label: option.label,
-          }))}
-          ariaLabel="Default Thinking Level"
-          disabled={disabled}
-          className="h-9 w-full"
-        />
-        <p className="text-xs text-muted-foreground">
-          {selected?.description} Used when a request omits{" "}
-          <code>reasoning_effort</code>. {compatibleCount} of {models.length}{" "}
-          selected models support this level.
-        </p>
-      </div>
     </div>
   );
 }

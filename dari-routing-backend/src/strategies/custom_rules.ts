@@ -1,86 +1,147 @@
-// Candidate assembly for the custom rule strategy. The router is constrained
-// to the models the user's rules (plus optional default) name: rules whose
-// model is not currently routable are dropped, the surviving models are
-// ordered by catalog price with the most expensive first, and cache-aware
-// pruning removes fake-cheap switches before the selector prompt is built.
-// Every drop is audited in decision_details.
+// Candidate assembly for the custom rule strategy. Rules target an enabled
+// model and may either pin one thinking level or let the router choose among
+// that model's enabled levels automatically.
 
-import { MIN_SWITCH_SAVINGS_RATIO, pruneSwitchCandidates } from "../pruning/candidate_pruning";
-import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
-import type {
-  CandidateCostEstimate,
-  CustomRouterConfig,
-  CustomRouterRule,
-  PreviousDecision,
-  RouterModelPrice,
+import {
+  MIN_SWITCH_SAVINGS_RATIO,
+  pruneSwitchCandidates,
+  type CandidatePruningAudit,
+} from "../pruning/candidate_pruning";
+import {
+  routingCandidateKey,
+  type CandidateCostEstimate,
+  type CustomRouterConfig,
+  type CustomRouterRule,
+  type PreviousDecision,
+  type ReasoningEffort,
+  type RouterModelPrice,
+  type RoutingCandidate,
 } from "../types";
 
 type CustomRuleAudit = {
-  // Rules referencing models that are not routable for this request
-  // (disabled, catalog-removed, or reasoning-incompatible).
   dropped_rules: CustomRouterRule[];
-  // Legacy audit key retained for log compatibility; custom routers now fail
-  // closed instead of falling back to unrelated enabled candidates.
   fallback_all_candidates: boolean;
-  // No rule/default model was routable for this request.
   no_routable_rule_models: boolean;
   pruning: CandidatePruningAudit;
 };
 
+export type CustomDefaultTarget = {
+  model: string;
+  thinkingLevel: ReasoningEffort | null;
+};
+
 export type CustomRuleCandidates = {
-  // Most expensive first, cache-aware pruned; what the selector may pick.
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   costEstimates: CandidateCostEstimate[];
-  // Usable rules in candidate order; rules whose model was pruned as a
-  // fake-cheap switch are excluded so the selector cannot match into them.
   rules: CustomRouterRule[];
-  defaultModel: string | null;
+  defaultTarget: CustomDefaultTarget | null;
   audit: CustomRuleAudit;
 };
 
 export function resolveCustomRuleCandidates(args: {
   config: CustomRouterConfig;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   costEstimates: CandidateCostEstimate[];
   previousDecision?: PreviousDecision;
   modelPrices: Record<string, RouterModelPrice>;
 }): CustomRuleCandidates {
-  const routable = new Set(args.candidateModels);
-  const usableRules = args.config.rules.filter((rule) => routable.has(rule.use));
-  const droppedRules = args.config.rules.filter((rule) => !routable.has(rule.use));
-  const defaultModel =
-    typeof args.config.default === "string" && routable.has(args.config.default)
-      ? args.config.default
+  const candidatesForTarget = (
+    model: string,
+    thinkingLevel: ReasoningEffort | null | undefined,
+  ): RoutingCandidate[] =>
+    args.candidates.filter(
+      (candidate) =>
+        candidate.model === model &&
+        (thinkingLevel == null || candidate.reasoningEffort === thinkingLevel),
+    );
+  const candidatesForRule = (rule: CustomRouterRule): RoutingCandidate[] =>
+    candidatesForTarget(rule.use, rule.thinking_level);
+
+  const usableRules = args.config.rules.filter(
+    (rule) => candidatesForRule(rule).length > 0,
+  );
+  const droppedRules = args.config.rules.filter(
+    (rule) => candidatesForRule(rule).length === 0,
+  );
+  const configuredDefault =
+    typeof args.config.default === "string"
+      ? {
+          model: args.config.default,
+          thinkingLevel: args.config.default_thinking_level ?? null,
+        }
+      : null;
+  const defaultCandidates = configuredDefault
+    ? candidatesForTarget(
+        configuredDefault.model,
+        configuredDefault.thinkingLevel,
+      )
+    : [];
+  const defaultTarget =
+    configuredDefault && defaultCandidates.length > 0
+      ? configuredDefault
       : null;
 
-  const ruleModels = [
-    ...new Set([...usableRules.map((rule) => rule.use), ...(defaultModel ? [defaultModel] : [])]),
-  ];
-  // Custom routing is fail-closed: a router configured with rules/defaults
-  // must not silently route to unrelated enabled models when none of those
-  // configured models is routable for this request.
-  const noRoutableRuleModels = ruleModels.length === 0;
-  const orderedModels = orderModelsByCostDesc(ruleModels, args.modelPrices);
+  const configuredCandidates = new Map<string, RoutingCandidate>();
+  for (const rule of usableRules) {
+    for (const candidate of candidatesForRule(rule)) {
+      configuredCandidates.set(routingCandidateKey(candidate), candidate);
+    }
+  }
+  for (const candidate of defaultCandidates) {
+    configuredCandidates.set(routingCandidateKey(candidate), candidate);
+  }
+  const noRoutableRuleModels = configuredCandidates.size === 0;
+  const orderedCandidates = orderCandidatesByCostDesc(
+    [...configuredCandidates.values()],
+    args.modelPrices,
+  );
 
   const pruning = pruneSwitchCandidates({
-    candidateModels: orderedModels,
-    costEstimates: reorderEstimates(args.costEstimates, orderedModels),
+    candidates: orderedCandidates,
+    costEstimates: reorderEstimates(args.costEstimates, orderedCandidates),
     previousDecision: args.previousDecision,
     minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
   });
 
-  const survivors = new Set(pruning.candidateModels);
-  const orderIndex = new Map(pruning.candidateModels.map((model, index) => [model, index]));
-  // Stable sort keeps the user's rule order for rules sharing a model.
+  const survivors = new Set(pruning.candidates.map(routingCandidateKey));
+  const orderIndex = new Map(
+    pruning.candidates.map((candidate, index) => [
+      routingCandidateKey(candidate),
+      index,
+    ]),
+  );
+  const survivingCandidatesForRule = (rule: CustomRouterRule) =>
+    candidatesForRule(rule).filter((candidate) =>
+      survivors.has(routingCandidateKey(candidate)),
+    );
   const orderedRules = usableRules
-    .filter((rule) => survivors.has(rule.use))
-    .sort((a, b) => (orderIndex.get(a.use) ?? 0) - (orderIndex.get(b.use) ?? 0));
+    .filter((rule) => survivingCandidatesForRule(rule).length > 0)
+    .sort((a, b) => {
+      const firstIndex = Math.min(
+        ...survivingCandidatesForRule(a).map(
+          (candidate) => orderIndex.get(routingCandidateKey(candidate)) ?? 0,
+        ),
+      );
+      const secondIndex = Math.min(
+        ...survivingCandidatesForRule(b).map(
+          (candidate) => orderIndex.get(routingCandidateKey(candidate)) ?? 0,
+        ),
+      );
+      return firstIndex - secondIndex;
+    });
+  const survivingDefault =
+    defaultTarget &&
+    defaultCandidates.some((candidate) =>
+      survivors.has(routingCandidateKey(candidate)),
+    )
+      ? defaultTarget
+      : null;
 
   return {
-    candidateModels: pruning.candidateModels,
+    candidates: pruning.candidates,
     costEstimates: pruning.costEstimates,
     rules: orderedRules,
-    defaultModel: defaultModel !== null && survivors.has(defaultModel) ? defaultModel : null,
+    defaultTarget: survivingDefault,
     audit: {
       dropped_rules: droppedRules,
       fallback_all_candidates: false,
@@ -90,16 +151,16 @@ export function resolveCustomRuleCandidates(args: {
   };
 }
 
-// Most expensive first, least expensive last. Output price ranks (it
-// dominates agent-loop spend), input price breaks ties, unpriced models sink
-// to the end; sort stability preserves the incoming order within ties.
-export function orderModelsByCostDesc(
-  models: string[],
-  modelPrices: Record<string, RouterModelPrice>
-): string[] {
-  return [...models].sort((a, b) => {
-    const priceA = usablePrice(modelPrices[a]);
-    const priceB = usablePrice(modelPrices[b]);
+// Most expensive models first. Thinking-level variants retain their incoming
+// order because catalog rates are model-scoped while pair-specific projected
+// cost is separately exposed to the selector.
+export function orderCandidatesByCostDesc(
+  candidates: RoutingCandidate[],
+  modelPrices: Record<string, RouterModelPrice>,
+): RoutingCandidate[] {
+  return [...candidates].sort((a, b) => {
+    const priceA = usablePrice(modelPrices[a.model]);
+    const priceB = usablePrice(modelPrices[b.model]);
     if (priceA === null && priceB === null) return 0;
     if (priceA === null) return 1;
     if (priceB === null) return -1;
@@ -109,16 +170,26 @@ export function orderModelsByCostDesc(
 }
 
 function usablePrice(price: RouterModelPrice | undefined): RouterModelPrice | null {
-  return price && Number.isFinite(price.input) && Number.isFinite(price.output) ? price : null;
+  return price && Number.isFinite(price.input) && Number.isFinite(price.output)
+    ? price
+    : null;
 }
 
 function reorderEstimates(
   estimates: CandidateCostEstimate[],
-  orderedModels: string[]
+  orderedCandidates: RoutingCandidate[],
 ): CandidateCostEstimate[] {
-  const byModel = new Map(estimates.map((estimate) => [estimate.model, estimate]));
-  return orderedModels.flatMap((model) => {
-    const estimate = byModel.get(model);
+  const byCandidate = new Map(
+    estimates.map((estimate) => [
+      routingCandidateKey({
+        model: estimate.model,
+        reasoningEffort: estimate.reasoning_effort,
+      }),
+      estimate,
+    ]),
+  );
+  return orderedCandidates.flatMap((candidate) => {
+    const estimate = byCandidate.get(routingCandidateKey(candidate));
     return estimate ? [estimate] : [];
   });
 }

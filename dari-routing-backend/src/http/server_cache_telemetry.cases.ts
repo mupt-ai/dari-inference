@@ -44,7 +44,7 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
 });
 
-test("warm second turn reuses the conversation and reports the touched hash", async () => {
+test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {
   const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
   const turn2 = {
     model: "dari/routing",
@@ -71,6 +71,7 @@ test("warm second turn reuses the conversation and reports the touched hash", as
           cache_write_tokens: 500,
           tool_choice_fp: fps.tool_choice_fp,
           response_format_fp: fps.response_format_fp,
+          reasoning_bucket: null,
           reason: "fast",
           updated_at: new Date().toISOString(),
         },
@@ -85,7 +86,11 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-abc");
 
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "off",
+    reason: "fast",
+  });
   expect(selectorPayload.cost_estimates[0]).toMatchObject({
     model: "openai/gpt-4.1-mini",
     warm_tokens: 1920,
@@ -98,8 +103,8 @@ test("warm second turn reuses the conversation and reports the touched hash", as
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.conversation_id).toBe("c-abc");
   expect(prefixEntry.message_depth).toBe(4);
-  // No reasoning_effort on the request and the model supports off, so the
-  // entry records the omitted/off bucket.
+  // The selector kept the warm off-level pair, so the new entry remains in
+  // that pair's cache bucket.
   expect(prefixEntry.reasoning_bucket).toBe("off");
 });
 
@@ -185,17 +190,21 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     cache_write_tokens: 0,
     tool_choice_fp: fps.tool_choice_fp,
     response_format_fp: fps.response_format_fp,
+    reasoning_bucket: "medium",
     reason: `prior ${model}`,
     updated_at: new Date().toISOString(),
   });
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reason: "best fit" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reasoning_effort: "medium", reason: "best fit" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: candidates,
+      model_thinking_levels: Object.fromEntries(
+        candidates.map((model) => [model, ["medium"]]),
+      ),
       provider_keys: {
         openai: "sk-openai",
         anthropic: "sk-anthropic",
@@ -250,9 +259,12 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
   expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
   const selectorPayload = JSON.parse(String(selectorMessages[1].content));
-  expect(selectorPayload.candidate_models).toEqual(candidates);
+  expect(selectorPayload.candidate_pairs).toEqual(
+    candidates.map((model) => ({ model, thinking_level: "medium" })),
+  );
   expect(selectorPayload.previous_decision).toEqual({
     model: "fireworks/zai-org/GLM-5.2",
+    thinking_level: "medium",
     reason: "prior fireworks/zai-org/GLM-5.2",
   });
 
@@ -312,12 +324,16 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   const fps = optionsFingerprints(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: incumbent, reason: "stay warm" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: incumbent, reasoning_effort: "medium", reason: "stay warm" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: [incumbent, fakeCheap],
+      model_thinking_levels: {
+        [incumbent]: ["medium"],
+        [fakeCheap]: ["medium"],
+      },
       provider_keys: { openai: "sk-managed-openai" },
       provider_key_sources: { openai: "managed" },
       model_prices: {
@@ -343,6 +359,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
           hash: chain[1],
           conversation_id: "c-pruned",
           model: incumbent,
+          reasoning_bucket: "medium",
           message_depth: 2,
           block_depth: 2,
           prompt_tokens: 50_000,
@@ -385,7 +402,9 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   const selectorUserContent = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
   expect(selectorUserContent).not.toContain("gpt-5.2-lite");
   const selectorPayload = JSON.parse(selectorUserContent);
-  expect(selectorPayload.candidate_models).toEqual([incumbent]);
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: incumbent, thinking_level: "medium" },
+  ]);
   expect((selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => item.model)).toEqual([
     incumbent,
   ]);
@@ -397,10 +416,21 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
       min_score: 0,
       max_score: 100,
       source: "user_upload",
-      scores: [{ model_id: incumbent, score: 71, notes: null }],
+      scores: [
+        {
+          model_id: incumbent,
+          thinking_level: "medium",
+          score: 71,
+          notes: null,
+        },
+      ],
     },
   ]);
-  expect(selectorPayload.previous_decision).toEqual({ model: incumbent, reason: "prior turn" });
+  expect(selectorPayload.previous_decision).toEqual({
+    model: incumbent,
+    thinking_level: "medium",
+    reason: "prior turn",
+  });
 
   // ...but the removal is fully audited in decision_details.
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -453,12 +483,16 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   };
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: coldSwitch, reason: "glm is cheaper enough" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: coldSwitch, reasoning_effort: "medium", reason: "glm is cheaper enough" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: [incumbent, coldSwitch],
+      model_thinking_levels: {
+        [incumbent]: ["medium"],
+        [coldSwitch]: ["medium"],
+      },
       provider_keys: { anthropic: "sk-anthropic", fireworks: "sk-fireworks" },
       provider_key_sources: { anthropic: "user", fireworks: "user" },
       model_prices: {
@@ -509,8 +543,15 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   const selectorPayload = JSON.parse(
     String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
   );
-  expect(selectorPayload.candidate_models).toEqual([incumbent, coldSwitch]);
-  expect(selectorPayload.previous_decision).toEqual({ model: incumbent, reason: "prior Fable turn" });
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: incumbent, thinking_level: "medium" },
+    { model: coldSwitch, thinking_level: "medium" },
+  ]);
+  expect(selectorPayload.previous_decision).toEqual({
+    model: incumbent,
+    thinking_level: "medium",
+    reason: "prior Fable turn",
+  });
 
   const byModel = new Map(
     (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
@@ -554,6 +595,7 @@ test("zdr routers report metadata but never content", async () => {
           hash: chain[1],
           conversation_id: "c-zdr",
           model: "openai/gpt-4.1-mini",
+          reasoning_bucket: "off",
           message_depth: 2,
           block_depth: 1,
           prompt_tokens: 2000,
@@ -593,7 +635,11 @@ test("zdr routers report metadata but never content", async () => {
   const selectorPayload = JSON.parse(
     String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
   );
-  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "" });
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "off",
+    reason: "",
+  });
 });
 
 test("selector failures report selector_error without a provider call", async () => {

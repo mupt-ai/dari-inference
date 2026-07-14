@@ -12,7 +12,7 @@ export const testState: {
     apiKey: string;
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
-    defaultReasoningEffort?: string;
+    selectedReasoningEffort?: string;
     request?: Record<string, unknown>;
   }>;
   selectorRequests: Array<Record<string, unknown>>;
@@ -56,7 +56,7 @@ type ProviderMockArgs = {
   pricing?: Record<string, unknown> | null;
   request: ChatCompletionRequest | InteractionRequest;
   sessionId?: string;
-  defaultReasoningEffort?: string;
+  selectedReasoningEffort?: string;
 };
 
 function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
@@ -70,7 +70,7 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
     apiKey: args.apiKey,
     pricing: args.pricing,
     sessionId: args.sessionId,
-    defaultReasoningEffort: args.defaultReasoningEffort,
+    selectedReasoningEffort: args.selectedReasoningEffort,
     request,
   });
   let message: Record<string, unknown>;
@@ -125,7 +125,7 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     apiKey: args.apiKey,
     pricing: args.pricing,
     sessionId: args.sessionId,
-    defaultReasoningEffort: args.defaultReasoningEffort,
+    selectedReasoningEffort: args.selectedReasoningEffort,
     request: recordedRequest(args.request),
   });
   const providerError = testState.providerThrowOnceByModel[args.model];
@@ -336,7 +336,7 @@ beforeEach(() => {
   testState.selectorRequests = [];
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off", reason: "fast" }) }],
   };
   testState.selectorDelayMs = 0;
   testState.selectorGate = null;

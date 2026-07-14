@@ -18,8 +18,8 @@ mock.module("@/lib/format", () => ({
     value === null ? "—" : `${value} ms`,
 }));
 
-test("renders cache cost components that explain provider usage total cost", async () => {
-  const request: RouterRequest = {
+function requestFixture(overrides: Partial<RouterRequest> = {}): RouterRequest {
+  return {
     id: "rreq_1",
     routing_strategy: "slm",
     prefix_match_depth: null,
@@ -66,7 +66,12 @@ test("renders cache cost components that explain provider usage total cost", asy
     received_at: "2026-07-09T01:00:00Z",
     completed_at: "2026-07-09T01:00:01Z",
     created_at: "2026-07-09T01:00:00Z",
+    ...overrides,
   };
+}
+
+test("renders cache cost components that explain provider usage total cost", async () => {
+  const request = requestFixture();
 
   const { RouterRequestDetails } = await import(
     "../src/components/RouterRequestDetails"
@@ -84,4 +89,89 @@ test("renders cache cost components that explain provider usage total cost", asy
   expect(html).toContain("$0.084614");
   expect(html).toContain("$0.007300");
   expect(html).toContain("$0.091934");
+});
+
+test("replaces internal routing fields with custom-strategy pruned models", async () => {
+  const request = requestFixture({
+    routing_strategy: "custom",
+    prefix_match_depth: 3,
+    prefix_warm_tokens: 24_000,
+    selector: {
+      model: "openai/gpt-5.6-luna",
+      candidate_models: ["anthropic/claude-fable-5"],
+      evals: [],
+      cost_estimates: [],
+      previous_model: "anthropic/claude-fable-5",
+      reason: "The architecture rule matched.",
+      usage: null,
+    },
+    decision_details: {
+      strategy: "custom",
+      custom_rules: {
+        pruning: {
+          pruned_candidates: [
+            {
+              model: "openai/gpt-5.6-sol",
+              reasoning_effort: "high",
+              fixed_turn_cost_usd: 0.02,
+              savings_ratio: 0.05,
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const { RouterRequestDetails } = await import(
+    "../src/components/RouterRequestDetails"
+  );
+  const html = renderToStaticMarkup(<RouterRequestDetails request={request} />);
+
+  expect(html).toContain("Warm Tokens");
+  expect(html).toContain("24000");
+  expect(html).toContain("Pruned Models");
+  expect(html).toContain("openai/gpt-5.6-sol");
+  expect(html).toContain("high");
+  expect(html).toContain('class="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4"');
+  expect(html).toContain('class="grid gap-2 text-xs sm:grid-cols-2"');
+  expect(html).not.toContain("Selected Provider");
+  expect(html).not.toContain("Prefix Match Depth");
+  expect(html).not.toContain("Decision Details");
+  expect(html).not.toContain("fixed_turn_cost_usd");
+});
+
+test("reads pruned models from the SLM candidate-pruning audit", async () => {
+  const request = requestFixture({
+    selector: {
+      model: "openai/gpt-5.6-luna",
+      candidate_models: ["openai/gpt-5.6-sol"],
+      evals: [],
+      cost_estimates: [],
+      previous_model: "anthropic/claude-fable-5",
+      reason: null,
+      usage: null,
+    },
+    decision_details: {
+      strategy: "slm",
+      candidate_pruning: {
+        pruned_candidates: [
+          {
+            model: "anthropic/claude-fable-5",
+            reasoning_effort: "xhigh",
+            fixed_turn_cost_usd: 0.4,
+            savings_ratio: 0.02,
+          },
+        ],
+      },
+    },
+  });
+
+  const { RouterRequestDetails } = await import(
+    "../src/components/RouterRequestDetails"
+  );
+  const html = renderToStaticMarkup(<RouterRequestDetails request={request} />);
+
+  expect(html).toContain("Pruned Models");
+  expect(html).toContain("anthropic/claude-fable-5");
+  expect(html).toContain("xhigh");
 });

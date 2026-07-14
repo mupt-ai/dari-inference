@@ -17,6 +17,7 @@ import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
 } from "./fixed_turn_cost_config";
+import { routingCandidateKey } from "../types";
 import type {
   CandidateCostEstimate,
   ChainHits,
@@ -24,6 +25,7 @@ import type {
   PrefixHit,
   ReasoningEffort,
   ResolvedRouterPrefixHit,
+  RoutingCandidate,
 } from "../types";
 
 export const CHARS_PER_TOKEN = 4;
@@ -117,29 +119,40 @@ export function selectPromptAnchor(
   model: string,
   reasoningBucket: string
 ): PrefixHit | undefined {
-  return selectPrefixHit(hits, model, reasoningBucket) ?? hits.perModel.get(model) ?? hits.deepest;
+  const compatible = selectPrefixHit(hits, model, reasoningBucket);
+  if (compatible) return compatible;
+  // A same-model hit here belongs to another effort-keyed cache partition.
+  // Treat this pair as a fresh prompt instead of using that partition's token
+  // count and message depth as its baseline. Models with no history can still
+  // use the deepest cross-model hit for a tokenizer-adjusted estimate.
+  return hits.perModel.has(model) ? undefined : hits.deepest;
 }
 
 export function estimateCandidateCosts(args: {
-  candidates: string[];
+  candidates: RoutingCandidate[];
   hits: ChainHits;
   incomingBlockCount: number;
-  newTailCharsByModel: ReadonlyMap<string, number>;
+  newTailCharsByCandidate: ReadonlyMap<string, number>;
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
-  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
   averageOutputTokensByModel?: Readonly<
     Record<string, Partial<Record<ReasoningEffort, number>> | null>
   >;
 }): CandidateCostEstimate[] {
-  return args.candidates.map((model) => {
+  return args.candidates.map((candidate) => {
+    const { model, reasoningEffort } = candidate;
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
-    const reasoningEffort = fixedTurnReasoningEffort(model, args.reasoningEffortByModel);
-    const tailChars = args.newTailCharsByModel.get(model);
-    if (tailChars === undefined) throw new Error(`missing new-tail estimate for ${model}`);
+    const tailChars = args.newTailCharsByCandidate.get(
+      routingCandidateKey(candidate),
+    );
+    if (tailChars === undefined) {
+      throw new Error(
+        `missing new-tail estimate for ${model}/${reasoningEffort}`,
+      );
+    }
     const newTokens = Math.ceil(tailChars / CHARS_PER_TOKEN);
     const anchor = selectPromptAnchor(args.hits, model, reasoningEffort);
 
@@ -190,6 +203,7 @@ export function estimateCandidateCosts(args: {
 
     return {
       model,
+      reasoning_effort: reasoningEffort,
       warm_tokens: warmTokens,
       est_prompt_tokens: estPrompt,
       est_input_cost_usd: estCost,
@@ -207,16 +221,6 @@ export function estimateCandidateCosts(args: {
         : null,
     } satisfies CandidateCostEstimate;
   });
-}
-
-function fixedTurnReasoningEffort(
-  model: string,
-  effectiveByModel: ReadonlyMap<string, ReasoningEffort | undefined>
-): ReasoningEffort {
-  if (!effectiveByModel.has(model)) {
-    throw new Error(`missing metadata-derived reasoning effort for ${model}`);
-  }
-  return effectiveByModel.get(model) ?? "off";
 }
 
 function fixedTurnCostEstimate(args: {

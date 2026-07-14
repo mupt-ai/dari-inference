@@ -148,18 +148,6 @@ export function thinkingLevelForModel(
   return supported[0] ?? null;
 }
 
-export function defaultThinkingLevelForModels(
-  modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
-  requested: ReasoningEffort,
-): ReasoningEffort {
-  const supported = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
-    (level) =>
-      Object.values(modelThinkingLevels).some((levels) => levels.includes(level)),
-  );
-  if (supported.length === 0 || supported.includes(requested)) return requested;
-  return supported.includes("medium") ? "medium" : supported[0];
-}
-
 export function modelThinkingLevelsLabel(
   model: Pick<RouterModel, "supported_thinking_levels">,
 ): string {

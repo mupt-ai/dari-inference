@@ -10,12 +10,11 @@ export async function selectAndReportDecision(
     const routed = await routeDecision({
       strategy: routing.strategy,
       payload,
-      candidateModels: routing.candidateModels,
+      candidates: routing.candidates,
       credentials,
       previousDecision: routing.previousDecision,
       costEstimates: routing.costEstimates,
       conversationId: routing.conversationId,
-      reasoningEffortByModel: routing.reasoningEffortByModel,
     });
     if (routed.run) reporter.attachSelectorRun(routed.run);
     else reporter.attachDecision(routed.decision);

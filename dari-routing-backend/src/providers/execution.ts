@@ -27,7 +27,7 @@ export type ProviderCallConfig = {
   config: ResolvedRouterModelConfig | undefined;
   conversationId: string;
   sessionId: string;
-  defaultReasoningEffort?: ReasoningEffort;
+  reasoningEffort: ReasoningEffort;
 };
 
 export type ProviderExecution = ProviderCallConfig & {
@@ -44,6 +44,7 @@ type CompletedProviderCall = {
 
 export type SpeculativeProvider = {
   model: string;
+  reasoningEffort: ReasoningEffort;
   promise: Promise<CompletedProviderCall>;
 };
 
@@ -53,7 +54,7 @@ export function providerCallConfigForModel(args: {
   pricing: PricingLookup;
   conversationId: string;
   promptCacheKey?: string;
-  defaultReasoningEffort?: ReasoningEffort;
+  reasoningEffort: ReasoningEffort;
 }): ProviderCallConfig {
   return {
     model: args.model,
@@ -65,7 +66,7 @@ export function providerCallConfigForModel(args: {
     config: args.credentials.model_configs?.[args.model],
     conversationId: args.conversationId,
     sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
-    defaultReasoningEffort: args.defaultReasoningEffort,
+    reasoningEffort: args.reasoningEffort,
   };
 }
 
@@ -77,7 +78,6 @@ export function prepareProviderExecution(args: {
   pricing: PricingLookup;
   conversationId: string;
   promptCacheKey?: string;
-  defaultReasoningEffort?: ReasoningEffort;
 }): ProviderExecution {
   const model = args.decision.selectedModel;
   const call = providerCallConfigForModel({
@@ -86,7 +86,7 @@ export function prepareProviderExecution(args: {
     pricing: args.pricing,
     conversationId: args.conversationId,
     promptCacheKey: args.promptCacheKey,
-    defaultReasoningEffort: args.defaultReasoningEffort,
+    reasoningEffort: args.decision.reasoningEffort,
   });
   // A missing key-source declaration is treated as a user-owned key, so an
   // unknown control-plane value can never trigger managed-key billing.
@@ -102,6 +102,7 @@ export function prepareProviderExecution(args: {
     }),
     headers: {
       "X-Dari-Selected-Model": model,
+      "X-Dari-Thinking-Level": args.decision.reasoningEffort,
       "X-Dari-Provider-Key-Source": keySource,
       "X-Dari-Conversation-Id": args.conversationId,
     },
@@ -120,7 +121,7 @@ export async function completeProvider(args: {
     pricing: args.execution.pricing,
     config: args.execution.config,
     sessionId: args.execution.sessionId,
-    defaultReasoningEffort: args.execution.defaultReasoningEffort,
+    selectedReasoningEffort: args.execution.reasoningEffort,
   });
   return {
     ...completion,
@@ -140,7 +141,10 @@ export async function executeNonStreaming(args: {
 }): Promise<Response> {
   const { execution, reporter } = args;
   let completion: CompletedProviderCall;
-  if (args.speculativeProvider?.model === execution.model) {
+  if (
+    args.speculativeProvider?.model === execution.model &&
+    args.speculativeProvider.reasoningEffort === execution.reasoningEffort
+  ) {
     try {
       completion = await args.speculativeProvider.promise;
       if (providerFailed(completion.message)) {
@@ -208,7 +212,7 @@ export async function executeStreaming(args: {
     pricing: execution.pricing,
     config: execution.config,
     sessionId: execution.sessionId,
-    defaultReasoningEffort: execution.defaultReasoningEffort,
+    selectedReasoningEffort: execution.reasoningEffort,
   });
   return new Response(
     args.protocol.streamBody({

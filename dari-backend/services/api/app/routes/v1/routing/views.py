@@ -90,7 +90,6 @@ async def create_router(
                 if payload.custom_config is not None
                 else None
             ),
-            default_reasoning_effort=payload.default_reasoning_effort,
             model_thinking_levels=payload.model_thinking_levels,
             speculative_routing=payload.speculative_routing,
         )
@@ -329,7 +328,6 @@ async def update_router(
                 if payload.custom_config is not None
                 else None
             ),
-            default_reasoning_effort=payload.default_reasoning_effort,
             model_thinking_levels=payload.model_thinking_levels,
             speculative_routing=payload.speculative_routing,
         )
@@ -390,7 +388,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),
-            "default_reasoning_effort": item.default_reasoning_effort,
             "model_thinking_levels": item.model_thinking_levels,
             "speculative_routing": item.speculative_routing,
             "created_by_user_id": item.created_by_user_id,

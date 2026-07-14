@@ -205,11 +205,13 @@ export type RouterHeuristicConfig = {
 export type RouterCustomRule = {
   when: string;
   use: string;
+  thinking_level: ReasoningEffort | null;
 };
 
 export type RouterCustomConfig = {
   rules: RouterCustomRule[];
   default: string | null;
+  default_thinking_level: ReasoningEffort | null;
 };
 
 export type Router = {
@@ -224,7 +226,6 @@ export type Router = {
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
-  default_reasoning_effort: ReasoningEffort;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
   created_by_user_id: string;
   created_at: string;
@@ -520,7 +521,6 @@ export async function createRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
-    default_reasoning_effort?: ReasoningEffort;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }
@@ -543,7 +543,6 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
-    default_reasoning_effort?: ReasoningEffort;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
   }

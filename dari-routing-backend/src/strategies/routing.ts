@@ -5,6 +5,7 @@ import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeInteractionModel } from "../providers/pi";
+import type { CustomDefaultTarget } from "./custom_rules";
 import {
   buildSelectorInput,
   CUSTOM_SELECTOR_SYSTEM_PROMPT,
@@ -13,16 +14,20 @@ import {
   type SelectorInput,
 } from "./selector_prompt";
 import { selectorContextWindowChars, trimMessagesFromFront } from "./selector_truncation";
-import { isRecord } from "../types";
+import {
+  isReasoningEffort,
+  isRecord,
+  sameRoutingCandidate,
+} from "../types";
 import type {
   CandidateCostEstimate,
   ChatCompletionRequest,
   ChatMessage,
   CustomRouterRule,
   PreviousDecision,
-  ReasoningEffort,
   ResolvedRouter,
   RouterEval,
+  RoutingCandidate,
   RoutingDecision,
 } from "../types";
 
@@ -69,7 +74,7 @@ const IMAGE_OMITTED_PLACEHOLDER = "<image omitted>";
 export type SelectorRun = {
   decision: RoutingDecision;
   selectorModel: string;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   selectorInput: SelectorInput | CustomSelectorInput;
   selectorRequest: ChatCompletionRequest;
   outputText: string;
@@ -79,13 +84,12 @@ export type SelectorRun = {
 
 export async function selectModel(args: {
   request: ChatCompletionRequest;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
   customRules?: CustomRouterRule[];
-  defaultModel?: string | null;
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+  defaultTarget?: CustomDefaultTarget | null;
   sessionId?: string;
 }): Promise<SelectorRun> {
   const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
@@ -119,13 +123,21 @@ export async function selectModel(args: {
 
   const text = assistantText(message);
   const parsed = parseDecision(text);
-  if (!args.candidateModels.includes(parsed.selectedModel)) {
-    throw new HttpError(502, "Selector returned a model outside this router's enabled models.", "selector_invalid_model");
+  const selected = {
+    model: parsed.selectedModel,
+    reasoningEffort: parsed.reasoningEffort,
+  };
+  if (!args.candidates.some((candidate) => sameRoutingCandidate(candidate, selected))) {
+    throw new HttpError(
+      502,
+      "Selector returned a model/thinking-level pair outside this router's candidates.",
+      "selector_invalid_candidate",
+    );
   }
   return {
     decision: parsed,
     selectorModel,
-    candidateModels: args.candidateModels,
+    candidates: args.candidates,
     selectorInput,
     selectorRequest,
     outputText: text,
@@ -136,15 +148,14 @@ export async function selectModel(args: {
 
 async function buildSizedSelectorRequest(args: {
   request: ChatCompletionRequest;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
   customRules?: CustomRouterRule[];
-  defaultModel?: string | null;
+  defaultTarget?: CustomDefaultTarget | null;
   selectorModel: string;
   messages: ChatMessage[];
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): Promise<{ selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest }> {
   const contextWindowChars = await selectorContextWindowChars(args.selectorModel);
   let messages = args.messages;
@@ -173,26 +184,24 @@ function selectorRequestInputChars(request: ChatCompletionRequest): number {
 
 function buildSelectorRequest(args: {
   request: ChatCompletionRequest;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
   costEstimates?: CandidateCostEstimate[];
   customRules?: CustomRouterRule[];
-  defaultModel?: string | null;
+  defaultTarget?: CustomDefaultTarget | null;
   selectorModel: string;
   messages: ChatMessage[];
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): { selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest } {
   const isCustom = args.customRules !== undefined;
   const selectorInput = buildSelectorInput({
-    candidateModels: args.candidateModels,
+    candidates: args.candidates,
     evals: args.evals ?? [],
     previousDecision: args.previousDecision ?? null,
     costEstimates: args.costEstimates ?? null,
-    reasoningEffortByModel: args.reasoningEffortByModel,
     messages: args.messages,
     customRules: args.customRules,
-    defaultModel: args.defaultModel,
+    defaultTarget: args.defaultTarget,
   });
   return {
     selectorInput,
@@ -219,9 +228,13 @@ function buildSelectorRequest(args: {
             additionalProperties: false,
             properties: {
               selected_model: { type: "string" },
+              reasoning_effort: {
+                type: "string",
+                enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+              },
               reason: { type: "string" },
             },
-            required: ["selected_model", "reason"],
+            required: ["selected_model", "reasoning_effort", "reason"],
           },
         },
       },
@@ -286,10 +299,20 @@ function parseDecision(text: string): RoutingDecision {
   if (typeof record.selected_model !== "string" || record.selected_model === "") {
     throw new HttpError(502, "Selector response missing selected_model.", "selector_invalid_response");
   }
+  if (!isReasoningEffort(record.reasoning_effort)) {
+    throw new HttpError(
+      502,
+      "Selector response missing a valid reasoning_effort.",
+      "selector_invalid_response",
+    );
+  }
   const reason = typeof record.reason === "string" ? record.reason.trim() : "";
   return {
     selectedModel: record.selected_model,
-    reason: reason || `Selector selected ${record.selected_model}; no reason was provided.`,
+    reasoningEffort: record.reasoning_effort,
+    reason:
+      reason ||
+      `Selector selected ${record.selected_model}/${record.reasoning_effort}; no reason was provided.`,
   };
 }
 

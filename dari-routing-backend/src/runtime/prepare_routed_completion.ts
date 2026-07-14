@@ -65,7 +65,6 @@ export async function prepareRoutedCompletion(args: {
     chainByModel: routing.prefix.chainByModel,
     targetByModel: routing.prefix.targetByModel,
     fingerprints: routing.prefix.fingerprints,
-    reasoningEffortByModel: routing.reasoningEffortByModel,
   });
 
   return {

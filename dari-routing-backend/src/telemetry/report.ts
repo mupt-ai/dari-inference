@@ -18,7 +18,6 @@ import type {
   CandidateCostEstimate,
   ChainHits,
   ChatCompletionRequest,
-  ReasoningEffort,
   ResolvedRouter,
   RoutingDecision,
   RoutingStrategy,
@@ -87,9 +86,6 @@ export class RequestReporter {
       chainByModel: ReadonlyMap<string, string[]>;
       targetByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
-      // Resolved effective reasoning per compatible candidate; undefined
-      // values mean the reasoning payload is omitted (the "off" bucket).
-      reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
     }
   ) {}
 
@@ -210,23 +206,23 @@ export class RequestReporter {
       const run = this.selectorRun;
       const decision = this.decision;
       const selectedModel = decision?.selectedModel ?? null;
+      const reasoningBucket = decision?.reasoningEffort ?? null;
       const nextModel = this.nextDecision?.selectedModel ?? selectedModel;
+      const nextReasoningEffort =
+        this.nextDecision?.reasoningEffort ?? reasoningBucket;
       const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
       const keySource = selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
         : null;
-      const selectedEstimate = a.costEstimates.find((item) => item.model === selectedModel);
+      const selectedEstimate = a.costEstimates.find(
+        (item) =>
+          item.model === selectedModel &&
+          item.reasoning_effort === reasoningBucket,
+      );
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
       const inputTokens = tokenCount(usage?.input) ?? 0;
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
-      // Effective reasoning bucket the selected model served under; "off"
-      // groups omitted/off payloads (they are byte-identical on the wire).
-      const reasoningBucket =
-        selectedModel && a.reasoningEffortByModel.has(selectedModel)
-          ? (a.reasoningEffortByModel.get(selectedModel) ?? "off")
-          : null;
-
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
       const outputExtension =
@@ -252,6 +248,7 @@ export class RequestReporter {
               conversation_id: a.conversationId,
               model: selectedModel,
               next_model: nextModel,
+              next_reasoning_effort: nextReasoningEffort,
               message_depth: selectedChain.length + outputExtension.length,
               block_depth: a.blockDepth,
               input_tokens: inputTokens,
@@ -307,6 +304,8 @@ export class RequestReporter {
         selector: run ? selectorIngest(run, a.zdr, this.pricingKnown(run.selectorModel)) : null,
         decision_details: {
           strategy: a.strategy,
+          selected_reasoning_effort: reasoningBucket,
+          next_reasoning_effort: nextReasoningEffort,
           ...this.decisionDetails,
           ...(a.pruning ? { candidate_pruning: a.pruning } : {}),
         },
@@ -380,7 +379,9 @@ function selectorIngest(
 ): Record<string, unknown> {
   return {
     selector_model: run.selectorModel,
-    candidate_models: run.selectorInput.candidate_models,
+    candidate_models: [
+      ...new Set(run.selectorInput.candidate_pairs.map((candidate) => candidate.model)),
+    ],
     evals: run.selectorInput.imported_evals.flatMap((card) => {
       const id = card.id;
       const name = card.name;

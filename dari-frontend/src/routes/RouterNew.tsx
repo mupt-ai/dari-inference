@@ -30,7 +30,6 @@ import {
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
-  defaultThinkingLevelForModels,
   providerRequiresRouterKey,
   providerSupportsManagedKey,
   providersForModels,
@@ -60,8 +59,6 @@ export default function RouterNew() {
   >({});
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
-  const [defaultReasoningEffort, setDefaultReasoningEffort] =
-    useState<ReasoningEffort>("medium");
   const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
   const [custom, setCustom] = useState(defaultCustomFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
@@ -107,13 +104,10 @@ export default function RouterNew() {
       models.length > 0 &&
       missingUserKeyProviders.length === 0,
     routing:
-      models.some((model) =>
-        modelThinkingLevels[model]?.includes(defaultReasoningEffort),
-      ) &&
-      (strategy === "slm" ||
-        (strategy === "heuristic"
-          ? validateHeuristicForm(heuristic, evalIds) === null
-          : validateCustomForm(custom, models) === null)),
+      strategy === "slm" ||
+      (strategy === "heuristic"
+        ? validateHeuristicForm(heuristic, evalIds) === null
+        : validateCustomForm(custom, modelThinkingLevels) === null),
   };
   const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
@@ -132,9 +126,6 @@ export default function RouterNew() {
     next: Record<string, ReasoningEffort[]>,
   ) {
     setModelThinkingLevels(next);
-    setDefaultReasoningEffort((current) =>
-      defaultThinkingLevelForModels(next, current),
-    );
   }
 
   function goBack() {
@@ -162,7 +153,9 @@ export default function RouterNew() {
           ? buildHeuristicConfig(heuristic, evalIds)
           : null;
       const customConfig =
-        strategy === "custom" ? buildCustomConfig(custom, models) : null;
+        strategy === "custom"
+          ? buildCustomConfig(custom, modelThinkingLevels)
+          : null;
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
@@ -185,7 +178,6 @@ export default function RouterNew() {
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
-        default_reasoning_effort: defaultReasoningEffort,
         model_thinking_levels: modelThinkingLevels,
         speculative_routing: speculativeRouting,
       });
@@ -314,8 +306,6 @@ export default function RouterNew() {
             modelGroups={modelGroups}
             strategy={strategy}
             onStrategyChange={setStrategy}
-            defaultReasoningEffort={defaultReasoningEffort}
-            onDefaultReasoningEffortChange={setDefaultReasoningEffort}
             modelThinkingLevels={modelThinkingLevels}
             heuristic={heuristic}
             onHeuristicChange={setHeuristic}

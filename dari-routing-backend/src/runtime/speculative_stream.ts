@@ -5,9 +5,9 @@ import {
   type ProviderExecution,
 } from "../providers/execution";
 import { streamInteractionModel } from "../providers/pi";
-import { speculativeRoutingModel } from "../providers/speculative_completion";
+import { speculativeRoutingCandidate } from "../providers/speculative_completion";
 import {
-  candidateModelsForSpeculation,
+  candidatesForSpeculation,
   isSelectorStrategy,
   routeDecision,
   type RoutedDecision,
@@ -23,25 +23,26 @@ export async function tryExecuteSpeculativeStreaming(
 ): Promise<Response | null> {
   const { credentials, interaction, reporter, routing } = prepared;
   if (!interaction.stream) return null;
-  const candidates = candidateModelsForSpeculation({
+  const candidates = candidatesForSpeculation({
     strategy: routing.strategy,
-    candidateModels: routing.candidateModels,
+    candidates: routing.candidates,
     credentials,
     previousDecision: routing.previousDecision,
     costEstimates: routing.costEstimates,
   });
-  const servingModel = speculativeRoutingModel({
+  const servingCandidate = speculativeRoutingCandidate({
     enabled:
       credentials.speculative_routing === true &&
       isSelectorStrategy(routing.strategy),
     previousDecision: routing.previousDecision,
-    candidateModels: candidates,
+    candidates,
     credentials,
   });
-  if (!servingModel) return null;
+  if (!servingCandidate) return null;
 
   const servingDecision: RoutingDecision = {
-    selectedModel: servingModel,
+    selectedModel: servingCandidate.model,
+    reasoningEffort: servingCandidate.reasoningEffort,
     reason:
       routing.previousDecision?.reason ||
       "Continuing the previous model for this speculative stream.",
@@ -55,7 +56,6 @@ export async function tryExecuteSpeculativeStreaming(
       pricing: routing.pricing,
       conversationId: routing.conversationId,
       promptCacheKey: interaction.promptCacheKey,
-      defaultReasoningEffort: credentials.default_reasoning_effort,
     });
     return await executeSpeculativeStreaming({
       prepared,
@@ -66,12 +66,11 @@ export async function tryExecuteSpeculativeStreaming(
         routeDecision({
           strategy: routing.strategy,
           payload: prepared.payload,
-          candidateModels: routing.candidateModels,
+          candidates: routing.candidates,
           credentials,
           previousDecision: routing.previousDecision,
           costEstimates: routing.costEstimates,
           conversationId: routing.conversationId,
-          reasoningEffortByModel: routing.reasoningEffortByModel,
         }),
     });
   } catch (error) {
@@ -103,7 +102,7 @@ async function executeSpeculativeStreaming(args: {
     pricing: execution.pricing,
     config: execution.config,
     sessionId: execution.sessionId,
-    defaultReasoningEffort: execution.defaultReasoningEffort,
+    selectedReasoningEffort: execution.reasoningEffort,
   });
   reporter.attachDecision(args.servingDecision);
   const nextDecision = args.selectNext()
@@ -116,7 +115,9 @@ async function executeSpeculativeStreaming(args: {
       reporter.attachDecisionDetails({
         speculative_stream: {
           serving_model: execution.model,
+          serving_reasoning_effort: execution.reasoningEffort,
           next_model: routed.decision.selectedModel,
+          next_reasoning_effort: routed.decision.reasoningEffort,
         },
       });
       return routed.decision;
@@ -134,7 +135,9 @@ async function executeSpeculativeStreaming(args: {
       reporter.attachDecisionDetails({
         speculative_stream: {
           serving_model: execution.model,
+          serving_reasoning_effort: execution.reasoningEffort,
           next_model: execution.model,
+          next_reasoning_effort: execution.reasoningEffort,
           selector_error_code: code,
         },
       });

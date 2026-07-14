@@ -114,7 +114,6 @@ async def resolve_model_router(
             if resolved.custom_config is not None
             else None
         ),
-        default_reasoning_effort=resolved.default_reasoning_effort,
         model_thinking_levels=resolved.model_thinking_levels,
         model_prices={
             model: {
@@ -172,6 +171,7 @@ async def resolve_model_router(
                 conversation_id=hit.conversation_id,
                 model=hit.model,
                 next_model=hit.next_model,
+                next_reasoning_effort=hit.next_reasoning_effort,
                 message_depth=hit.message_depth,
                 block_depth=hit.block_depth,
                 prompt_tokens=hit.prompt_tokens,

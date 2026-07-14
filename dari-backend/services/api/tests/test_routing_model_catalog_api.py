@@ -42,7 +42,6 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
             json={
                 "name": "GPT-5.6 Router",
                 "enabled_models": ["openai/gpt-5.6-terra"],
-                "default_reasoning_effort": "max",
                 "model_thinking_levels": {
                     "openai/gpt-5.6-terra": ["medium", "high", "max"]
                 },
@@ -81,18 +80,17 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.4-nano",
         "fireworks/nvidia/Nemotron-120B-A12B",
     }.isdisjoint(model_ids)
-    assert catalog_models["openai/gpt-5.6-terra"]["average_output_tokens"] == {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
-        "max": 10_000,
+    assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 400,
+        "max": 260,
     }
     assert update_attempt.status_code == 405
     assert created.status_code == 201
     assert resolved.status_code == 200
-    assert resolved.json()["default_reasoning_effort"] == "max"
     assert resolved.json()["model_thinking_levels"] == {
         "openai/gpt-5.6-terra": ["medium", "high", "max"]
     }
@@ -108,12 +106,12 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "max",
     ]
     assert terra["average_output_tokens"] == {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
-        "max": 10_000,
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 260,
+        "max": 260,
     }
 
 

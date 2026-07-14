@@ -7,12 +7,12 @@
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
-        "max": 10000
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 400,
+        "max": 260
       },
       "supports_managed_key": true,
       "cost": {
@@ -29,12 +29,12 @@
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
-        "max": 10000
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 260,
+        "max": 260
       },
       "supports_managed_key": true,
       "cost": {
@@ -51,12 +51,12 @@
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
-        "max": 10000
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 260,
+        "max": 260
       },
       "supports_managed_key": true,
       "cost": {
@@ -72,11 +72,11 @@
       "display_name": "GPT-5.5",
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500
+        "off": 99,
+        "low": 236,
+        "medium": 236,
+        "high": 260,
+        "xhigh": 260
       },
       "supports_managed_key": true,
       "cost": {
@@ -92,7 +92,7 @@
       "display_name": "GPT-4.1 Mini",
       "supported_thinking_levels": ["off"],
       "average_output_tokens": {
-        "off": 1200
+        "off": 99
       },
       "supports_managed_key": true,
       "cost": {
@@ -109,9 +109,9 @@
       "context_window": 1000000,
       "supported_thinking_levels": ["medium", "high", "xhigh"],
       "average_output_tokens": {
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -127,11 +127,11 @@
       "display_name": "Claude Opus 4.8",
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -147,10 +147,10 @@
       "display_name": "Claude Sonnet 4.6",
       "supported_thinking_levels": ["off", "low", "medium", "high"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -166,10 +166,10 @@
       "display_name": "Claude Haiku 4.5",
       "supported_thinking_levels": ["off", "low", "medium", "high"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -189,10 +189,10 @@
       "context_window": 131000,
       "supported_thinking_levels": ["off", "low", "medium", "high"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000
+        "off": 578,
+        "low": 578,
+        "medium": 578,
+        "high": 578
       },
       "supports_managed_key": true,
       "cost": {
@@ -212,10 +212,10 @@
       "context_window": 131000,
       "supported_thinking_levels": ["off", "low", "medium", "high"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000
+        "off": 598,
+        "low": 598,
+        "medium": 598,
+        "high": 598
       },
       "supports_managed_key": true,
       "cost": {
@@ -235,10 +235,10 @@
       "context_window": 131000,
       "supported_thinking_levels": ["off", "low", "medium", "high"],
       "average_output_tokens": {
-        "off": 1200,
-        "low": 1800,
-        "medium": 2500,
-        "high": 4000
+        "off": 295,
+        "low": 295,
+        "medium": 295,
+        "high": 295
       },
       "supports_managed_key": true,
       "cost": {

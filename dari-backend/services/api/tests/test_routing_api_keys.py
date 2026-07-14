@@ -70,7 +70,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             json={
                 "name": "Production router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
-                "default_reasoning_effort": "off",
                 "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
                 "provider_keys": {"openai": "sk-openai"},
                 "eval_ids": [eval_card.json()["id"]],
@@ -136,7 +135,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "custom_config": None,
-        "default_reasoning_effort": "off",
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "model_prices": {
             "openai/gpt-4.1-mini": {
@@ -154,7 +152,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
                 "supported_thinking_levels": ["off"],
-                "average_output_tokens": {"off": 1200},
+                "average_output_tokens": {"off": 99},
                 "cost": {
                     "input": 0.4,
                     "output": 1.6,
@@ -351,12 +349,35 @@ def test_router_heuristic_strategy_round_trip() -> None:
 
 
 def test_router_custom_strategy_round_trip() -> None:
-    canonical_config = {
+    input_config = {
         "rules": [
-            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
-            {"when": "implementation and refactors", "use": "openai/gpt-4.1-mini"},
+            {
+                "when": "planning and architecture",
+                "use": "anthropic/claude-sonnet-4-6",
+                "thinking_level": "medium",
+            },
+            {
+                "when": "implementation and refactors",
+                "use": "openai/gpt-4.1-mini",
+            },
         ],
         "default": "openai/gpt-4.1-mini",
+    }
+    canonical_config = {
+        "rules": [
+            {
+                "when": "planning and architecture",
+                "use": "anthropic/claude-sonnet-4-6",
+                "thinking_level": "medium",
+            },
+            {
+                "when": "implementation and refactors",
+                "use": "openai/gpt-4.1-mini",
+                "thinking_level": None,
+            },
+        ],
+        "default": "openai/gpt-4.1-mini",
+        "default_thinking_level": None,
     }
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -379,7 +400,7 @@ def test_router_custom_strategy_round_trip() -> None:
                     "anthropic": "sk-anthropic",
                 },
                 "routing_strategy": "custom",
-                "custom_config": canonical_config,
+                "custom_config": input_config,
             },
         )
         router_id = created.json()["id"]
@@ -402,7 +423,11 @@ def test_router_custom_strategy_round_trip() -> None:
                 "routing_strategy": "custom",
                 "custom_config": {
                     "rules": [
-                        {"when": "planning", "use": "anthropic/claude-sonnet-4-6"}
+                        {
+                            "when": "planning",
+                            "use": "anthropic/claude-sonnet-4-6",
+                            "thinking_level": "medium",
+                        }
                     ],
                 },
             },
@@ -526,7 +551,6 @@ def test_router_can_use_managed_provider_keys() -> None:
             json={
                 "name": "Managed router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
-                "default_reasoning_effort": "off",
                 "provider_keys": {},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -553,7 +577,6 @@ def test_router_can_use_managed_provider_keys() -> None:
         "routing_strategy": "slm",
         "heuristic_config": None,
         "custom_config": None,
-        "default_reasoning_effort": "off",
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "model_prices": {
             "openai/gpt-4.1-mini": {
@@ -571,7 +594,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "base_url": "https://api.openai.com/v1",
                 "context_window": None,
                 "supported_thinking_levels": ["off"],
-                "average_output_tokens": {"off": 1200},
+                "average_output_tokens": {"off": 99},
                 "cost": {
                     "input": 0.4,
                     "output": 1.6,

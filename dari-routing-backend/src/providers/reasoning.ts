@@ -12,9 +12,10 @@ export function effectiveReasoningForModel(args: {
   request: ReasoningRequest;
   selectedModel: string;
   supportedLevels: string[];
-  defaultReasoningEffort?: ReasoningEffort;
+  selectedReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
-  const requested = requestedReasoningEffort(args.request) ?? args.defaultReasoningEffort;
+  const requested =
+    requestedReasoningEffort(args.request) ?? args.selectedReasoningEffort;
   const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
@@ -29,13 +30,11 @@ export function effectiveReasoningForModel(args: {
   return effective === "off" ? undefined : effective;
 }
 
-// Omitted reasoning defaults to medium (or the closest supported level),
-// never to "off". This keeps Dari's default uniform across providers and
-// avoids provider-specific implicit behavior: live probes showed that
-// omitting the field means quiet on some models, default reasoning on
-// others, and a hard provider 400 on o-series (pi-ai injects effort "none",
-// which they reject). Explicit "off" remains available on models that
-// support a true non-reasoning mode.
+// Routed serving always supplies the selected pair's effort. For direct
+// internal provider calls that do not (currently the selector), prefer medium
+// or the closest supported level instead of relying on provider-specific
+// implicit behavior. Explicit "off" remains available for routed candidates
+// that support a true non-reasoning mode.
 const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh", "max"];
 
 function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {

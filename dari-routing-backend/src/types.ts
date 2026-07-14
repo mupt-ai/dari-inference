@@ -52,8 +52,25 @@ export type ChatCompletionRequest = {
   user?: string;
 };
 
+export type RoutingCandidate = {
+  model: string;
+  reasoningEffort: ReasoningEffort;
+};
+
+export function routingCandidateKey(candidate: RoutingCandidate): string {
+  return `${candidate.model}\u0000${candidate.reasoningEffort}`;
+}
+
+export function sameRoutingCandidate(
+  left: RoutingCandidate,
+  right: RoutingCandidate,
+): boolean {
+  return left.model === right.model && left.reasoningEffort === right.reasoningEffort;
+}
+
 export type RoutingDecision = {
   selectedModel: string;
+  reasoningEffort: ReasoningEffort;
   reason: string;
 };
 
@@ -81,6 +98,7 @@ export type ResolvedRouterPrefixHit = {
   // Selector recommendation to use for the next turn. The serving model
   // remains separate because it owns this prefix's provider-cache metadata.
   next_model?: string | null;
+  next_reasoning_effort?: ReasoningEffort | null;
   message_depth: number;
   block_depth: number;
   prompt_tokens: number;
@@ -108,13 +126,16 @@ export type CustomRouterRule = {
   // Natural-language condition describing when this rule applies, e.g.
   // "planning and architecture" or "implementation".
   when: string;
-  // The enabled model serving requests that match the condition.
+  // The enabled model serving matching requests. Null means the router
+  // chooses among that model's enabled thinking levels automatically.
   use: string;
+  thinking_level?: ReasoningEffort | null;
 };
 
 export type CustomRouterConfig = {
   rules: CustomRouterRule[];
   default?: string | null;
+  default_thinking_level?: ReasoningEffort | null;
 };
 
 export type RouterModelPrice = {
@@ -148,7 +169,6 @@ export type ResolvedRouter = {
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
-  default_reasoning_effort?: ReasoningEffort;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
@@ -180,6 +200,7 @@ export type FixedTurnCostEstimate = {
 
 export type CandidateCostEstimate = {
   model: string;
+  reasoning_effort: ReasoningEffort;
   warm_tokens: number;
   est_prompt_tokens: number;
   est_input_cost_usd: number | null;
@@ -190,5 +211,6 @@ export type CandidateCostEstimate = {
 
 export type PreviousDecision = {
   model: string;
+  reasoningEffort: ReasoningEffort;
   reason: string;
 };

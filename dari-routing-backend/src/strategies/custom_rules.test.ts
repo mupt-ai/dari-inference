@@ -1,212 +1,246 @@
 import { expect, test } from "bun:test";
 
-import { orderModelsByCostDesc, resolveCustomRuleCandidates } from "./custom_rules";
-import type { CandidateCostEstimate, RouterModelPrice } from "../types";
+import {
+  orderCandidatesByCostDesc,
+  resolveCustomRuleCandidates,
+} from "./custom_rules";
+import type {
+  CandidateCostEstimate,
+  CustomRouterConfig,
+  ReasoningEffort,
+  RoutingCandidate,
+} from "../types";
 
-const PRICES: Record<string, RouterModelPrice> = {
-  "anthropic/claude-fable-5": { input: 15, output: 75 },
-  "openai/gpt-5.5": { input: 5, output: 30 },
-  "openai/gpt-4.1-mini": { input: 0.4, output: 1.6 },
-  "fireworks/deepseek-v4-flash": { input: 0.14, output: 0.28 },
-};
+function candidate(
+  model: string,
+  reasoningEffort: ReasoningEffort = "medium",
+): RoutingCandidate {
+  return { model, reasoningEffort };
+}
 
-function estimate(args: {
-  model: string;
-  warmTokens?: number;
-  outputCostPerMtok?: number | null;
-  fixedTurnTotal?: number | null;
-}): CandidateCostEstimate {
-  const fixedTurnTotal = args.fixedTurnTotal ?? null;
+function estimate(
+  model: string,
+  effort: ReasoningEffort,
+  cost: number,
+  warmTokens = 0,
+  outputPrice = 10,
+): CandidateCostEstimate {
   return {
-    model: args.model,
-    warm_tokens: args.warmTokens ?? 0,
-    est_prompt_tokens: 2500,
-    est_input_cost_usd: 0.001,
-    output_cost_per_mtok: args.outputCostPerMtok === undefined ? 10 : args.outputCostPerMtok,
+    model,
+    reasoning_effort: effort,
+    warm_tokens: warmTokens,
+    est_prompt_tokens: 1000,
+    est_input_cost_usd: 0.01,
+    output_cost_per_mtok: outputPrice,
     pricing_known: true,
-    fixed_turn_cost_estimate:
-      fixedTurnTotal === null
-        ? null
-        : {
-            projected_turns: 10,
-            output_tokens_per_turn: 2500,
-            assumed_reasoning_effort: "medium",
-            total_cost_usd: fixedTurnTotal,
-          },
+    fixed_turn_cost_estimate: {
+      projected_turns: 4,
+      output_tokens_per_turn: 1000,
+      assumed_reasoning_effort: effort,
+      total_cost_usd: cost,
+    },
   };
 }
 
-test("orders models by output price, most expensive first, unpriced last", () => {
+const CONFIG: CustomRouterConfig = {
+  rules: [
+    { when: "plan", use: "expensive", thinking_level: "high" },
+    { when: "implement", use: "cheap", thinking_level: "medium" },
+  ],
+  default: "cheap",
+  default_thinking_level: "off",
+};
+
+test("orders candidate pairs by model output price while preserving effort order", () => {
   expect(
-    orderModelsByCostDesc(
+    orderCandidatesByCostDesc(
       [
-        "fireworks/deepseek-v4-flash",
-        "acme/unpriced",
-        "openai/gpt-5.5",
-        "anthropic/claude-fable-5",
+        candidate("cheap", "off"),
+        candidate("expensive", "medium"),
+        candidate("expensive", "high"),
       ],
-      PRICES
-    )
+      {
+        cheap: { input: 1, output: 2 },
+        expensive: { input: 3, output: 10 },
+      },
+    ),
   ).toEqual([
-    "anthropic/claude-fable-5",
-    "openai/gpt-5.5",
-    "fireworks/deepseek-v4-flash",
-    "acme/unpriced",
+    candidate("expensive", "medium"),
+    candidate("expensive", "high"),
+    candidate("cheap", "off"),
   ]);
 });
 
-test("ties on output price break on input price and then keep incoming order", () => {
-  expect(
-    orderModelsByCostDesc(["b/cheap-input", "a/pricier-input", "c/same-as-b"], {
-      "b/cheap-input": { input: 1, output: 10 },
-      "a/pricier-input": { input: 3, output: 10 },
-      "c/same-as-b": { input: 1, output: 10 },
-    })
-  ).toEqual(["a/pricier-input", "b/cheap-input", "c/same-as-b"]);
-});
-
-test("restricts candidates to rule models plus default, ordered by cost", () => {
+test("keeps exact rule/default pairs and drops unavailable levels", () => {
   const resolved = resolveCustomRuleCandidates({
-    config: {
-      rules: [
-        { when: "implementation", use: "openai/gpt-5.5" },
-        { when: "planning and architecture", use: "anthropic/claude-fable-5" },
-      ],
-      default: "fireworks/deepseek-v4-flash",
-    },
-    candidateModels: [
-      "openai/gpt-4.1-mini",
-      "openai/gpt-5.5",
-      "anthropic/claude-fable-5",
-      "fireworks/deepseek-v4-flash",
+    config: CONFIG,
+    candidates: [
+      candidate("expensive", "medium"),
+      candidate("expensive", "high"),
+      candidate("cheap", "off"),
     ],
     costEstimates: [
-      estimate({ model: "openai/gpt-5.5" }),
-      estimate({ model: "anthropic/claude-fable-5" }),
-      estimate({ model: "fireworks/deepseek-v4-flash" }),
+      estimate("expensive", "medium", 2),
+      estimate("expensive", "high", 3),
+      estimate("cheap", "off", 1),
     ],
-    modelPrices: PRICES,
+    modelPrices: {
+      expensive: { input: 3, output: 10 },
+      cheap: { input: 1, output: 2 },
+    },
   });
 
-  // Most expensive first, least expensive last; gpt-4.1-mini is enabled but
-  // unreferenced by any rule so it is not a candidate.
-  expect(resolved.candidateModels).toEqual([
-    "anthropic/claude-fable-5",
-    "openai/gpt-5.5",
-    "fireworks/deepseek-v4-flash",
+  expect(resolved.candidates).toEqual([
+    candidate("expensive", "high"),
+    candidate("cheap", "off"),
   ]);
-  expect(resolved.costEstimates.map((item) => item.model)).toEqual(resolved.candidateModels);
   expect(resolved.rules).toEqual([
-    { when: "planning and architecture", use: "anthropic/claude-fable-5" },
-    { when: "implementation", use: "openai/gpt-5.5" },
+    { when: "plan", use: "expensive", thinking_level: "high" },
   ]);
-  expect(resolved.defaultModel).toBe("fireworks/deepseek-v4-flash");
-  expect(resolved.audit.dropped_rules).toEqual([]);
-  expect(resolved.audit.fallback_all_candidates).toBe(false);
-  expect(resolved.audit.pruning.skip_reason).toBe("no_previous_decision");
+  expect(resolved.defaultTarget).toEqual({
+    model: "cheap",
+    thinkingLevel: "off",
+  });
+  expect(resolved.audit.dropped_rules).toEqual([
+    { when: "implement", use: "cheap", thinking_level: "medium" },
+  ]);
 });
 
-test("drops rules whose model is not routable and audits them", () => {
+test("omitted and null rule thinking levels include every enabled pair for the model", () => {
   const resolved = resolveCustomRuleCandidates({
     config: {
       rules: [
-        { when: "planning", use: "anthropic/claude-fable-5" },
-        { when: "implementation", use: "openai/gone-from-catalog" },
+        { when: "legacy auto", use: "model" },
+        { when: "explicit auto", use: "other", thinking_level: null },
       ],
+      default: null,
     },
-    candidateModels: ["anthropic/claude-fable-5", "openai/gpt-4.1-mini"],
-    costEstimates: [estimate({ model: "anthropic/claude-fable-5" })],
-    modelPrices: PRICES,
+    candidates: [
+      candidate("model", "low"),
+      candidate("model", "high"),
+      candidate("other", "medium"),
+      candidate("unrelated", "off"),
+    ],
+    costEstimates: [
+      estimate("model", "low", 1),
+      estimate("model", "high", 2),
+      estimate("other", "medium", 1.5),
+      estimate("unrelated", "off", 0.5),
+    ],
+    modelPrices: {
+      model: { input: 2, output: 10 },
+      other: { input: 1, output: 5 },
+      unrelated: { input: 0.5, output: 1 },
+    },
   });
 
-  expect(resolved.candidateModels).toEqual(["anthropic/claude-fable-5"]);
-  expect(resolved.rules).toEqual([{ when: "planning", use: "anthropic/claude-fable-5" }]);
-  expect(resolved.audit.dropped_rules).toEqual([
-    { when: "implementation", use: "openai/gone-from-catalog" },
+  expect(resolved.candidates).toEqual([
+    candidate("model", "low"),
+    candidate("model", "high"),
+    candidate("other", "medium"),
   ]);
-  expect(resolved.audit.fallback_all_candidates).toBe(false);
+  expect(resolved.rules).toEqual([
+    { when: "legacy auto", use: "model" },
+    { when: "explicit auto", use: "other", thinking_level: null },
+  ]);
+  expect(resolved.audit.dropped_rules).toEqual([]);
 });
 
-test("fails closed when no rule model is routable", () => {
+test("Auto fallback includes every enabled pair for its model", () => {
   const resolved = resolveCustomRuleCandidates({
     config: {
-      rules: [{ when: "planning", use: "openai/gone-from-catalog" }],
+      rules: [],
+      default: "fallback",
+      default_thinking_level: null,
     },
-    candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
-    costEstimates: [
-      estimate({ model: "openai/gpt-4.1-mini" }),
-      estimate({ model: "openai/gpt-5.5" }),
+    candidates: [
+      candidate("fallback", "off"),
+      candidate("fallback", "high"),
+      candidate("unrelated", "medium"),
     ],
-    modelPrices: PRICES,
+    costEstimates: [
+      estimate("fallback", "off", 1),
+      estimate("fallback", "high", 2),
+      estimate("unrelated", "medium", 0.5),
+    ],
+    modelPrices: {
+      fallback: { input: 2, output: 10 },
+      unrelated: { input: 1, output: 2 },
+    },
   });
 
-  expect(resolved.candidateModels).toEqual([]);
-  expect(resolved.costEstimates).toEqual([]);
+  expect(resolved.candidates).toEqual([
+    candidate("fallback", "off"),
+    candidate("fallback", "high"),
+  ]);
+  expect(resolved.defaultTarget).toEqual({
+    model: "fallback",
+    thinkingLevel: null,
+  });
+});
+
+test("same model at the wrong thinking level is not routable for a rule", () => {
+  const resolved = resolveCustomRuleCandidates({
+    config: {
+      rules: [{ when: "deep", use: "model", thinking_level: "high" }],
+      default: null,
+      default_thinking_level: null,
+    },
+    candidates: [candidate("model", "medium")],
+    costEstimates: [estimate("model", "medium", 1)],
+    modelPrices: { model: { input: 1, output: 2 } },
+  });
+
+  expect(resolved.candidates).toEqual([]);
   expect(resolved.rules).toEqual([]);
-  expect(resolved.defaultModel).toBeNull();
+  expect(resolved.audit.no_routable_rule_models).toBe(true);
+});
+
+test("cache pruning uses exact previous pair and removes rules for pruned pairs", () => {
+  const resolved = resolveCustomRuleCandidates({
+    config: {
+      rules: [
+        { when: "stay", use: "warm", thinking_level: "high" },
+        { when: "switch", use: "cold", thinking_level: "low" },
+      ],
+      default: "cold",
+      default_thinking_level: "low",
+    },
+    candidates: [candidate("warm", "high"), candidate("cold", "low")],
+    costEstimates: [
+      estimate("warm", "high", 1, 1000, 20),
+      estimate("cold", "low", 0.95, 0, 5),
+    ],
+    previousDecision: {
+      model: "warm",
+      reasoningEffort: "high",
+      reason: "stay",
+    },
+    modelPrices: {
+      warm: { input: 2, output: 20 },
+      cold: { input: 1, output: 5 },
+    },
+  });
+
+  expect(resolved.candidates).toEqual([candidate("warm", "high")]);
+  expect(resolved.rules).toEqual([
+    { when: "stay", use: "warm", thinking_level: "high" },
+  ]);
+  expect(resolved.defaultTarget).toBeNull();
+  expect(resolved.audit.pruning.pruned_candidates).toMatchObject([
+    { model: "cold", reasoning_effort: "low" },
+  ]);
+});
+
+test("custom routing fails closed instead of adding unrelated candidates", () => {
+  const resolved = resolveCustomRuleCandidates({
+    config: CONFIG,
+    candidates: [candidate("unrelated", "medium")],
+    costEstimates: [estimate("unrelated", "medium", 1)],
+    modelPrices: { unrelated: { input: 1, output: 1 } },
+  });
+
+  expect(resolved.candidates).toEqual([]);
   expect(resolved.audit.fallback_all_candidates).toBe(false);
   expect(resolved.audit.no_routable_rule_models).toBe(true);
-  expect(resolved.audit.dropped_rules).toEqual([
-    { when: "planning", use: "openai/gone-from-catalog" },
-  ]);
-});
-
-test("cache-aware pruning removes fake-cheap rule switches and their rules", () => {
-  const resolved = resolveCustomRuleCandidates({
-    config: {
-      rules: [
-        { when: "planning", use: "anthropic/claude-fable-5" },
-        { when: "implementation", use: "openai/gpt-5.5" },
-      ],
-      default: "openai/gpt-5.5",
-    },
-    candidateModels: ["anthropic/claude-fable-5", "openai/gpt-5.5"],
-    costEstimates: [
-      estimate({
-        model: "anthropic/claude-fable-5",
-        warmTokens: 2000,
-        outputCostPerMtok: 75,
-        fixedTurnTotal: 1.0,
-      }),
-      // Nominally cheaper, but the cold start erases the saving: below the
-      // 10% threshold, so it is a fake-cheap switch.
-      estimate({ model: "openai/gpt-5.5", outputCostPerMtok: 30, fixedTurnTotal: 0.95 }),
-    ],
-    previousDecision: { model: "anthropic/claude-fable-5", reason: "prior planning turn" },
-    modelPrices: PRICES,
-  });
-
-  expect(resolved.candidateModels).toEqual(["anthropic/claude-fable-5"]);
-  expect(resolved.rules).toEqual([{ when: "planning", use: "anthropic/claude-fable-5" }]);
-  expect(resolved.defaultModel).toBeNull();
-  expect(resolved.audit.pruning.pruned_candidates).toEqual([
-    { model: "openai/gpt-5.5", fixed_turn_cost_usd: 0.95, savings_ratio: expect.closeTo(0.05) },
-  ]);
-});
-
-test("switches that clear the savings threshold keep their rules", () => {
-  const resolved = resolveCustomRuleCandidates({
-    config: {
-      rules: [
-        { when: "planning", use: "anthropic/claude-fable-5" },
-        { when: "implementation", use: "openai/gpt-5.5" },
-      ],
-    },
-    candidateModels: ["anthropic/claude-fable-5", "openai/gpt-5.5"],
-    costEstimates: [
-      estimate({
-        model: "anthropic/claude-fable-5",
-        warmTokens: 2000,
-        outputCostPerMtok: 75,
-        fixedTurnTotal: 1.0,
-      }),
-      estimate({ model: "openai/gpt-5.5", outputCostPerMtok: 30, fixedTurnTotal: 0.5 }),
-    ],
-    previousDecision: { model: "anthropic/claude-fable-5", reason: "prior planning turn" },
-    modelPrices: PRICES,
-  });
-
-  expect(resolved.candidateModels).toEqual(["anthropic/claude-fable-5", "openai/gpt-5.5"]);
-  expect(resolved.rules).toHaveLength(2);
-  expect(resolved.audit.pruning.pruned_candidates).toEqual([]);
 });

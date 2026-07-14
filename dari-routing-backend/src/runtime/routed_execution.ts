@@ -6,7 +6,7 @@ import {
 } from "../providers/execution";
 import { startSpeculativeRoutingProvider } from "../providers/speculative_completion";
 import {
-  candidateModelsForSpeculation,
+  candidatesForSpeculation,
   isSelectorStrategy,
 } from "../strategies/route_decision";
 import type { RoutingDecision } from "../types";
@@ -15,9 +15,9 @@ import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 export function startSpeculativeCompletion(
   prepared: PreparedRoutedCompletion,
 ): SpeculativeProvider | null {
-  const candidates = candidateModelsForSpeculation({
+  const candidates = candidatesForSpeculation({
     strategy: prepared.routing.strategy,
-    candidateModels: prepared.routing.candidateModels,
+    candidates: prepared.routing.candidates,
     credentials: prepared.credentials,
     previousDecision: prepared.routing.previousDecision,
     costEstimates: prepared.routing.costEstimates,
@@ -28,7 +28,7 @@ export function startSpeculativeCompletion(
       isSelectorStrategy(prepared.routing.strategy) &&
       !prepared.interaction.stream,
     previousDecision: prepared.routing.previousDecision,
-    candidateModels: candidates,
+    candidates,
     interaction: prepared.interaction,
     credentials: prepared.credentials,
     pricing: prepared.routing.pricing,
@@ -51,7 +51,6 @@ export async function executeRoutedCompletion(args: {
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
     promptCacheKey: prepared.interaction.promptCacheKey,
-    defaultReasoningEffort: prepared.credentials.default_reasoning_effort,
   });
   const common = {
     requestId: prepared.requestId,

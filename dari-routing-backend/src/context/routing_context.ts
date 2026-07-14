@@ -10,14 +10,16 @@ import {
   type CandidatePruningAudit,
 } from "../pruning/candidate_pruning";
 import { validateRoutingRequest } from "../strategies/routing";
-import type {
-  CandidateCostEstimate,
-  ChainHits,
-  ChatCompletionRequest,
-  PreviousDecision,
-  ReasoningEffort,
-  ResolvedRouter,
-  RoutingStrategy,
+import {
+  isReasoningEffort,
+  routingCandidateKey,
+  type CandidateCostEstimate,
+  type ChainHits,
+  type ChatCompletionRequest,
+  type PreviousDecision,
+  type ResolvedRouter,
+  type RoutingCandidate,
+  type RoutingStrategy,
 } from "../types";
 import { resolveCompatibleCandidates } from "./compatibility";
 import {
@@ -43,16 +45,18 @@ export type RoutingContext = {
   conversationId: string;
   zdr: boolean;
   strategy: RoutingStrategy;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   costEstimates: CandidateCostEstimate[];
   pruning: CandidatePruningAudit | null;
-  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
   prefix: InteractionPrefixContext;
 };
 
 // Router resolution only needs lookup hashes. Model-specific chains are
 // derived after resolve, when the enabled providers and APIs are known.
-export function derivePrefixLookupHashes(routerId: string, interaction: InteractionRequest): string[] {
+export function derivePrefixLookupHashes(
+  routerId: string,
+  interaction: InteractionRequest,
+): string[] {
   try {
     return interactionPrefixLookupHashes(routerId, interaction);
   } catch (error) {
@@ -77,10 +81,8 @@ export async function buildRoutingContext(args: {
     requiredCapabilities: requiredCapabilitiesFor(args.interaction),
     candidateModels: configuredCandidateModels,
     metadataLookup,
-    defaultReasoningEffort: args.credentials.default_reasoning_effort,
     modelThinkingLevels: args.credentials.model_thinking_levels,
   });
-  const candidateModels = compatible.candidateModels;
   const prefix = derivePrefixContext({
     routerId: args.routerId,
     interaction: args.interaction,
@@ -94,29 +96,26 @@ export async function buildRoutingContext(args: {
     chainsByModel: prefix.chainByModel,
     fingerprints: prefix.fingerprints,
     credentials: args.credentials,
-    candidateModels,
+    candidates: compatible.candidates,
     zdr,
-    reasoningEffortByModel: compatible.reasoningEffortByModel,
   });
-  const pruning =
-    strategy === "slm"
-      ? pruneSwitchCandidates({
-          candidateModels,
-          costEstimates: cost.costEstimates,
-          previousDecision: cost.previousDecision,
-          minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
-        })
-      : null;
+  const pruning = strategy === "slm"
+    ? pruneSwitchCandidates({
+        candidates: compatible.candidates,
+        costEstimates: cost.costEstimates,
+        previousDecision: cost.previousDecision,
+        minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
+      })
+    : null;
 
   return {
     ...cost,
     zdr,
     strategy,
-    candidateModels: pruning?.candidateModels ?? candidateModels,
+    candidates: pruning?.candidates ?? compatible.candidates,
     costEstimates: pruning?.costEstimates ?? cost.costEstimates,
     reportingCostEstimates: cost.costEstimates,
     pruning: pruning?.audit ?? null,
-    reasoningEffortByModel: compatible.reasoningEffortByModel,
     prefix,
   };
 }
@@ -144,7 +143,8 @@ function derivePrefixContext(args: {
 }
 
 function routingStrategy(credentials: ResolvedRouter): RoutingStrategy {
-  return credentials.routing_strategy === "heuristic" || credentials.routing_strategy === "custom"
+  return credentials.routing_strategy === "heuristic" ||
+      credentials.routing_strategy === "custom"
     ? credentials.routing_strategy
     : "slm";
 }
@@ -154,9 +154,8 @@ function buildRoutingCostContext(args: {
   chainsByModel: ReadonlyMap<string, string[]>;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   credentials: ResolvedRouter;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   zdr: boolean;
-  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): {
   blockDepth: number;
   hits: ChainHits;
@@ -176,42 +175,35 @@ function buildRoutingCostContext(args: {
     hits = deriveModelChainHits(args.chainsByModel, args.credentials.prefix_hits);
     if (hits.deepest) {
       conversationId = hits.deepest.entry.conversation_id;
-      const storedNextModel = hits.deepest.entry.next_model;
-      const canUseStoredNext = Boolean(
-        storedNextModel && args.candidateModels.includes(storedNextModel),
+      previousDecision = previousDecisionFromHit(
+        hits.deepest.entry,
+        args.candidates,
+        args.zdr,
       );
-      const previousModel = canUseStoredNext && storedNextModel
-        ? storedNextModel
-        : hits.deepest.entry.model;
-      if (args.candidateModels.includes(previousModel)) {
-        previousDecision = {
-          model: previousModel,
-          reason:
-            args.zdr || (storedNextModel && !canUseStoredNext)
-              ? ""
-              : (hits.deepest.entry.reason ?? ""),
-        };
-      }
     }
 
     const conversation = conversationMessages(args.payload);
-    const newTailCharsByModel = new Map(
-      args.candidateModels.map((model) => {
-        const reasoningBucket = args.reasoningEffortByModel.get(model) ?? "off";
-        const anchor = selectPromptAnchor(hits, model, reasoningBucket);
-        const tail = anchor ? conversation.slice(anchor.depth) : args.payload.messages ?? [];
-        return [model, JSON.stringify(tail).length];
+    const newTailCharsByCandidate = new Map(
+      args.candidates.map((candidate) => {
+        const anchor = selectPromptAnchor(
+          hits,
+          candidate.model,
+          candidate.reasoningEffort,
+        );
+        const tail = anchor
+          ? conversation.slice(anchor.depth)
+          : args.payload.messages ?? [];
+        return [routingCandidateKey(candidate), JSON.stringify(tail).length];
       }),
     );
     costEstimates = estimateCandidateCosts({
-      candidates: args.candidateModels,
+      candidates: args.candidates,
       hits,
       incomingBlockCount: blockDepth,
-      newTailCharsByModel,
+      newTailCharsByCandidate,
       toolChoiceFp: args.fingerprints.tool_choice_fp,
       responseFormatFp: args.fingerprints.response_format_fp,
       pricing,
-      reasoningEffortByModel: args.reasoningEffortByModel,
       averageOutputTokensByModel: Object.fromEntries(
         Object.entries(args.credentials.model_configs ?? {}).map(([model, config]) => [
           model,
@@ -223,5 +215,47 @@ function buildRoutingCostContext(args: {
     console.error("cache cost estimation failed", error);
   }
 
-  return { blockDepth, hits, costEstimates, previousDecision, pricing, conversationId };
+  return {
+    blockDepth,
+    hits,
+    costEstimates,
+    previousDecision,
+    pricing,
+    conversationId,
+  };
+}
+
+function previousDecisionFromHit(
+  entry: NonNullable<ResolvedRouter["prefix_hits"]>[number],
+  candidates: RoutingCandidate[],
+  zdr: boolean,
+): PreviousDecision | undefined {
+  const candidateKeys = new Set(candidates.map(routingCandidateKey));
+  const uniqueCandidateForModel = (model: string): RoutingCandidate | null => {
+    const matching = candidates.filter((candidate) => candidate.model === model);
+    return matching.length === 1 ? matching[0] : null;
+  };
+  const nextEffort = entry.next_reasoning_effort;
+  const storedNext = entry.next_model
+    ? isReasoningEffort(nextEffort)
+      ? { model: entry.next_model, reasoningEffort: nextEffort }
+      : uniqueCandidateForModel(entry.next_model)
+    : null;
+  const serving = isReasoningEffort(entry.reasoning_bucket)
+    ? { model: entry.model, reasoningEffort: entry.reasoning_bucket }
+    : uniqueCandidateForModel(entry.model);
+  const storedNextIsCandidate = Boolean(
+    storedNext && candidateKeys.has(routingCandidateKey(storedNext)),
+  );
+  const selected = storedNext && storedNextIsCandidate
+    ? storedNext
+    : serving && candidateKeys.has(routingCandidateKey(serving))
+      ? serving
+      : null;
+  if (!selected) return undefined;
+  const storedNextWasRejected = Boolean(entry.next_model) && !storedNextIsCandidate;
+  return {
+    ...selected,
+    reason: zdr || storedNextWasRejected ? "" : (entry.reason ?? ""),
+  };
 }

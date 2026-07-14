@@ -342,6 +342,7 @@ class RoutingRequestLogService:
                     next_model=clip_optional_string(
                         entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
                     ),
+                    next_reasoning_effort=entry.next_reasoning_effort,
                     message_depth=entry.message_depth,
                     block_depth=entry.block_depth,
                     input_tokens=entry.input_tokens,

@@ -1,27 +1,27 @@
-// The SLM selector's prompt, standalone so prompt review never requires
-// reading request-assembly code. The system prompt is byte-stable across
-// requests (it participates in the selector's own provider prompt cache);
-// per-request data rides in the user message as JSON built by
-// buildSelectorInput.
+// The selector prompts are standalone so prompt review never requires reading
+// request-assembly code. Per-request candidate pair data rides in the user
+// message, keeping the system prompt byte-stable for provider prompt caching.
 
-import type {
-  CandidateCostEstimate,
-  ChatMessage,
-  CustomRouterRule,
-  PreviousDecision,
-  ReasoningEffort,
-  RouterEval,
-  RouterEvalScore,
+import {
+  routingCandidateKey,
+  type CandidateCostEstimate,
+  type ChatMessage,
+  type CustomRouterRule,
+  type PreviousDecision,
+  type ReasoningEffort,
+  type RouterEval,
+  type RouterEvalScore,
+  type RoutingCandidate,
 } from "../types";
 
-export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model for the user's request.
+export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model/thinking-level pair for the user's request.
 
 # Selection procedure
 
-1. Capability first: make sure the selected model can reasonably handle the task — capability is never traded away for cost.
+1. Capability first: make sure the selected pair can reasonably handle the task. Consider both model capability and how much thinking the task needs; capability is never traded away for cost.
 2. Use imported eval scorecards as benchmark evidence when relevant.
-3. When several candidates are viable on capability, use cost_estimates as the deciding factor between them.
-4. Prefer previous_decision.model when the task hasn't changed.
+3. When several pairs are viable on capability, use cost_estimates as the deciding factor between them.
+4. Prefer the previous_decision pair when the task hasn't changed.
 
 # Cost comparison rules
 
@@ -32,79 +32,98 @@ export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly
 
 # Output
 
-Return JSON matching the provided schema. selected_model must exactly match one candidate.`;
+Return JSON matching the provided schema. selected_model and reasoning_effort must exactly match one candidate pair.`;
 
-export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model for the user's request.
-This router is configured with user-authored rules. Each custom_rules entry pairs a natural-language when condition with the candidate model to use for requests matching it.
-Decide which rule's when condition best describes the current request — judge the latest phase or intent of the conversation (for example planning versus implementation), not just the first message — and select that rule's model.
+export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model/thinking-level pair for the user's request.
+This router is configured with user-authored rules. Each custom_rules entry pairs a natural-language when condition with a model and an optional thinking_level. A null thinking_level means Auto: choose the most appropriate candidate thinking level for that rule's model. A non-null thinking_level pins the exact pair.
+Decide which rule's when condition best describes the current request — judge the latest phase or intent of the conversation (for example planning versus implementation), not just the first message — and select that rule's model and either its pinned thinking_level or an appropriate enabled level when it is Auto.
 custom_rules is ordered by model price, most expensive first; the order is presentation, not priority.
 When several rules match, pick the one whose when condition is most specific to the current request.
-When no rule matches, select default_model if it is set; otherwise prefer previous_decision.model when it is a candidate; otherwise pick the most capable candidate.
-Prefer previous_decision.model while the matched rule (or task phase) hasn't changed.
-Use cost_estimates only to break ties between rule-matched candidates; a rule match is never traded away for cost.
+When no rule matches, select default_target if it is set; its null thinking_level also means Auto. Otherwise prefer previous_decision when it is a candidate; otherwise pick the most capable candidate pair.
+Prefer previous_decision while the matched rule (or task phase) hasn't changed.
+Use cost_estimates only to break ties between rule-matched candidates or to choose among an Auto target's viable thinking levels; a rule match is never traded away for cost.
 When using cost_estimates, fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever present because it includes current cache warmth and projected loop cost. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.total_cost_usd.
 Return JSON matching the provided schema.
-selected_model must exactly match one candidate.`;
+selected_model and reasoning_effort must exactly match one candidate pair.`;
 
-// Everything the selector is allowed to see about this request; serialized
-// verbatim into the selector's user message. Field order is part of the
-// logged prompt_json shape — keep it stable.
+type SelectorCandidate = {
+  model: string;
+  thinking_level: RoutingCandidate["reasoningEffort"];
+};
+
+type SelectorPreviousDecision = SelectorCandidate & { reason: string };
+
 export type SelectorInput = {
-  candidate_models: string[];
+  candidate_pairs: SelectorCandidate[];
   imported_evals: Array<Record<string, unknown>>;
-  previous_decision: PreviousDecision | null;
+  previous_decision: SelectorPreviousDecision | null;
   cost_estimates: CandidateCostEstimate[] | null;
   messages: ChatMessage[];
 };
 
+type SelectorCustomRule = Omit<CustomRouterRule, "thinking_level"> & {
+  thinking_level: ReasoningEffort | null;
+};
+
 export type CustomSelectorInput = SelectorInput & {
-  custom_rules: CustomRouterRule[];
-  default_model: string | null;
+  custom_rules: SelectorCustomRule[];
+  default_target: {
+    model: string;
+    thinking_level: ReasoningEffort | null;
+  } | null;
 };
 
 export function buildSelectorInput(args: {
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   evals: RouterEval[];
   previousDecision: PreviousDecision | null;
   costEstimates: CandidateCostEstimate[] | null;
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
   messages: ChatMessage[];
   customRules?: CustomRouterRule[];
-  defaultModel?: string | null;
+  defaultTarget?: {
+    model: string;
+    thinkingLevel: ReasoningEffort | null;
+  } | null;
 }): SelectorInput | CustomSelectorInput {
   const input: SelectorInput = {
-    candidate_models: args.candidateModels,
-    imported_evals: formatImportedEvals(
-      args.evals,
-      new Set(args.candidateModels),
-      args.reasoningEffortByModel,
-    ),
-    previous_decision: args.previousDecision,
+    candidate_pairs: args.candidates.map(({ model, reasoningEffort }) => ({
+      model,
+      thinking_level: reasoningEffort,
+    })),
+    imported_evals: formatImportedEvals(args.evals, args.candidates),
+    previous_decision: args.previousDecision
+      ? {
+          model: args.previousDecision.model,
+          thinking_level: args.previousDecision.reasoningEffort,
+          reason: args.previousDecision.reason,
+        }
+      : null,
     cost_estimates: args.costEstimates,
     messages: args.messages,
   };
   if (args.customRules !== undefined) {
-    (input as CustomSelectorInput).custom_rules = args.customRules;
-    (input as CustomSelectorInput).default_model = args.defaultModel ?? null;
+    (input as CustomSelectorInput).custom_rules = args.customRules.map(
+      (rule) => ({
+        ...rule,
+        thinking_level: rule.thinking_level ?? null,
+      }),
+    );
+    (input as CustomSelectorInput).default_target = args.defaultTarget
+      ? {
+          model: args.defaultTarget.model,
+          thinking_level: args.defaultTarget.thinkingLevel,
+        }
+      : null;
   }
   return input;
 }
 
 function formatImportedEvals(
   evals: RouterEval[],
-  candidateModels: ReadonlySet<string>,
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
+  candidates: RoutingCandidate[],
 ): Array<Record<string, unknown>> {
   return evals.flatMap((evalCard) => {
-    // Scores for models outside the candidate set must not reach the
-    // selector: a pruned (or otherwise filtered) model would leak back into
-    // the prompt as scorecard evidence, and the selector could pick a model
-    // it is forbidden to return. Cards with no remaining scores are dropped.
-    const scores = matchingEvalScores(
-      evalCard.scores,
-      candidateModels,
-      reasoningEffortByModel,
-    );
+    const scores = matchingEvalScores(evalCard.scores, candidates);
     if (scores.length === 0) return [];
     return [
       {
@@ -114,12 +133,7 @@ function formatImportedEvals(
         min_score: evalCard.min_score,
         max_score: evalCard.max_score,
         source: evalCard.source_kind,
-        scores: scores.map((score) => ({
-          model_id: score.model_id,
-          score: score.score,
-          notes: score.notes ?? null,
-          ...(score.thinking_level ? { thinking_level: score.thinking_level } : {}),
-        })),
+        scores,
       },
     ];
   });
@@ -127,26 +141,28 @@ function formatImportedEvals(
 
 function matchingEvalScores(
   scores: RouterEvalScore[],
-  candidateModels: ReadonlySet<string>,
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>,
-): RouterEvalScore[] {
-  const byModel = new Map<string, RouterEvalScore[]>();
-  for (const score of scores) {
-    if (!candidateModels.has(score.model_id)) continue;
-    const modelScores = byModel.get(score.model_id) ?? [];
-    modelScores.push(score);
-    byModel.set(score.model_id, modelScores);
-  }
-  return [...byModel.entries()].flatMap(([model, modelScores]) => {
-    const effectiveLevel = reasoningEffortByModel?.has(model)
-      ? (reasoningEffortByModel.get(model) ?? "off")
-      : null;
+  candidates: RoutingCandidate[],
+): Array<Record<string, unknown>> {
+  const uniqueCandidates = new Map(
+    candidates.map((candidate) => [routingCandidateKey(candidate), candidate]),
+  );
+  return [...uniqueCandidates.values()].flatMap((candidate) => {
+    const modelScores = scores.filter(
+      (score) => score.model_id === candidate.model,
+    );
+    const exact = modelScores.find(
+      (score) => score.thinking_level === candidate.reasoningEffort,
+    );
     const generic = modelScores.find((score) => score.thinking_level == null);
-    if (effectiveLevel) {
-      const exact = modelScores.find((score) => score.thinking_level === effectiveLevel);
-      const match = exact ?? generic;
-      return match ? [match] : [];
-    }
-    return [generic ?? modelScores[0]];
+    const match = exact ?? generic;
+    if (!match) return [];
+    return [
+      {
+        model_id: candidate.model,
+        thinking_level: candidate.reasoningEffort,
+        score: match.score,
+        notes: match.notes ?? null,
+      },
+    ];
   });
 }

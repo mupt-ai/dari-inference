@@ -15,7 +15,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { listRouters, type Router as ModelRouter } from "@/lib/auth";
-import { thinkingLevelLabel } from "@/lib/reasoning";
 import { errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { providerLabel } from "@/routes/routerModels";
@@ -158,9 +157,12 @@ export default function Router() {
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="uppercase tracking-widest">Thinking</span>
+                      <span className="uppercase tracking-widest">Pairs</span>
                       <span className="text-foreground">
-                        {thinkingLevelLabel(router.default_reasoning_effort)}
+                        {Object.values(router.model_thinking_levels).reduce(
+                          (count, levels) => count + levels.length,
+                          0,
+                        )}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -233,7 +235,7 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
     router.id,
     String(router.enabled_models.length),
     String(router.evals.length),
-    thinkingLevelLabel(router.default_reasoning_effort),
+    ...Object.values(router.model_thinking_levels).flat(),
     ...router.enabled_models,
     ...providerTerms,
     ...evalTerms,

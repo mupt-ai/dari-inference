@@ -29,7 +29,7 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
       </Section>
 
       <Section title="Routing Decision">
-        <dl className="grid gap-2 text-xs sm:grid-cols-3">
+        <dl className="grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <MetadataItem
             label="Strategy"
             value={
@@ -41,9 +41,7 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
             }
           />
           <MetadataItem label="Selected Model" value={request.selected_model ?? "—"} mono />
-          <MetadataItem label="Selected Provider" value={request.selected_provider ?? "—"} />
           <MetadataItem label="Provider Key" value={request.provider_key_source ?? "—"} />
-          <MetadataItem label="Prefix Match Depth" value={nullableNumber(request.prefix_match_depth)} />
           <MetadataItem label="Warm Tokens" value={nullableNumber(request.prefix_warm_tokens)} />
         </dl>
         <SelectorDetails request={request} />
@@ -132,20 +130,19 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
   const selector = request.selector;
   const candidateModels = stringArray(selector?.candidate_models);
   const evals = recordArray(selector?.evals);
-  const hasDecisionDetails = Object.keys(request.decision_details).length > 0;
-  const hasDetails = selector !== null || hasDecisionDetails;
+  const pruning = pruningDetails(request.decision_details);
 
-  if (!hasDetails) {
+  if (selector === null) {
     return (
       <p className="mt-3 rounded border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-        No selector or decision details were recorded for this request.
+        No selector details were recorded for this request.
       </p>
     );
   }
 
   return (
     <div className="mt-3 space-y-3">
-      <dl className="grid gap-2 text-xs sm:grid-cols-3">
+      <dl className="grid gap-2 text-xs sm:grid-cols-2">
         <MetadataItem
           label="Candidate Models"
           value={
@@ -154,7 +151,7 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
                 {candidateModels.map((model) => (
                   <span
                     key={model}
-                    className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs"
+                    className="border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs"
                   >
                     {model}
                   </span>
@@ -165,6 +162,10 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
             )
           }
         />
+        <MetadataItem label="Pruned Models" value={<PrunedModelsValue pruning={pruning} />} />
+      </dl>
+
+      <dl className="grid gap-2 text-xs sm:grid-cols-3">
         <MetadataItem label="Imported Evals" value={evals.length ? String(evals.length) : "—"} />
         <MetadataItem label="Previous Model" value={selector?.previous_model ?? "—"} mono />
         <MetadataItem label="Provider Stop" value={request.provider?.stop_reason ?? "—"} />
@@ -175,11 +176,33 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
           <p className="text-sm text-foreground">{selector.reason}</p>
         </DetailBox>
       ) : null}
-
-      {request.routing_strategy !== "slm" && hasDecisionDetails ? (
-        <JsonBlock label="Decision Details" value={request.decision_details} />
-      ) : null}
     </div>
+  );
+}
+
+type PrunedModel = {
+  model: string;
+  thinkingLevel: string;
+};
+
+type PruningDetails = {
+  models: PrunedModel[];
+};
+
+function PrunedModelsValue({ pruning }: { pruning: PruningDetails | null }) {
+  if (!pruning || pruning.models.length === 0) return "None";
+
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {pruning.models.map(({ model, thinkingLevel }) => (
+        <span
+          key={`${model}:${thinkingLevel}`}
+          className="border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs"
+        >
+          {model} / {thinkingLevel}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -239,17 +262,6 @@ function MetadataItem({
   );
 }
 
-function JsonBlock({ label, value }: { label: string; value: unknown }) {
-  return (
-    <div>
-      <div className="mb-1 text-xs font-medium text-muted-foreground">{label}</div>
-      <pre className="max-h-64 overflow-auto rounded border border-border bg-muted/20 p-3 text-xs">
-        {JSON.stringify(value, null, 2)}
-      </pre>
-    </div>
-  );
-}
-
 function formatDateTime(value: string): string {
   return formatDateTimeBase(value, { seconds: true });
 }
@@ -278,4 +290,26 @@ function recordArray(value: unknown): Record<string, unknown>[] {
           typeof item === "object" && item !== null && !Array.isArray(item)
       )
     : [];
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function pruningDetails(decisionDetails: Record<string, unknown>): PruningDetails | null {
+  const customRules = record(decisionDetails.custom_rules);
+  const audit = record(decisionDetails.candidate_pruning) ?? record(customRules?.pruning);
+  if (!audit) return null;
+
+  const models = recordArray(audit.pruned_candidates).flatMap((candidate) => {
+    const model = candidate.model;
+    const thinkingLevel = candidate.reasoning_effort;
+    return typeof model === "string" && typeof thinkingLevel === "string"
+      ? [{ model, thinkingLevel }]
+      : [];
+  });
+
+  return { models };
 }

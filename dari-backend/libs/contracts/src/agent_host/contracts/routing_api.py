@@ -6,7 +6,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from .evals_api import EvalSourceKind, EvalVisibility
 from .reasoning_api import ReasoningEffort
@@ -44,13 +51,14 @@ class RouterHeuristicConfigBody(BaseModel):
 
 
 class RouterCustomRuleBody(BaseModel):
-    """One user-authored routing rule: a natural-language condition and the
-    enabled model that serves requests matching it."""
+    """One user-authored routing rule and its model/thinking-level target."""
 
     model_config = ConfigDict(extra="forbid")
 
     when: str = Field(min_length=1, max_length=ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH)
     use: str = Field(min_length=1)
+    # Null selects the thinking level automatically at request time.
+    thinking_level: ReasoningEffort | None = None
 
 
 class RouterCustomConfigBody(BaseModel):
@@ -62,6 +70,15 @@ class RouterCustomConfigBody(BaseModel):
         min_length=1, max_length=ROUTER_CUSTOM_RULES_MAX_COUNT
     )
     default: str | None = None
+    default_thinking_level: ReasoningEffort | None = None
+
+    @model_validator(mode="after")
+    def validate_default_target(self) -> RouterCustomConfigBody:
+        if self.default is None and self.default_thinking_level is not None:
+            raise ValueError(
+                "custom_config.default is required when default_thinking_level is set."
+            )
+        return self
 
 
 class CreateRouterPayload(BaseModel):
@@ -82,7 +99,6 @@ class CreateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: ReasoningEffort | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool = True
 
@@ -105,7 +121,6 @@ class UpdateRouterPayload(BaseModel):
     routing_strategy: RoutingStrategy | None = None
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: ReasoningEffort | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool | None = None
 
@@ -221,7 +236,6 @@ class RouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
-    default_reasoning_effort: ReasoningEffort
     model_thinking_levels: dict[str, list[ReasoningEffort]]
     created_by_user_id: str
     created_at: datetime
@@ -376,6 +390,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     conversation_id: str
     model: str
     next_model: str | None = None
+    next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
     block_depth: int
     prompt_tokens: int
@@ -405,7 +420,6 @@ class ResolveRouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
-    default_reasoning_effort: ReasoningEffort = "medium"
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict
     )
@@ -485,6 +499,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     conversation_id: str
     model: str
     next_model: str | None = None
+    next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
     block_depth: int
     input_tokens: int

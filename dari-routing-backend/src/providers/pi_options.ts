@@ -16,7 +16,7 @@ export function buildOptions(
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
   sessionId?: string,
-  defaultReasoningEffort?: ReasoningEffort
+  selectedReasoningEffort?: ReasoningEffort
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
@@ -58,12 +58,12 @@ export function buildOptions(
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
-    defaultReasoningEffort,
+    selectedReasoningEffort,
   });
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   } else if (
-    (requestedReasoningEffort(request) ?? defaultReasoningEffort) === "off" &&
+    (requestedReasoningEffort(request) ?? selectedReasoningEffort) === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {

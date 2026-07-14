@@ -184,6 +184,7 @@ function routingPayload(decision: RoutingDecision, conversationId?: string): Rec
   return {
     requested_model: "dari/routing",
     selected_model: decision.selectedModel,
+    reasoning_effort: decision.reasoningEffort,
     reason: decision.reason,
     ...(conversationId ? { conversation_id: conversationId } : {}),
   };

@@ -18,7 +18,6 @@ from agent_host.application import (
 )
 from agent_host.application.routing import (
     ModelRouterService,
-    _normalize_default_reasoning_effort,
     _normalize_model_thinking_levels,
     _stored_heuristic_config,
     normalize_heuristic_config,
@@ -253,7 +252,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 model_thinking_levels={
                     "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
                 },
-                default_reasoning_effort="high",
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 eval_ids=[benchmark.id],
                 speculative_routing=False,
@@ -316,12 +314,10 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         "anthropic/claude-sonnet-4-6",
     )
     assert router.providers == ("anthropic", "openai")
-    assert router.default_reasoning_effort == "medium"
     assert router.model_thinking_levels == {
         "openai/gpt-4.1-mini": ["off"],
         "anthropic/claude-sonnet-4-6": ["medium", "high"],
     }
-    assert off_only_router.default_reasoning_effort == "off"
     assert off_only_router.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
     assert {item.id for item in listed} == {router.id, off_only_router.id}
@@ -701,8 +697,15 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 provider_key_sources={"acme": "user"},
                 routing_strategy="custom",
                 custom_config={
-                    "rules": [{"when": "deleted model", "use": "acme/qwen3-delete"}],
+                    "rules": [
+                        {
+                            "when": "deleted model",
+                            "use": "acme/qwen3-delete",
+                            "thinking_level": "medium",
+                        }
+                    ],
                     "default": "acme/qwen3-delete",
+                    "default_thinking_level": "medium",
                 },
             )
             mixed_router = await router_service.create_router(
@@ -716,10 +719,19 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 routing_strategy="custom",
                 custom_config={
                     "rules": [
-                        {"when": "deleted model", "use": "acme/qwen3-delete"},
-                        {"when": "kept model", "use": "acme/qwen3-keep"},
+                        {
+                            "when": "deleted model",
+                            "use": "acme/qwen3-delete",
+                            "thinking_level": "medium",
+                        },
+                        {
+                            "when": "kept model",
+                            "use": "acme/qwen3-keep",
+                            "thinking_level": "medium",
+                        },
                     ],
                     "default": "acme/qwen3-delete",
+                    "default_thinking_level": "medium",
                 },
             )
 
@@ -752,8 +764,15 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
         assert mixed_summary.routing_strategy == "custom"
         assert mixed_summary.custom_config is not None
         assert mixed_summary.custom_config.to_json() == {
-            "rules": [{"when": "kept model", "use": "acme/qwen3-keep"}],
+            "rules": [
+                {
+                    "when": "kept model",
+                    "use": "acme/qwen3-keep",
+                    "thinking_level": "medium",
+                }
+            ],
             "default": None,
+            "default_thinking_level": None,
         }
     finally:
         await engine.dispose()
@@ -786,12 +805,12 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
         assert "openai/o3" not in model_ids
         assert configs["openai/o3"].native_model_id == "o3"
         assert configs["openai/gpt-5.6-terra"].average_output_tokens == {
-            "off": 1200,
-            "low": 1800,
-            "medium": 2500,
-            "high": 4000,
-            "xhigh": 6500,
-            "max": 10_000,
+            "off": 99,
+            "low": 236,
+            "medium": 236,
+            "high": 260,
+            "xhigh": 260,
+            "max": 260,
         }
     finally:
         await engine.dispose()
@@ -1004,7 +1023,6 @@ async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> No
             record = await session.get(ModelRouter, router.id)
             assert record is not None
             record.model_thinking_levels = {"openai/gpt-5.5": ["max"]}
-            record.default_reasoning_effort = "max"
             await session.commit()
 
             summary = await router_service.get_router(
@@ -1022,10 +1040,8 @@ async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> No
         await engine.dispose()
 
     assert summary.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
-    assert summary.default_reasoning_effort == "xhigh"
     assert resolved is not None
     assert resolved.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
-    assert resolved.default_reasoning_effort == "xhigh"
 
 
 @pytest.mark.asyncio
@@ -1088,10 +1104,8 @@ async def test_model_router_service_omits_models_missing_execution_configs() -> 
         "openai/gpt-4.1-mini",
         "openai/delisted-model",
     )
-    assert summary.default_reasoning_effort == "off"
     assert resolved is not None
     assert resolved.enabled_models == ("openai/gpt-4.1-mini",)
-    assert resolved.default_reasoning_effort == "off"
     assert resolved.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
     assert set(resolved.model_configs) == {"openai/gpt-4.1-mini"}
 
@@ -1546,29 +1560,6 @@ def test_model_thinking_level_validation_errors(
 
 
 @pytest.mark.parametrize(
-    ("value", "current", "levels", "message"),
-    [
-        (1, None, {"openai/test-model": ["off"]}, "supported level"),
-        ("turbo", None, {"openai/test-model": ["off"]}, "must be one of"),
-        ("high", None, {"openai/test-model": ["off"]}, "enabled for at least one"),
-        (None, None, {}, "At least one model thinking level"),
-    ],
-)
-def test_default_thinking_level_validation_errors(
-    value: object,
-    current: str | None,
-    levels: dict[str, list[str]],
-    message: str,
-) -> None:
-    with pytest.raises(ValueError, match=message):
-        _normalize_default_reasoning_effort(
-            value,
-            model_thinking_levels=levels,
-            current=current,
-        )
-
-
-@pytest.mark.parametrize(
     ("value", "message"),
     [
         ("off", "must be a list"),
@@ -1670,9 +1661,9 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     assert fable.cost.cache_write == 12.5
     assert fable.supported_thinking_levels == ("medium", "high", "xhigh")
     assert fable.average_output_tokens == {
-        "medium": 2500,
-        "high": 4000,
-        "xhigh": 6500,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
     }
 
 
@@ -2005,7 +1996,7 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
     assert set(configs) == {"openai/gpt-4.1-mini"}
     assert configs["openai/gpt-4.1-mini"].cost.input == 0.4
     assert configs["openai/gpt-4.1-mini"].cost.output == 1.6
-    assert configs["openai/gpt-4.1-mini"].average_output_tokens == {"off": 1200}
+    assert configs["openai/gpt-4.1-mini"].average_output_tokens == {"off": 99}
 
 
 @pytest.mark.asyncio
@@ -2206,30 +2197,54 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
 
 
 def test_custom_router_config_validation_edges() -> None:
-    enabled = ("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6")
+    enabled = {
+        "openai/gpt-4.1-mini": ["off"],
+        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+    }
     canonical = CustomRouterConfig.normalize(
         {
             "rules": [
                 {
                     "when": "  planning and architecture  ",
                     "use": "anthropic/claude-sonnet-4-6",
+                    "thinking_level": "medium",
                 },
-                {"when": "implementation", "use": " openai/gpt-4.1-mini "},
+                {
+                    "when": "implementation",
+                    "use": " openai/gpt-4.1-mini ",
+                    "thinking_level": "off",
+                },
             ],
         },
         enabled,
     )
     assert canonical.to_json() == {
         "rules": [
-            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
-            {"when": "implementation", "use": "openai/gpt-4.1-mini"},
+            {
+                "when": "planning and architecture",
+                "use": "anthropic/claude-sonnet-4-6",
+                "thinking_level": "medium",
+            },
+            {
+                "when": "implementation",
+                "use": "openai/gpt-4.1-mini",
+                "thinking_level": "off",
+            },
         ],
         "default": None,
+        "default_thinking_level": None,
     }
     with_default = CustomRouterConfig.normalize(
         {
-            "rules": [{"when": "planning", "use": "anthropic/claude-sonnet-4-6"}],
+            "rules": [
+                {
+                    "when": "planning",
+                    "use": "anthropic/claude-sonnet-4-6",
+                    "thinking_level": "medium",
+                }
+            ],
             "default": "openai/gpt-4.1-mini",
+            "default_thinking_level": "off",
         },
         enabled,
     )
@@ -2240,39 +2255,100 @@ def test_custom_router_config_validation_edges() -> None:
         ({"rules": "planning"}, r"rules must be a non-empty array"),
         (
             {
-                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}] * 21,
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "off",
+                    }
+                ]
+                * 21,
             },
             r"at most 20 rules",
         ),
         (
-            {"rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}], "extra": 1},
+            {
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "off",
+                    }
+                ],
+                "extra": 1,
+            },
             r"Unknown custom_config fields: extra",
         ),
         (
             {"rules": [{"when": "planning", "use": "openai/gpt-4.1-mini", "x": 1}]},
             r"Unknown custom_config.rules\[0\] fields: x",
         ),
-        ({"rules": [{"when": "  ", "use": "openai/gpt-4.1-mini"}]}, r"rules\[0\].when"),
+        (
+            {
+                "rules": [
+                    {
+                        "when": "  ",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "off",
+                    }
+                ]
+            },
+            r"rules\[0\].when",
+        ),
         (
             {"rules": [{"when": "p" * 501, "use": "openai/gpt-4.1-mini"}]},
             r"at most 500 characters",
         ),
         ({"rules": [{"when": "planning", "use": ""}]}, r"rules\[0\].use"),
         (
-            {"rules": [{"when": "planning", "use": "openai/not-enabled"}]},
-            r"rules\[0\].use must be one of the router's enabled models",
-        ),
-        (
             {
-                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
-                "default": "openai/not-enabled",
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/not-enabled",
+                        "thinking_level": "medium",
+                    }
+                ]
             },
-            r"default must be one of the router's enabled models",
+            r"rules\[0\] must use one of the router's enabled models",
         ),
         (
             {
-                "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "high",
+                    }
+                ]
+            },
+            r"thinking level 'high' must be enabled",
+        ),
+        (
+            {
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "off",
+                    }
+                ],
+                "default": "openai/not-enabled",
+                "default_thinking_level": "medium",
+            },
+            r"default must use one of the router's enabled models",
+        ),
+        (
+            {
+                "rules": [
+                    {
+                        "when": "planning",
+                        "use": "openai/gpt-4.1-mini",
+                        "thinking_level": "off",
+                    }
+                ],
                 "default": "  ",
+                "default_thinking_level": "medium",
             },
             r"default must be a non-empty string",
         ),
@@ -2281,19 +2357,31 @@ def test_custom_router_config_validation_edges() -> None:
             CustomRouterConfig.normalize(config, enabled)
 
 
-def test_custom_router_config_from_storage_drops_unknown_fields() -> None:
+def test_custom_router_config_from_storage_defaults_legacy_targets_to_auto() -> None:
     assert CustomRouterConfig.from_storage(None) is None
     stored = CustomRouterConfig.from_storage(
         {
-            "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
-            "default": None,
+            "rules": [
+                {
+                    "when": "planning",
+                    "use": "openai/gpt-4.1-mini",
+                }
+            ],
+            "default": "openai/gpt-4.1-mini",
             "legacy_field": True,
         }
     )
     assert stored is not None
     assert stored.to_json() == {
-        "rules": [{"when": "planning", "use": "openai/gpt-4.1-mini"}],
-        "default": None,
+        "rules": [
+            {
+                "when": "planning",
+                "use": "openai/gpt-4.1-mini",
+                "thinking_level": None,
+            }
+        ],
+        "default": "openai/gpt-4.1-mini",
+        "default_thinking_level": None,
     }
 
 
@@ -2303,10 +2391,19 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
     organization_service, router_service = _services()
     custom_config = {
         "rules": [
-            {"when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6"},
-            {"when": "implementation", "use": "openai/gpt-4.1-mini"},
+            {
+                "when": "planning and architecture",
+                "use": "anthropic/claude-sonnet-4-6",
+                "thinking_level": "medium",
+            },
+            {
+                "when": "implementation",
+                "use": "openai/gpt-4.1-mini",
+                "thinking_level": "off",
+            },
         ],
         "default": "openai/gpt-4.1-mini",
+        "default_thinking_level": "off",
     }
     try:
         async with session_factory() as session:

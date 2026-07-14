@@ -54,7 +54,7 @@ export async function completeInteractionModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
-  defaultReasoningEffort?: ReasoningEffort;
+  selectedReasoningEffort?: ReasoningEffort;
 }): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -70,7 +70,7 @@ export async function completeInteractionModel(args: {
         model,
         pi,
         args.sessionId,
-        args.defaultReasoningEffort
+        args.selectedReasoningEffort
       )
     ),
     source,
@@ -84,7 +84,7 @@ export async function streamInteractionModel(args: {
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
-  defaultReasoningEffort?: ReasoningEffort;
+  selectedReasoningEffort?: ReasoningEffort;
 }): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -100,7 +100,7 @@ export async function streamInteractionModel(args: {
         model,
         pi,
         args.sessionId,
-        args.defaultReasoningEffort
+        args.selectedReasoningEffort
       )
     ),
     source,

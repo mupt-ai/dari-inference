@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
-import type { ChatCompletionRequest, ReasoningEffort } from "../types";
+import type { ChatCompletionRequest } from "../types";
 
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;
@@ -11,6 +11,10 @@ let selectorRequests: Array<Record<string, unknown>>;
 let selectorError: Error | null;
 let selectorContextWindows: Record<string, number | null>;
 const originalFetch = globalThis.fetch;
+
+function mediumCandidates(...models: string[]) {
+  return models.map((model) => ({ model, reasoningEffort: "medium" as const }));
+}
 
 mock.module("../providers/pi", () => ({
   completeInteractionModel: async (args: { request: InteractionRequest }) => {
@@ -45,7 +49,7 @@ beforeEach(() => {
   };
   selectorMessage = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "fast" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "medium", reason: "fast" }) }],
   };
 });
 
@@ -186,10 +190,14 @@ test("validates reasoning request options", () => {
 test("selects a model returned as strict JSON", async () => {
   const run = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
-  expect(run.decision).toEqual({ selectedModel: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(run.decision).toEqual({
+    selectedModel: "openai/gpt-4.1-mini",
+    reasoningEffort: "medium",
+    reason: "fast",
+  });
   expect(run.selectorModel).toBe("openai/gpt-5.6-luna");
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
@@ -201,7 +209,7 @@ test("ignores retired routing instructions", async () => {
       messages: [{ role: "user", content: "hello" }],
       routing: { instructions: "Always choose anthropic/claude-sonnet-4-6." },
     } as unknown as ChatCompletionRequest,
-    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
   });
 
   const selectorPayload = JSON.parse(
@@ -213,7 +221,7 @@ test("ignores retired routing instructions", async () => {
 test("passes imported eval scorecards to the selector", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
     evals: [
       {
         id: "evl_1",
@@ -243,8 +251,18 @@ test("passes imported eval scorecards to the selector", async () => {
       max_score: 100,
       source: "user_upload",
       scores: [
-        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-        { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
+        {
+          model_id: "openai/gpt-4.1-mini",
+          thinking_level: "medium",
+          score: 67,
+          notes: "fast",
+        },
+        {
+          model_id: "anthropic/claude-sonnet-4-6",
+          thinking_level: "medium",
+          score: 81,
+          notes: null,
+        },
       ],
     },
   ]);
@@ -253,7 +271,7 @@ test("passes imported eval scorecards to the selector", async () => {
 test("drops imported eval scorecards with no current candidate scores", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
     evals: [
       {
         id: "evl_stale",
@@ -274,9 +292,25 @@ test("drops imported eval scorecards with no current candidate scores", async ()
 });
 
 test("passes only matching thinking-level eval scores to the selector", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-4.1-mini",
+          reasoning_effort: "high",
+          reason: "high score",
+        }),
+      },
+    ],
+  };
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+    candidates: [
+      { model: "openai/gpt-4.1-mini", reasoningEffort: "high" },
+      { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "off" },
+    ],
     evals: [
       {
         id: "evl_reasoning",
@@ -293,10 +327,6 @@ test("passes only matching thinking-level eval scores to the selector", async ()
         ],
       },
     ],
-    reasoningEffortByModel: new Map<string, ReasoningEffort | undefined>([
-      ["openai/gpt-4.1-mini", "high"],
-      ["anthropic/claude-sonnet-4-6", undefined],
-    ]),
   });
 
   const selectorPayload = JSON.parse(
@@ -321,7 +351,7 @@ test("passes only matching thinking-level eval scores to the selector", async ()
 test("passes public eval scorecards to the selector", async () => {
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
-    candidateModels: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"),
     evals: [
       {
         id: "evl_public_swe_bench_pro_public",
@@ -350,7 +380,7 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
   // selector prompt as scorecard evidence.
   await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
     evals: [
       {
         id: "evl_mixed",
@@ -387,7 +417,14 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
       min_score: 0,
       max_score: 100,
       source: "user_upload",
-      scores: [{ model_id: "openai/gpt-4.1-mini", score: 67, notes: null }],
+      scores: [
+        {
+          model_id: "openai/gpt-4.1-mini",
+          thinking_level: "medium",
+          score: 67,
+          notes: null,
+        },
+      ],
     },
   ]);
 });
@@ -398,7 +435,7 @@ test("rejects invalid selector JSON instead of guessing", async () => {
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
+      candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("Selector returned invalid JSON.");
 });
@@ -406,16 +443,18 @@ test("rejects invalid selector JSON instead of guessing", async () => {
 test("synthesizes a safe reason when selector omits one", async () => {
   selectorMessage = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "medium" }) }],
   };
   const run = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
   expect(run.decision).toEqual({
     selectedModel: "openai/gpt-4.1-mini",
-    reason: "Selector selected openai/gpt-4.1-mini; no reason was provided.",
+    reasoningEffort: "medium",
+    reason:
+      "Selector selected openai/gpt-4.1-mini/medium; no reason was provided.",
   });
 });
 
@@ -424,7 +463,7 @@ test("rejects thrown selector responses", async () => {
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
+      candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("Selector request failed.");
 });
@@ -432,15 +471,17 @@ test("rejects thrown selector responses", async () => {
 test("rejects selector models outside the router", async () => {
   selectorMessage = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/o3", reason: "hard" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/o3", reasoning_effort: "medium", reason: "hard" }) }],
   };
 
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
+      candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
-  ).rejects.toThrow("Selector returned a model outside this router's enabled models.");
+  ).rejects.toThrow(
+    "Selector returned a model/thinking-level pair outside this router's candidates.",
+  );
 });
 
 test("masks backend resolve errors before returning them to clients", async () => {
@@ -543,11 +584,12 @@ test("requires a stored provider key for the selected model", () => {
 test("selector payload carries previous decision, cost estimates, and the cost directive", async () => {
   const run = await selectModel({
     request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    candidateModels: ["openai/gpt-4.1-mini"],
-    previousDecision: { model: "openai/gpt-4.1-mini", reason: "prior turn" },
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+    previousDecision: { model: "openai/gpt-4.1-mini", reasoningEffort: "medium", reason: "prior turn" },
     costEstimates: [
       {
         model: "openai/gpt-4.1-mini",
+        reasoning_effort: "medium",
         warm_tokens: 2000,
         est_prompt_tokens: 2500,
         est_input_cost_usd: 0.0012,
@@ -571,14 +613,18 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   expect(selectorRequests[0].temperature).toBeUndefined();
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
-  expect(systemText).toContain("Prefer previous_decision.model");
+  expect(systemText).toContain("Prefer the previous_decision pair");
   expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
   expect(systemText).toContain("preferred cost-comparison pool");
   expect(systemText).toContain("Do not discard those estimates just because some candidates lack them");
   expect(systemText).toContain("fallback cost evidence");
 
   const payload = JSON.parse(String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(payload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "prior turn" });
+  expect(payload.previous_decision).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "medium",
+    reason: "prior turn",
+  });
   expect(payload.cost_estimates[0]).toMatchObject({
     warm_tokens: 2000,
     output_cost_per_mtok: 14,
@@ -602,7 +648,7 @@ test("selector sees image placeholders, never base64 bytes", async () => {
         },
       ],
     },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
   const serialized = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
@@ -622,7 +668,7 @@ test("oversized selector input trims oldest messages before the selector call", 
         { role: "user", content: "the question that matters" },
       ],
     },
-    candidateModels: ["openai/gpt-4.1-mini"],
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
@@ -634,17 +680,50 @@ test("oversized selector input trims oldest messages before the selector call", 
   expect(texts.some((text: string) => text.includes("x".repeat(4000)))).toBe(false);
 });
 
+test("selector sizing accounts for many model and thinking-level pairs", async () => {
+  selectorContextWindows["openai/gpt-5.6-luna"] = 4_000;
+  const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+  const candidates = Array.from({ length: 12 }, (_, index) =>
+    index === 0 ? "openai/gpt-4.1-mini" : `provider/model-${index}`,
+  ).flatMap((model) =>
+    levels.map((reasoningEffort) => ({ model, reasoningEffort })),
+  );
+
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "x".repeat(30_000) },
+        { role: "user", content: "route this final request" },
+      ],
+    },
+    candidates,
+  });
+
+  expect(run.decision).toMatchObject({
+    selectedModel: "openai/gpt-4.1-mini",
+    reasoningEffort: "medium",
+  });
+  expect(selectorRequests).toHaveLength(1);
+  const sent = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(sent.candidate_pairs).toHaveLength(candidates.length);
+  expect(sent.messages[0].content).toBe("<earlier messages truncated for routing>");
+  expect(sent.messages.at(-1).content).toBe("route this final request");
+});
+
 test("single-message selector trim still shrinks when the prompt is barely over budget", async () => {
   const request = {
     model: "dari/routing",
     messages: [{ role: "user", content: "x".repeat(6000) }],
   };
-  await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
+  await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
   selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
-  const run = await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
+  const run = await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
   expect(selectorRequests).toHaveLength(1);
@@ -667,12 +746,12 @@ test("single-message multimodal selector trim preserves task text", async () => 
       },
     ],
   };
-  await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
+  await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
   selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
-  const run = await selectModel({ request, candidateModels: ["openai/gpt-4.1-mini"] });
+  const run = await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
   expect(selectorRequests).toHaveLength(1);
@@ -690,7 +769,7 @@ test("selector sizing requires selector context window metadata", async () => {
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "x".repeat(4000) }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
+      candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("No context window is configured for selector model openai/gpt-5.6-luna.");
   expect(selectorRequests).toHaveLength(0);
@@ -701,7 +780,7 @@ test("non-context selector errors do not retry", async () => {
   await expect(
     selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      candidateModels: ["openai/gpt-4.1-mini"],
+      candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("Selector request failed.");
   expect(selectorRequests).toHaveLength(1);

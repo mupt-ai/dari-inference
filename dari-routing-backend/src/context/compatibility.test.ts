@@ -11,125 +11,81 @@ const BASE_REQUEST: InteractionRequest = chatCompletionsToInteraction({
   messages: [{ role: "user", content: "hello" }],
 });
 
-test("filters candidates that do not support explicit reasoning effort", () => {
+test("omitted reasoning exposes every enabled model/thinking-level pair", () => {
   const compatible = resolveCompatibleCandidates({
-    request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
+    request: BASE_REQUEST,
     requiredCapabilities: [],
-    candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+    candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "openai/gpt-4.1-mini": metadata(["off"]),
-      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "minimal", "low", "medium", "high"]),
-    }),
-  });
-
-  expect(compatible.candidateModels).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
-  expect(compatible.reasoningEffortByModel.get("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe("high");
-});
-
-test("filters required-reasoning models when request explicitly asks for off", () => {
-  const compatible = resolveCompatibleCandidates({
-    request: { ...BASE_REQUEST, reasoning: { effort: "off" } },
-    requiredCapabilities: [],
-    candidateModels: ["fireworks/zai-org/GLM-5.2", "openai/gpt-4.1-mini"],
-    metadataLookup: metadataLookup({
-      "fireworks/zai-org/GLM-5.2": metadata(["medium", "high"]),
-      "openai/gpt-4.1-mini": metadata(["off"]),
-    }),
-  });
-
-  expect(compatible.candidateModels).toEqual(["openai/gpt-4.1-mini"]);
-  expect(compatible.reasoningEffortByModel.get("openai/gpt-4.1-mini")).toBeUndefined();
-});
-
-test("uses the lowest supported implicit reasoning level when medium is unavailable", () => {
-  const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/o3-mini", "openai/o3"],
-    metadataLookup: metadataLookup({
-      "openai/o3-mini": metadata(["low", "high"]),
-      "openai/o3": metadata(["low", "medium", "high"]),
-    }),
-  });
-
-  expect(compatible.candidateModels).toEqual(["openai/o3-mini", "openai/o3"]);
-  expect(compatible.reasoningEffortByModel.get("openai/o3-mini")).toBe("low");
-  expect(compatible.reasoningEffortByModel.get("openai/o3")).toBe("medium");
-});
-
-test("implicit default prefers medium then the closest supported level", () => {
-  const lowHigh = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/o3-mini"],
-    metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["low", "high"]) }),
-  });
-  expect(lowHigh.reasoningEffortByModel.get("openai/o3-mini")).toBe("low");
-
-  const highOnly = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/o3-mini"],
-    metadataLookup: metadataLookup({ "openai/o3-mini": metadata(["high", "xhigh"]) }),
-  });
-  expect(highOnly.reasoningEffortByModel.get("openai/o3-mini")).toBe("high");
-
-  // Off-capable models also default to medium now, not to omission.
-  const withOff = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/gpt-5.2"],
-    metadataLookup: metadataLookup({ "openai/gpt-5.2": metadata(["off", "low", "medium", "high"]) }),
-  });
-  expect(withOff.reasoningEffortByModel.get("openai/gpt-5.2")).toBe("medium");
-
-  // Non-reasoning models keep omitting the field.
-  const offOnly = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/gpt-4.1-mini"],
-    metadataLookup: metadataLookup({ "openai/gpt-4.1-mini": metadata(["off"]) }),
-  });
-  expect(offOnly.reasoningEffortByModel.get("openai/gpt-4.1-mini")).toBeUndefined();
-});
-
-test("router default thinking level filters candidates when request omits reasoning", () => {
-  const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
-    requiredCapabilities: [],
-    candidateModels: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
-    metadataLookup: metadataLookup({
-      "openai/gpt-4.1-mini": metadata(["off"]),
-      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "low", "medium", "high"]),
-    }),
-    defaultReasoningEffort: "high",
-  });
-
-  expect(compatible.candidateModels).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
-  expect(compatible.reasoningEffortByModel.get("fireworks/deepseek-ai/DeepSeek-V4-Pro")).toBe("high");
-});
-
-test("router-enabled thinking levels narrow otherwise supported candidates", () => {
-  const compatible = resolveCompatibleCandidates({
-    request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
-    requiredCapabilities: [],
-    candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
-    metadataLookup: metadataLookup({
-      "openai/gpt-5.5": metadata(["off", "low", "medium", "high"]),
-      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "low", "medium", "high"]),
+      "openai/gpt-5.5": metadata(["off", "medium", "high"]),
     }),
     modelThinkingLevels: {
-      "openai/gpt-5.5": ["low", "medium"],
-      "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["medium", "high"],
+      "openai/gpt-4.1-mini": ["off"],
+      "openai/gpt-5.5": ["medium", "high"],
     },
   });
 
-  expect(compatible.candidateModels).toEqual([
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-4.1-mini", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+    { model: "openai/gpt-5.5", reasoningEffort: "high" },
   ]);
 });
 
-test("fails before routing when no candidate can satisfy requested reasoning", () => {
+test("explicit reasoning effort is a hard candidate constraint", () => {
+  const compatible = resolveCompatibleCandidates({
+    request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
+    requiredCapabilities: [],
+    candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+    metadataLookup: metadataLookup({
+      "openai/gpt-4.1-mini": metadata(["off"]),
+      "openai/gpt-5.5": metadata(["off", "medium", "high"]),
+    }),
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "high" },
+  ]);
+});
+
+test("router-enabled levels narrow model catalog support", () => {
+  const compatible = resolveCompatibleCandidates({
+    request: BASE_REQUEST,
+    requiredCapabilities: [],
+    candidateModels: ["openai/gpt-5.5"],
+    metadataLookup: metadataLookup({
+      "openai/gpt-5.5": metadata(["off", "low", "medium", "high"]),
+    }),
+    modelThinkingLevels: { "openai/gpt-5.5": ["low", "high"] },
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "low" },
+    { model: "openai/gpt-5.5", reasoningEffort: "high" },
+  ]);
+});
+
+test("router config cannot expose a level unsupported by provider metadata", () => {
+  const compatible = resolveCompatibleCandidates({
+    request: BASE_REQUEST,
+    requiredCapabilities: [],
+    candidateModels: ["custom/model"],
+    metadataLookup: metadataLookup({
+      "custom/model": metadata(["off", "medium"]),
+    }),
+    modelThinkingLevels: {
+      "custom/model": ["off", "low", "medium", "high"],
+    },
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "custom/model", reasoningEffort: "off" },
+    { model: "custom/model", reasoningEffort: "medium" },
+  ]);
+});
+
+test("fails before routing when no pair satisfies explicit reasoning", () => {
   expect(() =>
     resolveCompatibleCandidates({
       request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
@@ -142,36 +98,58 @@ test("fails before routing when no candidate can satisfy requested reasoning", (
   ).toThrow(HttpError);
 });
 
-test("filters Anthropic forced tool choice when reasoning is enabled", () => {
+test("forced tool choice removes non-off Anthropic pairs but keeps off", () => {
   const compatible = resolveCompatibleCandidates({
     request: { ...BASE_REQUEST, toolChoice: "required" },
     requiredCapabilities: [],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "anthropic/claude-sonnet-4-6": metadata(
-        ["medium", "high"],
-        { provider: "anthropic", api: "anthropic-messages", id: "claude-sonnet-4-6", reasoning: true }
+        ["off", "medium", "high"],
+        {
+          provider: "anthropic",
+          api: "anthropic-messages",
+          id: "claude-sonnet-4-6",
+          reasoning: true,
+        },
       ),
       "openai/gpt-5.5": metadata(
-        ["off", "medium", "high"],
-        { provider: "openai", api: "openai-responses", id: "gpt-5.5", reasoning: true }
+        ["off", "medium"],
+        {
+          provider: "openai",
+          api: "openai-responses",
+          id: "gpt-5.5",
+          reasoning: true,
+        },
       ),
     }),
   });
 
-  expect(compatible.candidateModels).toEqual(["openai/gpt-5.5"]);
+  expect(compatible.candidates).toEqual([
+    { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+  ]);
 });
 
-test("fails before selection when only reasoning-enabled Anthropic can serve forced tool choice", () => {
+test("fails when only non-off Anthropic pairs can serve forced tool choice", () => {
   expect(() =>
     resolveCompatibleCandidates({
-      request: { ...BASE_REQUEST, toolChoice: { kind: "function", name: "read_file" } },
+      request: {
+        ...BASE_REQUEST,
+        toolChoice: { kind: "function", name: "read_file" },
+      },
       requiredCapabilities: [],
       candidateModels: ["anthropic/claude-sonnet-4-6"],
       metadataLookup: metadataLookup({
         "anthropic/claude-sonnet-4-6": metadata(
           ["medium", "high"],
-          { provider: "anthropic", api: "anthropic-messages", id: "claude-sonnet-4-6", reasoning: true }
+          {
+            provider: "anthropic",
+            api: "anthropic-messages",
+            id: "claude-sonnet-4-6",
+            reasoning: true,
+          },
         ),
       }),
     })
@@ -182,14 +160,21 @@ test("filters text-only candidates when image input is required", () => {
   const compatible = resolveCompatibleCandidates({
     request: BASE_REQUEST,
     requiredCapabilities: ["image_input"],
-    candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+    candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-v4"],
     metadataLookup: metadataLookup({
-      "openai/gpt-5.5": metadata(["off", "medium", "high"], { input: ["text", "image"] }),
-      "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "medium", "high"], { input: ["text"] }),
+      "openai/gpt-5.5": metadata(["off", "medium"], {
+        input: ["text", "image"],
+      }),
+      "fireworks/deepseek-v4": metadata(["off", "medium"], {
+        input: ["text"],
+      }),
     }),
   });
 
-  expect(compatible.candidateModels).toEqual(["openai/gpt-5.5"]);
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+  ]);
 });
 
 test("fails before selection when no enabled model accepts image input", () => {
@@ -197,49 +182,46 @@ test("fails before selection when no enabled model accepts image input", () => {
     resolveCompatibleCandidates({
       request: BASE_REQUEST,
       requiredCapabilities: ["image_input"],
-      candidateModels: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      candidateModels: ["fireworks/deepseek-v4"],
       metadataLookup: metadataLookup({
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": metadata(["off", "medium", "high"], { input: ["text"] }),
+        "fireworks/deepseek-v4": metadata(["off", "medium"], {
+          input: ["text"],
+        }),
       }),
     })
   ).toThrow("Image input is not supported by any enabled model");
 });
 
-test("filters candidates whose provider API cannot carry structured output", () => {
+test("filters provider APIs that cannot carry structured output", () => {
   const compatible = resolveCompatibleCandidates({
     request: BASE_REQUEST,
     requiredCapabilities: ["structured_output"],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
-      "anthropic/claude-sonnet-4-6": metadata(["medium", "high"], { api: "anthropic-messages" }),
-      "openai/gpt-5.5": metadata(["off", "medium", "high"], { api: "openai-responses" }),
+      "anthropic/claude-sonnet-4-6": metadata(["medium"], {
+        api: "anthropic-messages",
+      }),
+      "openai/gpt-5.5": metadata(["off", "medium"], {
+        api: "openai-responses",
+      }),
     }),
   });
 
-  expect(compatible.candidateModels).toEqual(["openai/gpt-5.5"]);
-});
-
-test("fails before selection when no enabled provider API can carry structured output", () => {
-  expect(() =>
-    resolveCompatibleCandidates({
-      request: BASE_REQUEST,
-      requiredCapabilities: ["structured_output"],
-      candidateModels: ["anthropic/claude-sonnet-4-6"],
-      metadataLookup: metadataLookup({
-        "anthropic/claude-sonnet-4-6": metadata(["medium", "high"], { api: "anthropic-messages" }),
-      }),
-    })
-  ).toThrow("Structured output is not supported by any enabled model");
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+  ]);
 });
 
 function metadataLookup(entries: Record<string, ModelRuntimeMetadata>) {
   return (modelId: string) =>
-    entries[modelId] ?? metadata(["off", "minimal", "low", "medium", "high", "xhigh"]);
+    entries[modelId] ??
+    metadata(["off", "minimal", "low", "medium", "high", "xhigh"]);
 }
 
 function metadata(
   supportedThinkingLevels: string[],
-  model: Record<string, unknown> = { reasoning: false }
+  model: Record<string, unknown> = { reasoning: false },
 ): ModelRuntimeMetadata {
   return { model, supportedThinkingLevels };
 }

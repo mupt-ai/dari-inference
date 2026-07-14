@@ -1,50 +1,64 @@
 import type { PricingLookup } from "../context/cost";
 import type { InteractionRequest } from "../interaction/types";
-import type { PreviousDecision, ResolvedRouter } from "../types";
+import {
+  sameRoutingCandidate,
+  type PreviousDecision,
+  type ResolvedRouter,
+  type RoutingCandidate,
+} from "../types";
 import {
   completeProvider,
   providerCallConfigForModel,
   type SpeculativeProvider,
 } from "./execution";
 
-export function speculativeRoutingModel(args: {
+export function speculativeRoutingCandidate(args: {
   enabled: boolean;
   previousDecision?: PreviousDecision;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   credentials: ResolvedRouter;
-}): string | null {
-  const model = args.previousDecision?.model;
-  if (!args.enabled || !model || !args.candidateModels.includes(model)) return null;
+}): RoutingCandidate | null {
+  const previous = args.previousDecision
+    ? {
+        model: args.previousDecision.model,
+        reasoningEffort: args.previousDecision.reasoningEffort,
+      }
+    : null;
+  if (
+    !args.enabled ||
+    !previous ||
+    !args.candidates.some((candidate) => sameRoutingCandidate(candidate, previous))
+  ) {
+    return null;
+  }
   if (args.credentials.credit_exhausted) return null;
-  return model;
+  return previous;
 }
 
 export function startSpeculativeRoutingProvider(args: {
   enabled: boolean;
   previousDecision?: PreviousDecision;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   interaction: InteractionRequest;
   credentials: ResolvedRouter;
   pricing: PricingLookup;
   conversationId: string;
   promptCacheKey?: string;
 }): SpeculativeProvider | null {
-  const model = speculativeRoutingModel(args);
-  if (!model) return null;
+  const candidate = speculativeRoutingCandidate(args);
+  if (!candidate) return null;
   try {
     const execution = providerCallConfigForModel({
-      model,
+      model: candidate.model,
+      reasoningEffort: candidate.reasoningEffort,
       credentials: args.credentials,
       pricing: args.pricing,
       conversationId: args.conversationId,
       promptCacheKey: args.promptCacheKey,
-      defaultReasoningEffort: args.credentials.default_reasoning_effort,
     });
     const promise = completeProvider({ interaction: args.interaction, execution });
-    // The selector can choose another model. Observe discarded failures so a
-    // losing speculative request never becomes an unhandled rejection.
     promise.catch(() => undefined);
-    return { model, promise };
+    return { ...candidate, promise };
   } catch {
     return null;
   }

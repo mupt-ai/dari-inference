@@ -30,7 +30,7 @@ test("custom routers start the previous model while the selector runs", async ()
     resolveResponse: {
       ...routerBase,
       routing_strategy: "custom",
-      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini" }] },
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-speculative" })],
     },
@@ -62,8 +62,8 @@ test("speculative routing discards the incumbent when the selector switches mode
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini" },
-          { when: "hard", use: "anthropic/claude-sonnet-4-6" },
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
         ],
       },
       speculative_routing: true,
@@ -96,8 +96,8 @@ test("speculative Chat streaming serves the incumbent and persists the next mode
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini" },
-          { when: "hard", use: "anthropic/claude-sonnet-4-6" },
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
         ],
       },
       speculative_routing: true,
@@ -135,7 +135,9 @@ test("speculative Chat streaming serves the incumbent and persists the next mode
   const reportedPrefix = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
   expect(reportedPrefix).toMatchObject({
     model: "openai/gpt-4.1-mini",
+    reasoning_bucket: "off",
     next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
   });
 
   testState.providerCalls = [];
@@ -155,8 +157,8 @@ test("speculative Chat streaming serves the incumbent and persists the next mode
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini" },
-          { when: "hard", use: "anthropic/claude-sonnet-4-6" },
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
         ],
       },
       speculative_routing: true,
@@ -189,8 +191,8 @@ test("speculative Responses streaming holds response.completed until next_model 
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini" },
-          { when: "hard", use: "anthropic/claude-sonnet-4-6" },
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
         ],
       },
       speculative_routing: true,
@@ -227,7 +229,9 @@ test("speculative Responses streaming holds response.completed until next_model 
   expect(text).toContain("response.completed");
   expect(testState.ingestPayloads[0].prefix_entry).toMatchObject({
     model: "openai/gpt-4.1-mini",
+    reasoning_bucket: "off",
     next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
   });
   expect(testState.providerCalls[0]).toMatchObject({
     model: "openai/gpt-4.1-mini",
@@ -365,7 +369,7 @@ test("custom speculation does not serve a previous model removed from current ru
   globalThis.fetch = routerFetchMock({
     resolveResponse: twoModelRouter({
       routing_strategy: "custom",
-      custom_config: { rules: [{ when: "all", use: "anthropic/claude-sonnet-4-6" }] },
+      custom_config: { rules: [{ when: "all", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-rule-edit" })],
     }),
@@ -439,6 +443,7 @@ function prefixEntry(
     hash,
     conversation_id: "c-speculative",
     model: "openai/gpt-4.1-mini",
+    reasoning_bucket: "off",
     message_depth: 2,
     block_depth: 1,
     prompt_tokens: 2000,
@@ -475,6 +480,7 @@ function selectAnthropic(): void {
         type: "text",
         text: JSON.stringify({
           selected_model: "anthropic/claude-sonnet-4-6",
+          reasoning_effort: "medium",
           reason: "needs stronger reasoning",
         }),
       },

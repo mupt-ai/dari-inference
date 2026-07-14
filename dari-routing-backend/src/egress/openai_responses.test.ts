@@ -20,7 +20,11 @@ test("serializes ordered interaction output with client-carried continuation sta
     id: "request_123",
     model: "openai/gpt-5.5",
     request: REQUEST,
-    routing: { selectedModel: "openai/gpt-5.5", reason: "reasoning requested" },
+    routing: {
+      selectedModel: "openai/gpt-5.5",
+      reasoningEffort: "high",
+      reason: "reasoning requested",
+    },
     output: interactionOutput({
       responseId: "resp_provider_123",
       items: [
@@ -92,7 +96,11 @@ test("serializes custom kind and message phase from output items without a tool 
     id: "request_custom",
     model: "anthropic/claude-sonnet-4-6",
     request: REQUEST,
-    routing: { selectedModel: "anthropic/claude-sonnet-4-6", reason: "selected" },
+    routing: {
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      reasoningEffort: "medium",
+      reason: "selected",
+    },
     output: interactionOutput({
       source: { provider: "anthropic", api: "anthropic-messages", model: "claude-sonnet-4-6" },
       items: [
@@ -140,7 +148,11 @@ test("marks length-limited Responses output incomplete", () => {
     id: "request_length",
     model: "openai/gpt-5.5",
     request: REQUEST,
-    routing: { selectedModel: "openai/gpt-5.5", reason: "selected" },
+    routing: {
+      selectedModel: "openai/gpt-5.5",
+      reasoningEffort: "medium",
+      reason: "selected",
+    },
     output: interactionOutput({
       responseId: "resp_provider_length",
       stopReason: "length",

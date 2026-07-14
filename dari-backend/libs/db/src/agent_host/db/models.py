@@ -550,11 +550,6 @@ class ModelRouter(Base):
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
-    default_reasoning_effort: Mapped[str] = mapped_column(
-        Text,
-        nullable=False,
-        server_default="medium",
-    )
     model_thinking_levels: Mapped[dict[str, list[str]] | None] = mapped_column(
         JSON_TYPE,
         nullable=True,
@@ -2280,6 +2275,7 @@ class RoutingPrefixEntry(Base):
     # Selector recommendation for the next request. ``model`` remains the
     # provider that actually served this turn and owns the cache metadata.
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Anthropic content-block position of the serving request's cache
     # breakpoint (its last user message), used for the lookback gate.

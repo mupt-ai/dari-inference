@@ -18,7 +18,7 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
   expect(response.headers.get("x-dari-provider-key-source")).toBe("managed");
   const body = await response.json();
-  expect(body.dari_routing).toMatchObject({ selected_model: "openai/gpt-4.1-mini" });
+  expect(body.dari_routing).toMatchObject({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off" });
   expect(body.choices[0].message.content).toBe("hello");
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[0].apiKey).toBe("sk-selector");
@@ -28,7 +28,7 @@ test("chat completions use resolved managed provider keys for selected models", 
 test("chat completions continue when selector omits reason", async () => {
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off" }) }],
   };
 
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
@@ -37,7 +37,8 @@ test("chat completions continue when selector omits reason", async () => {
   const body = await response.json();
   expect(body.dari_routing).toMatchObject({
     selected_model: "openai/gpt-4.1-mini",
-    reason: "Selector selected openai/gpt-4.1-mini; no reason was provided.",
+    reasoning_effort: "off",
+    reason: "Selector selected openai/gpt-4.1-mini/off; no reason was provided.",
   });
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
@@ -81,8 +82,24 @@ test("passes resolved eval scorecards to the selector", async () => {
       max_score: 100,
       source: "user_upload",
       scores: [
-        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
-        { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
+        {
+          model_id: "openai/gpt-4.1-mini",
+          thinking_level: "off",
+          score: 67,
+          notes: "fast",
+        },
+        {
+          model_id: "anthropic/claude-sonnet-4-6",
+          thinking_level: "medium",
+          score: 81,
+          notes: null,
+        },
+        {
+          model_id: "anthropic/claude-sonnet-4-6",
+          thinking_level: "high",
+          score: 81,
+          notes: null,
+        }
       ],
     },
   ]);
@@ -96,6 +113,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
         type: "text",
         text: JSON.stringify({
           selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
       },
@@ -126,7 +144,9 @@ test("filters reasoning-incompatible candidates before selector routing", async 
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+  ]);
   expect(testState.providerCalls[1]).toMatchObject({
     model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
     apiKey: "sk-fireworks",
@@ -139,7 +159,7 @@ test("filters text-only candidates before selector routing for image requests", 
     content: [
       {
         type: "text",
-        text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reason: "accepts image input" }),
+        text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off", reason: "accepts image input" }),
       },
     ],
   };
@@ -166,7 +186,9 @@ test("filters text-only candidates before selector routing for image requests", 
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-4.1-mini"]);
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+  ]);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
 });
 
@@ -219,7 +241,9 @@ test("filters provider APIs that cannot carry structured output before selector 
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-4.1-mini"]);
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+  ]);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini" });
 });
 
@@ -268,6 +292,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
         type: "text",
         text: JSON.stringify({
           selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
       },
@@ -311,7 +336,9 @@ test("drops previous decision when reasoning filter removes its model", async ()
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["fireworks/deepseek-ai/DeepSeek-V4-Pro"]);
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+  ]);
   expect(selectorPayload.previous_decision).toBeNull();
   expect(testState.providerCalls[1]).toMatchObject({
     model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
@@ -391,7 +418,11 @@ test("heuristic routers select deterministically without calling the selector", 
   const ingest = testState.ingestPayloads[0];
   expect(ingest.status).toBe("completed");
   expect(ingest.selected_model).toBe("openai/gpt-4.1-mini");
-  expect(ingest.decision_details).toEqual({ strategy: "heuristic" });
+  expect(ingest.decision_details).toEqual({
+    strategy: "heuristic",
+    selected_reasoning_effort: "off",
+    next_reasoning_effort: "off",
+  });
   expect(ingest.selector).toBeNull();
   expect(ingest.prefix_entry).not.toBeNull();
 });
@@ -471,7 +502,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
   const fps = optionsFingerprints(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reason: "catalog model" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "catalog model" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
@@ -536,7 +567,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
   const fps = optionsFingerprints(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reason: "warm fireworks" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "warm fireworks" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -624,7 +655,7 @@ test("heuristic routers without a config fail explicitly", async () => {
 test("custom routers restrict the selector to rule models ordered most expensive first", async () => {
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-5.5", reason: "planning phase" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-5.5", reasoning_effort: "high", reason: "planning phase" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -635,11 +666,12 @@ test("custom routers restrict the selector to rule models ordered most expensive
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "implementation and refactors", use: "openai/gpt-4.1-mini" },
-          { when: "planning and architecture", use: "openai/gpt-5.5" },
-          { when: "implementation on retired model", use: "openai/gone-model" },
+          { when: "implementation and refactors", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "planning and architecture", use: "openai/gpt-5.5", thinking_level: "high" },
+          { when: "implementation on retired model", use: "openai/gone-model", thinking_level: "off" },
         ],
         default: "openai/gpt-4.1-mini",
+        default_thinking_level: "off",
       },
       model_prices: {
         "openai/gpt-5.5": { input: 5, output: 30 },
@@ -661,12 +693,18 @@ test("custom routers restrict the selector to rule models ordered most expensive
   // The selector sees only rule/default models, most expensive first, plus
   // the cost-ordered rules; the enabled-but-unreferenced model is excluded.
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
-  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-5.5", "openai/gpt-4.1-mini"]);
-  expect(selectorPayload.custom_rules).toEqual([
-    { when: "planning and architecture", use: "openai/gpt-5.5" },
-    { when: "implementation and refactors", use: "openai/gpt-4.1-mini" },
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-5.5", thinking_level: "high" },
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
-  expect(selectorPayload.default_model).toBe("openai/gpt-4.1-mini");
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "planning and architecture", use: "openai/gpt-5.5", thinking_level: "high" },
+    { when: "implementation and refactors", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+  ]);
+  expect(selectorPayload.default_target).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "off",
+  });
   const systemPrompt = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemPrompt).toContain("custom_rules");
 
@@ -677,7 +715,7 @@ test("custom routers restrict the selector to rule models ordered most expensive
   const details = ingest.decision_details as Record<string, unknown>;
   expect(details.strategy).toBe("custom");
   expect(details.custom_rules).toMatchObject({
-    dropped_rules: [{ when: "implementation on retired model", use: "openai/gone-model" }],
+    dropped_rules: [{ when: "implementation on retired model", use: "openai/gone-model", thinking_level: "off" }],
     fallback_all_candidates: false,
   });
   expect(ingest.selector).not.toBeNull();
@@ -691,6 +729,7 @@ test("custom routers honor different enabled thinking levels per model", async (
         type: "text",
         text: JSON.stringify({
           selected_model: "openai/gpt-5.5",
+          reasoning_effort: "high",
           reason: "the high-thinking candidate",
         }),
       },
@@ -705,12 +744,12 @@ test("custom routers honor different enabled thinking levels per model", async (
       routing_strategy: "custom",
       custom_config: {
         rules: [
-          { when: "fast requests", use: "openai/gpt-4.1-mini" },
-          { when: "hard requests", use: "openai/gpt-5.5" },
+          { when: "fast requests", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard requests", use: "openai/gpt-5.5", thinking_level: "high" },
         ],
         default: "openai/gpt-4.1-mini",
+        default_thinking_level: "off",
       },
-      default_reasoning_effort: "high",
       model_thinking_levels: {
         "openai/gpt-4.1-mini": ["off"],
         "openai/gpt-5.5": ["high"],
@@ -729,21 +768,28 @@ test("custom routers honor different enabled thinking levels per model", async (
   const selectorPayload = JSON.parse(
     String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
   );
-  expect(selectorPayload.candidate_models).toEqual(["openai/gpt-5.5"]);
-  expect(selectorPayload.custom_rules).toEqual([
-    { when: "hard requests", use: "openai/gpt-5.5" },
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+    { model: "openai/gpt-5.5", thinking_level: "high" },
   ]);
-  expect(selectorPayload.default_model).toBeNull();
+  expect(selectorPayload.custom_rules).toEqual([
+    { when: "fast requests", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+    { when: "hard requests", use: "openai/gpt-5.5", thinking_level: "high" },
+  ]);
+  expect(selectorPayload.default_target).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "off",
+  });
   expect(testState.providerCalls[1]).toMatchObject({
     model: "openai/gpt-5.5",
-    defaultReasoningEffort: "high",
+    selectedReasoningEffort: "high",
   });
 });
 
 test("custom routers reject selector picks outside the rule models", async () => {
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-6-cheap", reason: "cheapest" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-6-cheap", reasoning_effort: "off", reason: "cheapest" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -753,7 +799,7 @@ test("custom routers reject selector picks outside the rule models", async () =>
       provider_key_sources: { openai: "managed" },
       routing_strategy: "custom",
       custom_config: {
-        rules: [{ when: "everything", use: "openai/gpt-4.1-mini" }],
+        rules: [{ when: "everything", use: "openai/gpt-4.1-mini", thinking_level: "off" }],
       },
       evals: [],
     },
@@ -766,7 +812,7 @@ test("custom routers reject selector picks outside the rule models", async () =>
   // selector cannot route to it.
   expect(response.status).toBe(502);
   const body = await response.json();
-  expect(body.error.code).toBe("selector_invalid_model");
+  expect(body.error.code).toBe("selector_invalid_candidate");
 });
 
 test("custom routers fail closed when no rule model is routable", async () => {
@@ -778,7 +824,7 @@ test("custom routers fail closed when no rule model is routable", async () => {
       provider_key_sources: { openai: "managed" },
       routing_strategy: "custom",
       custom_config: {
-        rules: [{ when: "planning", use: "openai/gone-from-catalog" }],
+        rules: [{ when: "planning", use: "openai/gone-from-catalog", thinking_level: "off" }],
       },
       evals: [],
     },
@@ -797,7 +843,7 @@ test("custom routers fail closed when no rule model is routable", async () => {
   expect(testState.ingestPayloads[0].error_code).toBe("custom_no_routable_candidates");
   const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
   expect(details.custom_rules).toMatchObject({
-    dropped_rules: [{ when: "planning", use: "openai/gone-from-catalog" }],
+    dropped_rules: [{ when: "planning", use: "openai/gone-from-catalog", thinking_level: "off" }],
     fallback_all_candidates: false,
     no_routable_rule_models: true,
   });

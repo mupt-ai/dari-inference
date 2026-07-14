@@ -9,8 +9,8 @@ import type {
   CandidateCostEstimate,
   ChatCompletionRequest,
   PreviousDecision,
-  ReasoningEffort,
   ResolvedRouter,
+  RoutingCandidate,
   RoutingDecision,
   RoutingStrategy,
 } from "../types";
@@ -30,26 +30,29 @@ export function isSelectorStrategy(
 type RouteDecisionArgs = {
   strategy: RoutingStrategy;
   payload: ChatCompletionRequest;
-  candidateModels: string[];
+  candidates: RoutingCandidate[];
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   costEstimates: CandidateCostEstimate[];
   conversationId: string;
-  reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 };
 
 type StrategyCandidateArgs = Pick<
   RouteDecisionArgs,
-  "strategy" | "candidateModels" | "credentials" | "previousDecision" | "costEstimates"
+  "strategy" | "candidates" | "credentials" | "previousDecision" | "costEstimates"
 >;
 
-export function candidateModelsForSpeculation(args: StrategyCandidateArgs): string[] {
-  if (args.strategy === "slm") return args.candidateModels;
+export function candidatesForSpeculation(
+  args: StrategyCandidateArgs,
+): RoutingCandidate[] {
+  if (args.strategy === "slm") return args.candidates;
   if (args.strategy !== "custom") return [];
-  return resolveCustomCandidates(args)?.candidateModels ?? [];
+  return resolveCustomCandidates(args)?.candidates ?? [];
 }
 
-export async function routeDecision(args: RouteDecisionArgs): Promise<RoutedDecision> {
+export async function routeDecision(
+  args: RouteDecisionArgs,
+): Promise<RoutedDecision> {
   if (args.strategy === "heuristic") return routeHeuristic(args);
   if (args.strategy === "custom") return await routeCustom(args);
   return await routeSlm(args);
@@ -66,12 +69,11 @@ function routeHeuristic(args: RouteDecisionArgs): RoutedDecision {
   return {
     decision: selectModelHeuristic({
       request: args.payload,
-      candidateModels: args.candidateModels,
+      candidates: args.candidates,
       evals: args.credentials.evals ?? [],
       config: args.credentials.heuristic_config,
       modelPrices: args.credentials.model_prices ?? {},
       costEstimates: args.costEstimates,
-      reasoningEffortByModel: args.reasoningEffortByModel,
     }),
   };
 }
@@ -85,10 +87,10 @@ async function routeCustom(args: RouteDecisionArgs): Promise<RoutedDecision> {
       "custom_config_missing",
     );
   }
-  if (resolved.candidateModels.length === 0) {
+  if (resolved.candidates.length === 0) {
     const error = new HttpError(
       502,
-      "No custom routing rule or default model is routable for this request.",
+      "No custom routing rule or default model/thinking-level pair is routable for this request.",
       "custom_no_routable_candidates",
     ) as HttpError & { decisionDetails?: Record<string, unknown> };
     error.decisionDetails = { custom_rules: resolved.audit };
@@ -96,13 +98,12 @@ async function routeCustom(args: RouteDecisionArgs): Promise<RoutedDecision> {
   }
   const run = await selectModel({
     request: args.payload,
-    candidateModels: resolved.candidateModels,
+    candidates: resolved.candidates,
     evals: args.credentials.evals ?? [],
     previousDecision: args.previousDecision,
     costEstimates: resolved.costEstimates,
     customRules: resolved.rules,
-    defaultModel: resolved.defaultModel,
-    reasoningEffortByModel: args.reasoningEffortByModel,
+    defaultTarget: resolved.defaultTarget,
     sessionId: args.conversationId,
   });
   return {
@@ -112,12 +113,16 @@ async function routeCustom(args: RouteDecisionArgs): Promise<RoutedDecision> {
   };
 }
 
-function resolveCustomCandidates(args: StrategyCandidateArgs): CustomRuleCandidates | null {
+function resolveCustomCandidates(
+  args: StrategyCandidateArgs,
+): CustomRuleCandidates | null {
   const config = args.credentials.custom_config;
-  if (!config || !Array.isArray(config.rules) || config.rules.length === 0) return null;
+  if (!config || !Array.isArray(config.rules) || config.rules.length === 0) {
+    return null;
+  }
   return resolveCustomRuleCandidates({
     config,
-    candidateModels: args.candidateModels,
+    candidates: args.candidates,
     costEstimates: args.costEstimates,
     previousDecision: args.previousDecision,
     modelPrices: args.credentials.model_prices ?? {},
@@ -127,11 +132,10 @@ function resolveCustomCandidates(args: StrategyCandidateArgs): CustomRuleCandida
 async function routeSlm(args: RouteDecisionArgs): Promise<RoutedDecision> {
   const run = await selectModel({
     request: args.payload,
-    candidateModels: args.candidateModels,
+    candidates: args.candidates,
     evals: args.credentials.evals ?? [],
     previousDecision: args.previousDecision,
     costEstimates: args.costEstimates,
-    reasoningEffortByModel: args.reasoningEffortByModel,
     sessionId: args.conversationId,
   });
   return { decision: run.decision, run };

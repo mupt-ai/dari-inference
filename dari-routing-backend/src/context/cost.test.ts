@@ -14,6 +14,7 @@ import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
 } from "./fixed_turn_cost_config";
+import { routingCandidateKey } from "../types";
 import type { ReasoningEffort, ResolvedRouterPrefixHit } from "../types";
 
 const TOOL_FP = "t".repeat(64);
@@ -78,34 +79,33 @@ function estimates(args: {
   newTailChars?: number;
   toolChoiceFp?: string;
   responseFormatFp?: string;
-  reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
-  reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+  reasoningEffort?: ReasoningEffort;
   averageOutputTokensByModel?: Readonly<
     Record<string, Partial<Record<ReasoningEffort, number>> | null>
   >;
 }) {
-  const candidates = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
+  const models = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
+  const candidates = models.map((model) => ({
+    model,
+    reasoningEffort: args.reasoningEffort ?? "off",
+  }));
   return estimateCandidateCosts({
     candidates,
     hits: sharedChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
     incomingBlockCount: args.incomingBlockCount ?? 3,
-    newTailCharsByModel: new Map(candidates.map((candidate) => [candidate, args.newTailChars ?? 4000])),
+    newTailCharsByCandidate: new Map(
+      candidates.map((candidate) => [
+        routingCandidateKey(candidate),
+        args.newTailChars ?? 4000,
+      ]),
+    ),
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
-    reasoningEffortByModel: args.reasoningEffortByModel ?? resolvedReasoning(candidates, args.reasoningEffort),
     averageOutputTokensByModel:
       args.averageOutputTokensByModel ??
-      Object.fromEntries(candidates.map((candidate) => [candidate, OUTPUT_TOKENS])),
+      Object.fromEntries(models.map((model) => [model, OUTPUT_TOKENS])),
   });
-}
-
-function resolvedReasoning(
-  candidates: string[],
-  effort: ReasoningEffort | undefined
-): ReadonlyMap<string, ReasoningEffort | undefined> {
-  const value = effort === "off" ? undefined : effort;
-  return new Map(candidates.map((candidate) => [candidate, value]));
 }
 
 function expectedOpenAiFixedTurnCost(args: {
@@ -301,62 +301,53 @@ test("fixed-turn estimates stay finite for very long prompts across cache provid
   expect(anthropic?.est_input_cost_usd).toBeCloseTo((100_000 * PRICING["anthropic/claude-sonnet-4-6"].cacheWrite) / 1e6, 10);
 });
 
-test("fixed-turn estimates mirror model reasoning defaults when reasoning is omitted", () => {
-  const [openAiDefault] = estimates({
-    candidates: ["openai/gpt-5.2"],
-    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
-  });
-  const [requiredDefault] = estimates({
-    candidates: ["anthropic/claude-fable-5"],
-    hits: [hit({ model: "anthropic/claude-fable-5", prompt_tokens: 2006 })],
-    reasoningEffortByModel: new Map([["anthropic/claude-fable-5", "medium"]]),
-  });
-  const [explicitOff] = estimates({
+test("fixed-turn estimates use the candidate's selected thinking level", () => {
+  const [off] = estimates({
     candidates: ["openai/gpt-5.2"],
     hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
     reasoningEffort: "off",
   });
+  const [medium] = estimates({
+    candidates: ["anthropic/claude-fable-5"],
+    hits: [hit({ model: "anthropic/claude-fable-5", prompt_tokens: 2006 })],
+    reasoningEffort: "medium",
+  });
 
-  expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
+  expect(off.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: OUTPUT_TOKENS.off,
     assumed_reasoning_effort: "off",
   });
-  expect(requiredDefault.fixed_turn_cost_estimate).toMatchObject({
+  expect(medium.fixed_turn_cost_estimate).toMatchObject({
     output_tokens_per_turn: OUTPUT_TOKENS.medium,
     assumed_reasoning_effort: "medium",
   });
-  expect(explicitOff.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: OUTPUT_TOKENS.off,
-    assumed_reasoning_effort: "off",
-  });
 });
 
-test("fixed-turn estimates prefer metadata-derived candidate reasoning", () => {
-  const [openAi] = estimates({
-    candidates: ["openai/gpt-5.2"],
-    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
-    reasoningEffortByModel: new Map([["openai/gpt-5.2", undefined]]),
+test("fixed-turn estimates keep thinking-level variants distinct", () => {
+  const candidates = [
+    { model: "openai/gpt-5.2", reasoningEffort: "off" as const },
+    { model: "openai/gpt-5.2", reasoningEffort: "high" as const },
+  ];
+  const estimated = estimateCandidateCosts({
+    candidates,
+    hits: sharedChainHits(["h1"], []),
+    incomingBlockCount: 1,
+    newTailCharsByCandidate: new Map(
+      candidates.map((candidate) => [routingCandidateKey(candidate), 4000]),
+    ),
+    toolChoiceFp: TOOL_FP,
+    responseFormatFp: FORMAT_FP,
+    pricing,
+    averageOutputTokensByModel: { "openai/gpt-5.2": OUTPUT_TOKENS },
   });
 
-  expect(openAi.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: OUTPUT_TOKENS.off,
-    assumed_reasoning_effort: "off",
-  });
-});
-
-test("fixed-turn estimates require metadata-derived candidate reasoning", () => {
-  expect(() =>
-    estimateCandidateCosts({
-      candidates: ["openai/gpt-5.2"],
-      hits: sharedChainHits(["h1"], []),
-      incomingBlockCount: 1,
-      newTailCharsByModel: new Map([["openai/gpt-5.2", 4000]]),
-      toolChoiceFp: TOOL_FP,
-      responseFormatFp: FORMAT_FP,
-      pricing,
-      reasoningEffortByModel: new Map(),
-    })
-  ).toThrow("missing metadata-derived reasoning effort for openai/gpt-5.2");
+  expect(estimated.map((item) => item.reasoning_effort)).toEqual(["off", "high"]);
+  expect(estimated[0].fixed_turn_cost_estimate?.output_tokens_per_turn).toBe(
+    OUTPUT_TOKENS.off,
+  );
+  expect(estimated[1].fixed_turn_cost_estimate?.output_tokens_per_turn).toBe(
+    OUTPUT_TOKENS.high,
+  );
 });
 
 test("fireworks fixed-turn estimates use cached-input pricing without write fees", () => {
@@ -410,6 +401,8 @@ test("effort-keyed candidates ignore warm prefixes from other reasoning buckets"
   const [sonnetHigh, gptHigh] = estimates({ hits, reasoningEffort: "high" });
   expect(sonnetHigh.warm_tokens).toBe(0);
   expect(gptHigh.warm_tokens).toBe(0);
+  expect(sonnetHigh.est_prompt_tokens).toBe(1000);
+  expect(gptHigh.est_prompt_tokens).toBe(1000);
 
   const [sonnetOff, gptOff] = estimates({ hits, reasoningEffort: "off" });
   expect(sonnetOff.warm_tokens).toBe(2000);
@@ -742,7 +735,10 @@ test("provider-specific chains accept hits only for the model that wrote them", 
 test("divergent provider chains price each candidate from its own prefix tail", () => {
   const sonnet = "anthropic/claude-sonnet-4-6";
   const gpt = "openai/gpt-5.2";
-  const candidates = [sonnet, gpt];
+  const candidates = [sonnet, gpt].map((model) => ({
+    model,
+    reasoningEffort: "off" as const,
+  }));
   const hits = deriveModelChainHits(
     new Map([
       [sonnet, ["s1", "s2", "s3", "s4"]],
@@ -757,14 +753,13 @@ test("divergent provider chains price each candidate from its own prefix tail", 
     candidates,
     hits,
     incomingBlockCount: 4,
-    newTailCharsByModel: new Map([
-      [sonnet, 1200],
-      [gpt, 0],
+    newTailCharsByCandidate: new Map([
+      [routingCandidateKey(candidates[0]), 1200],
+      [routingCandidateKey(candidates[1]), 0],
     ]),
     toolChoiceFp: TOOL_FP,
     responseFormatFp: FORMAT_FP,
     pricing,
-    reasoningEffortByModel: resolvedReasoning(candidates, "off"),
   });
 
   expect(estimates.find((estimate) => estimate.model === sonnet)?.est_prompt_tokens).toBe(2300);

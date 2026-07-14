@@ -49,7 +49,6 @@ import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
-  defaultThinkingLevelForModels,
   providerRequiresRouterKey,
   providerSupportsManagedKey,
   providersForModels,
@@ -85,8 +84,6 @@ export default function RouterDetail() {
   >({});
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
-  const [defaultReasoningEffort, setDefaultReasoningEffort] =
-    useState<ReasoningEffort>("medium");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
@@ -125,7 +122,6 @@ export default function RouterDetail() {
         setSpeculativeRouting(item.speculative_routing);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
-        setDefaultReasoningEffort(item.default_reasoning_effort);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
         setCustom(customFormStateFromConfig(item.custom_config));
       })
@@ -225,18 +221,19 @@ export default function RouterDetail() {
   const heuristicConfig =
     strategy === "heuristic" ? buildHeuristicConfig(heuristic, evalIds) : null;
   const customError =
-    strategy === "custom" ? validateCustomForm(custom, models) : null;
+    strategy === "custom"
+      ? validateCustomForm(custom, modelThinkingLevels)
+      : null;
   const customConfig =
-    strategy === "custom" ? buildCustomConfig(custom, models) : null;
+    strategy === "custom"
+      ? buildCustomConfig(custom, modelThinkingLevels)
+      : null;
   const routingValid =
-    models.some((model) =>
-      modelThinkingLevels[model]?.includes(defaultReasoningEffort),
-    ) &&
-    (strategy === "slm"
+    strategy === "slm"
       ? true
       : strategy === "heuristic"
         ? heuristicError === null
-        : customError === null);
+        : customError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !thinkingLevelMapsEqual(
@@ -246,7 +243,6 @@ export default function RouterDetail() {
       speculativeRouting !== router.speculative_routing ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
-      defaultReasoningEffort !== router.default_reasoning_effort ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       (strategy === "custom" &&
@@ -274,9 +270,6 @@ export default function RouterDetail() {
     next: Record<string, ReasoningEffort[]>,
   ) {
     setModelThinkingLevels(next);
-    setDefaultReasoningEffort((current) =>
-      defaultThinkingLevelForModels(next, current),
-    );
   }
 
   async function handleCopy(target: "curl" | "endpoint", value: string) {
@@ -340,7 +333,6 @@ export default function RouterDetail() {
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
-        default_reasoning_effort: defaultReasoningEffort,
         model_thinking_levels: modelThinkingLevels,
         speculative_routing: speculativeRouting,
       });
@@ -350,7 +342,6 @@ export default function RouterDetail() {
       setSpeculativeRouting(updated.speculative_routing);
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
-      setDefaultReasoningEffort(updated.default_reasoning_effort);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setCustom(customFormStateFromConfig(updated.custom_config));
       setProviderKeys({});
@@ -564,8 +555,6 @@ export default function RouterDetail() {
           modelGroups={modelGroups}
           strategy={strategy}
           onStrategyChange={setStrategy}
-          defaultReasoningEffort={defaultReasoningEffort}
-          onDefaultReasoningEffortChange={setDefaultReasoningEffort}
           modelThinkingLevels={modelThinkingLevels}
           heuristic={heuristic}
           onHeuristicChange={setHeuristic}

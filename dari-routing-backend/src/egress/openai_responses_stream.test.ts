@@ -218,7 +218,11 @@ async function streamEvents(events: Array<Record<string, unknown>>): Promise<Str
   const stream = openAIResponsesSseStream({
     id: "request_123",
     model: "dari/routing",
-    routing: { selectedModel: "openai/gpt-5.5", reason: "selected" },
+    routing: {
+      selectedModel: "openai/gpt-5.5",
+      reasoningEffort: "medium",
+      reason: "selected",
+    },
     events: asyncEvents(events),
     source: OPENAI,
     request: REQUEST,
