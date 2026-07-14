@@ -42,7 +42,8 @@ export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | nul
 let piAiPromise: Promise<PiAi> | null = null;
 
 async function piAi(): Promise<PiAi> {
-  piAiPromise ??= import("@mupt-ai/pi-ai") as unknown as Promise<PiAi>;
+  // Pi 0.80 keeps the legacy global dispatch and catalog surface under /compat.
+  piAiPromise ??= import("@mupt-ai/pi-ai/compat") as unknown as Promise<PiAi>;
   return piAiPromise;
 }
 

@@ -3,7 +3,12 @@ import {
   clampThinkingLevel,
   getSupportedThinkingLevels as getPiSupportedThinkingLevels,
 } from "@mupt-ai/pi-ai";
-import { getModel } from "@mupt-ai/pi-ai/compat";
+import {
+  completeSimple as completePiSimple,
+  getModel,
+  getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
+  streamSimple as streamPiSimple,
+} from "@mupt-ai/pi-ai/compat";
 
 import { chatCompletionsToInteraction } from "../interaction/chat_completions";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
@@ -101,6 +106,13 @@ const piFixture = {
 };
 
 const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
+
+test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
+  expect(typeof completePiSimple).toBe("function");
+  expect(typeof streamPiSimple).toBe("function");
+  expect(typeof getModel).toBe("function");
+  expect(typeof getCompatSupportedThinkingLevels).toBe("function");
+});
 
 test("maps developer prompts and data image content without dropping them", () => {
   const context = buildTestContext({

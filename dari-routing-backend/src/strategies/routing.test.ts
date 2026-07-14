@@ -564,9 +564,11 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   });
 
   // The selector must stay pinned to a true off; it should not rely on a hard
-  // max-token cap to avoid reasoning-token burn.
+  // max-token cap to avoid reasoning-token burn. Temperature is omitted because
+  // the default selector model does not accept that parameter.
   expect(selectorRequests[0].reasoning_effort).toBe("off");
   expect(selectorRequests[0]).not.toHaveProperty("max_tokens");
+  expect(selectorRequests[0].temperature).toBeUndefined();
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
   expect(systemText).toContain("Prefer previous_decision.model");

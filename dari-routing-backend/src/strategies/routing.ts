@@ -205,7 +205,6 @@ function buildSelectorRequest(args: {
           content: JSON.stringify(selectorInput),
         },
       ],
-      temperature: 0,
       // The selector is an internal fixed-purpose JSON pick; it must not inherit
       // the client-facing implicit-medium reasoning default. Selector models
       // must support a true off mode.
