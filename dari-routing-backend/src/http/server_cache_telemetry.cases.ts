@@ -5,6 +5,7 @@ import {
   postChat,
   routerBase,
   routerFetchMock,
+  testModelConfig,
   testState,
 } from "./server_test_fixture";
 
@@ -210,6 +211,26 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
         "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cached_input: 0.3, cache_write: 3.75 },
         "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
       },
+      model_configs: {
+        "openai/gpt-5.2": testModelConfig("openai/gpt-5.2", {
+          input: 1.75,
+          output: 14,
+          cached_input: 0.175,
+          cache_write: 0,
+        }),
+        "anthropic/claude-sonnet-4-6": testModelConfig("anthropic/claude-sonnet-4-6", {
+          input: 3,
+          output: 15,
+          cached_input: 0.3,
+          cache_write: 3.75,
+        }),
+        "fireworks/zai-org/GLM-5.2": testModelConfig("fireworks/zai-org/GLM-5.2", {
+          input: 1.4,
+          output: 4.4,
+          cached_input: 0.14,
+          cache_write: 0,
+        }),
+      },
       prefix_hits: [
         prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
         prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
@@ -302,6 +323,20 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
       model_prices: {
         [incumbent]: { input: 1.75, output: 14, cached_input: 0.175, cache_write: 0 },
         [fakeCheap]: { input: 1.6, output: 13, cached_input: 0.16, cache_write: 0 },
+      },
+      model_configs: {
+        [incumbent]: testModelConfig(incumbent, {
+          input: 1.75,
+          output: 14,
+          cached_input: 0.175,
+          cache_write: 0,
+        }),
+        [fakeCheap]: testModelConfig(fakeCheap, {
+          input: 1.6,
+          output: 13,
+          cached_input: 0.16,
+          cache_write: 0,
+        }),
       },
       prefix_hits: [
         {
@@ -429,6 +464,18 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
       model_prices: {
         [incumbent]: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
         [coldSwitch]: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+      },
+      model_configs: {
+        [incumbent]: testModelConfig(
+          incumbent,
+          { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+          ["medium", "high", "xhigh"],
+        ),
+        [coldSwitch]: testModelConfig(
+          coldSwitch,
+          { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+          ["off", "low", "medium", "high"],
+        ),
       },
       prefix_hits: [
         {

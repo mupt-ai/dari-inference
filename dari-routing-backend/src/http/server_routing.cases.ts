@@ -552,6 +552,13 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
           api: "openai-completions",
           base_url: "https://api.fireworks.ai/inference/v1",
           context_window: 262_000,
+          supported_thinking_levels: ["off", "low", "medium", "high"],
+          average_output_tokens: {
+            off: 1200,
+            low: 1800,
+            medium: 2500,
+            high: 4000,
+          },
           cost: { input: 0.95, output: 4 },
         },
       },

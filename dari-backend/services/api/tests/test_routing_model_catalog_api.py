@@ -61,11 +61,12 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         )
 
     assert catalog.status_code == 200
-    model_ids = {
-        model["id"]
+    catalog_models = {
+        model["id"]: model
         for group in catalog.json()["groups"]
         for model in group["models"]
     }
+    model_ids = set(catalog_models)
     assert {
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
@@ -80,6 +81,14 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.4-nano",
         "fireworks/nvidia/Nemotron-120B-A12B",
     }.isdisjoint(model_ids)
+    assert catalog_models["openai/gpt-5.6-terra"]["average_output_tokens"] == {
+        "off": 1200,
+        "low": 1800,
+        "medium": 2500,
+        "high": 4000,
+        "xhigh": 6500,
+        "max": 10_000,
+    }
     assert update_attempt.status_code == 405
     assert created.status_code == 201
     assert resolved.status_code == 200
@@ -91,8 +100,21 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     assert terra["native_model_id"] == "gpt-5.6-terra"
     assert terra["context_window"] == 1_050_000
     assert terra["supported_thinking_levels"] == [
-        "off", "low", "medium", "high", "xhigh", "max"
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
     ]
+    assert terra["average_output_tokens"] == {
+        "off": 1200,
+        "low": 1800,
+        "medium": 2500,
+        "high": 4000,
+        "xhigh": 6500,
+        "max": 10_000,
+    }
 
 
 def test_org_custom_router_model_catalog_is_scoped() -> None:
@@ -236,6 +258,7 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
             "base_url": "https://llm.acme.example/v1",
             "context_window": 262000,
             "supported_thinking_levels": None,
+            "average_output_tokens": None,
             "cost": {
                 "input": 0.3,
                 "output": 0.9,
@@ -251,6 +274,7 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
     assert acme_group["provider_label"] == "ACME Models"
     assert acme_group["custom"] is True
     assert acme_group["models"][0]["id"] == "acme/qwen3-coder"
+    assert acme_group["models"][0]["average_output_tokens"] is None
 
 
 def test_delete_org_custom_router_model_prunes_routers() -> None:

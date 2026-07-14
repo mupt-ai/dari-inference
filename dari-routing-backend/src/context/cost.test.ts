@@ -13,7 +13,6 @@ import {
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
-  FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
 } from "./fixed_turn_cost_config";
 import type { ReasoningEffort, ResolvedRouterPrefixHit } from "../types";
 
@@ -30,6 +29,16 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
 };
 
 const pricing: PricingLookup = (model) => PRICING[model] ?? null;
+
+const OUTPUT_TOKENS: Record<ReasoningEffort, number> = {
+  off: 1200,
+  minimal: 1400,
+  low: 1800,
+  medium: 2500,
+  high: 4000,
+  xhigh: 6500,
+  max: 10_000,
+};
 
 function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPrefixHit {
   return {
@@ -71,6 +80,9 @@ function estimates(args: {
   responseFormatFp?: string;
   reasoningEffort?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
   reasoningEffortByModel?: ReadonlyMap<string, ReasoningEffort | undefined>;
+  averageOutputTokensByModel?: Readonly<
+    Record<string, Partial<Record<ReasoningEffort, number>> | null>
+  >;
 }) {
   const candidates = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
   return estimateCandidateCosts({
@@ -82,6 +94,9 @@ function estimates(args: {
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
     reasoningEffortByModel: args.reasoningEffortByModel ?? resolvedReasoning(candidates, args.reasoningEffort),
+    averageOutputTokensByModel:
+      args.averageOutputTokensByModel ??
+      Object.fromEntries(candidates.map((candidate) => [candidate, OUTPUT_TOKENS])),
   });
 }
 
@@ -152,7 +167,7 @@ test("anthropic fixed-turn full cache hits do not also pay standard input", () =
   });
 
   const price = PRICING["anthropic/claude-sonnet-4-6"];
-  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  const outputTokens = OUTPUT_TOKENS.off;
   let expected = 0;
   for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
     const inputTokens = 2000 + (turn - 1) * outputTokens;
@@ -203,6 +218,33 @@ test("fixed-turn estimates use reasoning output buckets and include output cost"
   expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
 });
 
+test("fixed-turn estimates use model-specific output-token averages", () => {
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6"];
+  const [openAi, anthropic] = estimates({
+    candidates,
+    hits: [],
+    reasoningEffort: "medium",
+    averageOutputTokensByModel: {
+      "openai/gpt-5.2": { medium: 900 },
+      "anthropic/claude-sonnet-4-6": { medium: 3100 },
+    },
+  });
+
+  expect(openAi.fixed_turn_cost_estimate?.output_tokens_per_turn).toBe(900);
+  expect(anthropic.fixed_turn_cost_estimate?.output_tokens_per_turn).toBe(3100);
+});
+
+test("fixed-turn estimates are omitted when a model has no output-token average", () => {
+  const [estimate] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [],
+    reasoningEffort: "medium",
+    averageOutputTokensByModel: {},
+  });
+
+  expect(estimate.fixed_turn_cost_estimate).toBeNull();
+});
+
 test("openai fixed-turn estimates cross the cache threshold after short prompts", () => {
   const [gpt] = estimates({
     candidates: ["openai/gpt-5.2"],
@@ -212,7 +254,7 @@ test("openai fixed-turn estimates cross the cache threshold after short prompts"
     reasoningEffort: "off",
   });
 
-  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off;
+  const outputTokens = OUTPUT_TOKENS.off;
   expect(gpt.warm_tokens).toBe(0);
   expect(gpt.est_prompt_tokens).toBe(100);
   expect(openAiCachedPrefixTokens(100)).toBe(0);
@@ -248,7 +290,7 @@ test("fixed-turn estimates stay finite for very long prompts across cache provid
     expect(estimate.est_prompt_tokens).toBe(100_000);
     expect(estimate.fixed_turn_cost_estimate).toMatchObject({
       projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
-      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.high,
+      output_tokens_per_turn: OUTPUT_TOKENS.high,
       assumed_reasoning_effort: "high",
     });
     expect(Number.isFinite(estimate.fixed_turn_cost_estimate?.total_cost_usd)).toBe(true);
@@ -276,15 +318,15 @@ test("fixed-turn estimates mirror model reasoning defaults when reasoning is omi
   });
 
   expect(openAiDefault.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    output_tokens_per_turn: OUTPUT_TOKENS.off,
     assumed_reasoning_effort: "off",
   });
   expect(requiredDefault.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+    output_tokens_per_turn: OUTPUT_TOKENS.medium,
     assumed_reasoning_effort: "medium",
   });
   expect(explicitOff.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    output_tokens_per_turn: OUTPUT_TOKENS.off,
     assumed_reasoning_effort: "off",
   });
 });
@@ -297,7 +339,7 @@ test("fixed-turn estimates prefer metadata-derived candidate reasoning", () => {
   });
 
   expect(openAi.fixed_turn_cost_estimate).toMatchObject({
-    output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.off,
+    output_tokens_per_turn: OUTPUT_TOKENS.off,
     assumed_reasoning_effort: "off",
   });
 });
@@ -504,7 +546,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   for (const estimate of results) {
     expect(estimate.fixed_turn_cost_estimate).toMatchObject({
       projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
-      output_tokens_per_turn: FIXED_TURN_OUTPUT_TOKENS_BY_REASONING.medium,
+      output_tokens_per_turn: OUTPUT_TOKENS.medium,
       assumed_reasoning_effort: "medium",
     });
   }

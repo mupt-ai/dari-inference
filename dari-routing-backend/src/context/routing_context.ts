@@ -212,6 +212,12 @@ function buildRoutingCostContext(args: {
       responseFormatFp: args.fingerprints.response_format_fp,
       pricing,
       reasoningEffortByModel: args.reasoningEffortByModel,
+      averageOutputTokensByModel: Object.fromEntries(
+        Object.entries(args.credentials.model_configs ?? {}).map(([model, config]) => [
+          model,
+          config.average_output_tokens ?? null,
+        ]),
+      ),
     });
   } catch (error) {
     console.error("cache cost estimation failed", error);

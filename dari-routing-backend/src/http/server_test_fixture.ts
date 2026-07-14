@@ -208,6 +208,45 @@ export const routerBase = {
 };
 
 export const DEFAULT_SELECTOR_MODEL = "openai/gpt-5.6-luna";
+const TEST_AVERAGE_OUTPUT_TOKENS = {
+  off: 1200,
+  minimal: 1400,
+  low: 1800,
+  medium: 2500,
+  high: 4000,
+  xhigh: 6500,
+  max: 10_000,
+} as const;
+
+export function testModelConfig(
+  model: string,
+  cost: {
+    input: number;
+    output: number;
+    cached_input?: number;
+    cache_write?: number;
+  },
+  supportedThinkingLevels: ReadonlyArray<keyof typeof TEST_AVERAGE_OUTPUT_TOKENS> = [
+    "off",
+    "low",
+    "medium",
+    "high",
+  ],
+) {
+  const provider = model.slice(0, model.indexOf("/"));
+  return {
+    provider,
+    native_model_id: model.slice(model.indexOf("/") + 1),
+    api: provider === "anthropic" ? "anthropic-messages" : "openai-completions",
+    base_url: `https://${provider}.example.test`,
+    context_window: 128_000,
+    supported_thinking_levels: supportedThinkingLevels,
+    average_output_tokens: Object.fromEntries(
+      supportedThinkingLevels.map((level) => [level, TEST_AVERAGE_OUTPUT_TOKENS[level]]),
+    ),
+    cost,
+  };
+}
 
 export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
   return handleRequest(

@@ -16,7 +16,6 @@ import { reasoningCacheScope } from "../models/runtime_overrides";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
-  FIXED_TURN_OUTPUT_TOKENS_BY_REASONING,
 } from "./fixed_turn_cost_config";
 import type {
   CandidateCostEstimate,
@@ -130,6 +129,9 @@ export function estimateCandidateCosts(args: {
   responseFormatFp: string;
   pricing: PricingLookup;
   reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
+  averageOutputTokensByModel?: Readonly<
+    Record<string, Partial<Record<ReasoningEffort, number>> | null>
+  >;
 }): CandidateCostEstimate[] {
   return args.candidates.map((model) => {
     const price = args.pricing(model);
@@ -200,6 +202,7 @@ export function estimateCandidateCosts(args: {
             estPromptTokens: estPrompt,
             warmTokens,
             reasoningEffort,
+            outputTokens: args.averageOutputTokensByModel?.[model]?.[reasoningEffort],
           })
         : null,
     } satisfies CandidateCostEstimate;
@@ -222,12 +225,13 @@ function fixedTurnCostEstimate(args: {
   estPromptTokens: number;
   warmTokens: number;
   reasoningEffort: ReasoningEffort;
+  outputTokens?: number;
 }): FixedTurnCostEstimate | null {
   const provider = promptCacheProviderForModel(args.model);
-  if (!provider) return null;
+  if (!provider || args.outputTokens === undefined) return null;
 
   const projectedTurns = FIXED_TURN_COST_PROJECTED_TURNS;
-  const outputTokens = FIXED_TURN_OUTPUT_TOKENS_BY_REASONING[args.reasoningEffort];
+  const outputTokens = args.outputTokens;
   let totalCost = 0;
 
   for (let turn = 1; turn <= projectedTurns; turn += 1) {

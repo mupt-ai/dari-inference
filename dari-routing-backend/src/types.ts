@@ -131,6 +131,7 @@ export type ResolvedRouterModelConfig = {
   base_url?: string | null;
   context_window?: number | null;
   supported_thinking_levels?: ReasoningEffort[] | null;
+  average_output_tokens?: Partial<Record<ReasoningEffort, number>> | null;
   cost: RouterModelPrice;
   supports_managed_key?: boolean;
 };

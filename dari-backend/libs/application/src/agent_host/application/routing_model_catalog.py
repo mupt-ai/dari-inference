@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictInt
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,7 @@ class RouterModelCatalogEntry:
     api: str | None = None
     context_window: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
+    average_output_tokens: dict[str, int] | None = None
     supports_managed_key: bool = True
     organization_id: str | None = None
 
@@ -79,6 +80,7 @@ class RouterModelExecutionConfig:
     cost: RouterModelCost
     supported_thinking_levels: tuple[str, ...] | None
     supports_managed_key: bool
+    average_output_tokens: dict[str, int] | None = None
     credential_id: str | None = None
 
 
@@ -117,6 +119,7 @@ class _CatalogModel(BaseModel):
     api: str | None = None
     context_window: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
+    average_output_tokens: dict[str, StrictInt] | None = None
     supports_managed_key: bool = True
     cost: _CatalogCost
 
@@ -165,6 +168,7 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
             api=model.api,
             context_window=model.context_window,
             supported_thinking_levels=model.supported_thinking_levels,
+            average_output_tokens=model.average_output_tokens,
             supports_managed_key=model.supports_managed_key,
             cost=RouterModelCost(
                 input=model.cost.input,
@@ -686,6 +690,10 @@ def _normalize_catalog_entries(
             )
         if organization_id is not None and api is None:
             api = "openai-completions"
+        supported_levels = _normalize_supported_thinking_levels(
+            item.supported_thinking_levels,
+            label=f"models[{index}].supported_thinking_levels",
+        )
         seen.add(model_id)
         normalized.append(
             RouterModelCatalogEntry(
@@ -703,9 +711,11 @@ def _normalize_catalog_entries(
                 context_window=normalize_optional_positive_int(
                     item.context_window, label=f"models[{index}].context_window"
                 ),
-                supported_thinking_levels=_normalize_supported_thinking_levels(
-                    item.supported_thinking_levels,
-                    label=f"models[{index}].supported_thinking_levels",
+                supported_thinking_levels=supported_levels,
+                average_output_tokens=_normalize_average_output_tokens(
+                    item.average_output_tokens,
+                    supported_levels=supported_levels,
+                    label=f"models[{index}].average_output_tokens",
                 ),
                 supports_managed_key=(
                     item.supports_managed_key if organization_id is None else False
@@ -759,11 +769,49 @@ def _normalize_supported_thinking_levels(
     return tuple(normalized)
 
 
+def _normalize_average_output_tokens(
+    value: object,
+    *,
+    supported_levels: tuple[str, ...] | None,
+    label: str,
+) -> dict[str, int] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object keyed by thinking level.")
+    normalized: dict[str, int] = {}
+    for raw_level, raw_tokens in value.items():
+        if not isinstance(raw_level, str):
+            raise ValueError(f"{label} keys must be strings.")
+        level = raw_level.strip().lower()
+        if level not in REASONING_EFFORT_VALUES:
+            supported = ", ".join(REASONING_EFFORT_VALUES)
+            raise ValueError(f"{label} key {raw_level!r} must be one of: {supported}.")
+        if (
+            isinstance(raw_tokens, bool)
+            or not isinstance(raw_tokens, int)
+            or raw_tokens <= 0
+        ):
+            raise ValueError(f"{label}.{level} must be a positive integer.")
+        if level in normalized:
+            raise ValueError(f"{label} contains duplicate thinking level {level!r}.")
+        normalized[level] = raw_tokens
+    if supported_levels is None:
+        raise ValueError(f"{label} requires supported_thinking_levels.")
+    if set(normalized) != set(supported_levels):
+        raise ValueError(
+            f"{label} must contain exactly the model's supported thinking levels."
+        )
+    return normalized
+
+
 def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> None:
     if entry.provider == "fireworks" and entry.native_model_id is None:
         raise ValueError(f"Router model {entry.id!r} is missing native_model_id.")
     if _default_base_url(entry.provider) is None and entry.base_url is None:
         raise ValueError(f"Router model {entry.id!r} is missing base_url.")
+    if entry.average_output_tokens is None:
+        raise ValueError(f"Router model {entry.id!r} is missing average_output_tokens.")
 
 
 def _execution_config_from_entry(
@@ -777,6 +825,7 @@ def _execution_config_from_entry(
         context_window=entry.context_window,
         cost=entry.cost,
         supported_thinking_levels=entry.supported_thinking_levels,
+        average_output_tokens=entry.average_output_tokens,
         supports_managed_key=entry.supports_managed_key,
         credential_id=entry.credential_id,
     )

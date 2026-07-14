@@ -25,6 +25,7 @@ from agent_host.application import (
     RouterRequestStoredContentSummary,
     RouterRequestSummary,
 )
+from agent_host.application.routing_model_catalog import RouterModelExecutionConfig
 from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
@@ -387,6 +388,19 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             "eval_weights": {"evl_123": 1.0},
         },
         model_prices={"openai/gpt-4.1-mini": RouterModelCost(input=0.4, output=1.6)},
+        model_configs={
+            "openai/gpt-4.1-mini": RouterModelExecutionConfig(
+                provider="openai",
+                native_model_id="gpt-4.1-mini",
+                api="openai-responses",
+                base_url="https://api.openai.com/v1",
+                context_window=1_000_000,
+                cost=RouterModelCost(input=0.4, output=1.6),
+                supported_thinking_levels=("off",),
+                average_output_tokens={"off": 1200},
+                supports_managed_key=True,
+            )
+        },
         evals=(
             ResolvedRouterEval(
                 id="evl_123",
@@ -450,6 +464,9 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.heuristic_config.eval_weights == {"evl_123": 1.0}
     assert response.model_prices["openai/gpt-4.1-mini"].input == 0.4
     assert response.model_prices["openai/gpt-4.1-mini"].output == 1.6
+    assert response.model_configs["openai/gpt-4.1-mini"].average_output_tokens == {
+        "off": 1200
+    }
 
     await _assert_http(
         internal_routing_views.resolve_model_router(

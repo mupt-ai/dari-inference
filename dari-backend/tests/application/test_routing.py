@@ -31,6 +31,7 @@ from agent_host.application.routing_model_catalog import (
     _default_api,
     _default_base_url,
     _execution_native_model_id,
+    _normalize_average_output_tokens,
     _normalize_supported_thinking_levels,
     _optional_base_url,
     _optional_string,
@@ -784,7 +785,14 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
         model_ids = {model.id for group in groups for model in group.models}
         assert "openai/o3" not in model_ids
         assert configs["openai/o3"].native_model_id == "o3"
-        assert "openai/gpt-5.6-terra" in configs
+        assert configs["openai/gpt-5.6-terra"].average_output_tokens == {
+            "off": 1200,
+            "low": 1800,
+            "medium": 2500,
+            "high": 4000,
+            "xhigh": 6500,
+            "max": 10_000,
+        }
     finally:
         await engine.dispose()
 
@@ -1505,6 +1513,7 @@ def thinking_model_configs() -> dict[str, RouterModelExecutionConfig]:
             context_window=128_000,
             cost=RouterModelCost(input=1, output=2),
             supported_thinking_levels=("off", "medium"),
+            average_output_tokens={"off": 1200, "medium": 2500},
             supports_managed_key=True,
         )
     }
@@ -1573,6 +1582,40 @@ def test_catalog_thinking_level_validation_errors(value: object, message: str) -
         _normalize_supported_thinking_levels(value, label="Test model levels")
 
 
+@pytest.mark.parametrize(
+    ("value", "supported_levels", "message"),
+    [
+        ([], ("off",), "must be an object"),
+        ({1: 1200}, ("off",), "keys must be strings"),
+        ({"turbo": 1200}, ("off",), "must be one of"),
+        ({"off": True}, ("off",), "positive integer"),
+        ({"off": 0}, ("off",), "positive integer"),
+        ({"off": 1200, " OFF ": 1300}, ("off",), "duplicate thinking level"),
+        ({"off": 1200}, None, "requires supported_thinking_levels"),
+        ({"off": 1200}, ("off", "medium"), "exactly the model's supported"),
+    ],
+)
+def test_catalog_average_output_token_validation_errors(
+    value: object,
+    supported_levels: tuple[str, ...] | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_average_output_tokens(
+            value,
+            supported_levels=supported_levels,
+            label="Test output tokens",
+        )
+
+
+def test_catalog_average_output_tokens_normalize_thinking_level_keys() -> None:
+    assert _normalize_average_output_tokens(
+        {" OFF ": 1200, "Medium": 2500},
+        supported_levels=("off", "medium"),
+        label="Test output tokens",
+    ) == {"off": 1200, "medium": 2500}
+
+
 def test_catalog_execution_metadata_validation_errors() -> None:
     fireworks = RouterModelCatalogEntry(
         id="fireworks/example/model",
@@ -1586,6 +1629,13 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         display_name="Example",
         cost=RouterModelCost(input=1, output=2),
     )
+    built_in = RouterModelCatalogEntry(
+        id="openai/example",
+        provider="openai",
+        display_name="Example",
+        supported_thinking_levels=("off",),
+        cost=RouterModelCost(input=1, output=2),
+    )
 
     with pytest.raises(ValueError, match="missing native_model_id"):
         _validate_platform_execution_metadata(fireworks)
@@ -1593,6 +1643,8 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         _execution_native_model_id(fireworks)
     with pytest.raises(ValueError, match="missing base_url"):
         _validate_platform_execution_metadata(custom)
+    with pytest.raises(ValueError, match="missing average_output_tokens"):
+        _validate_platform_execution_metadata(built_in)
     assert _default_api("acme") == "openai-completions"
     assert _default_base_url("acme") is None
     with pytest.raises(ValueError, match="non-empty string"):
@@ -1617,6 +1669,11 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     assert fable.cost.cached_input == 1
     assert fable.cost.cache_write == 12.5
     assert fable.supported_thinking_levels == ("medium", "high", "xhigh")
+    assert fable.average_output_tokens == {
+        "medium": 2500,
+        "high": 4000,
+        "xhigh": 6500,
+    }
 
 
 def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:
@@ -1948,6 +2005,7 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
     assert set(configs) == {"openai/gpt-4.1-mini"}
     assert configs["openai/gpt-4.1-mini"].cost.input == 0.4
     assert configs["openai/gpt-4.1-mini"].cost.output == 1.6
+    assert configs["openai/gpt-4.1-mini"].average_output_tokens == {"off": 1200}
 
 
 @pytest.mark.asyncio

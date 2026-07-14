@@ -135,6 +135,7 @@ async def resolve_model_router(
                 "supported_thinking_levels": list(config.supported_thinking_levels)
                 if config.supported_thinking_levels is not None
                 else None,
+                "average_output_tokens": config.average_output_tokens,
                 "cost": {
                     "input": config.cost.input,
                     "output": config.cost.output,
