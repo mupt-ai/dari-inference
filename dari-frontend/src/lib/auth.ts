@@ -138,6 +138,7 @@ export type OrganizationApiKey = {
   key_type: OrganizationApiKeyType;
   created_by_user_id: string;
   created_for_user_id: string | null;
+  attributed_to_user_id: string | null;
   device_name: string | null;
   created_at: string;
   last_used_at: string | null;
@@ -427,6 +428,17 @@ export async function revokeApiKey(
   return apiFetch<OrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys/${apiKeyId}`,
     { method: "DELETE" }
+  );
+}
+
+export async function setApiKeyAttribution(
+  organizationId: string,
+  apiKeyId: string,
+  userId: string | null
+): Promise<OrganizationApiKey> {
+  return apiFetch<OrganizationApiKey>(
+    `/v1/organizations/${organizationId}/api-keys/${apiKeyId}/attribution`,
+    { method: "PUT", body: { user_id: userId } }
   );
 }
 
