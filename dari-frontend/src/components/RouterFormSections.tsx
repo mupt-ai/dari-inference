@@ -12,13 +12,13 @@ import {
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
+import { RouterEvalScoreCoverage } from "@/components/RouterEvalScoreCoverage";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { useEvalScoreModels } from "@/hooks/useEvalScoreModels";
 import type {
   EvalSummary,
   ProviderKeySource,
@@ -291,19 +291,26 @@ export function RouterRoutingSection({
           Loading Evals…
         </p>
       ) : (
-        <RouterEvalChecklist
-          evals={evals}
-          value={evalIds}
-          onChange={onEvalIdsChange}
-          disabled={disabled}
-        />
+        <>
+          <RouterEvalChecklist
+            evals={evals}
+            value={evalIds}
+            onChange={onEvalIdsChange}
+            disabled={disabled}
+          />
+          <RouterEvalScoreCoverage
+            organizationId={organizationId}
+            evals={evals}
+            evalIds={evalIds}
+            modelThinkingLevels={modelThinkingLevels}
+          />
+        </>
       )}
 
       {strategy === "heuristic" ? (
         <>
           <Separator className="my-6" />
           <RouterHeuristicConfigFields
-            organizationId={organizationId}
             evals={evals}
             evalIds={evalIds}
             models={models}
@@ -549,7 +556,6 @@ function RouterDefaultThinkingField({
 }
 
 function RouterHeuristicConfigFields({
-  organizationId,
   evals,
   evalIds,
   models,
@@ -558,7 +564,6 @@ function RouterHeuristicConfigFields({
   onHeuristicChange,
   disabled,
 }: {
-  organizationId: string;
   evals: EvalSummary[] | null;
   evalIds: string[];
   models: string[];
@@ -567,11 +572,6 @@ function RouterHeuristicConfigFields({
   onHeuristicChange: (next: HeuristicFormState) => void;
   disabled: boolean;
 }) {
-  const { scoreModels, error: scoreModelsError } = useEvalScoreModels(
-    organizationId,
-    evalIds,
-    true
-  );
   const selectedEvals = evalIds.map((evalId) => ({
     id: evalId,
     name: evals?.find((item) => item.id === evalId)?.name ?? evalId,
@@ -607,19 +607,6 @@ function RouterHeuristicConfigFields({
         group.models.some((item) => item.id === model)
       )
   );
-  const missingScoreLines =
-    scoreModels === null
-      ? []
-      : selectedEvals.flatMap((selectedEval) => {
-          const covered = new Set(scoreModels[selectedEval.id] ?? []);
-          const missing = models.filter((model) => !covered.has(model));
-          if (missing.length === 0) return [];
-          return [
-            `${selectedEval.name}: no score for ${missing
-              .map(shortModelName)
-              .join(", ")}.`,
-          ];
-        });
 
   return (
     <div className="space-y-4">
@@ -757,24 +744,10 @@ function RouterHeuristicConfigFields({
         <p className="text-xs text-destructive">{validationError}</p>
       ) : null}
 
-      {scoreModelsError ? (
-        <p className="text-xs text-destructive">
-          Could not load eval score coverage: {scoreModelsError}
-        </p>
-      ) : null}
-
-      {missingScoreLines.length > 0 || unpricedModels.length > 0 ? (
-        <div className="space-y-1 border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-          {missingScoreLines.map((line) => (
-            <p key={line}>{line} Missing scores count as the lowest score.</p>
-          ))}
-          {unpricedModels.length > 0 ? (
-            <p>
-              No catalog price for{" "}
-              {unpricedModels.map(shortModelName).join(", ")}. Models without a
-              price rank last on price.
-            </p>
-          ) : null}
+      {unpricedModels.length > 0 ? (
+        <div className="border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          No catalog price for {unpricedModels.map(shortModelName).join(", ")}.
+          Models without a price rank last on price.
         </div>
       ) : null}
     </div>

@@ -46,6 +46,8 @@ export function RouterEvalChecklist({
   const publicGroup = groups.find((group) => group.kind === "global")!;
 
   const activeGroup = activeTab === "your" ? yourGroup : publicGroup;
+  const hiddenMatchingItemCount =
+    activeGroup.matchingItemCount - activeGroup.items.length;
   const activeItemIds = useMemo(
     () => new Set(activeGroup.items.map((item) => item.id)),
     [activeGroup.items]
@@ -131,10 +133,21 @@ export function RouterEvalChecklist({
         />
       ) : null}
 
+      {hiddenMatchingItemCount > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Showing the first {activeGroup.items.length} of{" "}
+          {activeGroup.matchingItemCount}
+          {query.trim() ? " matches" : " evals"}.{" "}
+          {query.trim()
+            ? "Refine your search to narrow the list."
+            : "Search to find other evals."}
+        </p>
+      ) : null}
+
       {activeGroup.items.length === 0 ? (
         <EmptyGroup group={activeGroup} query={query} />
       ) : (
-        <div className="grid gap-2 md:grid-cols-2">
+        <div className="grid gap-2 md:grid-cols-3">
           {activeGroup.items.map((item) => (
             <EvalChecklistItem
               key={item.id}
