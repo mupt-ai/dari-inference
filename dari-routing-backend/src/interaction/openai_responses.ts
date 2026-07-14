@@ -1,0 +1,433 @@
+import { HttpError } from "../http/errors";
+import { isReasoningEffort, isRecord } from "../types";
+import type { ReasoningEffort } from "../types";
+import { parseDataImageUrl } from "./image";
+import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
+import { toolsByWireName } from "./tool_identity";
+import type {
+  InteractionContent,
+  InteractionItem,
+  InteractionMessage,
+  InteractionRequest,
+  InteractionResponseFormat,
+  InteractionTool,
+  InteractionToolChoice,
+  ToolKind,
+} from "./types";
+
+const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
+  "additional_tools",
+  "agent_message",
+  "web_search_call",
+  "image_generation_call",
+  "file_search_call",
+  "code_interpreter_call",
+  "computer_call",
+  "mcp_call",
+  "mcp_tool_call_output",
+  "local_shell_call",
+  "local_shell_call_output",
+  "tool_search_call",
+  "tool_search_output",
+  "compaction",
+  "compaction_summary",
+  "compaction_trigger",
+  "context_compaction",
+]);
+
+export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
+  const model = optionalString(payload.model, "model");
+  if (model !== "dari/routing") {
+    throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
+  }
+  if (payload.previous_response_id !== undefined && payload.previous_response_id !== null) {
+    throw new HttpError(
+      400,
+      "previous_response_id is not supported by this router endpoint; send full input context.",
+      "invalid_request_error",
+      "previous_response_id"
+    );
+  }
+  if (payload.service_tier !== undefined && payload.service_tier !== null) {
+    throw new HttpError(
+      400,
+      "service_tier is not supported by this router endpoint.",
+      "invalid_request_error",
+      "service_tier"
+    );
+  }
+
+  const items = responseItems(payload.input);
+  const tools = responseTools(payload.tools);
+  toolsByWireName(tools);
+  const reasoning = reasoningControls(payload.reasoning);
+  const responseFormat = responseFormatFromText(payload.text);
+  validateTextControls(payload.text);
+  const instructions = optionalString(payload.instructions, "instructions");
+  const stream = optionalBoolean(payload.stream, "stream") ?? false;
+  const parallelToolCalls = optionalBoolean(payload.parallel_tool_calls, "parallel_tool_calls");
+  const generation = {
+    temperature: optionalNumber(payload.temperature, "temperature"),
+    topP: optionalNumber(payload.top_p, "top_p"),
+    maxOutputTokens: optionalNumber(payload.max_output_tokens ?? payload.max_completion_tokens, "max_output_tokens"),
+    stop: stopOption(payload.stop),
+  };
+
+  return {
+    sourceProtocol: "openai_responses",
+    model,
+    instructions,
+    items,
+    tools,
+    toolChoice: responseToolChoice(payload.tool_choice),
+    parallelToolCalls,
+    generation,
+    reasoning,
+    responseFormat,
+    promptCacheKey: optionalString(payload.prompt_cache_key, "prompt_cache_key"),
+    stream,
+    metadata: responseMetadata(payload),
+    user: optionalString(payload.user, "user"),
+  };
+}
+
+function responseItems(input: unknown): InteractionItem[] {
+  if (typeof input === "string") {
+    return [{ type: "message", role: "user", content: [{ type: "text", text: input }], contentShape: "string" }];
+  }
+  if (!Array.isArray(input)) {
+    throw new HttpError(400, "input must be a string or an array.", "invalid_request_error", "input");
+  }
+  return input.map(responseItem);
+}
+
+function responseItem(value: unknown): InteractionItem {
+  if (!isRecord(value)) {
+    throw new HttpError(400, "input items must be objects.", "invalid_request_error", "input");
+  }
+  const type = typeof value.type === "string" ? value.type : "";
+  if (UNSUPPORTED_INPUT_ITEM_TYPES.has(type)) {
+    throw new HttpError(400, `Responses input item type '${type}' is not supported by this router MVP.`, "unsupported_response_item", "input");
+  }
+  if (type === "reasoning") return reasoningItem(value);
+  if (type === "function_call" || type === "custom_tool_call") return toolCallItem(value, type === "function_call" ? "function" : "custom");
+  if (type === "function_call_output" || type === "custom_tool_call_output") {
+    return toolResultItem(value, type === "function_call_output" ? "function" : "custom");
+  }
+  if (type === "message" || typeof value.role === "string") return messageItem(value);
+  throw new HttpError(400, `Responses input item type '${type || "unknown"}' is not supported by this router MVP.`, "unsupported_response_item", "input");
+}
+
+function messageItem(value: Record<string, unknown>): InteractionMessage {
+  const role = requiredString(value.role, "input.message.role");
+  if (role !== "system" && role !== "developer" && role !== "user" && role !== "assistant") {
+    throw new HttpError(400, `Unsupported Responses message role '${role}'.`, "invalid_request_error", "input.role");
+  }
+  const phase = value.phase;
+  if (phase !== undefined && phase !== "commentary" && phase !== "final_answer") {
+    throw new HttpError(400, "input.message.phase is not supported.", "invalid_request_error", "input.message.phase");
+  }
+  return {
+    type: "message",
+    id: optionalString(value.id, "input.message.id"),
+    role,
+    content: responseContent(value.content, "input.message.content"),
+    contentShape: responseContentShape(value.content),
+    phase,
+  };
+}
+
+function reasoningItem(value: Record<string, unknown>): InteractionItem {
+  const encoded = optionalString(value.encrypted_content, "input.reasoning.encrypted_content");
+  const continuation = encoded ? decodeUntrustedProviderContinuationState(encoded) : null;
+  return {
+    type: "reasoning",
+    id: optionalString(value.id, "input.reasoning.id"),
+    summary: textEntries(value.summary, "input.reasoning.summary", "summary_text"),
+    content: textEntries(value.content, "input.reasoning.content", "reasoning_text"),
+    ...(continuation ? { continuation } : {}),
+  };
+}
+
+function textEntries(value: unknown, param: string, expectedType: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, `${param} must be an array.`, "invalid_request_error", param);
+  return value.map((entry, index) => {
+    if (!isRecord(entry) || (entry.type !== undefined && entry.type !== expectedType) || typeof entry.text !== "string") {
+      throw new HttpError(400, `${param}[${index}] is not supported.`, "invalid_request_error", `${param}.${index}`);
+    }
+    return entry.text;
+  });
+}
+
+function toolCallItem(value: Record<string, unknown>, kind: ToolKind): InteractionItem {
+  const prefix = `input.${kind === "function" ? "function_call" : "custom_tool_call"}`;
+  return {
+    type: "tool_call",
+    id: optionalString(value.id, `${prefix}.id`),
+    callId: requiredString(value.call_id, `${prefix}.call_id`),
+    kind,
+    name: requiredString(value.name, `${prefix}.name`),
+    namespace: optionalString(value.namespace, `${prefix}.namespace`),
+    input:
+      kind === "function"
+        ? requiredToolArguments(value.arguments, `${prefix}.arguments`)
+        : requiredString(value.input, `${prefix}.input`),
+    status: itemStatus(value.status, `${prefix}.status`),
+  };
+}
+
+function toolResultItem(value: Record<string, unknown>, kind: ToolKind): InteractionItem {
+  const prefix = `input.${kind === "function" ? "function_call_output" : "custom_tool_call_output"}`;
+  return {
+    type: "tool_result",
+    id: optionalString(value.id, `${prefix}.id`),
+    callId: requiredString(value.call_id, `${prefix}.call_id`),
+    kind,
+    name: optionalString(value.name, `${prefix}.name`),
+    output: responseToolOutput(value.output, `${prefix}.output`),
+    outputShape: responseContentShape(value.output),
+  };
+}
+
+function responseToolOutput(value: unknown, param: string): string | InteractionContent[] | null {
+  if (value === undefined || value === null || typeof value === "string") return value ?? null;
+  return responseContent(value, param);
+}
+
+function responseContent(value: unknown, param: string): InteractionContent[] {
+  if (typeof value === "string") return [{ type: "text", text: value }];
+  if (!Array.isArray(value)) {
+    if (value === undefined || value === null) return [];
+    throw new HttpError(400, `${param} must be a string or an array.`, "invalid_request_error", param);
+  }
+  return value.map((part, index) => {
+    if (!isRecord(part)) throw new HttpError(400, `${param}[${index}] must be an object.`, "invalid_request_error", `${param}.${index}`);
+    if (part.type === "input_text" || part.type === "output_text" || part.type === "text") {
+      return { type: "text", text: requiredStringAllowEmpty(part.text, `${param}.${index}.text`) };
+    }
+    if (part.type === "input_image") {
+      validateImageDetail(part.detail, `${param}.${index}.detail`);
+      return { type: "image", url: requiredImageUrl(part, `${param}.${index}.image_url`) };
+    }
+    throw new HttpError(400, `Responses content part type '${String(part.type ?? "unknown")}' is not supported.`, "unsupported_response_content", `${param}.${index}.type`);
+  });
+}
+
+function responseContentShape(value: unknown): InteractionMessage["contentShape"] {
+  if (value === undefined) return "absent";
+  if (value === null) return "null";
+  if (typeof value === "string") return "string";
+  return "parts";
+}
+
+function responseTools(value: unknown): InteractionTool[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new HttpError(400, "tools must be an array.", "invalid_request_error", "tools");
+  const tools: InteractionTool[] = [];
+  for (const tool of value) appendResponseTool(tools, tool, undefined);
+  return tools;
+}
+
+function appendResponseTool(tools: InteractionTool[], value: unknown, namespace: string | undefined): void {
+  if (!isRecord(value)) throw new HttpError(400, "tools entries must be objects.", "invalid_request_error", "tools");
+  const type = typeof value.type === "string" ? value.type : "";
+  if (type === "namespace") {
+    if (namespace !== undefined) throw new HttpError(400, "Nested namespace tools are not supported.", "unsupported_tool", "tools");
+    const nested = value.tools;
+    if (!Array.isArray(nested)) throw new HttpError(400, "namespace tools must include a tools array.", "invalid_request_error", "tools");
+    const name = requiredString(value.name, "tools.namespace.name");
+    for (const tool of nested) appendResponseTool(tools, tool, name);
+    return;
+  }
+  if (type !== "function" && type !== "custom") {
+    throw new HttpError(400, `Tool type '${type || "unknown"}' is not supported by this router MVP.`, "unsupported_tool", "tools");
+  }
+  const definition = isRecord(value.function) ? value.function : value;
+  const common = {
+    name: requiredString(definition.name, `tools.${type}.name`),
+    namespace,
+    description: optionalString(definition.description, `tools.${type}.description`),
+  };
+  if (type === "custom") {
+    const format = definition.format;
+    if (format !== undefined && !isRecord(format)) {
+      throw new HttpError(400, "tools.custom.format must be an object.", "invalid_request_error", "tools.custom.format");
+    }
+    tools.push({ kind: "custom", ...common, format });
+    return;
+  }
+  const parameters = definition.parameters ?? definition.input_schema;
+  if (parameters !== undefined && !isRecord(parameters)) {
+    throw new HttpError(400, "tools.function.parameters must be an object.", "invalid_request_error", "tools.function.parameters");
+  }
+  const strict = definition.strict;
+  if (strict !== undefined && typeof strict !== "boolean") {
+    throw new HttpError(400, "tools.function.strict must be a boolean.", "invalid_request_error", "tools.function.strict");
+  }
+  tools.push({ kind: "function", ...common, parameters, strict });
+}
+
+function responseToolChoice(value: unknown): InteractionToolChoice | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") {
+    if (value === "none" || value === "auto" || value === "required" || value === "any") return value;
+    throw new HttpError(400, "tool_choice is not supported.", "invalid_request_error", "tool_choice");
+  }
+  if (!isRecord(value) || (value.type !== "function" && value.type !== "custom")) {
+    throw new HttpError(400, "tool_choice is not supported.", "invalid_request_error", "tool_choice");
+  }
+  const definition = isRecord(value.function) ? value.function : value;
+  return {
+    kind: value.type,
+    name: requiredString(definition.name, "tool_choice.name"),
+    namespace: optionalString(definition.namespace ?? value.namespace, "tool_choice.namespace"),
+  };
+}
+
+function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value)) throw new HttpError(400, "reasoning must be an object.", "invalid_request_error", "reasoning");
+  const effort = value.effort;
+  let normalizedEffort: ReasoningEffort | undefined;
+  if (effort !== undefined) {
+    if (typeof effort !== "string" || effort === "off") {
+      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
+    }
+    const candidate = effort === "none" ? "off" : effort;
+    if (!isReasoningEffort(candidate)) {
+      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
+    }
+    normalizedEffort = candidate;
+  }
+  const summary = value.summary;
+  if (summary !== undefined) {
+    throw new HttpError(
+      400,
+      "reasoning.summary is not supported by this router MVP.",
+      "invalid_request_error",
+      "reasoning.summary"
+    );
+  }
+  return normalizedEffort === undefined ? undefined : { effort: normalizedEffort };
+}
+
+function validateTextControls(value: unknown): void {
+  if (value === undefined || value === null) return;
+  if (!isRecord(value)) throw new HttpError(400, "text must be an object.", "invalid_request_error", "text");
+  const verbosity = value.verbosity;
+  if (verbosity !== undefined) {
+    throw new HttpError(
+      400,
+      "text.verbosity is not supported by this router MVP.",
+      "invalid_request_error",
+      "text.verbosity"
+    );
+  }
+}
+
+function responseFormatFromText(value: unknown): InteractionResponseFormat | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value)) throw new HttpError(400, "text must be an object.", "invalid_request_error", "text");
+  const format = value.format;
+  if (format === undefined || format === null) return undefined;
+  if (!isRecord(format) || typeof format.type !== "string") {
+    throw new HttpError(400, "text.format must be an object with a supported type.", "invalid_request_error", "text.format");
+  }
+  if (format.type === "text" || format.type === "json_object") return { type: format.type };
+  if (format.type !== "json_schema") {
+    throw new HttpError(400, "text.format.type is not supported.", "invalid_request_error", "text.format.type");
+  }
+  if (!isRecord(format.schema)) {
+    throw new HttpError(400, "text.format.schema must be a JSON schema object.", "invalid_request_error", "text.format.schema");
+  }
+  const strict = optionalBoolean(format.strict, "text.format.strict");
+  return {
+    type: "json_schema",
+    name: requiredString(format.name, "text.format.name"),
+    schema: format.schema,
+    ...(strict !== undefined ? { strict } : {}),
+    description: optionalString(format.description, "text.format.description"),
+  };
+}
+
+function responseMetadata(payload: Record<string, unknown>): Record<string, unknown> | undefined {
+  const metadata: Record<string, unknown> = {};
+  if (isRecord(payload.metadata)) Object.assign(metadata, payload.metadata);
+  if (isRecord(payload.client_metadata)) metadata.client_metadata = payload.client_metadata;
+  return Object.keys(metadata).length ? metadata : undefined;
+}
+
+function itemStatus(value: unknown, param: string): "in_progress" | "completed" | "incomplete" | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "in_progress" || value === "completed" || value === "incomplete") return value;
+  throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
+}
+
+function validateImageDetail(value: unknown, param: string): void {
+  if (value === undefined || value === null || value === "auto") return;
+  throw new HttpError(400, `${param} must be omitted or 'auto' for routed image input.`, "invalid_request_error", param);
+}
+
+function requiredImageUrl(value: Record<string, unknown>, param: string): string {
+  let url = "";
+  if (typeof value.image_url === "string") url = value.image_url;
+  else if (isRecord(value.image_url) && typeof value.image_url.url === "string") url = value.image_url.url;
+  else if (typeof value.url === "string") url = value.url;
+  if (!parseDataImageUrl(url)) {
+    throw new HttpError(400, `${param} must be a base64 image data URL.`, "invalid_request_error", param);
+  }
+  return url;
+}
+
+function stopOption(value: unknown): string | string[] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) return value;
+  throw new HttpError(400, "stop must be a string or an array of strings.", "invalid_request_error", "stop");
+}
+
+function optionalBoolean(value: unknown, param: string): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") throw new HttpError(400, `${param} must be a boolean.`, "invalid_request_error", param);
+  return value;
+}
+
+function optionalNumber(value: unknown, param: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new HttpError(400, `${param} must be a number.`, "invalid_request_error", param);
+  return value;
+}
+
+function optionalString(value: unknown, param: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new HttpError(400, `${param} must be a string.`, "invalid_request_error", param);
+  return value;
+}
+
+function requiredString(value: unknown, param: string): string {
+  if (typeof value === "string" && value.trim()) return value;
+  throw new HttpError(400, `${param} must be a non-empty string.`, "invalid_request_error", param);
+}
+
+function requiredStringAllowEmpty(value: unknown, param: string): string {
+  if (typeof value === "string") return value;
+  throw new HttpError(400, `${param} must be a string.`, "invalid_request_error", param);
+}
+
+function requiredToolArguments(value: unknown, param: string): string {
+  if (typeof value === "string") {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      throw new HttpError(400, `${param} must contain a JSON object.`, "invalid_request_error", param);
+    }
+    if (!isRecord(parsed)) {
+      throw new HttpError(400, `${param} must contain a JSON object.`, "invalid_request_error", param);
+    }
+    return value;
+  }
+  if (isRecord(value)) return JSON.stringify(value);
+  throw new HttpError(400, `${param} must be a string or object.`, "invalid_request_error", param);
+}

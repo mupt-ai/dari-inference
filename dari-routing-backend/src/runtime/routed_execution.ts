@@ -10,12 +10,12 @@ import {
   isSelectorStrategy,
 } from "../strategies/route_decision";
 import type { RoutingDecision } from "../types";
-import type { PreparedChatCompletion } from "./prepare_chat_completion";
+import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 
 export function startSpeculativeCompletion(
-  prepared: PreparedChatCompletion,
+  prepared: PreparedRoutedCompletion,
 ): SpeculativeProvider | null {
-  const candidateModels = candidateModelsForSpeculation({
+  const candidates = candidateModelsForSpeculation({
     strategy: prepared.routing.strategy,
     candidateModels: prepared.routing.candidateModels,
     credentials: prepared.credentials,
@@ -26,22 +26,23 @@ export function startSpeculativeCompletion(
     enabled:
       prepared.credentials.speculative_routing === true &&
       isSelectorStrategy(prepared.routing.strategy) &&
-      prepared.payload.stream !== true,
+      !prepared.interaction.stream,
     previousDecision: prepared.routing.previousDecision,
-    candidateModels,
-    payload: prepared.payload,
+    candidateModels: candidates,
+    interaction: prepared.interaction,
     credentials: prepared.credentials,
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
+    promptCacheKey: prepared.interaction.promptCacheKey,
   });
 }
 
-export async function executeChatCompletion(args: {
-  prepared: PreparedChatCompletion;
+export async function executeRoutedCompletion(args: {
+  prepared: PreparedRoutedCompletion;
   decision: RoutingDecision;
   speculativeProvider: SpeculativeProvider | null;
 }): Promise<Response> {
-  const { prepared, decision, speculativeProvider } = args;
+  const { prepared, decision } = args;
   const execution = prepareProviderExecution({
     decision,
     credentials: prepared.credentials,
@@ -49,16 +50,18 @@ export async function executeChatCompletion(args: {
     routerId: prepared.routerId,
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
+    promptCacheKey: prepared.interaction.promptCacheKey,
     defaultReasoningEffort: prepared.credentials.default_reasoning_effort,
   });
-  const responseArgs = {
+  const common = {
     requestId: prepared.requestId,
-    payload: prepared.payload,
+    interaction: prepared.interaction,
     decision,
     execution,
     reporter: prepared.reporter,
+    protocol: prepared.protocol,
   };
-  return prepared.payload.stream
-    ? await executeStreaming(responseArgs)
-    : await executeNonStreaming({ ...responseArgs, speculativeProvider });
+  return prepared.interaction.stream
+    ? await executeStreaming(common)
+    : await executeNonStreaming({ ...common, speculativeProvider: args.speculativeProvider });
 }

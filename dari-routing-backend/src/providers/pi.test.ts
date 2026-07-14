@@ -3,8 +3,15 @@ import {
   clampThinkingLevel,
   getSupportedThinkingLevels as getPiSupportedThinkingLevels,
 } from "@mupt-ai/pi-ai";
-import { getModel } from "@mupt-ai/pi-ai/compat";
+import {
+  completeSimple as completePiSimple,
+  getModel,
+  getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
+  streamSimple as streamPiSimple,
+} from "@mupt-ai/pi-ai/compat";
 
+import { chatCompletionsToInteraction } from "../interaction/chat_completions";
+import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
@@ -13,9 +20,7 @@ import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types"
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(
-  piModulePath
-)) as typeof import("./pi");
+const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(piModulePath)) as typeof import("./pi");
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
@@ -100,8 +105,17 @@ const piFixture = {
   },
 };
 
+const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
+
+test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
+  expect(typeof completePiSimple).toBe("function");
+  expect(typeof streamPiSimple).toBe("function");
+  expect(typeof getModel).toBe("function");
+  expect(typeof getCompatSupportedThinkingLevels).toBe("function");
+});
+
 test("maps developer prompts and data image content without dropping them", () => {
-  const context = buildContext({
+  const context = buildTestContext({
     model: "dari/routing",
     messages: [
       { role: "system", content: "System prompt." },
@@ -110,7 +124,7 @@ test("maps developer prompts and data image content without dropping them", () =
         role: "user",
         content: [
           { type: "text", text: "look" },
-          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+          { type: "image_url", image_url: { url: "data:image/png;charset=utf-8;base64,aGVsbG8=" } },
         ],
       },
     ],
@@ -129,7 +143,7 @@ test("maps developer prompts and data image content without dropping them", () =
 });
 
 test("maps tool results back to the original function name", () => {
-  const context = buildContext({
+  const context = buildTestContext({
     model: "dari/routing",
     messages: [
       {
@@ -158,6 +172,21 @@ test("maps tool results back to the original function name", () => {
       toolName: "get_weather",
       content: [{ type: "text", text: "72 and sunny" }],
     },
+  ]);
+});
+
+test("preserves empty Chat user and assistant messages at the Pi boundary", () => {
+  const context = buildTestContext({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: null },
+      { role: "assistant" },
+    ],
+  });
+
+  expect(context.messages).toMatchObject([
+    { role: "user", content: "" },
+    { role: "assistant", content: [{ type: "text", text: "" }] },
   ]);
 });
 
@@ -311,11 +340,11 @@ test("null catalog levels defer to known metadata and keep unknown custom models
   expect(clampThinkingLevel(customPiModel, "max")).toBe("max");
   expect(
     buildOptions(
-      requestWithReasoning({ reasoning_effort: "max" }),
+      chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "max" })),
       "sk-acme",
       "acme/reasoner-v1",
       custom,
-      piFixture
+      piFixture,
     ).reasoning
   ).toBe("max");
 });
@@ -395,6 +424,96 @@ test("injects text.format into OpenAI Responses payloads", async () => {
         schema: format.json_schema.schema,
       },
     },
+  });
+});
+
+test("lowers portable tool choice and parallel-call controls at the provider boundary", () => {
+  const openai = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tool_choice: { type: "function", function: { name: "read_file" } },
+    parallel_tool_calls: false,
+  });
+  expect((openai.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
+    input: [],
+    tool_choice: { type: "function", name: "read_file" },
+    parallel_tool_calls: false,
+  });
+
+  const anthropic = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    parallel_tool_calls: false,
+  });
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+  });
+});
+
+test("lowers custom tool choices to the provider-visible emulated function kind", () => {
+  const options = buildOptions(
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: "apply this patch",
+      tools: [{ type: "custom", name: "apply_patch" }],
+      tool_choice: { type: "custom", name: "apply_patch" },
+    }),
+    "sk-test",
+    "openai/gpt-4.1-mini",
+    modelFixtures["openai/gpt-4.1-mini"],
+    piFixture
+  );
+  const declaredTool = { type: "function", name: "apply_patch" };
+
+  expect((options.onPayload as (payload: unknown) => unknown)({
+    input: [],
+    tools: [declaredTool],
+  })).toEqual({
+    input: [],
+    tools: [declaredTool],
+    tool_choice: { type: "function", name: "apply_patch" },
+  });
+});
+
+test("preserves strict tool declarations in OpenAI provider payloads", () => {
+  const responses = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          parameters: { type: "object" },
+          strict: true,
+        },
+      },
+    ],
+  });
+  expect((responses.onPayload as (payload: unknown) => unknown)({
+    tools: [{ type: "function", name: "read_file", parameters: { type: "object" }, strict: false }],
+  })).toEqual({
+    tools: [{ type: "function", name: "read_file", parameters: { type: "object" }, strict: true }],
+  });
+
+  const completions = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          parameters: { type: "object" },
+          strict: true,
+        },
+      },
+    ],
+  });
+  expect((completions.onPayload as (payload: unknown) => unknown)({
+    tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: false } }],
+  })).toEqual({
+    tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: true } }],
   });
 });
 
@@ -650,12 +769,16 @@ function buildModelOptions(
   request: ChatCompletionRequest
 ): Record<string, unknown> {
   return buildOptions(
-    request,
+    chatCompletionsToInteraction(request),
     "sk-test",
     selectedModel,
     modelFixtures[selectedModel],
     piFixture
   );
+}
+
+function buildTestContext(request: ChatCompletionRequest): Record<string, unknown> {
+  return buildContext(chatCompletionsToInteraction(request), OPENAI_TARGET);
 }
 
 function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning_effort">>): ChatCompletionRequest {

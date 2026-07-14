@@ -50,7 +50,7 @@ export function usageContextFor(args: {
 
 /**
  * Bill one managed-key routed call to the org's credits via the control
- * plane. Stream billing calls this from sseStream's onFinal hook; the
+ * plane. Stream billing calls this from the protocol stream's onFinal hook; the
  * non-stream path awaits it before responding. Never throws: the provider
  * spend already happened, so a recording failure must not fail an
  * otherwise-successful completion — it is logged instead.

@@ -49,16 +49,32 @@ export type PricingLookup = (model: string) => ModelPricing | null;
 // and cross-contaminate their warm prefixes (an unsafe over-claim), whereas
 // raw keying can at worst under-claim warmth if an id is ever re-spelled
 // mid-conversation.
-export function deriveChainHits(
-  chain: string[],
+// Provider-visible chains can differ when one candidate receives compatible
+// opaque continuation state and another sees readable history only. A hit is
+// accepted solely against the chain for the model that originally wrote it;
+// client-declared continuation provenance cannot make another candidate warm.
+export function deriveModelChainHits(
+  chainsByModel: ReadonlyMap<string, string[]>,
   hits: ResolvedRouterPrefixHit[] | undefined
 ): ChainHits {
-  const depthByHash = new Map(chain.map((hash, index) => [hash, index + 1]));
+  const depthsByModel = new Map(
+    [...chainsByModel].map(([model, chain]) => [
+      model,
+      new Map(chain.map((hash, index) => [hash, index + 1])),
+    ])
+  );
+  return collectChainHits(hits, (entry) => depthsByModel.get(entry.model)?.get(entry.hash));
+}
+
+function collectChainHits(
+  hits: ResolvedRouterPrefixHit[] | undefined,
+  depthFor: (entry: ResolvedRouterPrefixHit) => number | undefined
+): ChainHits {
   let deepest: PrefixHit | undefined;
   const perModel = new Map<string, PrefixHit>();
   const perModelBuckets = new Map<string, Map<string | null, PrefixHit>>();
   for (const entry of hits ?? []) {
-    const depth = depthByHash.get(entry.hash);
+    const depth = depthFor(entry);
     if (depth === undefined) continue;
     const hit: PrefixHit = { entry, depth };
     if (!deepest || depth > deepest.depth) deepest = hit;
@@ -97,29 +113,38 @@ export function selectPrefixHit(
   return legacy;
 }
 
+export function selectPromptAnchor(
+  hits: ChainHits,
+  model: string,
+  reasoningBucket: string
+): PrefixHit | undefined {
+  return selectPrefixHit(hits, model, reasoningBucket) ?? hits.perModel.get(model) ?? hits.deepest;
+}
+
 export function estimateCandidateCosts(args: {
   candidates: string[];
   hits: ChainHits;
   incomingBlockCount: number;
-  newTailChars: number;
+  newTailCharsByModel: ReadonlyMap<string, number>;
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
   reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
 }): CandidateCostEstimate[] {
-  const deepest = args.hits.deepest;
-  const newTokens = Math.ceil(args.newTailChars / CHARS_PER_TOKEN);
-
   return args.candidates.map((model) => {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
     const reasoningEffort = fixedTurnReasoningEffort(model, args.reasoningEffortByModel);
+    const tailChars = args.newTailCharsByModel.get(model);
+    if (tailChars === undefined) throw new Error(`missing new-tail estimate for ${model}`);
+    const newTokens = Math.ceil(tailChars / CHARS_PER_TOKEN);
+    const anchor = selectPromptAnchor(args.hits, model, reasoningEffort);
 
     let estPrompt = newTokens;
-    if (deepest) {
-      const knownTokens = deepest.entry.prompt_tokens;
-      const sameTokenizer = tokenizerFamily(model) === tokenizerFamily(deepest.entry.model);
+    if (anchor) {
+      const knownTokens = anchor.entry.prompt_tokens;
+      const sameTokenizer = tokenizerFamily(model) === tokenizerFamily(anchor.entry.model);
       estPrompt = (sameTokenizer ? knownTokens : Math.round(knownTokens * CROSS_TOKENIZER_RATIO)) + newTokens;
     }
 

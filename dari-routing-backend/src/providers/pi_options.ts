@@ -1,20 +1,22 @@
+import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
+import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel, requestedReasoningEffort } from "./reasoning";
-import { isReasoningEffort, isRecord } from "../types";
-import type { ChatCompletionRequest, ResponseFormat } from "../types";
+import { isRecord } from "../types";
+import type { ReasoningEffort } from "../types";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
 export function buildOptions(
-  request: ChatCompletionRequest,
+  request: InteractionRequest,
   apiKey: string,
   selectedModel: string,
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
   sessionId?: string,
-  defaultReasoningEffort?: string
+  defaultReasoningEffort?: ReasoningEffort
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
@@ -28,37 +30,40 @@ export function buildOptions(
     // ignored by providers without session-based caching.
     ...(sessionId ? { sessionId } : {}),
   };
-  if (request.temperature !== undefined) options.temperature = request.temperature;
-  if (request.top_p !== undefined) options.topP = request.top_p;
-  if (request.max_completion_tokens !== undefined || request.max_tokens !== undefined) {
-    options.maxTokens = request.max_completion_tokens ?? request.max_tokens;
-  }
-  if (request.stop !== undefined) options.stop = request.stop;
-  if (request.tool_choice !== undefined) options.toolChoice = request.tool_choice;
+  if (request.generation.temperature !== undefined) options.temperature = request.generation.temperature;
+  if (request.generation.topP !== undefined) options.topP = request.generation.topP;
+  if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
+  if (request.generation.stop !== undefined) options.stop = request.generation.stop;
   const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
-  const requestedResponseFormat = request.response_format;
+  const requestedToolChoice = request.toolChoice;
+  if (requestedToolChoice !== undefined) {
+    payloadPatches.push((payload) => payloadWithToolChoice(payload, requestedToolChoice, model));
+  }
+  if (request.tools.some((tool) => tool.kind === "function" && tool.strict !== undefined)) {
+    payloadPatches.push((payload) => payloadWithStrictTools(payload, request, model));
+  }
+  const requestedResponseFormat = request.responseFormat;
   if (requestedResponseFormat !== undefined) {
     options.responseFormat = responseFormat(requestedResponseFormat);
     // Pi keeps responseFormat in options but does not serialize it in simple
     // OpenAI adapters, so patch the provider payload at the boundary.
     payloadPatches.push((payload) => payloadWithResponseFormat(payload, requestedResponseFormat, model));
   }
+  const parallelToolCalls = request.parallelToolCalls;
+  if (parallelToolCalls !== undefined) {
+    payloadPatches.push((payload) => payloadWithParallelToolCalls(payload, parallelToolCalls, model));
+  }
 
   const requestedReasoning = effectiveReasoningForModel({
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
-    defaultReasoningEffort: isReasoningEffort(defaultReasoningEffort)
-      ? defaultReasoningEffort
-      : undefined,
+    defaultReasoningEffort,
   });
   if (requestedReasoning !== undefined) {
     options.reasoning = requestedReasoning;
   } else if (
-    (requestedReasoningEffort(request) ??
-      (isReasoningEffort(defaultReasoningEffort)
-        ? defaultReasoningEffort
-        : undefined)) === "off" &&
+    (requestedReasoningEffort(request) ?? defaultReasoningEffort) === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {
@@ -93,17 +98,18 @@ function applyPayloadPatches(
   return changed ? current : undefined;
 }
 
-function responseFormat(format: ResponseFormat): Record<string, unknown> {
+function responseFormat(format: InteractionResponseFormat): Record<string, unknown> {
   if (format.type !== "json_schema") return format;
+  const { type: _, ...jsonSchema } = format;
   return {
     type: "json_schema",
-    jsonSchema: format.json_schema,
+    jsonSchema,
   };
 }
 
 function payloadWithResponseFormat(
   payload: unknown,
-  format: ResponseFormat,
+  format: InteractionResponseFormat,
   model: Record<string, unknown>
 ): unknown {
   if (!isRecord(payload)) return undefined;
@@ -125,15 +131,91 @@ function payloadWithResponseFormat(
 }
 
 function providerResponseFormat(
-  format: ResponseFormat,
+  format: InteractionResponseFormat,
   model: Record<string, unknown>
 ): Record<string, unknown> | null {
   if (format.type === "text") return null;
   if (format.type === "json_object") return format;
+  const { type: _, ...jsonSchema } = format;
   if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
-    return { ...format.json_schema, type: "json_schema" };
+    return { ...jsonSchema, type: "json_schema" };
   }
-  return format;
+  return { type: "json_schema", json_schema: jsonSchema };
+}
+
+function payloadWithToolChoice(
+  payload: Record<string, unknown>,
+  choice: InteractionToolChoice,
+  model: Record<string, unknown>
+): Record<string, unknown> {
+  if (model.api === "anthropic-messages") {
+    const toolChoice = typeof choice === "string"
+      ? { type: choice === "required" || choice === "any" ? "any" : choice }
+      : { type: "tool", name: toolWireName(choice.namespace, choice.name) };
+    return { ...payload, tool_choice: toolChoice };
+  }
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
+    const toolChoice = typeof choice === "string"
+      ? choice === "any" ? "required" : choice
+      // Pi currently declares both interaction tool kinds as JSON function tools.
+      : { type: "function", name: toolWireName(choice.namespace, choice.name) };
+    return { ...payload, tool_choice: toolChoice };
+  }
+  const toolChoice = typeof choice === "string"
+    ? choice === "any" ? "required" : choice
+    : { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
+  return { ...payload, tool_choice: toolChoice };
+}
+
+function payloadWithStrictTools(
+  payload: Record<string, unknown>,
+  request: Pick<InteractionRequest, "tools">,
+  model: Record<string, unknown>
+): unknown {
+  if (!Array.isArray(payload.tools)) return undefined;
+  if (
+    model.api !== "openai-responses" &&
+    model.api !== "azure-openai-responses" &&
+    model.api !== "openai-completions"
+  ) {
+    return undefined;
+  }
+  const definitions = toolsByWireName(request.tools);
+  return {
+    ...payload,
+    tools: payload.tools.map((entry) => {
+      if (!isRecord(entry)) return entry;
+      const definition = model.api === "openai-completions" && isRecord(entry.function) ? entry.function : entry;
+      const tool = typeof definition.name === "string" ? definitions.get(definition.name) : undefined;
+      if (!tool || tool.kind !== "function" || tool.strict === undefined) return entry;
+      if (model.api === "openai-completions") {
+        return { ...entry, function: { ...definition, strict: tool.strict } };
+      }
+      return { ...entry, strict: tool.strict };
+    }),
+  };
+}
+
+function payloadWithParallelToolCalls(
+  payload: Record<string, unknown>,
+  enabled: boolean,
+  model: Record<string, unknown>
+): unknown {
+  if (model.api === "openai-responses" || model.api === "azure-openai-responses" || model.api === "openai-completions") {
+    return { ...payload, parallel_tool_calls: enabled };
+  }
+  if (model.api === "anthropic-messages" && !enabled) {
+    const current = isRecord(payload.tool_choice) ? payload.tool_choice : {};
+    return {
+      ...payload,
+      tool_choice: {
+        type: typeof current.type === "string" ? current.type : "auto",
+        ...current,
+        disable_parallel_tool_use: true,
+      },
+    };
+  }
+  return undefined;
 }
 
 export function supportedThinkingLevels(

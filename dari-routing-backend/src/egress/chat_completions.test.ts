@@ -1,21 +1,40 @@
 import { expect, test } from "bun:test";
 
-import { chatCompletionResponse, sseStream } from "./openai";
+import { chatCompletionResponse, chatCompletionsSseStream } from "./chat_completions";
 import { isRecord } from "../types";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 
 const routing = { selectedModel: "openai/gpt-4.1-mini", reason: "fast" };
+const streamContext: { source: ProviderIdentity; request: InteractionRequest } = {
+  source: { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" },
+  request: {
+    sourceProtocol: "openai_chat",
+    items: [],
+    tools: [],
+    generation: {},
+    stream: true,
+  },
+};
 
 test("maps tool-call messages to OpenAI chat completion shape", () => {
   const response = chatCompletionResponse({
     id: "req_1",
     model: "openai/gpt-4.1-mini",
     routing,
-    message: {
-      stopReason: "toolUse",
-      timestamp: 1_700_000_000_000,
-      usage: { input: 10, output: 3, totalTokens: 13 },
-      content: [{ type: "toolCall", id: "call_1", name: "get_weather", arguments: { city: "Oakland" } }],
-    },
+    output: interactionOutput({
+      stopReason: "tool_use",
+      createdAtMs: 1_700_000_000_000,
+      usage: { ...zeroUsage(), input: 10, output: 3, totalTokens: 13 },
+      items: [
+        {
+          type: "tool_call",
+          callId: "call_1",
+          kind: "function",
+          name: "get_weather",
+          input: { city: "Oakland" },
+        },
+      ],
+    }),
   });
 
   expect(response).toMatchObject({
@@ -58,7 +77,7 @@ test("streams tool-call arguments once when end includes full arguments", async 
     yield { type: "done", message: { stopReason: "toolUse" } };
   }
 
-  const response = new Response(sseStream({ id: "req_tools", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_tools", events());
   const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
 
   expect(argumentChunks.join("")).toBe(JSON.stringify({ city: "Oakland" }));
@@ -71,7 +90,7 @@ test("does not duplicate tool-call arguments when delta is keyed by id and end i
     yield { type: "done", message: { stopReason: "toolUse" } };
   }
 
-  const response = new Response(sseStream({ id: "req_mixed_tool_key", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_mixed_tool_key", events());
   const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
 
   expect(argumentChunks).toEqual([JSON.stringify({ city: "Oakland" })]);
@@ -85,7 +104,7 @@ test("keeps unindexed tool-call argument tracking isolated by tool call id", asy
     yield { type: "done", message: { stopReason: "toolUse" } };
   }
 
-  const response = new Response(sseStream({ id: "req_multi_tools", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_multi_tools", events());
   const argumentChunks = toolCallArgumentChunks(await sseFrames(response));
 
   expect(argumentChunks).toEqual([
@@ -101,7 +120,7 @@ test("streams fallback tool-call names for unnamed starts", async () => {
     yield { type: "done", message: { stopReason: "toolUse" } };
   }
 
-  const response = new Response(sseStream({ id: "req_unnamed_tool", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_unnamed_tool", events());
   const deltas = toolCallDeltas(await sseFrames(response));
 
   expect(deltas[0]).toMatchObject({
@@ -131,7 +150,7 @@ test("streams Pi tool-call partial details without content-index leakage or dupl
     yield { type: "done", message: { stopReason: "toolUse" } };
   }
 
-  const response = new Response(sseStream({ id: "req_pi_tool", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_pi_tool", events());
   const frames = await sseFrames(response);
   const deltas = toolCallDeltas(frames);
 
@@ -145,13 +164,44 @@ test("streams Pi tool-call partial details without content-index leakage or dupl
   expect(toolCallArgumentChunks(frames)).toEqual([JSON.stringify({ city: "Oakland" })]);
 });
 
+test("streams canonical Chat tool-call IDs from OpenAI Responses provider events", async () => {
+  async function* events() {
+    yield {
+      type: "toolcall_start",
+      contentIndex: 0,
+      partial: {
+        content: [
+          { type: "toolCall", id: "call_1|fc_1", name: "get_weather", arguments: {} },
+        ],
+      },
+    };
+    yield {
+      type: "toolcall_end",
+      contentIndex: 0,
+      toolCall: { id: "call_1|fc_1", name: "get_weather", arguments: { city: "Oakland" } },
+    };
+    yield {
+      type: "toolcall_end",
+      toolCall: { id: "call_2|fc_2", name: "lookup", arguments: { query: "Dari" } },
+    };
+    yield { type: "done", message: { stopReason: "toolUse" } };
+  }
+
+  const deltas = toolCallDeltas(await sseFrames(streamResponse("req_responses_ids", events())));
+  expect(deltas.filter((delta) => typeof delta.id === "string").map((delta) => delta.id)).toEqual([
+    "call_1",
+    "call_2",
+  ]);
+  expect(JSON.stringify(deltas)).not.toContain("|fc_");
+});
+
 test("streams routing metadata, deltas, final stop, and done", async () => {
   async function* events() {
     yield { type: "text_delta", delta: "hello" };
     yield { type: "done", message: { stopReason: "stop", usage: { input: 10, output: 3, cacheRead: 2, cacheWrite: 1, totalTokens: 16 } } };
   }
 
-  const response = new Response(sseStream({ id: "req_2", model: "openai/gpt-4.1-mini", routing, events: events() }));
+  const response = streamResponse("req_2", events());
   const text = await response.text();
   const frames = text.trim().split("\n\n");
 
@@ -173,11 +223,12 @@ test("cancelling during the terminal barrier does not write to the cancelled str
     yield { type: "done", message: { stopReason: "stop" } };
   }
   const response = new Response(
-    sseStream({
+    chatCompletionsSseStream({
       id: "req_cancel_barrier",
       model: "openai/gpt-4.1-mini",
       routing,
       events: events(),
+      ...streamContext,
       beforeClose: () => barrier,
       onFinal: () => {
         finalized += 1;
@@ -211,6 +262,16 @@ async function sseFrames(response: Response): Promise<Record<string, unknown>[]>
   return frames;
 }
 
+function streamResponse(id: string, events: AsyncIterable<Record<string, unknown>>): Response {
+  return new Response(chatCompletionsSseStream({
+    ...streamContext,
+    id,
+    model: "openai/gpt-4.1-mini",
+    routing,
+    events,
+  }));
+}
+
 function toolCallArgumentChunks(frames: Record<string, unknown>[]): string[] {
   const chunks: string[] = [];
   for (const toolCall of toolCallDeltas(frames)) {
@@ -236,4 +297,26 @@ function toolCallDeltas(frames: Record<string, unknown>[]): Record<string, unkno
 
 function arrayValue(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
+}
+
+function interactionOutput(overrides: Partial<InteractionOutput>): InteractionOutput {
+  return {
+    createdAtMs: Date.now(),
+    source: { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" },
+    items: [],
+    usage: zeroUsage(),
+    stopReason: "stop",
+    ...overrides,
+  };
+}
+
+function zeroUsage(): InteractionOutput["usage"] {
+  return {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
 }

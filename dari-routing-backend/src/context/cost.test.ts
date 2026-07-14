@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
-  deriveChainHits,
+  deriveModelChainHits,
   estimateCandidateCosts,
   type PricingLookup,
 } from "./cost";
@@ -50,6 +50,17 @@ function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPr
   };
 }
 
+function sharedChainHits(
+  chain: string[],
+  hits: ResolvedRouterPrefixHit[]
+) {
+  const models = [...new Set(hits.map((entry) => entry.model))];
+  return deriveModelChainHits(
+    new Map(models.map((model) => [model, chain])),
+    hits
+  );
+}
+
 function estimates(args: {
   hits?: ResolvedRouterPrefixHit[];
   chain?: string[];
@@ -64,9 +75,9 @@ function estimates(args: {
   const candidates = args.candidates ?? ["anthropic/claude-sonnet-4-6", "openai/gpt-5.2"];
   return estimateCandidateCosts({
     candidates,
-    hits: deriveChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
+    hits: sharedChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
     incomingBlockCount: args.incomingBlockCount ?? 3,
-    newTailChars: args.newTailChars ?? 4000,
+    newTailCharsByModel: new Map(candidates.map((candidate) => [candidate, args.newTailChars ?? 4000])),
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
     responseFormatFp: args.responseFormatFp ?? FORMAT_FP,
     pricing,
@@ -295,9 +306,9 @@ test("fixed-turn estimates require metadata-derived candidate reasoning", () => 
   expect(() =>
     estimateCandidateCosts({
       candidates: ["openai/gpt-5.2"],
-      hits: deriveChainHits(["h1"], []),
+      hits: sharedChainHits(["h1"], []),
       incomingBlockCount: 1,
-      newTailChars: 4000,
+      newTailCharsByModel: new Map([["openai/gpt-5.2", 4000]]),
       toolChoiceFp: TOOL_FP,
       responseFormatFp: FORMAT_FP,
       pricing,
@@ -342,8 +353,8 @@ test("switch-back uses per-model deepest hits", () => {
   expect(gpt.warm_tokens).toBe(2560);
   // Sonnet's older prefix is still warm for the switch-back.
   expect(sonnet.warm_tokens).toBe(2000);
-  // est prompt anchored on the deepest overall hit (gpt, 2600) cross-tokenizer.
-  expect(sonnet.est_prompt_tokens).toBe(Math.round(2600 * 1.1) + 1000);
+  // Its estimate starts at that prefix and includes Sonnet's own uncovered tail.
+  expect(sonnet.est_prompt_tokens).toBe(3000);
 });
 
 test("effort-keyed candidates ignore warm prefixes from other reasoning buckets", () => {
@@ -662,7 +673,58 @@ test("no hits estimates from raw characters", () => {
 });
 
 test("hits not present in the incoming chain are ignored", () => {
-  const derived = deriveChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
+  const derived = sharedChainHits(["h1", "h2"], [hit({ hash: "unrelated" })]);
   expect(derived.deepest).toBeUndefined();
   expect(derived.perModel.size).toBe(0);
+});
+
+test("provider-specific chains accept hits only for the model that wrote them", () => {
+  const sonnet = "anthropic/claude-sonnet-4-6";
+  const gpt = "openai/gpt-5.2";
+  const derived = deriveModelChainHits(
+    new Map([
+      [sonnet, ["shared", "claude-state"]],
+      [gpt, ["shared", "gpt-state"]],
+    ]),
+    [
+      hit({ hash: "claude-state", model: sonnet }),
+      hit({ hash: "claude-state", model: gpt }),
+      hit({ hash: "gpt-state", model: gpt }),
+    ]
+  );
+
+  expect(derived.perModel.get(sonnet)?.entry.hash).toBe("claude-state");
+  expect(derived.perModel.get(gpt)?.entry.hash).toBe("gpt-state");
+});
+
+test("divergent provider chains price each candidate from its own prefix tail", () => {
+  const sonnet = "anthropic/claude-sonnet-4-6";
+  const gpt = "openai/gpt-5.2";
+  const candidates = [sonnet, gpt];
+  const hits = deriveModelChainHits(
+    new Map([
+      [sonnet, ["s1", "s2", "s3", "s4"]],
+      [gpt, ["g1", "g2", "g3", "g4"]],
+    ]),
+    [
+      hit({ hash: "s2", model: sonnet, prompt_tokens: 2000 }),
+      hit({ hash: "g4", model: gpt, prompt_tokens: 1000 }),
+    ]
+  );
+  const estimates = estimateCandidateCosts({
+    candidates,
+    hits,
+    incomingBlockCount: 4,
+    newTailCharsByModel: new Map([
+      [sonnet, 1200],
+      [gpt, 0],
+    ]),
+    toolChoiceFp: TOOL_FP,
+    responseFormatFp: FORMAT_FP,
+    pricing,
+    reasoningEffortByModel: resolvedReasoning(candidates, "off"),
+  });
+
+  expect(estimates.find((estimate) => estimate.model === sonnet)?.est_prompt_tokens).toBe(2300);
+  expect(estimates.find((estimate) => estimate.model === gpt)?.est_prompt_tokens).toBe(1000);
 });

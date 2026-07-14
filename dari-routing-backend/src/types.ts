@@ -36,6 +36,8 @@ export type ChatCompletionRequest = {
   model?: string;
   messages?: ChatMessage[];
   stream?: boolean;
+  source_protocol?: "openai_chat" | "openai_responses";
+  prompt_cache_key?: string;
   temperature?: number;
   top_p?: number;
   max_tokens?: number;
@@ -43,6 +45,7 @@ export type ChatCompletionRequest = {
   stop?: string | string[];
   tools?: Array<Record<string, unknown>>;
   tool_choice?: string | Record<string, unknown>;
+  parallel_tool_calls?: boolean;
   response_format?: ResponseFormat;
   reasoning_effort?: ReasoningEffort;
   metadata?: Record<string, unknown>;

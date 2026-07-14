@@ -1,0 +1,651 @@
+import { expect, test } from "bun:test";
+
+import {
+  DEFAULT_SELECTOR_MODEL,
+  postChat,
+  routerBase,
+  routerFetchMock,
+  testState,
+} from "./server_test_fixture";
+
+test("reports completed requests with a prefix entry and conversation id", async () => {
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const conversationId = response.headers.get("x-dari-conversation-id") ?? "";
+  expect(conversationId).toBeTruthy();
+  const body = await response.json();
+  expect(body.dari_routing.conversation_id).toBe(conversationId);
+
+  // Both the selector call and the provider call carry the conversation id
+  // as pi-ai sessionId (OpenAI prompt_cache_key).
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[0].sessionId).toBe(conversationId);
+  expect(testState.providerCalls[1].sessionId).toBe(conversationId);
+
+  expect(testState.ingestPayloads).toHaveLength(1);
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.status).toBe("completed");
+  expect(ingest.organization_id).toBe("org_1");
+  expect(ingest.router_id).toBe("rtr_managed");
+  expect(ingest.conversation_id).toBe(conversationId);
+  expect(ingest.zdr).toBe(false);
+  expect(typeof ingest.client_request_json).toBe("string");
+  expect(typeof ingest.client_response_json).toBe("string");
+  const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
+  expect(prefixEntry.message_depth).toBe(2);
+  expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
+  expect(ingest.selected_provider).toBe("openai");
+  const selector = ingest.selector as Record<string, unknown>;
+  expect(typeof selector.prompt_json).toBe("string");
+  const providerCall = ingest.provider_call as Record<string, unknown>;
+  expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
+});
+
+test("warm second turn reuses the conversation and reports the touched hash", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-abc",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-conversation-id")).toBe("c-abc");
+
+  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "fast" });
+  expect(selectorPayload.cost_estimates[0]).toMatchObject({
+    model: "openai/gpt-4.1-mini",
+    warm_tokens: 1920,
+  });
+
+  expect(testState.providerCalls[1].sessionId).toBe("c-abc");
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.touched_prefix_hash).toBe(chain[1]);
+  const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
+  expect(prefixEntry.conversation_id).toBe("c-abc");
+  expect(prefixEntry.message_depth).toBe(4);
+  // No reasoning_effort on the request and the model supports off, so the
+  // entry records the omitted/off bucket.
+  expect(prefixEntry.reasoning_bucket).toBe("off");
+});
+
+test("completed cache miss does not refresh a touched prefix hash", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  testState.providerUsageOverride = {
+    input: 4,
+    output: 2,
+    cacheRead: 0,
+    totalTokens: 6,
+    cost: { input: 0.0004, output: 0.0002, cacheRead: 0, total: 0.0006 },
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-abc",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.prefix_warm_tokens).toBe(1920);
+  expect(ingest.touched_prefix_hash).toBeNull();
+  expect((ingest.prefix_entry as Record<string, unknown>).cache_read_tokens).toBe(0);
+});
+
+test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
+  const turn = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "start" },
+      { role: "assistant", content: "ready" },
+      { role: "user", content: "continue with analysis" },
+      { role: "assistant", content: "analysis done" },
+      { role: "user", content: "run another step" },
+      { role: "assistant", content: "step done" },
+      { role: "user", content: "finish this workflow" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn);
+  const fps = optionsFingerprints(turn);
+  const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
+    hash,
+    conversation_id: "c-three-provider",
+    model,
+    message_depth: depth,
+    block_depth: depth,
+    prompt_tokens: promptTokens,
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    tool_choice_fp: fps.tool_choice_fp,
+    response_format_fp: fps.response_format_fp,
+    reason: `prior ${model}`,
+    updated_at: new Date().toISOString(),
+  });
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reason: "best fit" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: candidates,
+      provider_keys: {
+        openai: "sk-openai",
+        anthropic: "sk-anthropic",
+        fireworks: "sk-fireworks",
+      },
+      provider_key_sources: {
+        openai: "user",
+        anthropic: "user",
+        fireworks: "user",
+      },
+      model_prices: {
+        "openai/gpt-5.2": { input: 1.75, output: 14, cached_input: 0.175, cache_write: 0 },
+        "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cached_input: 0.3, cache_write: 3.75 },
+        "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+      },
+      prefix_hits: [
+        prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
+        prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
+        prefixHit(chain[5], "fireworks/zai-org/GLM-5.2", 6, 1200),
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
+  expect(testState.providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
+
+  const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
+  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  const selectorPayload = JSON.parse(String(selectorMessages[1].content));
+  expect(selectorPayload.candidate_models).toEqual(candidates);
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "fireworks/zai-org/GLM-5.2",
+    reason: "prior fireworks/zai-org/GLM-5.2",
+  });
+
+  const newTailTokens = (depth: number) => Math.ceil(JSON.stringify(turn.messages.slice(depth)).length / 4);
+  const byModel = new Map(
+    (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
+  );
+  expect(byModel.get("openai/gpt-5.2")).toMatchObject({
+    warm_tokens: 2048,
+    est_prompt_tokens: 2048 + newTailTokens(2),
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
+    warm_tokens: 5000,
+    est_prompt_tokens: 5000 + newTailTokens(4),
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
+    warm_tokens: 1200,
+    est_prompt_tokens: 1200 + newTailTokens(6),
+    fixed_turn_cost_estimate: {
+      projected_turns: 10,
+      output_tokens_per_turn: 2500,
+      assumed_reasoning_effort: "medium",
+    },
+  });
+  for (const estimate of byModel.values()) {
+    const fixed = estimate.fixed_turn_cost_estimate as Record<string, unknown>;
+    expect(typeof fixed.total_cost_usd).toBe("number");
+    expect(fixed.total_cost_usd as number).toBeGreaterThan(0);
+  }
+});
+
+test("warm incumbent prunes fake-cheap cold switches from the selector and audits them", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const incumbent = "openai/gpt-5.2";
+  // Slightly cheaper sticker prices, but a cold start against the incumbent's
+  // 50k warm tokens erases the saving.
+  const fakeCheap = "openai/gpt-5.2-lite";
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next question" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: incumbent, reason: "stay warm" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [incumbent, fakeCheap],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      model_prices: {
+        [incumbent]: { input: 1.75, output: 14, cached_input: 0.175, cache_write: 0 },
+        [fakeCheap]: { input: 1.6, output: 13, cached_input: 0.16, cache_write: 0 },
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-pruned",
+          model: incumbent,
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 50_000,
+          input_tokens: 0,
+          cache_read_tokens: 50_000,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reason: "prior turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [
+        {
+          id: "evl_bench",
+          name: "Bench",
+          description: null,
+          min_score: 0,
+          max_score: 100,
+          source_kind: "user_upload",
+          scores: [
+            { model_id: incumbent, score: 71, notes: null },
+            // A strong score for the pruned model must not leak into the
+            // selector prompt as scorecard evidence.
+            { model_id: fakeCheap, score: 92, notes: null },
+          ],
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(incumbent);
+
+  // The pruned candidate never reaches the selector prompt — not in the
+  // candidate list, cost estimates, or eval scorecards.
+  const selectorUserContent = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
+  expect(selectorUserContent).not.toContain("gpt-5.2-lite");
+  const selectorPayload = JSON.parse(selectorUserContent);
+  expect(selectorPayload.candidate_models).toEqual([incumbent]);
+  expect((selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => item.model)).toEqual([
+    incumbent,
+  ]);
+  expect(selectorPayload.imported_evals).toEqual([
+    {
+      id: "evl_bench",
+      name: "Bench",
+      description: null,
+      min_score: 0,
+      max_score: 100,
+      source: "user_upload",
+      scores: [{ model_id: incumbent, score: 71, notes: null }],
+    },
+  ]);
+  expect(selectorPayload.previous_decision).toEqual({ model: incumbent, reason: "prior turn" });
+
+  // ...but the removal is fully audited in decision_details.
+  expect(testState.ingestPayloads).toHaveLength(1);
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details.strategy).toBe("slm");
+  const pruning = details.candidate_pruning as Record<string, unknown>;
+  expect(pruning.min_switch_savings_ratio).toBe(0.1);
+  expect(pruning.incumbent_model).toBe(incumbent);
+  expect(pruning.skip_reason).toBeNull();
+  const pruned = pruning.pruned_candidates as Array<Record<string, unknown>>;
+  expect(pruned).toHaveLength(1);
+  expect(pruned[0].model).toBe(fakeCheap);
+  expect(pruned[0].savings_ratio as number).toBeLessThanOrEqual(0.1);
+  // Selector telemetry reflects exactly what the selector saw after pruning.
+  const selectorIngest = testState.ingestPayloads[0].selector as Record<string, unknown>;
+  expect((selectorIngest.cost_estimates as Array<Record<string, unknown>>).map((item) => item.model)).toEqual([
+    incumbent,
+  ]);
+});
+
+test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixed-turn savings clear threshold", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const incumbent = "anthropic/claude-fable-5";
+  const coldSwitch = "fireworks/zai-org/GLM-5.2";
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "summarize the full archive" },
+      { role: "assistant", content: "archive summary complete" },
+      { role: "user", content: "now extract the concrete action items" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  testState.modelMetadataById = {
+    ...testState.modelMetadataById,
+    [incumbent]: {
+      model: { id: "claude-fable-5", provider: "anthropic", api: "anthropic", reasoning: true },
+      supportedThinkingLevels: ["medium", "high", "xhigh"],
+    },
+    [coldSwitch]: {
+      model: {
+        id: "accounts/fireworks/models/glm-5p2",
+        provider: "fireworks",
+        api: "openai-completions",
+        reasoning: true,
+      },
+      supportedThinkingLevels: ["off", "low", "medium", "high"],
+    },
+  };
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: coldSwitch, reason: "glm is cheaper enough" }) }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [incumbent, coldSwitch],
+      provider_keys: { anthropic: "sk-anthropic", fireworks: "sk-fireworks" },
+      provider_key_sources: { anthropic: "user", fireworks: "user" },
+      model_prices: {
+        [incumbent]: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+        [coldSwitch]: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+      },
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-fable-1m",
+          model: incumbent,
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 1_000_000,
+          input_tokens: 0,
+          cache_read_tokens: 1_000_000,
+          cache_write_tokens: 0,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "medium",
+          reason: "prior Fable turn",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(coldSwitch);
+  expect(testState.providerCalls[1]).toMatchObject({ model: coldSwitch, apiKey: "sk-fireworks" });
+
+  const selectorPayload = JSON.parse(
+    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.candidate_models).toEqual([incumbent, coldSwitch]);
+  expect(selectorPayload.previous_decision).toEqual({ model: incumbent, reason: "prior Fable turn" });
+
+  const byModel = new Map(
+    (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
+  );
+  const incumbentEstimate = byModel.get(incumbent) as Record<string, unknown>;
+  const switchEstimate = byModel.get(coldSwitch) as Record<string, unknown>;
+  expect(incumbentEstimate).toMatchObject({ warm_tokens: 1_000_000 });
+  expect(switchEstimate).toMatchObject({ warm_tokens: 0 });
+  const incumbentFixed = (incumbentEstimate.fixed_turn_cost_estimate as Record<string, number>).total_cost_usd;
+  const switchFixed = (switchEstimate.fixed_turn_cost_estimate as Record<string, number>).total_cost_usd;
+  expect(switchFixed).toBeLessThan(incumbentFixed * 0.9);
+
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  const pruning = details.candidate_pruning as Record<string, unknown>;
+  expect(pruning).toMatchObject({
+    min_switch_savings_ratio: 0.1,
+    incumbent_model: incumbent,
+    skip_reason: null,
+    pruned_candidates: [],
+  });
+});
+
+test("zdr routers report metadata but never content", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "next" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      zdr: true,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-zdr",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 1,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          // A reason stored before the router toggled ZDR on.
+          reason: "user asked about their medical records",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.zdr).toBe(true);
+  expect(ingest.client_request_json).toBeNull();
+  expect(ingest.client_response_json).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).prompt_json).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).output_text).toBeNull();
+  expect((ingest.selector as Record<string, unknown>).reason).toBeNull();
+  // Content-free request shape is retained even under ZDR.
+  expect((ingest.request_metadata as Record<string, unknown>).message_roles).toEqual([
+    "user",
+    "assistant",
+    "user",
+  ]);
+  // The content-free prefix entry is still tracked.
+  expect(ingest.prefix_entry).not.toBeNull();
+  // A pre-ZDR stored reason is never fed back to the selector.
+  const selectorPayload = JSON.parse(
+    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
+  );
+  expect(selectorPayload.previous_decision).toEqual({ model: "openai/gpt-4.1-mini", reason: "" });
+});
+
+test("selector failures report selector_error without a provider call", async () => {
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(500);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0].status).toBe("selector_error");
+  expect(testState.ingestPayloads[0].provider_call).toBeNull();
+  expect(testState.ingestPayloads[0].prefix_entry).toBeNull();
+});
+
+test("post-selector provider throws are still reported", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini"],
+      provider_keys: {},
+      provider_key_sources: { openai: "managed" },
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  await Bun.sleep(0);
+
+  // providerKeyForSelectedModel throws after a successful selector run.
+  expect(response.status).toBe(401);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0].status).toBe("provider_error");
+  expect(testState.ingestPayloads[0].error_code).toBe("missing_provider_key");
+  expect(testState.ingestPayloads[0].selected_model).toBe("openai/gpt-4.1-mini");
+});
+
+test("switch-back touches the selected model's own hit and logs selector-visible evals", async () => {
+  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
+  const turn = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "more" },
+      { role: "assistant", content: "sure" },
+      { role: "user", content: "next" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn);
+  const fps = optionsFingerprints(turn);
+  const hit = (hash: string, model: string, depth: number) => ({
+    hash,
+    conversation_id: "c-sb",
+    model,
+    message_depth: depth,
+    block_depth: depth - 1,
+    prompt_tokens: 1000 * depth,
+    input_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    tool_choice_fp: fps.tool_choice_fp,
+    response_format_fp: fps.response_format_fp,
+    reason: "r",
+    updated_at: new Date().toISOString(),
+  });
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      // Both models are selectable, so the deeper anthropic hit could have
+      // been chosen; touching the selected model's own shallower hit is the
+      // discriminating behavior.
+      enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
+      provider_keys: { openai: "sk-managed-openai", anthropic: "sk-managed-anthropic" },
+      provider_key_sources: { openai: "managed", anthropic: "managed" },
+      evals: [
+        {
+          id: "evl_sb",
+          name: "Bench",
+          description: null,
+          min_score: 0,
+          max_score: 100,
+          source_kind: "user_upload",
+          scores: [],
+        },
+      ],
+      prefix_hits: [
+        // Selected model's own hit (shallower) and a deeper hit from another model.
+        hit(chain[1], "openai/gpt-4.1-mini", 2),
+        hit(chain[3], "anthropic/claude-sonnet-4-5", 4),
+      ],
+    },
+  });
+
+  const response = await postChat(turn);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const ingest = testState.ingestPayloads[0];
+  // The selected model's own (shallower) entry is the one whose provider
+  // cache was read, so that is the touched hash — not the global deepest.
+  expect(ingest.touched_prefix_hash).toBe(chain[1]);
+  expect((ingest.selector as Record<string, unknown>).evals).toEqual([]);
+});

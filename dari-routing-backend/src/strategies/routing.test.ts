@@ -1,5 +1,8 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
+import { interactionToChatCompletions } from "../interaction/chat_completions";
+import type { InteractionRequest } from "../interaction/types";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import type { ChatCompletionRequest, ReasoningEffort } from "../types";
 
 let selectorMessage: Record<string, unknown>;
@@ -10,13 +13,16 @@ let selectorContextWindows: Record<string, number | null>;
 const originalFetch = globalThis.fetch;
 
 mock.module("../providers/pi", () => ({
-  completeModel: async (args: { request: Record<string, unknown> }) => {
-    selectorRequests.push(args.request);
+  completeInteractionModel: async (args: { request: InteractionRequest }) => {
+    selectorRequests.push(interactionToChatCompletions(args.request));
     if (selectorError) throw selectorError;
-    return selectorMessageQueue.shift() ?? selectorMessage;
+    return {
+      message: selectorMessageQueue.shift() ?? selectorMessage,
+      source: { provider: "openai", api: "openai-responses", model: "gpt-5.4-nano" },
+    };
   },
-  streamModel: async () => {
-    throw new Error("streamModel should not be called in routing tests");
+  streamInteractionModel: async () => {
+    throw new Error("streamInteractionModel should not be called in routing tests");
   },
   modelContextWindow: async (modelId: string) => selectorContextWindows[modelId] ?? null,
   modelMetadataLookup: async () => (modelId: string) => ({
@@ -219,6 +225,7 @@ test("passes imported eval scorecards to the selector", async () => {
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
           { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
+          { model_id: "openai/not-enabled-legacy", score: 99, notes: "not enabled" },
         ],
       },
     ],
@@ -241,6 +248,29 @@ test("passes imported eval scorecards to the selector", async () => {
       ],
     },
   ]);
+});
+
+test("drops imported eval scorecards with no current candidate scores", async () => {
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    candidateModels: ["openai/gpt-4.1-mini"],
+    evals: [
+      {
+        id: "evl_stale",
+        name: "Old Stale Scorecard",
+        description: null,
+        min_score: 0,
+        max_score: 100,
+        source_kind: "dari_curated",
+        scores: [{ model_id: "openai/not-enabled-legacy", score: 99, notes: "removed" }],
+      },
+    ],
+  });
+
+  const selectorPayload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(selectorPayload.imported_evals).toEqual([]);
 });
 
 test("passes only matching thinking-level eval scores to the selector", async () => {
@@ -443,6 +473,24 @@ test("masks backend resolve errors before returning them to clients", async () =
   await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
 });
 
+test("caps router prefix lookups to the internal contract limit", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+  const hashes = Array.from(
+    { length: ROUTING_PREFIX_HASHES_MAX_COUNT + 2 },
+    (_, index) => index.toString(16).padStart(64, "0")
+  );
+  let body: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return Response.json({});
+  }) as typeof fetch;
+
+  await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1", prefixHashes: hashes });
+
+  expect(body?.prefix_hashes).toEqual(hashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT));
+});
+
 test("requires a stored provider key for the selected model", () => {
   expect(
     providerKeyForSelectedModel({
@@ -516,9 +564,11 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   });
 
   // The selector must stay pinned to a true off; it should not rely on a hard
-  // max-token cap to avoid reasoning-token burn.
+  // max-token cap to avoid reasoning-token burn. Temperature is omitted because
+  // the default selector model does not accept that parameter.
   expect(selectorRequests[0].reasoning_effort).toBe("off");
   expect(selectorRequests[0]).not.toHaveProperty("max_tokens");
+  expect(selectorRequests[0].temperature).toBeUndefined();
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
   expect(systemText).toContain("Prefer previous_decision.model");

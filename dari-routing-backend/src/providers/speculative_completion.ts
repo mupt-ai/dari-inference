@@ -1,9 +1,6 @@
 import type { PricingLookup } from "../context/cost";
-import type {
-  ChatCompletionRequest,
-  PreviousDecision,
-  ResolvedRouter,
-} from "../types";
+import type { InteractionRequest } from "../interaction/types";
+import type { PreviousDecision, ResolvedRouter } from "../types";
 import {
   completeProvider,
   providerCallConfigForModel,
@@ -26,10 +23,11 @@ export function startSpeculativeRoutingProvider(args: {
   enabled: boolean;
   previousDecision?: PreviousDecision;
   candidateModels: string[];
-  payload: ChatCompletionRequest;
+  interaction: InteractionRequest;
   credentials: ResolvedRouter;
-  pricing: PricingLookup | null;
+  pricing: PricingLookup;
   conversationId: string;
+  promptCacheKey?: string;
 }): SpeculativeProvider | null {
   const model = speculativeRoutingModel(args);
   if (!model) return null;
@@ -39,12 +37,12 @@ export function startSpeculativeRoutingProvider(args: {
       credentials: args.credentials,
       pricing: args.pricing,
       conversationId: args.conversationId,
+      promptCacheKey: args.promptCacheKey,
       defaultReasoningEffort: args.credentials.default_reasoning_effort,
     });
-    const promise = completeProvider({ payload: args.payload, execution });
-    // The selector may choose a different model, in which case this provider
-    // result is deliberately ignored. Observe rejections so a discarded
-    // speculative call never becomes an unhandled rejection.
+    const promise = completeProvider({ interaction: args.interaction, execution });
+    // The selector can choose another model. Observe discarded failures so a
+    // losing speculative request never becomes an unhandled rejection.
     promise.catch(() => undefined);
     return { model, promise };
   } catch {

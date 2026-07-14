@@ -4,10 +4,13 @@
 // next_model. Reporting failures are always logged and swallowed.
 
 import { HttpError } from "../http/errors";
+import { extendInteractionChain } from "../context/interaction_fingerprint";
 import { extendChain } from "../context/fingerprint";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { providerForModel } from "../models/ids";
-import { assistantMessagePayload, chatCompletionResponse } from "../providers/openai";
+import { assistantMessagePayload } from "../egress/chat_completions";
+import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 import type { SelectorRun } from "../strategies/routing";
 import { selectPrefixHit, type PricingLookup } from "../context/cost";
@@ -15,13 +18,20 @@ import type {
   CandidateCostEstimate,
   ChainHits,
   ChatCompletionRequest,
-  PreviousDecision,
   ReasoningEffort,
   ResolvedRouter,
-  RouterEval,
   RoutingDecision,
   RoutingStrategy,
 } from "../types";
+
+type ReportableProviderOutcome =
+  | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
+      responseBody: Record<string, unknown>;
+      providerLatencyMs: number;
+    })
+  | (Exclude<ProviderStreamOutcome, { status: "completed" }> & {
+      providerLatencyMs: number;
+    });
 
 export function scrubSecrets(text: string): string {
   // Include base64 chars so keys containing +/= are removed whole rather
@@ -60,6 +70,7 @@ export class RequestReporter {
       credentials: ResolvedRouter;
       routerId: string;
       payload: ChatCompletionRequest;
+      interaction: InteractionRequest;
       // This request's cache-breakpoint block position (non-system messages).
       blockDepth: number;
       zdr: boolean;
@@ -68,14 +79,13 @@ export class RequestReporter {
       startedMs: number;
       conversationId: string;
       hits: ChainHits;
-      evals: RouterEval[];
       costEstimates: CandidateCostEstimate[];
       // Cache-aware selector-candidate pruning outcome; null for strategies
       // that never prune (heuristic).
       pruning: CandidatePruningAudit | null;
-      previousDecision?: PreviousDecision;
       pricing: PricingLookup | null;
-      chain: string[];
+      chainByModel: ReadonlyMap<string, string[]>;
+      targetByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
       // Resolved effective reasoning per compatible candidate; undefined
       // values mean the reasoning payload is omitted (the "off" bucket).
@@ -129,50 +139,34 @@ export class RequestReporter {
     });
   }
 
-  // The single classification point for a provider call's terminal outcome;
-  // stream and non-stream paths both converge here. message=null means the
-  // call produced no reply: a client disconnect, or a provider failure when
-  // errored is set. responseBody is the body already sent to a non-stream
-  // client; streams reconstruct an equivalent one for the log.
-  reportProviderOutcome(args: {
-    message: Record<string, unknown> | null;
-    errored?: boolean;
-    responseBody?: Record<string, unknown>;
-    providerLatencyMs: number;
-  }): void {
-    const message = args.message;
-    if (message === null) {
+  // Stream serializers and the non-stream runtime classify the terminal
+  // outcome before reporting. This method persists that exact classification
+  // instead of re-inferring it from nullable messages and error flags.
+  reportProviderOutcome(args: ReportableProviderOutcome): void {
+    if (args.status === "aborted") {
       this.send({
-        status: args.errored ? "provider_error" : "aborted",
-        errorCode: args.errored ? "provider_execution_failed" : "client_disconnected",
+        status: "aborted",
+        errorCode: "client_disconnected",
         providerLatencyMs: args.providerLatencyMs,
       });
       return;
     }
-    if (message.stopReason === "error" || message.stopReason === "aborted") {
+    if (args.status === "provider_error") {
       this.send({
         status: "provider_error",
         errorCode: "provider_execution_failed",
         errorMessage:
-          typeof message.errorMessage === "string" ? message.errorMessage : undefined,
-        providerMessage: message,
+          typeof args.message.errorMessage === "string" ? args.message.errorMessage : undefined,
+        providerMessage: args.message,
         providerLatencyMs: args.providerLatencyMs,
       });
       return;
     }
-    const responseBody =
-      args.responseBody ??
-      chatCompletionResponse({
-        id: this.args.requestId,
-        model: this.decision?.selectedModel ?? "",
-        message,
-        routing: this.decision ?? { selectedModel: "", reason: "" },
-        conversationId: this.args.conversationId,
-      });
     this.send({
       status: "completed",
-      providerMessage: message,
-      responseBody,
+      providerMessage: args.message,
+      interactionOutput: args.output,
+      responseBody: args.responseBody,
       providerLatencyMs: args.providerLatencyMs,
     });
   }
@@ -190,6 +184,7 @@ export class RequestReporter {
     errorCode?: string;
     errorMessage?: string;
     providerMessage?: Record<string, unknown>;
+    interactionOutput?: InteractionOutput;
     responseBody?: Record<string, unknown>;
     providerLatencyMs?: number;
   }): void {
@@ -232,20 +227,32 @@ export class RequestReporter {
           ? (a.reasoningEffortByModel.get(selectedModel) ?? "off")
           : null;
 
+      const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
+      const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
+      const outputExtension =
+        outcome.status === "completed" &&
+        outcome.interactionOutput &&
+        selectedChain?.length &&
+        selectedTarget
+          ? extendOutputPrefix({
+              request: a.interaction,
+              output: outcome.interactionOutput,
+              chain: selectedChain,
+              target: selectedTarget,
+            })
+          : [];
       const prefixEntry =
         outcome.status === "completed" &&
-        outcome.providerMessage &&
+        outcome.interactionOutput &&
         selectedModel &&
-        a.chain.length > 0
+        selectedChain?.length &&
+        outputExtension.length > 0
           ? {
-              prefix_hash: extendChain(
-                a.chain[a.chain.length - 1],
-                assistantMessagePayload(outcome.providerMessage)
-              ),
+              prefix_hash: outputExtension[outputExtension.length - 1],
               conversation_id: a.conversationId,
               model: selectedModel,
               next_model: nextModel,
-              message_depth: a.chain.length + 1,
+              message_depth: selectedChain.length + outputExtension.length,
               block_depth: a.blockDepth,
               input_tokens: inputTokens,
               cache_read_tokens: cacheReadTokens,
@@ -322,6 +329,26 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
+}
+
+function extendOutputPrefix(args: {
+  request: InteractionRequest;
+  output: InteractionOutput;
+  chain: string[];
+  target: ProviderIdentity;
+}): string[] {
+  const lastHash = args.chain[args.chain.length - 1];
+  if (args.request.sourceProtocol === "openai_chat") {
+    return [extendChain(lastHash, assistantMessagePayload(args.output))];
+  }
+  return extendInteractionChain(lastHash, args.output, args.target, carriesItemIds(args.request));
+}
+
+// Codex strips provider-returned item ids from stateless HTTP requests unless
+// its ItemIds feature is active. Existing input ids are the only request-side
+// evidence that newly returned ids will be carried into the next turn.
+function carriesItemIds(request: InteractionRequest): boolean {
+  return request.items.some((item) => "id" in item && typeof item.id === "string" && item.id.length > 0);
 }
 
 // Content-free request shape: roles, counts, and option values, never

@@ -1,75 +1,81 @@
 import { isRecord } from "../types";
+import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { providerToolCallIdentity } from "../interaction/tool_identity";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import {
+  isProviderFailureMessage,
+  providerFailure,
+  providerFailureFromCaught,
+  providerFailureFromEvent,
+  type ProviderStreamOutcome,
+} from "../runtime/provider_stream_outcome";
 import type { RoutingDecision } from "../types";
 
 export function chatCompletionResponse(args: {
   id: string;
   model: string;
-  message: Record<string, unknown>;
+  output: InteractionOutput;
   routing: RoutingDecision;
   conversationId?: string;
 }): Record<string, unknown> {
   return {
     id: completionId(args.id),
     object: "chat.completion",
-    created: createdSeconds(args.message),
+    created: Math.floor(args.output.createdAtMs / 1000),
     model: args.model,
     choices: [
       {
         index: 0,
-        message: assistantMessagePayload(args.message),
-        finish_reason: finishReason(args.message),
+        message: assistantMessagePayload(args.output),
+        finish_reason: interactionFinishReason(args.output),
       },
     ],
-    usage: usagePayload(args.message),
+    usage: usagePayload(args.output),
     dari_routing: routingPayload(args.routing, args.conversationId),
   };
 }
 
-export function sseStream(args: {
+export function chatCompletionsSseStream(args: {
   id: string;
   model: string;
   routing: RoutingDecision;
   events: AsyncIterable<Record<string, unknown>>;
+  source: ProviderIdentity;
+  request: InteractionRequest;
   conversationId?: string;
-  // Invoked exactly once when the stream finishes: with the final message on
-  // success, a provider error message plus errored=true when available, or
-  // null + errored=false when the client disconnected (cancel) first.
-  onFinal?: (finalMessage: Record<string, unknown> | null, errored: boolean) => void;
+  onFinal?: (outcome: ProviderStreamOutcome) => void;
   // Optional terminal barrier. Streaming deltas are unaffected, but [DONE]
   // and EOF are held until this settles.
-  beforeClose?: (finalMessage: Record<string, unknown> | null, errored: boolean) => Promise<void> | void;
+  beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
   const created = Math.floor(Date.now() / 1000);
   let finalized = false;
-  let lastMessage: Record<string, unknown> | null = null;
-  let errored = false;
-  const finalize = (message: Record<string, unknown> | null) => {
+  let cancelled = false;
+  let terminalOutcome: ProviderStreamOutcome | null = null;
+  const finalize = (outcome: ProviderStreamOutcome) => {
     if (finalized) return;
     finalized = true;
-    args.onFinal?.(message, errored);
+    args.onFinal?.(outcome);
   };
 
   return new ReadableStream({
     cancel() {
-      // Client disconnected. If the provider already finished (the done event
-      // set lastMessage), the generation completed and was billed — report it
-      // as completed; a prefix entry the client never echoes back is harmless.
-      // Only a disconnect mid-generation (lastMessage still null) is aborted:
-      // the reply never reached the client, so the next request's history
-      // cannot contain it.
-      finalize(lastMessage);
+      cancelled = true;
+      finalize(terminalOutcome ?? { status: "aborted", message: null });
     },
     async start(controller) {
-      const send = (value: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
-      const done = () => controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      const send = (value: unknown) => {
+        if (!cancelled) controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+      };
+      const done = () => {
+        if (!cancelled) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      };
 
       send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing, conversationId: args.conversationId }));
       send(chunk({ completion, created, model: args.model, delta: { role: "assistant" }, finishReason: null }));
 
-      let finalMessage: Record<string, unknown> | null = null;
-      let terminalError: Record<string, unknown> | null = null;
       const argumentDeltaSeen = new Set<string>();
       const toolCallIdsSeen = new Set<string>();
       const toolCallNamesSeen = new Set<string>();
@@ -92,12 +98,13 @@ export function sseStream(args: {
 
       try {
         for await (const event of args.events) {
+          if (cancelled) break;
           const type = event.type;
           if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
             send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
           } else if (type === "toolcall_start") {
             const index = streamIndexFor(event);
-            const delta = toolCallStartDelta(event, index);
+            const delta = toolCallStartDelta(event, index, args.source);
             if (typeof delta.id === "string" && delta.id) markKeys(event, toolCallIdsSeen);
             if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
             send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
@@ -108,7 +115,7 @@ export function sseStream(args: {
           } else if (type === "toolcall_end" && isRecord(event.toolCall)) {
             const index = streamIndexFor(event);
             const keys = toolCallStreamKeys(event);
-            const delta = toolCallEndDelta(event, index, {
+            const delta = toolCallEndDelta(event, index, args.source, {
               includeArguments: !keys.some((key) => argumentDeltaSeen.has(key)),
               includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
               includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
@@ -117,30 +124,49 @@ export function sseStream(args: {
               send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
             }
           } else if (type === "done") {
-            if (isRecord(event.message)) finalMessage = event.message;
-            lastMessage = finalMessage;
-            send(chunk({ completion, created, model: args.model, delta: {}, finishReason: finishReason(finalMessage ?? {}), usage: usagePayload(finalMessage ?? {}) }));
+            if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
+            if (isProviderFailureMessage(event.message)) {
+              terminalOutcome = { status: "provider_error", message: event.message };
+              send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+            } else {
+              const output = piMessageToInteractionOutput(event.message, args.source, args.request);
+              terminalOutcome = { status: "completed", message: event.message, output };
+              send(chunk({
+                completion,
+                created,
+                model: args.model,
+                delta: {},
+                finishReason: interactionFinishReason(output),
+                usage: usagePayload(event.message),
+              }));
+            }
+            break;
           } else if (type === "error") {
-            errored = true;
-            terminalError = providerErrorFromEvent(event) ?? terminalError;
+            const message = providerFailureFromEvent(event);
+            terminalOutcome = { status: "provider_error", message };
             send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+            break;
           }
         }
+        if (!terminalOutcome && !cancelled) {
+          const message = providerFailure("Provider stream ended without a terminal event.");
+          terminalOutcome = { status: "provider_error", message };
+          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        }
       } catch (error) {
-        lastMessage = null;
-        errored = true;
-        terminalError = providerErrorFromCaught(error) ?? terminalError;
-        send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        if (!cancelled) {
+          const message = providerFailureFromCaught(error);
+          terminalOutcome = { status: "provider_error", message };
+          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+        }
       } finally {
-        // Reaching here with no final message means the provider stream ended
-        // without a done event — a provider-side anomaly, not a client
-        // disconnect (disconnects arrive via cancel(), which already
-        // finalized).
-        if (lastMessage === null) errored = true;
-        try {
-          await args.beforeClose?.(lastMessage ?? terminalError, errored);
-        } catch (error) {
-          console.error("stream finalization barrier failed", error);
+        const outcome = terminalOutcome ?? { status: "aborted", message: null };
+        if (!finalized) {
+          try {
+            await args.beforeClose?.(outcome);
+          } catch (error) {
+            console.error("stream finalization barrier failed", error);
+          }
         }
         // cancel() already finalized the response and the controller is no
         // longer writable. This is common when a client times out while a
@@ -148,7 +174,7 @@ export function sseStream(args: {
         if (finalized) return;
         done();
         controller.close();
-        finalize(lastMessage ?? terminalError);
+        finalize(outcome);
       }
     },
   });
@@ -195,31 +221,15 @@ function errorChunk(args: { completion: string; created: number; model: string; 
   };
 }
 
-function providerErrorFromEvent(event: Record<string, unknown>): Record<string, unknown> | null {
-  if (isRecord(event.error)) {
-    const message = stringValue(event.error.errorMessage) ?? stringValue(event.error.message);
-    return event.error.stopReason === "error" || event.error.stopReason === "aborted"
-      ? event.error
-      : { ...event.error, stopReason: "error", errorMessage: message ?? "Provider request failed.", content: [] };
-  }
-  const message = stringValue(event.error) ?? stringValue(event.errorMessage) ?? stringValue(event.message);
-  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
-}
-
-function providerErrorFromCaught(error: unknown): Record<string, unknown> | null {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
-  return message ? { stopReason: "error", errorMessage: message, content: [] } : null;
-}
-
-export function assistantMessagePayload(message: Record<string, unknown>): Record<string, unknown> {
+export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
   const textParts: string[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
-  const content = message.content;
-  if (Array.isArray(content)) {
-    for (const item of content) {
-      if (!isRecord(item)) continue;
-      if (item.type === "text" && typeof item.text === "string") textParts.push(item.text);
-      if (item.type === "toolCall") toolCalls.push(toolCallMessage(item, toolCalls.length));
+  for (const item of output.items) {
+    if (item.type === "message") {
+      textParts.push(...item.content.filter((part) => part.type === "text").map((part) => part.text));
+    }
+    if (item.type === "tool_call") {
+      toolCalls.push(toolCallMessage(item, toolCalls.length));
     }
   }
   return {
@@ -229,18 +239,19 @@ export function assistantMessagePayload(message: Record<string, unknown>): Recor
   };
 }
 
-function toolCallMessage(item: Record<string, unknown>, index: number): Record<string, unknown> {
+function toolCallMessage(item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>, index: number): Record<string, unknown> {
+  const name = item.namespace ? `${item.namespace}__${item.name}` : item.name;
   return {
-    id: typeof item.id === "string" && item.id ? item.id : `call_${index}`,
+    id: item.callId || `call_${index}`,
     type: "function",
     function: {
-      name: typeof item.name === "string" ? item.name : "tool",
-      arguments: JSON.stringify(isRecord(item.arguments) ? item.arguments : {}),
+      name,
+      arguments: typeof item.input === "string" ? item.input : JSON.stringify(item.input ?? {}),
     },
   };
 }
 
-function usagePayload(message: Record<string, unknown>): Record<string, unknown> {
+function usagePayload(message: { usage?: unknown }): Record<string, unknown> {
   const usage = isRecord(message.usage) ? message.usage : {};
   const input = numeric(usage.input);
   const cacheRead = numeric(usage.cacheRead);
@@ -257,10 +268,10 @@ function usagePayload(message: Record<string, unknown>): Record<string, unknown>
   };
 }
 
-function finishReason(message: Record<string, unknown>): string {
-  if (message.stopReason === "length") return "length";
-  if (message.stopReason === "toolUse") return "tool_calls";
-  if (message.stopReason === "error" || message.stopReason === "aborted") return "error";
+function interactionFinishReason(output: InteractionOutput): string {
+  if (output.stopReason === "length") return "length";
+  if (output.stopReason === "tool_use") return "tool_calls";
+  if (output.stopReason === "error" || output.stopReason === "aborted") return "error";
   return "stop";
 }
 
@@ -268,13 +279,14 @@ function completionId(id: string): string {
   return `chatcmpl-${id}`;
 }
 
-function createdSeconds(message: Record<string, unknown>): number {
-  return typeof message.timestamp === "number" && message.timestamp > 0 ? Math.floor(message.timestamp / 1000) : Math.floor(Date.now() / 1000);
-}
-
-function toolCallStartDelta(event: Record<string, unknown>, index: number): Record<string, unknown> {
+function toolCallStartDelta(
+  event: Record<string, unknown>,
+  index: number,
+  source: ProviderIdentity
+): Record<string, unknown> {
   const toolCall = toolCallFromEvent(event);
-  const id = stringValue(event.toolCallId) ?? stringValue(toolCall.id);
+  const providerId = stringValue(event.toolCallId) ?? stringValue(toolCall.id);
+  const id = providerId ? providerToolCallIdentity(providerId, source).callId : undefined;
   const name = toolCallNameFromEvent(event) ?? "tool";
   return {
     index,
@@ -291,10 +303,12 @@ function toolCallArgumentsDelta(event: Record<string, unknown>, index: number): 
 function toolCallEndDelta(
   event: Record<string, unknown>,
   index: number,
+  source: ProviderIdentity,
   options: { includeArguments: boolean; includeId: boolean; includeName: boolean },
 ): Record<string, unknown> {
   const toolCall = toolCallFromEvent(event);
-  const id = stringValue(toolCall.id);
+  const providerId = stringValue(toolCall.id);
+  const id = providerId ? providerToolCallIdentity(providerId, source).callId : undefined;
   const name = stringValue(toolCall.name);
   const functionDelta: Record<string, unknown> = {};
   if (options.includeName && name) functionDelta.name = name;

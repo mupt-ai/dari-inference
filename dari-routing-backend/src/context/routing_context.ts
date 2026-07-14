@@ -1,18 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import { resolveReasoningCompatibleCandidates } from "./compatibility";
-import {
-  conversationBlockCount,
-  conversationMessages,
-  optionsFingerprints,
-  prefixChain,
-} from "./fingerprint";
-import {
-  deriveChainHits,
-  estimateCandidateCosts,
-  type PricingLookup,
-} from "./cost";
-import { pricingLookupForRouter } from "./pricing";
+import { requiredCapabilitiesFor } from "../interaction/capabilities";
+import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { modelMetadataLookup } from "../providers/pi";
 import {
   MIN_SWITCH_SAVINGS_RATIO,
@@ -29,18 +19,27 @@ import type {
   ResolvedRouter,
   RoutingStrategy,
 } from "../types";
-
-export type PrefixContext = {
-  chain: string[];
-  fingerprints: { tool_choice_fp: string; response_format_fp: string };
-};
+import { resolveCompatibleCandidates } from "./compatibility";
+import {
+  deriveModelChainHits,
+  estimateCandidateCosts,
+  selectPromptAnchor,
+  type PricingLookup,
+} from "./cost";
+import { conversationBlockCount, conversationMessages } from "./fingerprint";
+import {
+  interactionPrefixContext,
+  interactionPrefixLookupHashes,
+  type InteractionPrefixContext,
+} from "./interaction_fingerprint";
+import { pricingLookupForRouter } from "./pricing";
 
 export type RoutingContext = {
   blockDepth: number;
   hits: ChainHits;
   reportingCostEstimates: CandidateCostEstimate[];
   previousDecision?: PreviousDecision;
-  pricing: PricingLookup | null;
+  pricing: PricingLookup;
   conversationId: string;
   zdr: boolean;
   strategy: RoutingStrategy;
@@ -48,57 +47,57 @@ export type RoutingContext = {
   costEstimates: CandidateCostEstimate[];
   pruning: CandidatePruningAudit | null;
   reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
+  prefix: InteractionPrefixContext;
 };
 
-// Fingerprinting must never fail a request; degrade to no tracking.
-export function derivePrefixContext(
-  routerId: string,
-  payload: ChatCompletionRequest,
-): PrefixContext {
-  let chain: string[] = [];
-  let fingerprints = { tool_choice_fp: "", response_format_fp: "" };
+// Router resolution only needs lookup hashes. Model-specific chains are
+// derived after resolve, when the enabled providers and APIs are known.
+export function derivePrefixLookupHashes(routerId: string, interaction: InteractionRequest): string[] {
   try {
-    chain = prefixChain(routerId, payload);
-    fingerprints = optionsFingerprints(payload);
+    return interactionPrefixLookupHashes(routerId, interaction);
   } catch (error) {
     console.error("prefix fingerprinting failed", error);
+    return [];
   }
-  return { chain, fingerprints };
 }
 
 export async function buildRoutingContext(args: {
+  routerId: string;
+  interaction: InteractionRequest;
   payload: ChatCompletionRequest;
   credentials: ResolvedRouter;
-  prefix: PrefixContext;
 }): Promise<RoutingContext> {
   const configuredCandidateModels = validateRoutingRequest(
     args.payload,
     args.credentials.enabled_models,
   );
-  const compatibleCandidates = resolveReasoningCompatibleCandidates({
-    request: args.payload,
+  const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
+  const compatible = resolveCompatibleCandidates({
+    request: args.interaction,
+    requiredCapabilities: requiredCapabilitiesFor(args.interaction),
     candidateModels: configuredCandidateModels,
-    metadataLookup: await modelMetadataLookup(args.credentials.model_configs),
+    metadataLookup,
     defaultReasoningEffort: args.credentials.default_reasoning_effort,
     modelThinkingLevels: args.credentials.model_thinking_levels,
   });
-  const candidateModels = compatibleCandidates.candidateModels;
-  const reasoningEffortByModel = compatibleCandidates.reasoningEffortByModel;
+  const candidateModels = compatible.candidateModels;
+  const prefix = derivePrefixContext({
+    routerId: args.routerId,
+    interaction: args.interaction,
+    candidateModels: configuredCandidateModels,
+    metadataLookup,
+  });
   const zdr = args.credentials.zdr === true;
   const strategy = routingStrategy(args.credentials);
   const cost = buildRoutingCostContext({
     payload: args.payload,
-    chain: args.prefix.chain,
-    fingerprints: args.prefix.fingerprints,
+    chainsByModel: prefix.chainByModel,
+    fingerprints: prefix.fingerprints,
     credentials: args.credentials,
     candidateModels,
     zdr,
-    reasoningEffortByModel,
+    reasoningEffortByModel: compatible.reasoningEffortByModel,
   });
-
-  // Remove fake-cheap switch candidates before the SLM selector ever sees
-  // them; custom routers prune in the custom rules resolver; heuristic
-  // scoring is already cache-aware.
   const pruning =
     strategy === "slm"
       ? pruneSwitchCandidates({
@@ -117,8 +116,31 @@ export async function buildRoutingContext(args: {
     costEstimates: pruning?.costEstimates ?? cost.costEstimates,
     reportingCostEstimates: cost.costEstimates,
     pruning: pruning?.audit ?? null,
-    reasoningEffortByModel,
+    reasoningEffortByModel: compatible.reasoningEffortByModel,
+    prefix,
   };
+}
+
+function derivePrefixContext(args: {
+  routerId: string;
+  interaction: InteractionRequest;
+  candidateModels: string[];
+  metadataLookup: Awaited<ReturnType<typeof modelMetadataLookup>>;
+}): InteractionPrefixContext {
+  try {
+    const targets = new Map<string, ProviderIdentity>();
+    for (const model of args.candidateModels) {
+      targets.set(model, providerIdentityFromModel(args.metadataLookup(model).model));
+    }
+    return interactionPrefixContext(args.routerId, args.interaction, targets);
+  } catch (error) {
+    console.error("prefix fingerprinting failed", error);
+    return {
+      chainByModel: new Map(args.candidateModels.map((model) => [model, []])),
+      targetByModel: new Map(),
+      fingerprints: { tool_choice_fp: "", response_format_fp: "" },
+    };
+  }
 }
 
 function routingStrategy(credentials: ResolvedRouter): RoutingStrategy {
@@ -127,72 +149,65 @@ function routingStrategy(credentials: ResolvedRouter): RoutingStrategy {
     : "slm";
 }
 
-type RoutingCostContext = {
-  blockDepth: number;
-  hits: ChainHits;
-  costEstimates: CandidateCostEstimate[];
-  previousDecision?: PreviousDecision;
-  pricing: PricingLookup | null;
-  conversationId: string;
-};
-
-// Hit derivation and cost estimation degrade to cold/no estimates on any
-// error; they must never fail the request.
 function buildRoutingCostContext(args: {
   payload: ChatCompletionRequest;
-  chain: string[];
+  chainsByModel: ReadonlyMap<string, string[]>;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   credentials: ResolvedRouter;
   candidateModels: string[];
   zdr: boolean;
   reasoningEffortByModel: ReadonlyMap<string, ReasoningEffort | undefined>;
-}): RoutingCostContext {
+}): {
+  blockDepth: number;
+  hits: ChainHits;
+  costEstimates: CandidateCostEstimate[];
+  previousDecision?: PreviousDecision;
+  pricing: PricingLookup;
+  conversationId: string;
+} {
   const blockDepth = conversationBlockCount(args.payload);
   let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
   let costEstimates: CandidateCostEstimate[] = [];
   let previousDecision: PreviousDecision | undefined;
-  let pricing: PricingLookup | null = null;
+  const pricing = pricingLookupForRouter(args.credentials);
   let conversationId: string = randomUUID();
+
   try {
-    hits = deriveChainHits(args.chain, args.credentials.prefix_hits);
+    hits = deriveModelChainHits(args.chainsByModel, args.credentials.prefix_hits);
     if (hits.deepest) {
       conversationId = hits.deepest.entry.conversation_id;
       const storedNextModel = hits.deepest.entry.next_model;
-      const useStoredNextModel = Boolean(
+      const canUseStoredNext = Boolean(
         storedNextModel && args.candidateModels.includes(storedNextModel),
       );
-      const previousModel =
-        useStoredNextModel && storedNextModel
-          ? storedNextModel
-          : hits.deepest.entry.model;
+      const previousModel = canUseStoredNext && storedNextModel
+        ? storedNextModel
+        : hits.deepest.entry.model;
       if (args.candidateModels.includes(previousModel)) {
         previousDecision = {
           model: previousModel,
-          // Stored reasons can paraphrase user content. The backend already
-          // serves NULL reasons for ZDR routers; this guards the same
-          // invariant runtime-side. A reason written for a now-unavailable
-          // next model does not describe the serving-model fallback.
           reason:
-            args.zdr || (storedNextModel && !useStoredNextModel)
+            args.zdr || (storedNextModel && !canUseStoredNext)
               ? ""
               : (hits.deepest.entry.reason ?? ""),
         };
       }
     }
-    pricing = pricingLookupForRouter(args.credentials);
+
     const conversation = conversationMessages(args.payload);
-    // Cold starts (no hit) deliberately include system messages in the
-    // tail: the provider charges for them, and warm estimates only omit
-    // them because they are already inside the hit's provider-counted
-    // prompt_tokens.
-    const newTail = hits.deepest
-      ? conversation.slice(hits.deepest.depth)
-      : args.payload.messages ?? [];
+    const newTailCharsByModel = new Map(
+      args.candidateModels.map((model) => {
+        const reasoningBucket = args.reasoningEffortByModel.get(model) ?? "off";
+        const anchor = selectPromptAnchor(hits, model, reasoningBucket);
+        const tail = anchor ? conversation.slice(anchor.depth) : args.payload.messages ?? [];
+        return [model, JSON.stringify(tail).length];
+      }),
+    );
     costEstimates = estimateCandidateCosts({
       candidates: args.candidateModels,
       hits,
       incomingBlockCount: blockDepth,
-      newTailChars: JSON.stringify(newTail).length,
+      newTailCharsByModel,
       toolChoiceFp: args.fingerprints.tool_choice_fp,
       responseFormatFp: args.fingerprints.response_format_fp,
       pricing,
@@ -201,5 +216,6 @@ function buildRoutingCostContext(args: {
   } catch (error) {
     console.error("cache cost estimation failed", error);
   }
+
   return { blockDepth, hits, costEstimates, previousDecision, pricing, conversationId };
 }

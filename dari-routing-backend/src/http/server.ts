@@ -1,4 +1,9 @@
-import { handleChatCompletions } from "./chat_completions";
+import {
+  handleModels,
+  handleResponses,
+  handleResponsesWebSocketFallback,
+} from "../ingress/codex";
+import { handleChatCompletions } from "../ingress/chat_completions";
 import { errorResponse, HttpError } from "./errors";
 
 const port = Number(process.env.PORT ?? "8080");
@@ -11,18 +16,30 @@ export async function handleRequest(request: Request): Promise<Response> {
   ) {
     return Response.json({ status: "ok" });
   }
-  const match = url.pathname.match(/^\/([^/]+)\/chat\/completions$/);
-  if (request.method === "POST" && match) {
-    return await handleChatCompletions(request, match[1]);
+
+  const chatMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/chat\/completions$/);
+  if (request.method === "POST" && chatMatch) {
+    return await handleChatCompletions(request, chatMatch[1]);
   }
+
+  const responsesMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/responses$/);
+  if (responsesMatch) {
+    if (request.method === "GET") return handleResponsesWebSocketFallback();
+    if (request.method === "POST") return await handleResponses(request, responsesMatch[1]);
+  }
+
+  const modelsMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/models$/);
+  if (request.method === "GET" && modelsMatch) {
+    return await handleModels(request, modelsMatch[1]);
+  }
+
   return errorResponse(new HttpError(404, "Not found", "not_found"));
 }
 
 export function startServer(listenPort: number = port) {
-  // The SLM selector runs before the first response byte is written, and
-  // provider streams can stay silent while a routed model reasons. Both can
-  // exceed Bun's default 10s idleTimeout, which closes the socket mid-request,
-  // so disable it; request lifetimes stay bounded by client and infra timeouts.
+  // The selector runs before the first response byte, and routed models can
+  // remain silent while reasoning. Disable Bun's default 10s idle timeout;
+  // clients and infrastructure still bound total request lifetime.
   return Bun.serve({ port: listenPort, fetch: handleRequest, idleTimeout: 0 });
 }
 

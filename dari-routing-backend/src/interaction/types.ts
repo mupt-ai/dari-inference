@@ -1,0 +1,181 @@
+import type { ReasoningEffort } from "../types";
+
+export type SourceProtocol = "openai_chat" | "openai_responses";
+
+export type InteractionResponseFormat =
+  | { type: "text" }
+  | { type: "json_object" }
+  | {
+      type: "json_schema";
+      name: string;
+      schema: Record<string, unknown>;
+      strict?: boolean;
+      description?: string;
+    };
+
+export type ProviderIdentity = {
+  provider: string;
+  api: string;
+  model: string;
+};
+
+export type ProviderContinuationState =
+  | {
+      kind: "openai_reasoning";
+      source: ProviderIdentity;
+      encryptedContent: string;
+      providerItemId?: string;
+    }
+  | {
+      kind: "anthropic_thinking";
+      source: ProviderIdentity;
+      thinking: string;
+      signature: string;
+    }
+  | {
+      kind: "anthropic_redacted_thinking";
+      source: ProviderIdentity;
+      data: string;
+    };
+
+export type InteractionText = {
+  type: "text";
+  text: string;
+};
+
+export type InteractionImage = {
+  type: "image";
+  url: string;
+};
+
+export type InteractionContent = InteractionText | InteractionImage;
+
+export type InteractionMessage = {
+  type: "message";
+  id?: string;
+  role: "system" | "developer" | "user" | "assistant";
+  content: InteractionContent[];
+  contentShape: "string" | "parts" | "null" | "absent";
+  phase?: "commentary" | "final_answer";
+  source?: ProviderIdentity;
+};
+
+export type InteractionReasoning = {
+  type: "reasoning";
+  id?: string;
+  summary: string[];
+  content: string[];
+  source?: ProviderIdentity;
+  continuation?: ProviderContinuationState;
+};
+
+export type ToolKind = "function" | "custom";
+
+export type InteractionToolCall = {
+  type: "tool_call";
+  id?: string;
+  callId: string;
+  kind: ToolKind;
+  name: string;
+  namespace?: string;
+  input?: string | Record<string, unknown>;
+  status?: "in_progress" | "completed" | "incomplete";
+};
+
+export type InteractionToolResult = {
+  type: "tool_result";
+  id?: string;
+  callId: string;
+  kind: ToolKind;
+  name?: string;
+  output: string | InteractionContent[] | null;
+  outputShape: "string" | "parts" | "null" | "absent";
+};
+
+export type InteractionItem = InteractionMessage | InteractionReasoning | InteractionToolCall | InteractionToolResult;
+export type InteractionOutputItem = InteractionMessage | InteractionReasoning | InteractionToolCall;
+
+export type FunctionTool = {
+  kind: "function";
+  name: string;
+  namespace?: string;
+  description?: string;
+  parameters?: Record<string, unknown>;
+  strict?: boolean;
+};
+
+export type CustomTool = {
+  kind: "custom";
+  name: string;
+  namespace?: string;
+  description?: string;
+  format?: Record<string, unknown>;
+};
+
+export type InteractionTool = FunctionTool | CustomTool;
+
+export type InteractionToolChoice =
+  | "none"
+  | "auto"
+  | "required"
+  | "any"
+  | {
+      kind: ToolKind;
+      name: string;
+      namespace?: string;
+    };
+
+export type GenerationControls = {
+  temperature?: number;
+  topP?: number;
+  maxOutputTokens?: number;
+  stop?: string | string[];
+};
+
+export type ReasoningControls = {
+  effort?: ReasoningEffort;
+};
+
+export type HardCapability = "image_input" | "structured_output";
+
+export type InteractionRequest = {
+  sourceProtocol: SourceProtocol;
+  model?: string;
+  instructions?: string;
+  items: InteractionItem[];
+  tools: InteractionTool[];
+  toolChoice?: InteractionToolChoice;
+  parallelToolCalls?: boolean;
+  generation: GenerationControls;
+  reasoning?: ReasoningControls;
+  responseFormat?: InteractionResponseFormat;
+  promptCacheKey?: string;
+  stream: boolean;
+  metadata?: Record<string, unknown>;
+  user?: string;
+};
+
+export type InteractionUsage = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+  cost: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+    total: number;
+  };
+};
+
+export type InteractionOutput = {
+  responseId?: string;
+  createdAtMs: number;
+  source: ProviderIdentity;
+  items: InteractionOutputItem[];
+  usage: InteractionUsage;
+  stopReason: "stop" | "length" | "tool_use" | "error" | "aborted";
+  errorMessage?: string;
+};

@@ -5,10 +5,12 @@ import {
 } from "../models/runtime_overrides";
 import { nativeModelId, providerForModel } from "../models/ids";
 import { buildContext } from "./pi_context";
+import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import { REASONING_EFFORTS, isRecord } from "../types";
 import type { ModelPricing } from "../context/cost";
-import type { ChatCompletionRequest, ReasoningEffort, ResolvedRouterModelConfig } from "../types";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { ReasoningEffort, ResolvedRouterModelConfig } from "../types";
 
 const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
 const OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -25,65 +27,84 @@ export type ModelRuntimeMetadata = {
   supportedThinkingLevels: string[];
 };
 
+export type ProviderCompletion = {
+  message: Record<string, unknown>;
+  source: ProviderIdentity;
+};
+
+export type ProviderEventStream = {
+  events: AsyncIterable<Record<string, unknown>>;
+  source: ProviderIdentity;
+};
+
 export type ModelMetadataLookup = (modelId: string, pricing?: ModelPricing | null) => ModelRuntimeMetadata;
 
 let piAiPromise: Promise<PiAi> | null = null;
 
 async function piAi(): Promise<PiAi> {
+  // Pi 0.80 keeps the legacy global dispatch and catalog surface under /compat.
   piAiPromise ??= import("@mupt-ai/pi-ai/compat") as unknown as Promise<PiAi>;
   return piAiPromise;
 }
 
-export async function completeModel(args: {
+export async function completeInteractionModel(args: {
   model: string;
-  request: ChatCompletionRequest;
+  request: InteractionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
   defaultReasoningEffort?: ReasoningEffort;
-}): Promise<Record<string, unknown>> {
+}): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  return await pi.completeSimple(
-    model,
-    buildContext(args.request),
-    buildOptions(
-      args.request,
-      args.apiKey,
-      args.model,
+  const source = providerIdentityFromModel(model);
+  return {
+    message: await pi.completeSimple(
       model,
-      pi,
-      args.sessionId,
-      args.defaultReasoningEffort
-    )
-  );
+      buildContext(args.request, source),
+      buildOptions(
+        args.request,
+        args.apiKey,
+        args.model,
+        model,
+        pi,
+        args.sessionId,
+        args.defaultReasoningEffort
+      )
+    ),
+    source,
+  };
 }
 
-export async function streamModel(args: {
+export async function streamInteractionModel(args: {
   model: string;
-  request: ChatCompletionRequest;
+  request: InteractionRequest;
   apiKey: string;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
   defaultReasoningEffort?: ReasoningEffort;
-}): Promise<AsyncIterable<Record<string, unknown>>> {
+}): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
-  return pi.streamSimple(
-    model,
-    buildContext(args.request),
-    buildOptions(
-      args.request,
-      args.apiKey,
-      args.model,
+  const source = providerIdentityFromModel(model);
+  return {
+    events: pi.streamSimple(
       model,
-      pi,
-      args.sessionId,
-      args.defaultReasoningEffort
-    )
-  );
+      buildContext(args.request, source),
+      buildOptions(
+        args.request,
+        args.apiKey,
+        args.model,
+        model,
+        pi,
+        args.sessionId,
+        args.defaultReasoningEffort
+      )
+    ),
+    source,
+  };
 }
 
 export async function modelContextWindow(modelId: string): Promise<number | null> {

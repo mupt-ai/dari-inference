@@ -1,9 +1,9 @@
 import { routeDecision } from "../strategies/route_decision";
 import { isRecord, type RoutingDecision } from "../types";
-import type { PreparedChatCompletion } from "./prepare_chat_completion";
+import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 
 export async function selectAndReportDecision(
-  prepared: PreparedChatCompletion,
+  prepared: PreparedRoutedCompletion,
 ): Promise<RoutingDecision> {
   const { credentials, payload, reporter, routing } = prepared;
   try {
@@ -17,22 +17,15 @@ export async function selectAndReportDecision(
       conversationId: routing.conversationId,
       reasoningEffortByModel: routing.reasoningEffortByModel,
     });
-    // All paths attach their decision so provider failures and prefix
-    // entries are attributed correctly; only selector-backed strategies
-    // have selector telemetry.
-    if (routed.run) {
-      reporter.attachSelectorRun(routed.run);
-    } else {
-      reporter.attachDecision(routed.decision);
-    }
+    if (routed.run) reporter.attachSelectorRun(routed.run);
+    else reporter.attachDecision(routed.decision);
     if (routed.details) reporter.attachDecisionDetails(routed.details);
     return routed.decision;
   } catch (error) {
-    const decisionDetails =
-      isRecord(error) && isRecord(error.decisionDetails)
-        ? error.decisionDetails
-        : null;
-    if (decisionDetails) reporter.attachDecisionDetails(decisionDetails);
+    const details = isRecord(error) && isRecord(error.decisionDetails)
+      ? error.decisionDetails
+      : null;
+    if (details) reporter.attachDecisionDetails(details);
     reporter.reportSelectorFailure(error);
     throw error;
   }

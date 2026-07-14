@@ -1,26 +1,15 @@
 import { HttpError } from "../http/errors";
-import { isReasoningEffort } from "../types";
-import type { ChatCompletionRequest, ReasoningEffort } from "../types";
+import type { InteractionRequest } from "../interaction/types";
+import type { ReasoningEffort } from "../types";
 
-export function requestedReasoningEffort(request: ChatCompletionRequest): ReasoningEffort | undefined {
-  const raw = request as Record<string, unknown>;
-  if (raw.reasoning !== undefined) {
-    throw new HttpError(
-      400,
-      "reasoning is not supported; use reasoning_effort.",
-      "invalid_request_error",
-      "reasoning"
-    );
-  }
-  const effort = request.reasoning_effort;
-  if (effort !== undefined && !isReasoningEffort(effort)) {
-    throw new HttpError(400, "reasoning_effort is not supported.", "unsupported_reasoning_effort", "reasoning_effort");
-  }
-  return effort;
+type ReasoningRequest = Pick<InteractionRequest, "reasoning">;
+
+export function requestedReasoningEffort(request: ReasoningRequest): ReasoningEffort | undefined {
+  return request.reasoning?.effort;
 }
 
 export function effectiveReasoningForModel(args: {
-  request: ChatCompletionRequest;
+  request: ReasoningRequest;
   selectedModel: string;
   supportedLevels: string[];
   defaultReasoningEffort?: ReasoningEffort;
