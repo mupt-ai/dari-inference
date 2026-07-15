@@ -20,6 +20,7 @@ from .reasoning_api import ReasoningEffort
 
 ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
+ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
@@ -80,7 +81,34 @@ class RouterCustomConfigBody(BaseModel):
         return self
 
 
-class CreateRouterPayload(BaseModel):
+class ProviderCredentialSelectionMixin(BaseModel):
+    """Reject ambiguous direct-key and saved-credential updates."""
+
+    provider_keys: ProviderKeys = Field(default_factory=dict)
+    provider_credential_ids: ProviderCredentialIds = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_provider_credential_selection(
+        self,
+    ) -> ProviderCredentialSelectionMixin:
+        key_providers = {
+            provider.strip().lower()
+            for provider, value in self.provider_keys.items()
+            if value.strip()
+        }
+        credential_providers = {
+            provider.strip().lower() for provider in self.provider_credential_ids
+        }
+        duplicate_providers = key_providers & credential_providers
+        if duplicate_providers:
+            provider = sorted(duplicate_providers)[0]
+            raise ValueError(
+                f"Choose an existing credential or enter a new key for {provider}, not both."
+            )
+        return self
+
+
+class CreateRouterPayload(ProviderCredentialSelectionMixin):
     """Create one model router."""
 
     model_config = ConfigDict(extra="forbid")
@@ -89,7 +117,6 @@ class CreateRouterPayload(BaseModel):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
-    provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] = Field(
         default_factory=list,
@@ -100,9 +127,10 @@ class CreateRouterPayload(BaseModel):
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool = True
+    personal_oauth_fallback_enabled: bool = True
 
 
-class UpdateRouterPayload(BaseModel):
+class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     """Update one model router."""
 
     model_config = ConfigDict(extra="forbid")
@@ -111,7 +139,6 @@ class UpdateRouterPayload(BaseModel):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
-    provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] | None = Field(
         default=None,
@@ -122,6 +149,7 @@ class UpdateRouterPayload(BaseModel):
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     speculative_routing: bool | None = None
+    personal_oauth_fallback_enabled: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -227,8 +255,10 @@ class RouterResponseBody(BaseModel):
     enabled_models: list[str]
     providers: list[str]
     provider_key_sources: ProviderKeySources
+    provider_credential_ids: ProviderCredentialIds
     zdr: bool
     speculative_routing: bool
+    personal_oauth_fallback_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     heuristic_config: RouterHeuristicConfigBody | None
@@ -342,11 +372,18 @@ class ResolveRouterPayload(BaseModel):
 
     api_key: str | None = None
     organization_id: str | None = None
+    user_id: str | None = None
     prefix_hashes: list[RoutingPrefixHash] | None = Field(
         default=None,
         max_length=ROUTING_PREFIX_HASHES_MAX_COUNT,
     )
     include_public_eval_catalog: bool = False
+
+    @model_validator(mode="after")
+    def validate_user_identity(self) -> ResolveRouterPayload:
+        if self.user_id is not None and self.organization_id is None:
+            raise ValueError("user_id requires organization_id.")
+        return self
 
 
 class ResolveRouterEvalScoreBody(BaseModel):

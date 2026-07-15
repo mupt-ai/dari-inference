@@ -4,6 +4,7 @@ import path from "node:path";
 export type RuntimeEnvMessage = {
   sessionId: string;
   organizationId: string;
+  userId?: string | null;
   manifest: Record<string, unknown>;
 };
 
@@ -44,6 +45,7 @@ export async function buildRuntimeEnv(args: {
     env,
     scopedRoutingEnv({
       organizationId: args.message.organizationId,
+      userId: args.message.userId,
       routerId: args.flue.routingRouterId,
       baseUrl: args.settings.routingBaseUrl,
       internalToken: args.settings.routingInternalToken,
@@ -99,6 +101,7 @@ export function declaredSecretNames(manifest: Record<string, unknown>): string[]
 
 export function scopedRoutingEnv(args: {
   organizationId: string;
+  userId?: string | null;
   routerId?: string;
   baseUrl?: string;
   internalToken?: string;
@@ -127,6 +130,7 @@ export function scopedRoutingEnv(args: {
     DARI_ROUTING_MODEL: "dari/routing",
     DARI_ROUTING_API_KEY: runtimeRoutingToken({
       organizationId: args.organizationId,
+      userId: args.userId,
       routerId,
       secret: internalToken!,
       ttlSeconds: args.ttlSeconds,
@@ -137,6 +141,7 @@ export function scopedRoutingEnv(args: {
 
 export function runtimeRoutingToken(args: {
   organizationId: string;
+  userId?: string | null;
   routerId: string;
   secret: string;
   ttlSeconds: number;
@@ -146,6 +151,7 @@ export function runtimeRoutingToken(args: {
   const payload = Buffer.from(
     JSON.stringify({
       organization_id: args.organizationId,
+      ...(args.userId ? { user_id: args.userId } : {}),
       router_id: args.routerId,
       exp: nowSeconds() + args.ttlSeconds,
     }),

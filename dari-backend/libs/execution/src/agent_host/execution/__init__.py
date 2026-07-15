@@ -48,6 +48,11 @@ from .sandboxes.modal import (
     parse_modal_token_credentials,
 )
 from .organization_credentials import OrganizationCredentialResolver
+from .subscription_oauth import (
+    SubscriptionOAuthClient,
+    SubscriptionOAuthConnection,
+    SubscriptionOAuthProviderError,
+)
 from .managed_keys import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
     MANAGED_FIREWORKS_CREDENTIAL_NAME,
@@ -160,6 +165,9 @@ __all__ = [
     "WorkspaceArchiveError",
     "WorkspaceArchivePathError",
     "StoredObjectMetadata",
+    "SubscriptionOAuthClient",
+    "SubscriptionOAuthConnection",
+    "SubscriptionOAuthProviderError",
     "compute_e2b_sandbox_cost",
     "compute_modal_sandbox_cost",
     "SUPPORTED_MANAGED_BUILTIN_TOOLS",

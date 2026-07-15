@@ -1,0 +1,238 @@
+"""Application orchestration for subscription OAuth credentials."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from datetime import UTC, datetime
+import json
+from typing import Any, Protocol
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.contracts import (
+    OrganizationCredentialSummary,
+    SubscriptionOAuthAuthorization,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+    SubscriptionOAuthStart,
+)
+
+from .credentials import CredentialCipher, OrganizationCredentialService
+from .organizations import _require_membership
+
+
+_SUBSCRIPTION_CREDENTIAL_NAME = "OPENAI_CODEX_OAUTH_TOKEN"
+
+
+class SubscriptionOAuthClient(Protocol):
+    """Provider-specific OAuth operations used by the application layer."""
+
+    async def start(
+        self,
+        provider: SubscriptionOAuthProvider,
+    ) -> SubscriptionOAuthAuthorization:
+        """Start one provider authorization flow."""
+
+    async def complete(
+        self,
+        provider: SubscriptionOAuthProvider,
+        *,
+        flow_payload: dict[str, Any],
+        authorization_response: str,
+    ) -> SubscriptionOAuthCredential:
+        """Complete one provider authorization flow."""
+
+    async def refresh(
+        self,
+        credential: SubscriptionOAuthCredential,
+    ) -> SubscriptionOAuthCredential:
+        """Refresh one expired or nearly expired provider credential."""
+
+
+class OrganizationCredentialOAuthService:
+    """Authorize subscriptions and persist their tokens as user credentials."""
+
+    def __init__(
+        self,
+        *,
+        cipher: CredentialCipher,
+        credential_service: OrganizationCredentialService,
+        oauth_client: SubscriptionOAuthClient,
+    ) -> None:
+        self._cipher = cipher
+        self._credential_service = credential_service
+        self._oauth_client = oauth_client
+
+    async def start(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        provider: SubscriptionOAuthProvider,
+        *,
+        user_id: str,
+    ) -> SubscriptionOAuthStart:
+        """Start a user-scoped subscription authorization flow."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        authorization = await self._oauth_client.start(provider)
+        flow_state = {
+            "version": 1,
+            "provider": provider.value,
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "expires_at": authorization.expires_at.timestamp(),
+            "flow_payload": authorization.flow_payload,
+        }
+        session_token = await self._cipher.encrypt(
+            json.dumps(flow_state, separators=(",", ":"), sort_keys=True)
+        )
+        return SubscriptionOAuthStart(
+            provider=provider,
+            session_token=session_token,
+            authorization_url=authorization.authorization_url,
+            expires_at=authorization.expires_at,
+        )
+
+    async def complete(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        session_token: str,
+        authorization_response: str,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Complete a flow and atomically replace the provider credential."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        state = await self._decode_session_token(session_token)
+        if state["organization_id"] != organization_id or state["user_id"] != user_id:
+            raise ValueError(
+                "Subscription authorization session does not match this user and organization."
+            )
+        if state["expires_at"] <= datetime.now(tz=UTC).timestamp():
+            raise ValueError(
+                "Subscription authorization session has expired. Start again."
+            )
+
+        provider = SubscriptionOAuthProvider(state["provider"])
+        credential = await self._oauth_client.complete(
+            provider,
+            flow_payload=state["flow_payload"],
+            authorization_response=authorization_response,
+        )
+        if credential.provider != provider:
+            raise RuntimeError(
+                "Subscription OAuth provider returned an invalid credential."
+            )
+
+        encrypted_value = await self._cipher.encrypt(
+            serialize_subscription_oauth_credential(credential)
+        )
+        stored = await self._credential_service.upsert_oauth_credential(
+            session,
+            organization_id,
+            name=_SUBSCRIPTION_CREDENTIAL_NAME,
+            credential=credential,
+            encrypted_value=encrypted_value,
+            user_id=user_id,
+        )
+        return stored.credential
+
+    async def _decode_session_token(self, session_token: str) -> dict[str, Any]:
+        try:
+            plaintext = await self._cipher.decrypt(
+                session_token,
+                key_name=self._cipher.key_name,
+            )
+            decoded = json.loads(plaintext)
+        except Exception as exc:
+            raise ValueError("Invalid subscription authorization session.") from exc
+        if not isinstance(decoded, dict):
+            raise ValueError("Invalid subscription authorization session.")
+        required = {
+            "version",
+            "provider",
+            "organization_id",
+            "user_id",
+            "expires_at",
+            "flow_payload",
+        }
+        if set(decoded) != required or decoded.get("version") != 1:
+            raise ValueError("Invalid subscription authorization session.")
+        if not isinstance(decoded.get("organization_id"), str) or not isinstance(
+            decoded.get("user_id"), str
+        ):
+            raise ValueError("Invalid subscription authorization session.")
+        if not isinstance(decoded.get("expires_at"), (int, float)) or not isinstance(
+            decoded.get("flow_payload"), dict
+        ):
+            raise ValueError("Invalid subscription authorization session.")
+        try:
+            SubscriptionOAuthProvider(decoded.get("provider"))
+        except ValueError as exc:
+            raise ValueError("Invalid subscription authorization session.") from exc
+        return decoded
+
+
+def serialize_subscription_oauth_credential(
+    credential: SubscriptionOAuthCredential,
+) -> str:
+    """Serialize an OAuth credential for encrypted persistence."""
+    payload = asdict(credential)
+    payload["provider"] = credential.provider.value
+    payload["expires_at"] = credential.expires_at.timestamp()
+    payload["version"] = 1
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True)
+
+
+def deserialize_subscription_oauth_credential(
+    value: str,
+) -> SubscriptionOAuthCredential:
+    """Validate and deserialize one decrypted OAuth credential bundle."""
+    try:
+        payload = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Stored subscription credential is invalid.") from exc
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        raise ValueError("Stored subscription credential is invalid.")
+    allowed = {
+        "version",
+        "provider",
+        "access_token",
+        "refresh_token",
+        "expires_at",
+        "account_id",
+    }
+    if set(payload) != allowed:
+        raise ValueError("Stored subscription credential is invalid.")
+    access_token = payload.get("access_token")
+    refresh_token = payload.get("refresh_token")
+    expires_at = payload.get("expires_at")
+    account_id = payload.get("account_id")
+    if not isinstance(access_token, str) or not access_token:
+        raise ValueError("Stored subscription credential is invalid.")
+    if not isinstance(refresh_token, str) or not refresh_token:
+        raise ValueError("Stored subscription credential is invalid.")
+    if not isinstance(expires_at, (int, float)):
+        raise ValueError("Stored subscription credential is invalid.")
+    if account_id is not None and not isinstance(account_id, str):
+        raise ValueError("Stored subscription credential is invalid.")
+    try:
+        provider = SubscriptionOAuthProvider(payload.get("provider"))
+        expires_at_datetime = datetime.fromtimestamp(expires_at, tz=UTC)
+    except (ValueError, OSError, OverflowError) as exc:
+        raise ValueError("Stored subscription credential is invalid.") from exc
+    return SubscriptionOAuthCredential(
+        provider=provider,
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at_datetime,
+        account_id=account_id,
+    )

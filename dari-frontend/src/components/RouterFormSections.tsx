@@ -21,10 +21,14 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
   EvalSummary,
-  ProviderKeySource,
+  OrganizationCredential,
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
+import {
+  PROVIDER_KEY_MODE_OPTIONS,
+  type ProviderKeyMode,
+} from "@/lib/routerProviderCredentials";
 import {
   CUSTOM_RULES_MAX_COUNT,
   thinkingLevelOptions,
@@ -44,14 +48,8 @@ import {
   providerCredentialId,
   providerLabel,
   providerSupportsManagedKey,
-  resolveProviderKeySource,
   shortModelName,
 } from "@/routes/routerModels";
-
-const SOURCE_OPTIONS: { value: ProviderKeySource; label: string }[] = [
-  { value: "managed", label: "Managed" },
-  { value: "user", label: "Use My Key" },
-];
 
 const STRATEGY_OPTIONS: {
   value: RoutingStrategy;
@@ -112,19 +110,59 @@ function RouterSpeculativeRoutingField({
   );
 }
 
+function RouterPersonalOAuthFallbackField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-personal-oauth-fallback",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <div className={`flex items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
+      <Checkbox
+        id={id}
+        checked={checked}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+        disabled={disabled}
+      />
+      <label
+        htmlFor={id}
+        className={`text-sm font-medium text-foreground ${
+          disabled ? "cursor-not-allowed" : "cursor-pointer"
+        }`}
+      >
+        Use Router Credential As Fallback
+      </label>
+      <HelpTooltip label="Personal OpenAI Subscription Fallback Help">
+        For requests linked to a user, Dari uses that user&apos;s OpenAI subscription
+        when available. Keep this on to use the router&apos;s OpenAI credential when
+        it is not available. Turn it off to reject the request instead.
+      </HelpTooltip>
+    </div>
+  );
+}
+
 export function RouterModelsKeysSection({
   modelGroups,
   modelCatalogError,
   modelThinkingLevels,
   onModelThinkingLevelsChange,
   providers,
+  credentials,
+  credentialsError,
   providerKeys,
-  providerKeySources,
+  providerCredentialIds,
+  providerKeyModes,
   onProviderKeyChange,
-  onProviderKeySourceChange,
+  onProviderCredentialChange,
+  onProviderKeyModeChange,
   missingUserKeyProviders,
   missingKeysAction,
-  configuredUserKeyProviders,
+  configuredDirectKeyProviders,
   disabled,
   formId,
 }: {
@@ -135,13 +173,17 @@ export function RouterModelsKeysSection({
     next: Record<string, ReasoningEffort[]>,
   ) => void;
   providers: string[];
+  credentials: OrganizationCredential[] | null;
+  credentialsError: string | null;
   providerKeys: Record<string, string>;
-  providerKeySources: Record<string, ProviderKeySource>;
+  providerCredentialIds: Record<string, string>;
+  providerKeyModes: Record<string, ProviderKeyMode>;
   onProviderKeyChange: (provider: string, value: string) => void;
-  onProviderKeySourceChange: (provider: string, source: ProviderKeySource) => void;
+  onProviderCredentialChange: (provider: string, credentialId: string) => void;
+  onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
-  configuredUserKeyProviders?: string[];
+  configuredDirectKeyProviders?: string[];
   disabled: boolean;
   formId: string;
 }) {
@@ -171,11 +213,15 @@ export function RouterModelsKeysSection({
         modelGroups={modelGroups}
         selectedModels={models}
         providers={providers}
+        credentials={credentials}
+        credentialsError={credentialsError}
         providerKeys={providerKeys}
-        providerKeySources={providerKeySources}
+        providerCredentialIds={providerCredentialIds}
+        providerKeyModes={providerKeyModes}
         onProviderKeyChange={onProviderKeyChange}
-        onProviderKeySourceChange={onProviderKeySourceChange}
-        configuredUserKeyProviders={configuredUserKeyProviders}
+        onProviderCredentialChange={onProviderCredentialChange}
+        onProviderKeyModeChange={onProviderKeyModeChange}
+        configuredDirectKeyProviders={configuredDirectKeyProviders}
         disabled={disabled}
         formId={formId}
       />
@@ -197,6 +243,9 @@ export function RouterRoutingSection({
   speculativeRouting,
   onSpeculativeRoutingChange,
   speculativeRoutingId,
+  personalOAuthFallbackEnabled,
+  onPersonalOAuthFallbackEnabledChange,
+  personalOAuthFallbackId,
   evals,
   evalsError,
   evalIds,
@@ -216,6 +265,9 @@ export function RouterRoutingSection({
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
   speculativeRoutingId?: string;
+  personalOAuthFallbackEnabled: boolean;
+  onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
+  personalOAuthFallbackId?: string;
   evals: EvalSummary[] | null;
   evalsError: string | null;
   evalIds: string[];
@@ -262,6 +314,17 @@ export function RouterRoutingSection({
             onCheckedChange={onSpeculativeRoutingChange}
             disabled={disabled}
             id={speculativeRoutingId}
+          />
+        </div>
+      ) : null}
+
+      {models.some((model) => model.startsWith("openai/")) ? (
+        <div className="mt-4">
+          <RouterPersonalOAuthFallbackField
+            checked={personalOAuthFallbackEnabled}
+            onCheckedChange={onPersonalOAuthFallbackEnabledChange}
+            disabled={disabled}
+            id={personalOAuthFallbackId}
           />
         </div>
       ) : null}
@@ -753,23 +816,31 @@ function RouterProviderKeysFields({
   modelGroups,
   selectedModels,
   providers,
+  credentials,
+  credentialsError,
   providerKeys,
-  providerKeySources,
+  providerCredentialIds,
+  providerKeyModes,
   onProviderKeyChange,
-  onProviderKeySourceChange,
+  onProviderCredentialChange,
+  onProviderKeyModeChange,
   disabled,
-  configuredUserKeyProviders = [],
+  configuredDirectKeyProviders = [],
   formId,
 }: {
   modelGroups: RouterModelGroup[] | null;
   selectedModels: string[];
   providers: string[];
+  credentials: OrganizationCredential[] | null;
+  credentialsError: string | null;
   providerKeys: Record<string, string>;
-  providerKeySources: Record<string, ProviderKeySource>;
+  providerCredentialIds: Record<string, string>;
+  providerKeyModes: Record<string, ProviderKeyMode>;
   onProviderKeyChange: (provider: string, value: string) => void;
-  onProviderKeySourceChange: (provider: string, source: ProviderKeySource) => void;
+  onProviderCredentialChange: (provider: string, credentialId: string) => void;
+  onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   disabled?: boolean;
-  configuredUserKeyProviders?: string[];
+  configuredDirectKeyProviders?: string[];
   formId: string;
 }) {
   if (providers.length === 0) {
@@ -791,7 +862,7 @@ function RouterProviderKeysFields({
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[max-content_max-content_minmax(0,1fr)] sm:items-center">
       {providers.map((provider) => {
-        const hasStoredKey = configuredUserKeyProviders.includes(provider);
+        const hasStoredKey = configuredDirectKeyProviders.includes(provider);
         const label = providerLabel(provider, modelGroups);
         const credentialId = providerCredentialId(
           provider,
@@ -814,9 +885,11 @@ function RouterProviderKeysFields({
           modelGroups,
           selectedModels
         );
-        const source = resolveProviderKeySource(
-          providerKeySources[provider],
-          managedAvailable
+        const mode = providerKeyModes[provider];
+        const compatibleCredentials = (credentials ?? []).filter(
+          (credential) =>
+            credential.credential_scope === "organization" &&
+            credential.credential_kind === "secret"
         );
         return (
           <div key={provider} className="flex flex-col gap-2 sm:contents">
@@ -826,19 +899,17 @@ function RouterProviderKeysFields({
               role="group"
               aria-label={`${label} Key Source`}
             >
-              {SOURCE_OPTIONS.map((option) => (
+              {PROVIDER_KEY_MODE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
-                  aria-pressed={source === option.value}
+                  aria-pressed={mode === option.value}
                   className={`h-full whitespace-nowrap border-l border-border px-2.5 transition-colors first:border-l-0 ${
-                    source === option.value
-                      ? "bg-foreground/10 text-foreground shadow-sm"
+                    mode === option.value
+                      ? "bg-foreground/10 text-foreground"
                       : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
                   }`}
-                  onClick={() =>
-                    onProviderKeySourceChange(provider, option.value)
-                  }
+                  onClick={() => onProviderKeyModeChange(provider, option.value)}
                   disabled={
                     disabled || (option.value === "managed" && !managedAvailable)
                   }
@@ -847,7 +918,39 @@ function RouterProviderKeysFields({
                 </button>
               ))}
             </div>
-            {source === "user" ? (
+            {mode === "existing" ? (
+              <div className="min-w-0">
+                <DropdownSelect
+                  value={providerCredentialIds[provider] ?? ""}
+                  onValueChange={(value) =>
+                    onProviderCredentialChange(provider, value)
+                  }
+                  options={compatibleCredentials.map((credential) => ({
+                    value: credential.id,
+                    label: credential.name,
+                  }))}
+                  placeholder={
+                    credentials === null
+                      ? "Loading Credentials…"
+                      : compatibleCredentials.length > 0
+                        ? "Select Existing Key"
+                        : "No Compatible Credentials"
+                  }
+                  ariaLabel={`${label} Existing Key`}
+                  disabled={
+                    disabled ||
+                    credentials === null ||
+                    compatibleCredentials.length === 0
+                  }
+                  className="h-8 w-full justify-between px-2 font-mono text-xs"
+                />
+                {credentialsError ? (
+                  <p className="mt-1.5 text-xs text-destructive">
+                    Credentials could not be loaded.
+                  </p>
+                ) : null}
+              </div>
+            ) : mode === "new" ? (
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
                 <Input
                   id={`provider-key-${provider}`}
@@ -866,7 +969,7 @@ function RouterProviderKeysFields({
                   disabled={disabled}
                   className="h-8 min-w-0 flex-1 basis-48 px-2 font-mono text-sm"
                 />
-                <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                <span className="shrink-0 border border-border px-2 py-0.5 text-xs text-muted-foreground">
                   {hasStoredKey ? "Configured" : "Required"}
                 </span>
               </div>

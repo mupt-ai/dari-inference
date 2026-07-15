@@ -11,6 +11,7 @@ from agent_host.application import (
     CostEventService,
     EvalService,
     ModelRouterService,
+    OrganizationCredentialNotFoundError,
     RoutingRequestLogService,
 )
 from agent_host.contracts import (
@@ -22,7 +23,7 @@ from agent_host.contracts import (
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
 )
-from agent_host.execution import RoutingUsageRecorder
+from agent_host.execution import RoutingUsageRecorder, SubscriptionOAuthProviderError
 from app.dependencies import (
     get_app_settings,
     get_cost_event_service,
@@ -79,6 +80,7 @@ async def resolve_model_router(
                 session,
                 router_id=router_id,
                 organization_id=payload.organization_id,
+                user_id=payload.user_id,
                 prefix_hashes=payload.prefix_hashes,
             )
         else:
@@ -86,7 +88,12 @@ async def resolve_model_router(
                 status_code=400,
                 detail="Either api_key or organization_id is required.",
             )
-    except ValueError as exc:
+    except (
+        OrganizationCredentialNotFoundError,
+        RuntimeError,
+        SubscriptionOAuthProviderError,
+        ValueError,
+    ) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if resolved is None:
         raise HTTPException(

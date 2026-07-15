@@ -87,7 +87,7 @@ class AuthenticatedOrganizationApiKey:
     api_key_id: str
     created_by_user_id: str
     created_for_user_id: str | None
-    usage_attribution_user_id: str | None
+    attributed_to_user_id: str | None
     key_type: str
 
     @property
@@ -98,6 +98,11 @@ class AuthenticatedOrganizationApiKey:
         back to `created_by_user_id` (the key's creator), which is always set.
         """
         return self.created_for_user_id or self.created_by_user_id
+
+    @property
+    def credential_user_id(self) -> str | None:
+        """Return only an explicitly trusted user principal for credentials."""
+        return self.created_for_user_id or self.attributed_to_user_id
 
 
 class OrganizationService:
@@ -271,21 +276,12 @@ class OrganizationService:
         use the existing role checks without confusing platform access with
         ownership.
         """
-        await self._require_organization(session, organization_id)
-        membership = await session.get(
-            OrganizationMembership,
-            {"organization_id": organization_id, "user_id": user_id},
+        _organization, membership = await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
         )
-        if membership is not None:
-            return membership
-        if await _is_platform_admin_user(session, user_id=user_id):
-            return _build_platform_admin_membership(
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-        raise OrganizationAccessError(
-            f"User {user_id!r} cannot access organization {organization_id!r}."
-        )
+        return membership
 
     async def delete_organization(
         self,
@@ -744,11 +740,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
-            usage_attribution_user_id=(
-                record.created_for_user_id
-                if record.key_kind == OrganizationApiKeyKind.MANAGED_CLI
-                else record.attributed_to_user_id
-            ),
+            attributed_to_user_id=record.attributed_to_user_id,
             key_type=key_type,
         )
 
@@ -831,11 +823,7 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
-            usage_attribution_user_id=(
-                record.created_for_user_id
-                if record.key_kind == OrganizationApiKeyKind.MANAGED_CLI
-                else record.attributed_to_user_id
-            ),
+            attributed_to_user_id=record.attributed_to_user_id,
             key_type=record.key_type,
         )
 
@@ -1173,7 +1161,7 @@ def _build_platform_admin_membership(
     )
 
 
-async def _require_admin_membership(
+async def _require_membership(
     session: AsyncSession,
     *,
     organization_id: str,
@@ -1190,15 +1178,31 @@ async def _require_admin_membership(
         OrganizationMembership,
         {"organization_id": organization_id, "user_id": user_id},
     )
-    if membership is None:
-        if await _is_platform_admin_user(session, user_id=user_id):
-            return organization, _build_platform_admin_membership(
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-        raise OrganizationAccessError(
-            f"User {user_id!r} cannot access organization {organization_id!r}."
+    if membership is not None:
+        return organization, membership
+    if await _is_platform_admin_user(session, user_id=user_id):
+        return organization, _build_platform_admin_membership(
+            organization_id=organization_id,
+            user_id=user_id,
         )
+    raise OrganizationAccessError(
+        f"User {user_id!r} cannot access organization {organization_id!r}."
+    )
+
+
+async def _require_admin_membership(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    user_id: str,
+    include_deleted: bool = False,
+) -> tuple[Organization, OrganizationMembership]:
+    organization, membership = await _require_membership(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        include_deleted=include_deleted,
+    )
     if membership.role not in {OrganizationRole.OWNER, OrganizationRole.ADMIN}:
         raise OrganizationPermissionError(
             f"User {user_id!r} cannot manage organization {organization_id!r}."

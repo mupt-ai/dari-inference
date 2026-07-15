@@ -19,6 +19,7 @@ from agent_host.application import (
     EvalService,
     FileService,
     MessageService,
+    OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
@@ -49,7 +50,9 @@ from agent_host.execution import (
     RoutingUsageRecorder,
     SessionSandboxBackendRegistry,
     SessionSandboxManager,
+    SubscriptionOAuthClient,
 )
+from agent_host.execution.oauth_connections import OpenAIOAuthConnection
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
 from app.settings import Settings
@@ -67,6 +70,7 @@ class ApiDependencies:
     agent_webhook_service: AgentWebhookService
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
+    organization_credential_oauth_service: OrganizationCredentialOAuthService
     model_router_service: ModelRouterService
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
@@ -86,9 +90,14 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
+    subscription_oauth_client = SubscriptionOAuthClient((OpenAIOAuthConnection(),))
+    organization_credential_service = OrganizationCredentialService(
+        cipher=credential_cipher
+    )
     organization_credential_resolver = OrganizationCredentialResolver(
         session_factory,
         cipher=credential_cipher,
+        oauth_client=subscription_oauth_client,
     )
     managed_credential_resolver = ManagedCredentialResolver(
         organization_credential_resolver,
@@ -176,13 +185,17 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         agent_webhook_service=agent_webhook_service,
         organization_service=organization_service,
-        organization_credential_service=OrganizationCredentialService(
-            cipher=credential_cipher
+        organization_credential_service=organization_credential_service,
+        organization_credential_oauth_service=OrganizationCredentialOAuthService(
+            cipher=credential_cipher,
+            credential_service=organization_credential_service,
+            oauth_client=subscription_oauth_client,
         ),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
             managed_key_resolver=managed_credential_resolver,
+            organization_credential_resolver=organization_credential_resolver,
             object_store=object_store,
         ),
         routing_request_log_service=(
@@ -235,6 +248,9 @@ def apply_app_state(
     app.state.organization_service = dependencies.organization_service
     app.state.organization_credential_service = (
         dependencies.organization_credential_service
+    )
+    app.state.organization_credential_oauth_service = (
+        dependencies.organization_credential_oauth_service
     )
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_request_log_service = dependencies.routing_request_log_service

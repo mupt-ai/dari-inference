@@ -69,6 +69,12 @@ from .credentials import (
     StoredOrganizationCredential,
     normalize_environment_variable_name,
 )
+from .subscription_oauth import (
+    OrganizationCredentialOAuthService,
+    SubscriptionOAuthClient,
+    deserialize_subscription_oauth_credential,
+    serialize_subscription_oauth_credential,
+)
 from .files import FileService
 from .inline_publishing import InlineAgentPublishingService
 from .invitation_emails import (
@@ -182,6 +188,7 @@ __all__ = [
     "OrganizationApiKeyNotFoundError",
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
+    "OrganizationCredentialOAuthService",
     "OrganizationCreditExhaustedError",
     "OrganizationInvitationEmail",
     "OrganizationInvitationEmailError",
@@ -241,6 +248,7 @@ __all__ = [
     "StarterAgentNotFoundError",
     "StarterAgentPublication",
     "StoredOrganizationCredential",
+    "SubscriptionOAuthClient",
     "SourceSnapshotFinalizeError",
     "SourceSnapshotAccessError",
     "SourceSnapshotInUseError",
@@ -251,5 +259,7 @@ __all__ = [
     "ensure_hello_flue_starter_agent",
     "mark_hello_flue_starter_agent_publish_failed",
     "normalize_environment_variable_name",
+    "deserialize_subscription_oauth_credential",
+    "serialize_subscription_oauth_credential",
     "publish_hello_flue_starter_agent",
 ]

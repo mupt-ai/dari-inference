@@ -7,12 +7,16 @@ from datetime import UTC, datetime
 import hashlib
 from typing import Protocol
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    CredentialKind,
+    CredentialScope,
     CreateOrganizationCredentialRequest,
     OrganizationCredentialSummary,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
 )
@@ -22,10 +26,10 @@ from agent_host.contracts.environment_variables import (
 )
 from agent_host.db import OrganizationCredential
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
-from agent_host.domain import generate_prefixed_id
+from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
-from .organizations import _require_admin_membership
+from .organizations import _require_admin_membership, _require_membership
 
 
 def _value_fingerprint(value: str) -> str:
@@ -53,6 +57,10 @@ class StoredOrganizationCredential:
     name: str
     value: str
     managed: bool = False
+    credential_kind: CredentialKind = "secret"
+    credential_scope: CredentialScope = "organization"
+    owner_user_id: str | None = None
+    oauth_provider: SubscriptionOAuthProvider | None = None
 
 
 class OrganizationCredentialService:
@@ -68,19 +76,28 @@ class OrganizationCredentialService:
         *,
         user_id: str,
     ) -> list[OrganizationCredentialSummary]:
-        """List non-deleted credentials for one accessible organization."""
-        await _require_admin_membership(
+        """List the caller's OAuth credentials and manageable org credentials."""
+        _organization, membership = await _require_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
         )
+        visible_scope = (
+            or_(
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.organization_id == organization_id,
+            )
+            if membership.role in {OrganizationRole.OWNER, OrganizationRole.ADMIN}
+            else OrganizationCredential.owner_user_id == user_id
+        )
         result = await session.execute(
             select(OrganizationCredential)
             .where(
-                OrganizationCredential.organization_id == organization_id,
+                visible_scope,
                 OrganizationCredential.deleted_at.is_(None),
             )
             .order_by(
+                OrganizationCredential.scope.asc(),
                 OrganizationCredential.name.asc(),
                 OrganizationCredential.id.asc(),
             )
@@ -106,6 +123,7 @@ class OrganizationCredentialService:
             raise ValueError("Credential value must be non-empty.")
         existing = await session.scalar(
             select(OrganizationCredential).where(
+                OrganizationCredential.scope == "organization",
                 OrganizationCredential.organization_id == organization_id,
                 OrganizationCredential.name == name,
             )
@@ -118,7 +136,11 @@ class OrganizationCredentialService:
             record = OrganizationCredential(
                 id=generate_prefixed_id("cred"),
                 organization_id=organization_id,
+                owner_user_id=None,
+                scope="organization",
                 name=name,
+                credential_kind="secret",
+                oauth_provider=None,
                 ciphertext=ciphertext,
                 kms_key_name=self._cipher.key_name,
                 value_fingerprint=_value_fingerprint(request.value),
@@ -132,6 +154,8 @@ class OrganizationCredentialService:
             session.add(record)
         else:
             record = existing
+            record.credential_kind = "secret"
+            record.oauth_provider = None
             record.ciphertext = ciphertext
             record.kms_key_name = self._cipher.key_name
             record.value_fingerprint = _value_fingerprint(request.value)
@@ -159,21 +183,36 @@ class OrganizationCredentialService:
         if request.value == "":
             raise ValueError("Credential value must be non-empty.")
 
-        now = datetime.now(tz=UTC)
-        ciphertext = await self._cipher.encrypt(request.value)
         result = await session.execute(
             select(OrganizationCredential).where(
+                OrganizationCredential.scope == "organization",
                 OrganizationCredential.organization_id == organization_id,
                 OrganizationCredential.name == name,
             )
         )
         record = result.scalar_one_or_none()
+        if (
+            record is not None
+            and record.deleted_at is None
+            and record.credential_kind == "oauth"
+        ):
+            raise ValueError(
+                f"Credential {name!r} is a connected subscription credential. "
+                "Delete it before replacing it with a secret."
+            )
+
+        now = datetime.now(tz=UTC)
+        ciphertext = await self._cipher.encrypt(request.value)
         created = record is None
         if record is None:
             record = OrganizationCredential(
                 id=generate_prefixed_id("cred"),
                 organization_id=organization_id,
+                owner_user_id=None,
+                scope="organization",
                 name=name,
+                credential_kind="secret",
+                oauth_provider=None,
                 ciphertext=ciphertext,
                 kms_key_name=self._cipher.key_name,
                 value_fingerprint=_value_fingerprint(request.value),
@@ -186,9 +225,74 @@ class OrganizationCredentialService:
             )
             session.add(record)
         else:
+            record.credential_kind = "secret"
+            record.oauth_provider = None
             record.ciphertext = ciphertext
             record.kms_key_name = self._cipher.key_name
             record.value_fingerprint = _value_fingerprint(request.value)
+            record.updated_by_user_id = user_id
+            record.updated_at = now
+            record.deleted_at = None
+
+        await session.commit()
+        return UpsertOrganizationCredentialResult(
+            credential=self._build_summary(record),
+            created=created,
+        )
+
+    async def upsert_oauth_credential(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        name: str,
+        credential: SubscriptionOAuthCredential,
+        encrypted_value: str,
+        user_id: str,
+    ) -> UpsertOrganizationCredentialResult:
+        """Create or replace one encrypted user subscription credential."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized_name = normalize_environment_variable_name(name)
+        now = datetime.now(tz=UTC)
+        result = await session.execute(
+            select(OrganizationCredential).where(
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.name == normalized_name,
+            )
+        )
+        record = result.scalar_one_or_none()
+        created = record is None
+        if record is None:
+            record = OrganizationCredential(
+                id=generate_prefixed_id("cred"),
+                organization_id=None,
+                owner_user_id=user_id,
+                scope="user",
+                name=normalized_name,
+                credential_kind="oauth",
+                oauth_provider=credential.provider.value,
+                ciphertext=encrypted_value,
+                kms_key_name=self._cipher.key_name,
+                value_fingerprint=_value_fingerprint(credential.access_token),
+                created_by_user_id=user_id,
+                updated_by_user_id=user_id,
+                created_at=now,
+                updated_at=now,
+                last_used_at=None,
+                deleted_at=None,
+            )
+            session.add(record)
+        else:
+            record.credential_kind = "oauth"
+            record.oauth_provider = credential.provider.value
+            record.ciphertext = encrypted_value
+            record.kms_key_name = self._cipher.key_name
+            record.value_fingerprint = _value_fingerprint(credential.access_token)
             record.updated_by_user_id = user_id
             record.updated_at = now
             record.deleted_at = None
@@ -205,29 +309,40 @@ class OrganizationCredentialService:
         organization_id: str,
         name: str,
         *,
+        credential_scope: CredentialScope = "organization",
         user_id: str,
     ) -> OrganizationCredentialSummary:
-        """Soft-delete one organization credential."""
-        await _require_admin_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
+        """Soft-delete one credential visible in an organization context."""
+        if credential_scope == "organization":
+            await _require_admin_membership(
+                session,
+                organization_id=organization_id,
+                user_id=user_id,
+            )
+        else:
+            await _require_membership(
+                session,
+                organization_id=organization_id,
+                user_id=user_id,
+            )
         record = await self._get_credential(
             session,
             organization_id=organization_id,
+            owner_user_id=user_id,
+            credential_scope=credential_scope,
             name=name,
         )
-        referenced = await session.scalar(
-            select(RoutingModelCatalogRecord).where(
-                RoutingModelCatalogRecord.organization_id == organization_id,
-                RoutingModelCatalogRecord.credential_id == record.id,
+        if credential_scope == "organization":
+            referenced = await session.scalar(
+                select(RoutingModelCatalogRecord).where(
+                    RoutingModelCatalogRecord.organization_id == organization_id,
+                    RoutingModelCatalogRecord.credential_id == record.id,
+                )
             )
-        )
-        if referenced is not None:
-            raise ValueError(
-                f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
-            )
+            if referenced is not None:
+                raise ValueError(
+                    f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
+                )
         if record.deleted_at is None:
             now = datetime.now(tz=UTC)
             record.deleted_at = now
@@ -241,12 +356,20 @@ class OrganizationCredentialService:
         session: AsyncSession,
         *,
         organization_id: str,
+        owner_user_id: str,
+        credential_scope: CredentialScope,
         name: str,
     ) -> OrganizationCredential:
         normalized_name = normalize_environment_variable_name(name)
+        owner_filter = (
+            OrganizationCredential.organization_id == organization_id
+            if credential_scope == "organization"
+            else OrganizationCredential.owner_user_id == owner_user_id
+        )
         result = await session.execute(
             select(OrganizationCredential).where(
-                OrganizationCredential.organization_id == organization_id,
+                OrganizationCredential.scope == credential_scope,
+                owner_filter,
                 OrganizationCredential.name == normalized_name,
             )
         )
@@ -262,6 +385,16 @@ class OrganizationCredentialService:
         return OrganizationCredentialSummary(
             id=record.id,
             name=record.name,
+            credential_kind=(
+                "oauth" if record.credential_kind == "oauth" else "secret"
+            ),
+            credential_scope=("user" if record.scope == "user" else "organization"),
+            owner_user_id=record.owner_user_id,
+            oauth_provider=(
+                SubscriptionOAuthProvider(record.oauth_provider)
+                if record.oauth_provider is not None
+                else None
+            ),
             created_by_user_id=record.created_by_user_id,
             updated_by_user_id=record.updated_by_user_id,
             created_at=normalize_utc(record.created_at),

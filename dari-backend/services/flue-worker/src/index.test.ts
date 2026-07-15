@@ -479,11 +479,16 @@ if (!databaseUrl) {
     });
 
     test("claims queued Flue messages and completes them", async () => {
-      await seedMessage({ messageId: "msg_completed", sessionId: "sess_completed" });
+      await seedMessage({
+        messageId: "msg_completed",
+        sessionId: "sess_completed",
+        userId: "usr_session_creator",
+      });
 
       const claimed = await claimNextMessage();
 
       assert.equal(claimed?.messageId, "msg_completed");
+      assert.equal(claimed?.userId, "usr_session_creator");
       assert.equal(claimed?.attempt, 1);
       assert.deepEqual(claimed?.parts, [{ type: "text", text: "hello" }]);
       await assertMessage("msg_completed", {
@@ -777,6 +782,7 @@ if (!databaseUrl) {
       insertSession?: boolean;
       lastMessageId?: string;
       internetAccess?: boolean;
+      userId?: string | null;
     }) {
       const versionId = options.versionId ?? "ver_flue";
       const manifest = options.manifest ?? { name: "chat", harness: { kind: "flue" } };
@@ -793,6 +799,7 @@ if (!databaseUrl) {
           `insert into sessions (
              id,
              organization_id,
+             created_by_user_id,
              agent_id,
              version_id,
              status,
@@ -801,9 +808,10 @@ if (!databaseUrl) {
              internet_access,
              created_at
            )
-           values ($1, 'org_1', 'agent_1', $2, 'idle', $3, $4, $5, now())`,
+           values ($1, 'org_1', $2, 'agent_1', $3, 'idle', $4, $5, $6, now())`,
           [
             options.sessionId,
+            options.userId ?? null,
             versionId,
             options.lastMessageId ?? options.messageId,
             options.status ?? "queued",
@@ -929,6 +937,7 @@ async function createSchema(pool: pg.Pool) {
     create table sessions (
       id text primary key,
       organization_id text not null,
+      created_by_user_id text,
       agent_id text not null,
       version_id text not null,
       status text not null,

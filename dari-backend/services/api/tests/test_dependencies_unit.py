@@ -61,6 +61,7 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
         dependencies.get_source_snapshot_service,
         dependencies.get_organization_service,
         dependencies.get_organization_credential_service,
+        dependencies.get_organization_credential_oauth_service,
         dependencies.get_model_router_service,
         dependencies.get_eval_service,
         dependencies.get_storage_binding_service,
@@ -100,6 +101,12 @@ def test_dependency_getters_return_attached_services() -> None:
     assert (
         dependencies.get_organization_credential_service(
             _request(organization_credential_service=service)
+        )
+        is service
+    )
+    assert (
+        dependencies.get_organization_credential_oauth_service(
+            _request(organization_credential_oauth_service=service)
         )
         is service
     )

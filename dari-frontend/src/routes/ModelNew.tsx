@@ -167,11 +167,17 @@ function ModelFormPage({
     listCredentials(ctx.currentOrg.id)
       .then((items) => {
         if (cancelled) return;
-        setCredentials(items);
+        const organizationSecrets = items.filter(
+          (credential) =>
+            credential.credential_scope === "organization" &&
+            credential.credential_kind === "secret"
+        );
+        setCredentials(organizationSecrets);
         setCredentialId((current) =>
-          initial.credentialId && items.some((item) => item.id === initial.credentialId)
+          initial.credentialId &&
+          organizationSecrets.some((item) => item.id === initial.credentialId)
             ? initial.credentialId
-            : current || items[0]?.id || ""
+            : current || organizationSecrets[0]?.id || ""
         );
       })
       .catch((e) => {

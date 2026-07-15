@@ -17,6 +17,7 @@ from agent_host.application import (
     OrganizationPermissionError,
     ModelRouterService,
     ModelRouterSummary,
+    OrganizationCredentialNotFoundError,
     RouterRequestSummary,
 )
 from agent_host.contracts import (
@@ -77,6 +78,7 @@ async def create_router(
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
+            provider_credential_ids=payload.provider_credential_ids,
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
@@ -92,9 +94,12 @@ async def create_router(
             ),
             model_thinking_levels=payload.model_thinking_levels,
             speculative_routing=payload.speculative_routing,
+            personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationCredentialNotFoundError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
@@ -315,6 +320,7 @@ async def update_router(
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
+            provider_credential_ids=payload.provider_credential_ids,
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
@@ -330,9 +336,12 @@ async def update_router(
             ),
             model_thinking_levels=payload.model_thinking_levels,
             speculative_routing=payload.speculative_routing,
+            personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationCredentialNotFoundError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
@@ -369,6 +378,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "enabled_models": list(item.enabled_models),
             "providers": list(item.providers),
             "provider_key_sources": item.provider_key_sources,
+            "provider_credential_ids": item.provider_credential_ids,
             "zdr": item.zdr,
             "evals": [
                 {
@@ -388,6 +398,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             ),
             "model_thinking_levels": item.model_thinking_levels,
             "speculative_routing": item.speculative_routing,
+            "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,
             "updated_at": item.updated_at,

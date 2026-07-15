@@ -15,11 +15,16 @@ export function resolveArgs(args: { routerId: string; apiKey: string }): {
   routerId: string;
   apiKey?: string;
   organizationId?: string;
+  userId?: string;
 } {
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
   const runtimeToken = internalToken ? verifyRuntimeRoutingToken(args.apiKey, internalToken, args.routerId) : null;
   if (runtimeToken) {
-    return { routerId: args.routerId, organizationId: runtimeToken.organizationId };
+    return {
+      routerId: args.routerId,
+      organizationId: runtimeToken.organizationId,
+      ...(runtimeToken.userId ? { userId: runtimeToken.userId } : {}),
+    };
   }
   if (internalToken && constantTimeEquals(args.apiKey, internalToken)) {
     throw new HttpError(401, "Agent routing requires a scoped runtime token.", "authentication_error");
@@ -27,7 +32,11 @@ export function resolveArgs(args: { routerId: string; apiKey: string }): {
   return { routerId: args.routerId, apiKey: args.apiKey };
 }
 
-function verifyRuntimeRoutingToken(token: string, secret: string, routerId: string): { organizationId: string } | null {
+function verifyRuntimeRoutingToken(
+  token: string,
+  secret: string,
+  routerId: string,
+): { organizationId: string; userId?: string } | null {
   const prefix = "dari_runtime_";
   if (!token.startsWith(prefix)) return null;
   const body = token.slice(prefix.length);
@@ -47,8 +56,12 @@ function verifyRuntimeRoutingToken(token: string, secret: string, routerId: stri
   const data = payload as Record<string, unknown>;
   if (data.router_id !== routerId) return null;
   if (typeof data.organization_id !== "string" || !data.organization_id.trim()) return null;
+  if (data.user_id !== undefined && (typeof data.user_id !== "string" || !data.user_id.trim())) return null;
   if (typeof data.exp !== "number" || data.exp < Math.floor(Date.now() / 1000)) return null;
-  return { organizationId: data.organization_id.trim() };
+  return {
+    organizationId: data.organization_id.trim(),
+    ...(typeof data.user_id === "string" ? { userId: data.user_id.trim() } : {}),
+  };
 }
 
 function base64url(bytes: Buffer): string {

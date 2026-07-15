@@ -12,6 +12,7 @@ from agent_host.application import (
     ModelRouterEvalSummary,
     ModelRouterSummary,
     OrganizationAccessError,
+    OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     PublicEvalCatalogCard,
@@ -33,6 +34,7 @@ from agent_host.contracts import (
     ResolveRouterPayload,
     UpdateRouterPayload,
 )
+from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.internal import routing as internal_routing_views
 from app.routes.v1.routing import views as routing_views
@@ -87,6 +89,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         enabled_models=("openai/gpt-4.1-mini",),
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
+        provider_credential_ids={},
         zdr=False,
         evals=(
             ModelRouterEvalSummary(
@@ -304,12 +307,14 @@ async def test_router_views_translate_successes_and_errors() -> None:
 
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
+    assert created.provider_credential_ids == {}
     assert created.evals[0].id == "evl_123"
     assert "visibility" not in created.evals[0].model_dump()
     assert "source_kind" not in created.evals[0].model_dump()
     assert created.routing_strategy == "slm"
     assert created.heuristic_config is None
     assert created.speculative_routing is True
+    assert created.personal_oauth_fallback_enabled is True
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
@@ -334,6 +339,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
                 (EvalNotFoundError("missing eval"), 404),
+                (OrganizationCredentialNotFoundError("missing credential"), 400),
                 (ValueError("bad router"), 400),
             ],
         ),
@@ -363,6 +369,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
                 (EvalNotFoundError("missing eval"), 404),
+                (OrganizationCredentialNotFoundError("missing credential"), 400),
                 (ValueError("bad router"), 400),
             ],
         ),
@@ -576,15 +583,21 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ),
         401,
     )
-    await _assert_http(
-        internal_routing_views.resolve_model_router(
-            "rtr_123",
-            payload,
-            internal_token="internal-token",
-            settings=settings,
-            session=object(),
-            service=FakeRouterService(exc=ValueError("managed key missing")),
-            cost_event_service=FakeCostEventService(),
-        ),
-        503,
-    )
+    for exc in (
+        ValueError("managed key missing"),
+        OrganizationCredentialNotFoundError("selected credential missing"),
+        RuntimeError("OAuth refresh is not configured"),
+        SubscriptionOAuthProviderError("OAuth provider unavailable"),
+    ):
+        await _assert_http(
+            internal_routing_views.resolve_model_router(
+                "rtr_123",
+                payload,
+                internal_token="internal-token",
+                settings=settings,
+                session=object(),
+                service=FakeRouterService(exc=exc),
+                cost_event_service=FakeCostEventService(),
+            ),
+            503,
+        )

@@ -575,6 +575,12 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
+    personal_oauth_fallback_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1042,30 +1048,72 @@ class OrganizationCredential(Base):
 
     __tablename__ = "organization_credentials"
     __table_args__ = (
-        UniqueConstraint(
+        CheckConstraint(
+            "(scope = 'organization' AND organization_id IS NOT NULL AND owner_user_id IS NULL) OR "
+            "(scope = 'user' AND organization_id IS NULL AND owner_user_id IS NOT NULL)",
+            name="ck_organization_credentials_scope_owner",
+        ),
+        Index(
+            "uq_organization_credentials_organization_name",
             "organization_id",
             "name",
-            name="uq_organization_credentials_organization_id_name",
+            unique=True,
+            postgresql_where=text("scope = 'organization'"),
+            sqlite_where=text("scope = 'organization'"),
+        ),
+        Index(
+            "uq_organization_credentials_user_name",
+            "owner_user_id",
+            "name",
+            unique=True,
+            postgresql_where=text("scope = 'user'"),
+            sqlite_where=text("scope = 'user'"),
         ),
         Index(
             "ix_organization_credentials_organization_id_updated_at",
             "organization_id",
             "updated_at",
         ),
+        Index(
+            "ix_organization_credentials_owner_user_id_updated_at",
+            "owner_user_id",
+            "updated_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
-    organization_id: Mapped[str] = mapped_column(
+    organization_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
             "organizations.id",
             name="fk_organization_credentials_organization_id_organizations",
             ondelete="RESTRICT",
         ),
-        nullable=False,
+        nullable=True,
         index=True,
     )
+    owner_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_credentials_owner_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+        index=True,
+    )
+    scope: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="organization",
+    )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    credential_kind: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default="secret",
+    )
+    oauth_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
     ciphertext: Mapped[str] = mapped_column(Text, nullable=False)
     kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
     value_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
