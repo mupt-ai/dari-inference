@@ -71,6 +71,7 @@ export default function RouterDetail() {
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
     Record<string, ReasoningEffort[]>
   >({});
+  const [fastModels, setFastModels] = useState<string[]>([]);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
@@ -111,6 +112,7 @@ export default function RouterDetail() {
         setRouter(item);
         setName(item.name);
         setModelThinkingLevels(item.model_thinking_levels);
+        setFastModels(item.fast_models);
         setSpeculativeRouting(item.speculative_routing);
         setPersonalOAuthFallbackEnabled(
           item.personal_oauth_fallback_enabled
@@ -222,6 +224,7 @@ export default function RouterDetail() {
         modelThinkingLevels,
         router.model_thinking_levels,
       ) ||
+      !sameIdSet(fastModels, router.fast_models) ||
       speculativeRouting !== router.speculative_routing ||
       personalOAuthFallbackEnabled !==
         router.personal_oauth_fallback_enabled ||
@@ -289,12 +292,14 @@ export default function RouterDetail() {
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
+        fast_models: fastModels,
         speculative_routing: speculativeRouting,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       setRouter(updated);
       setName(updated.name);
       setModelThinkingLevels(updated.model_thinking_levels);
+      setFastModels(updated.fast_models);
       setSpeculativeRouting(updated.speculative_routing);
       setPersonalOAuthFallbackEnabled(
         updated.personal_oauth_fallback_enabled
@@ -485,6 +490,8 @@ export default function RouterDetail() {
           modelCatalogError={modelCatalogError}
           modelThinkingLevels={modelThinkingLevels}
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
+          fastModels={fastModels}
+          onFastModelsChange={setFastModels}
           providers={providers}
           credentials={credentials}
           credentialsError={credentialsError}
@@ -777,4 +784,10 @@ function thinkingLevelMapsEqual(
 function sameOrderedIds(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   return a.every((item, index) => item === b[index]);
+}
+
+function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const expected = new Set(b);
+  return a.every((item) => expected.has(item));
 }

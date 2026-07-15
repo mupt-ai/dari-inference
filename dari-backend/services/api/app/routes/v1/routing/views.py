@@ -93,6 +93,7 @@ async def create_router(
                 else None
             ),
             model_thinking_levels=payload.model_thinking_levels,
+            fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
@@ -335,6 +336,7 @@ async def update_router(
                 else None
             ),
             model_thinking_levels=payload.model_thinking_levels,
+            fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
@@ -397,6 +399,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),
             "model_thinking_levels": item.model_thinking_levels,
+            "fast_models": list(item.fast_models),
             "speculative_routing": item.speculative_routing,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "created_by_user_id": item.created_by_user_id,

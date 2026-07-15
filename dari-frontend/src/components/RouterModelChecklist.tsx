@@ -29,11 +29,15 @@ export function RouterModelChecklist({
   groups,
   value,
   onChange,
+  fastModels,
+  onFastModelsChange,
   disabled,
 }: {
   groups: RouterModelGroup[];
   value: Record<string, ReasoningEffort[]>;
   onChange: (next: Record<string, ReasoningEffort[]>) => void;
+  fastModels: string[];
+  onFastModelsChange: (next: string[]) => void;
   disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -49,6 +53,7 @@ export function RouterModelChecklist({
       ),
     [value],
   );
+  const fast = useMemo(() => new Set(fastModels), [fastModels]);
 
   const contextWindow = useMemo(
     () => effectiveRouterContextWindow([...selected], groups),
@@ -75,6 +80,7 @@ export function RouterModelChecklist({
           display_name: modelId,
           cost: { input: 0, output: 0 },
           supported_thinking_levels: null,
+          supports_fast_mode: false,
         },
         providerLabel: "Unavailable",
         unavailable: true,
@@ -142,12 +148,22 @@ export function RouterModelChecklist({
     const next = { ...value };
     if (selected.has(model.id)) {
       delete next[model.id];
+      onFastModelsChange(fastModels.filter((modelId) => modelId !== model.id));
     } else if (model.supported_thinking_levels == null) {
       next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
     } else if (model.supported_thinking_levels.length) {
       next[model.id] = [...model.supported_thinking_levels];
     }
     onChange(next);
+  };
+
+  const toggleFast = (model: RouterModel) => {
+    if (!selected.has(model.id) || !model.supports_fast_mode) return;
+    onFastModelsChange(
+      fast.has(model.id)
+        ? fastModels.filter((modelId) => modelId !== model.id)
+        : [...fastModels, model.id],
+    );
   };
 
   const toggleLevel = (model: RouterModel, level: ReasoningEffort) => {
@@ -163,6 +179,7 @@ export function RouterModelChecklist({
     const next = { ...value };
     if (enabled.size === 0) {
       delete next[model.id];
+      onFastModelsChange(fastModels.filter((modelId) => modelId !== model.id));
     } else {
       next[model.id] = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
         (candidate) => enabled.has(candidate),
@@ -173,9 +190,11 @@ export function RouterModelChecklist({
 
   const toggleShown = () => {
     const next = { ...value };
+    const nextFast = new Set(fastModels);
     for (const { model, unavailable } of filteredRows) {
       if (allShownSelected) {
         delete next[model.id];
+        nextFast.delete(model.id);
       } else if (!unavailable && model.supported_thinking_levels == null) {
         next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
       } else if (model.supported_thinking_levels?.length) {
@@ -183,6 +202,7 @@ export function RouterModelChecklist({
       }
     }
     onChange(next);
+    onFastModelsChange(fastModels.filter((modelId) => nextFast.has(modelId)));
   };
 
   return (
@@ -255,7 +275,7 @@ export function RouterModelChecklist({
       </div>
 
       <div className="overflow-x-auto border border-border">
-        <table className="w-full min-w-[89rem] border-collapse text-left text-sm">
+        <table className="w-full min-w-[94rem] border-collapse text-left text-sm">
           <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
             <tr>
               <th className="w-10 px-3 py-2 font-medium">
@@ -269,6 +289,7 @@ export function RouterModelChecklist({
                 />
               </th>
               <th className="min-w-64 px-3 py-2 font-medium">Model</th>
+              <th className="w-20 px-2 py-2 text-center font-medium">Fast</th>
               <th className="w-32 px-3 py-2 font-medium">Provider</th>
               {THINKING_LEVEL_OPTIONS.map((level) => (
                 <th
@@ -287,6 +308,11 @@ export function RouterModelChecklist({
             {filteredRows.map(({ model, providerLabel, unavailable }) => {
               const modelSelected = selected.has(model.id);
               const displayName = modelDisplayName(model);
+              const fastEnabled = fast.has(model.id);
+              const displayedCost =
+                fastEnabled && model.fast_mode_cost
+                  ? model.fast_mode_cost
+                  : model.cost;
               const supported = new Set(
                 model.supported_thinking_levels ??
                   (unavailable
@@ -334,6 +360,25 @@ export function RouterModelChecklist({
                         {model.id}
                       </code>
                     </button>
+                  </td>
+                  <td className="px-2 py-2 text-center">
+                    {!unavailable && model.supports_fast_mode ? (
+                      <Checkbox
+                        checked={fastEnabled}
+                        onChange={() => toggleFast(model)}
+                        disabled={disabled || !modelSelected}
+                        aria-label={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${displayName}`}
+                        title={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${displayName}`}
+                      />
+                    ) : (
+                      <span
+                        aria-label={`${displayName} does not support Fast Mode`}
+                        title={`${displayName} does not support Fast Mode`}
+                        className="text-muted-foreground/30"
+                      >
+                        —
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">
                     {providerLabel}
@@ -385,17 +430,17 @@ export function RouterModelChecklist({
                   ) : (
                     <>
                       <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
-                        {formatCost(model.cost.input)}
+                        {formatCost(displayedCost.input)}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
-                        {model.cost.cached_input == null ? (
+                        {displayedCost.cached_input == null ? (
                           <span className="text-muted-foreground">Input Rate</span>
                         ) : (
-                          formatCost(model.cost.cached_input)
+                          formatCost(displayedCost.cached_input)
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
-                        {formatCost(model.cost.output)}
+                        {formatCost(displayedCost.output)}
                       </td>
                     </>
                   )}

@@ -21,6 +21,7 @@ from agent_host.application import (
 )
 from agent_host.application.routing import (
     ModelRouterService,
+    _normalize_fast_models,
     _normalize_model_thinking_levels,
     _stored_heuristic_config,
     normalize_heuristic_config,
@@ -1140,15 +1141,16 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Personal OAuth Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "sk-fallback-openai"},
+                fast_models=["openai/gpt-5.6-terra"],
             )
             strict_router = await router_service.create_router(
                 session,
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Strict Personal OAuth Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "sk-strict-fallback"},
                 personal_oauth_fallback_enabled=False,
             )
@@ -1198,12 +1200,27 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
 
             assert unassigned is not None
             assert unassigned.provider_keys == {"openai": "sk-fallback-openai"}
+            assert unassigned.fast_models == ("openai/gpt-5.6-terra",)
+            assert unassigned.model_configs["openai/gpt-5.6-terra"].fast_mode is True
+            assert unassigned.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
+                input=5,
+                output=30,
+                cached_input=0.5,
+                cache_write=6.25,
+            )
             for resolved in (hosted, assigned):
                 assert resolved is not None
                 assert resolved.provider_keys == {"openai": "personal-oauth-access"}
-                assert (
-                    resolved.model_configs["openai/gpt-4.1-mini"].provider
-                    == "openai-codex"
+                assert resolved.fast_models == ()
+                runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
+                assert runtime_config.provider == "openai-codex"
+                assert runtime_config.supports_fast_mode is False
+                assert runtime_config.fast_mode is False
+                assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
+                    input=2.5,
+                    output=15,
+                    cached_input=0.25,
+                    cache_write=3.125,
                 )
 
             await credential_service.delete_credential(
@@ -1236,6 +1253,79 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 )
             assert stored.credential.credential_scope == "user"
             assert stored.credential.owner_user_id == bootstrapped.user_id
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_stores_fast_mode_on_enabled_model_link() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    model_id = "openai/gpt-5.6-terra"
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_fast_mode_storage",
+                    email="router-fast-mode-storage@example.test",
+                    display_name="Router Fast Mode Storage",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            created = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Fast Mode Storage Router",
+                enabled_models=[model_id],
+                provider_keys={"openai": "sk-openai"},
+                fast_models=[model_id],
+            )
+
+            enabled_model = await session.get(
+                ModelRouterEnabledModel,
+                (created.id, model_id),
+            )
+            assert enabled_model is not None
+            assert enabled_model.fast_mode is True
+
+            preserved = await router_service.update_router(
+                session,
+                organization_id,
+                created.id,
+                user_id=bootstrapped.user_id,
+                name="Fast Mode Storage Router Renamed",
+                enabled_models=[model_id],
+                provider_keys={},
+            )
+            session.expire_all()
+            enabled_model = await session.get(
+                ModelRouterEnabledModel,
+                (created.id, model_id),
+            )
+            assert enabled_model is not None
+            assert enabled_model.fast_mode is True
+            assert preserved.fast_models == (model_id,)
+
+            disabled = await router_service.update_router(
+                session,
+                organization_id,
+                created.id,
+                user_id=bootstrapped.user_id,
+                name=preserved.name,
+                enabled_models=[model_id],
+                provider_keys={},
+                fast_models=[],
+            )
+            session.expire_all()
+            enabled_model = await session.get(
+                ModelRouterEnabledModel,
+                (created.id, model_id),
+            )
+            assert enabled_model is not None
+            assert enabled_model.fast_mode is False
+            assert disabled.fast_models == ()
     finally:
         await engine.dispose()
 
@@ -2115,7 +2205,8 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
 
 
 def test_default_router_model_catalog_has_current_openai_models() -> None:
-    model_ids = {entry.id for entry in default_router_model_catalog_entries()}
+    entries = {entry.id: entry for entry in default_router_model_catalog_entries()}
+    model_ids = set(entries)
 
     assert {
         "openai/gpt-5.6-sol",
@@ -2127,6 +2218,77 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     assert "openai/o4-mini" not in model_ids
     assert "openai/gpt-5.4-mini" not in model_ids
     assert "openai/gpt-5.4-nano" not in model_ids
+    assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
+    assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
+        input=5,
+        output=30,
+        cached_input=0.5,
+        cache_write=6.25,
+    )
+    assert entries["anthropic/claude-opus-4-8"].supports_fast_mode is True
+    assert entries["anthropic/claude-opus-4-8"].fast_mode_cost == RouterModelCost(
+        input=10,
+        output=50,
+        cached_input=1,
+        cache_write=12.5,
+    )
+    assert entries["anthropic/claude-sonnet-4-6"].supports_fast_mode is False
+
+
+def test_normalize_fast_models_validates_capability_and_enabled_models() -> None:
+    configs = {
+        "openai/gpt-5.6-terra": RouterModelExecutionConfig(
+            provider="openai",
+            native_model_id="gpt-5.6-terra",
+            api="openai-responses",
+            base_url="https://api.openai.com/v1",
+            context_window=1_050_000,
+            cost=RouterModelCost(input=2.5, output=15),
+            supported_thinking_levels=("off", "high"),
+            supports_managed_key=True,
+            supports_fast_mode=True,
+            fast_mode_cost=RouterModelCost(input=5, output=30),
+        ),
+        "openai/gpt-4.1-mini": RouterModelExecutionConfig(
+            provider="openai",
+            native_model_id="gpt-4.1-mini",
+            api="openai-responses",
+            base_url="https://api.openai.com/v1",
+            context_window=1_047_576,
+            cost=RouterModelCost(input=0.4, output=1.6),
+            supported_thinking_levels=("off",),
+            supports_managed_key=True,
+        ),
+    }
+    models = ("openai/gpt-5.6-terra", "openai/gpt-4.1-mini")
+
+    assert _normalize_fast_models(
+        ["openai/gpt-5.6-terra", "openai/gpt-5.6-terra"],
+        models=models,
+        model_configs=configs,
+    ) == ("openai/gpt-5.6-terra",)
+    with pytest.raises(ValueError, match="does not support Fast Mode"):
+        _normalize_fast_models(
+            ["openai/gpt-4.1-mini"],
+            models=models,
+            model_configs=configs,
+        )
+    with pytest.raises(ValueError, match="must be one of the router's enabled models"):
+        _normalize_fast_models(
+            ["anthropic/claude-opus-4-8"],
+            models=models,
+            model_configs=configs,
+        )
+
+    assert (
+        _normalize_fast_models(
+            None,
+            models=("openai/gpt-4.1-mini",),
+            model_configs=configs,
+            current=("openai/gpt-5.6-terra",),
+        )
+        == ()
+    )
 
 
 def test_normalize_heuristic_config_canonicalizes_valid_configs() -> None:

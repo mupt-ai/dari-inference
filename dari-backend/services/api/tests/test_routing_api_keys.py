@@ -136,6 +136,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "heuristic_config": None,
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+        "fast_models": [],
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,
@@ -160,6 +161,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "cache_write": 0.0,
                 },
                 "supports_managed_key": True,
+                "fast_mode": False,
+                "fast_mode_cost": None,
             }
         },
         "evals": [
@@ -669,6 +672,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "heuristic_config": None,
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+        "fast_models": [],
         "model_prices": {
             "openai/gpt-4.1-mini": {
                 "input": 0.4,
@@ -693,6 +697,8 @@ def test_router_can_use_managed_provider_keys() -> None:
                     "cache_write": 0.0,
                 },
                 "supports_managed_key": True,
+                "fast_mode": False,
+                "fast_mode_cost": None,
             }
         },
         "evals": [],

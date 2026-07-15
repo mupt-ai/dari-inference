@@ -446,6 +446,113 @@ test("injects text.format into OpenAI Responses payloads", async () => {
   });
 });
 
+test("requests OpenAI priority processing without double-applying premium rates", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openai",
+    native_model_id: "gpt-5.6-terra",
+    api: "openai-responses",
+    base_url: "https://api.openai.com/v1",
+    context_window: 1_050_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    supports_managed_key: true,
+    cost: { input: 2.5, output: 15, cached_input: 0.25, cache_write: 3.125 },
+    fast_mode: true,
+    fast_mode_cost: { input: 5, output: 30, cached_input: 0.5, cache_write: 6.25 },
+  };
+  const model = buildModel(
+    piFixture,
+    "openai/gpt-5.6-terra",
+    { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 },
+    config,
+  );
+  const options = buildOptions(
+    chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "high" })),
+    "sk-test",
+    "openai/gpt-5.6-terra",
+    model,
+    piFixture,
+  );
+
+  expect(model.fastMode).toBe(true);
+  expect(model.cost).toEqual({
+    input: 2.5,
+    output: 15,
+    cacheRead: 0.25,
+    cacheWrite: 3.125,
+  });
+  expect(options.serviceTier).toBe("priority");
+  expect((options.onPayload as (payload: unknown) => unknown)({ model: "gpt-5.6-terra" })).toEqual({
+    model: "gpt-5.6-terra",
+    service_tier: "priority",
+  });
+});
+
+test("requests OpenAI priority processing for compatible completions APIs", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openai",
+    native_model_id: "gpt-fast-compatible",
+    api: "openai-completions",
+    base_url: "https://api.openai.com/v1",
+    supports_managed_key: true,
+    cost: { input: 1, output: 4 },
+    fast_mode: true,
+    fast_mode_cost: { input: 2, output: 8 },
+  };
+  const premium = { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 };
+  const model = buildModel(piFixture, "openai/gpt-fast-compatible", premium, config);
+  const options = buildOptions(
+    chatCompletionsToInteraction(requestWithReasoning({})),
+    "sk-test",
+    "openai/gpt-fast-compatible",
+    model,
+    piFixture,
+  );
+
+  expect(model.cost).toEqual(premium);
+  expect((options.onPayload as (payload: unknown) => unknown)({ model: "gpt-fast-compatible" })).toEqual({
+    model: "gpt-fast-compatible",
+    service_tier: "priority",
+  });
+});
+
+test("requests Anthropic Fast Mode and uses its explicit premium rates", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "anthropic",
+    native_model_id: "claude-opus-4-8",
+    api: "anthropic-messages",
+    base_url: "https://api.anthropic.com",
+    context_window: 1_000_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh"],
+    supports_managed_key: true,
+    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
+    fast_mode: true,
+    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+  };
+  const model = buildModel(piFixture, "anthropic/claude-opus-4-8", null, config);
+  const options = buildOptions(
+    chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "high" })),
+    "sk-test",
+    "anthropic/claude-opus-4-8",
+    model,
+    piFixture,
+  );
+
+  expect(model.fastMode).toBe(true);
+  expect(model.cost).toEqual({
+    input: 10,
+    output: 50,
+    cacheRead: 1,
+    cacheWrite: 12.5,
+  });
+  expect(options.headers).toEqual({
+    "anthropic-beta": "fast-mode-2026-02-01",
+  });
+  expect((options.onPayload as (payload: unknown) => unknown)({ model: "claude-opus-4-8" })).toEqual({
+    model: "claude-opus-4-8",
+    speed: "fast",
+  });
+});
+
 test("lowers portable tool choice and parallel-call controls at the provider boundary", () => {
   const openai = buildModelOptions("openai/gpt-4.1-mini", {
     model: "dari/routing",

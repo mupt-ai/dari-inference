@@ -126,6 +126,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    fast_models: list[str] = Field(default_factory=list)
     speculative_routing: bool = True
     personal_oauth_fallback_enabled: bool = True
 
@@ -148,6 +149,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    fast_models: list[str] | None = None
     speculative_routing: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
 
@@ -181,6 +183,8 @@ class RouterModelResponseBody(BaseModel):
     supported_thinking_levels: list[ReasoningEffort] | None = None
     average_output_tokens: dict[ReasoningEffort, int] | None = None
     supports_managed_key: bool = True
+    supports_fast_mode: bool = False
+    fast_mode_cost: RouterModelCostResponseBody | None = None
     custom: bool = False
 
 
@@ -264,6 +268,7 @@ class RouterResponseBody(BaseModel):
     heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
     model_thinking_levels: dict[str, list[ReasoningEffort]]
+    fast_models: list[str]
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -445,6 +450,8 @@ class ResolveRouterModelConfigBody(BaseModel):
     average_output_tokens: dict[ReasoningEffort, int] | None = None
     cost: RouterModelCostResponseBody
     supports_managed_key: bool = True
+    fast_mode: bool = False
+    fast_mode_cost: RouterModelCostResponseBody | None = None
 
 
 class ResolveRouterPrefixHitBody(BaseModel):
@@ -491,6 +498,7 @@ class ResolveRouterResponseBody(BaseModel):
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict
     )
+    fast_models: list[str] = Field(default_factory=list)
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     credit_exhausted: bool = False

@@ -54,6 +54,8 @@ class RouterModelCatalogEntry:
     supported_thinking_levels: tuple[str, ...] | None = None
     average_output_tokens: dict[str, int] | None = None
     supports_managed_key: bool = True
+    supports_fast_mode: bool = False
+    fast_mode_cost: RouterModelCost | None = None
     organization_id: str | None = None
 
     @property
@@ -82,6 +84,9 @@ class RouterModelExecutionConfig:
     supports_managed_key: bool
     average_output_tokens: dict[str, int] | None = None
     credential_id: str | None = None
+    fast_mode: bool = False
+    supports_fast_mode: bool = False
+    fast_mode_cost: RouterModelCost | None = None
 
 
 KNOWN_PROVIDER_LABELS: dict[str, str] = {
@@ -121,7 +126,9 @@ class _CatalogModel(BaseModel):
     supported_thinking_levels: tuple[str, ...] | None = None
     average_output_tokens: dict[str, StrictInt] | None = None
     supports_managed_key: bool = True
+    supports_fast_mode: bool = False
     cost: _CatalogCost
+    fast_mode_cost: _CatalogCost | None = None
 
 
 class _CatalogFile(BaseModel):
@@ -170,11 +177,22 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
             supported_thinking_levels=model.supported_thinking_levels,
             average_output_tokens=model.average_output_tokens,
             supports_managed_key=model.supports_managed_key,
+            supports_fast_mode=model.supports_fast_mode,
             cost=RouterModelCost(
                 input=model.cost.input,
                 output=model.cost.output,
                 cached_input=model.cost.cached_input,
                 cache_write=model.cost.cache_write,
+            ),
+            fast_mode_cost=(
+                RouterModelCost(
+                    input=model.fast_mode_cost.input,
+                    output=model.fast_mode_cost.output,
+                    cached_input=model.fast_mode_cost.cached_input,
+                    cache_write=model.fast_mode_cost.cache_write,
+                )
+                if model.fast_mode_cost is not None
+                else None
             ),
         )
         for model in document.models
@@ -694,6 +712,21 @@ def _normalize_catalog_entries(
             item.supported_thinking_levels,
             label=f"models[{index}].supported_thinking_levels",
         )
+        supports_fast_mode = (
+            item.supports_fast_mode if organization_id is None else False
+        )
+        fast_mode_cost = (
+            _normalize_cost(
+                item.fast_mode_cost,
+                label=f"models[{index}].fast_mode_cost",
+            )
+            if organization_id is None and item.fast_mode_cost is not None
+            else None
+        )
+        if supports_fast_mode != (fast_mode_cost is not None):
+            raise ValueError(
+                f"models[{index}] must set supports_fast_mode and fast_mode_cost together."
+            )
         seen.add(model_id)
         normalized.append(
             RouterModelCatalogEntry(
@@ -720,29 +753,35 @@ def _normalize_catalog_entries(
                 supports_managed_key=(
                     item.supports_managed_key if organization_id is None else False
                 ),
+                supports_fast_mode=supports_fast_mode,
+                fast_mode_cost=fast_mode_cost,
                 organization_id=organization_id,
-                cost=RouterModelCost(
-                    input=normalize_nonnegative_float(
-                        item.cost.input, label=f"models[{index}].cost.input"
-                    ),
-                    output=normalize_nonnegative_float(
-                        item.cost.output, label=f"models[{index}].cost.output"
-                    ),
-                    cached_input=normalize_optional_nonnegative_float(
-                        item.cost.cached_input,
-                        label=f"models[{index}].cost.cached_input",
-                    ),
-                    cache_write=normalize_optional_nonnegative_float(
-                        item.cost.cache_write, label=f"models[{index}].cost.cache_write"
-                    ),
-                    cached_input_set=item.cost.cached_input_set,
-                    cache_write_set=item.cost.cache_write_set,
+                cost=_normalize_cost(
+                    item.cost,
+                    label=f"models[{index}].cost",
                 ),
             )
         )
     if not normalized:
         raise ValueError("At least one router model is required.")
     return tuple(normalized)
+
+
+def _normalize_cost(cost: RouterModelCost, *, label: str) -> RouterModelCost:
+    return RouterModelCost(
+        input=normalize_nonnegative_float(cost.input, label=f"{label}.input"),
+        output=normalize_nonnegative_float(cost.output, label=f"{label}.output"),
+        cached_input=normalize_optional_nonnegative_float(
+            cost.cached_input,
+            label=f"{label}.cached_input",
+        ),
+        cache_write=normalize_optional_nonnegative_float(
+            cost.cache_write,
+            label=f"{label}.cache_write",
+        ),
+        cached_input_set=cost.cached_input_set,
+        cache_write_set=cost.cache_write_set,
+    )
 
 
 def _normalize_supported_thinking_levels(
@@ -830,6 +869,8 @@ def _execution_config_from_entry(
         average_output_tokens=entry.average_output_tokens,
         supports_managed_key=entry.supports_managed_key,
         credential_id=entry.credential_id,
+        supports_fast_mode=entry.supports_fast_mode,
+        fast_mode_cost=entry.fast_mode_cost,
     )
 
 
