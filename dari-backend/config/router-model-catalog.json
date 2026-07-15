@@ -6,6 +6,7 @@
       "display_name": "GPT-5.6 Sol",
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "medium",
       "average_output_tokens": {
         "off": 99,
         "low": 236,
@@ -35,6 +36,7 @@
       "display_name": "GPT-5.6 Terra",
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "medium",
       "average_output_tokens": {
         "off": 99,
         "low": 236,
@@ -64,6 +66,7 @@
       "display_name": "GPT-5.6 Luna",
       "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "medium",
       "average_output_tokens": {
         "off": 99,
         "low": 236,
@@ -91,8 +94,9 @@
       "id": "openai/gpt-5.5",
       "provider": "openai",
       "display_name": "GPT-5.5",
-      "context_window": 272000,
+      "context_window": 1050000,
       "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh"],
+      "default_thinking_level": "medium",
       "average_output_tokens": {
         "off": 99,
         "low": 236,
@@ -121,6 +125,7 @@
       "display_name": "GPT-4.1 Mini",
       "context_window": 1047576,
       "supported_thinking_levels": ["off"],
+      "default_thinking_level": "off",
       "average_output_tokens": {
         "off": 99
       },
@@ -137,11 +142,14 @@
       "provider": "anthropic",
       "display_name": "Claude Fable 5",
       "context_window": 1000000,
-      "supported_thinking_levels": ["medium", "high", "xhigh"],
+      "supported_thinking_levels": ["low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "high",
       "average_output_tokens": {
+        "low": 465,
         "medium": 465,
         "high": 465,
-        "xhigh": 465
+        "xhigh": 465,
+        "max": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -156,13 +164,15 @@
       "provider": "anthropic",
       "display_name": "Claude Opus 4.8",
       "context_window": 1000000,
-      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh"],
+      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "off",
       "average_output_tokens": {
         "off": 465,
         "low": 465,
         "medium": 465,
         "high": 465,
-        "xhigh": 465
+        "xhigh": 465,
+        "max": 465
       },
       "supports_managed_key": true,
       "supports_fast_mode": true,
@@ -184,12 +194,14 @@
       "provider": "anthropic",
       "display_name": "Claude Sonnet 4.6",
       "context_window": 1000000,
-      "supported_thinking_levels": ["off", "low", "medium", "high"],
+      "supported_thinking_levels": ["off", "low", "medium", "high", "max"],
+      "default_thinking_level": "off",
       "average_output_tokens": {
         "off": 465,
         "low": 465,
         "medium": 465,
-        "high": 465
+        "high": 465,
+        "max": 465
       },
       "supports_managed_key": true,
       "cost": {
@@ -205,6 +217,7 @@
       "display_name": "Claude Haiku 4.5",
       "context_window": 200000,
       "supported_thinking_levels": ["off", "low", "medium", "high"],
+      "default_thinking_level": "off",
       "average_output_tokens": {
         "off": 465,
         "low": 465,
@@ -226,13 +239,17 @@
       "native_model_id": "accounts/fireworks/models/deepseek-v4-pro",
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
-      "context_window": 131000,
-      "supported_thinking_levels": ["off", "low", "medium", "high"],
+      "context_window": 1000000,
+      "supported_thinking_levels": ["off", "high", "max"],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
       "average_output_tokens": {
         "off": 578,
-        "low": 578,
-        "medium": 578,
-        "high": 578
+        "high": 578,
+        "max": 578
       },
       "supports_managed_key": true,
       "cost": {
@@ -249,13 +266,17 @@
       "native_model_id": "accounts/fireworks/models/deepseek-v4-flash",
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
-      "context_window": 131000,
-      "supported_thinking_levels": ["off", "low", "medium", "high"],
+      "context_window": 1000000,
+      "supported_thinking_levels": ["off", "high", "max"],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
       "average_output_tokens": {
         "off": 598,
-        "low": 598,
-        "medium": 598,
-        "high": 598
+        "high": 598,
+        "max": 598
       },
       "supports_managed_key": true,
       "cost": {
@@ -272,13 +293,17 @@
       "native_model_id": "accounts/fireworks/models/glm-5p2",
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
-      "context_window": 131000,
-      "supported_thinking_levels": ["off", "low", "medium", "high"],
+      "context_window": 1048575,
+      "supported_thinking_levels": ["off", "high", "max"],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
       "average_output_tokens": {
         "off": 295,
-        "low": 295,
-        "medium": 295,
-        "high": 295
+        "high": 295,
+        "max": 295
       },
       "supports_managed_key": true,
       "cost": {

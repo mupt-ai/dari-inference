@@ -153,6 +153,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "base_url": "https://api.openai.com/v1",
                 "context_window": 1_047_576,
                 "supported_thinking_levels": ["off"],
+                "default_thinking_level": "off",
                 "average_output_tokens": {"off": 99},
                 "cost": {
                     "input": 0.4,
@@ -689,6 +690,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "base_url": "https://api.openai.com/v1",
                 "context_window": 1_047_576,
                 "supported_thinking_levels": ["off"],
+                "default_thinking_level": "off",
                 "average_output_tokens": {"off": 99},
                 "cost": {
                     "input": 0.4,

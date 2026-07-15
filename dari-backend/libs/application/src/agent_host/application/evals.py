@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 import math
@@ -34,6 +34,11 @@ from .public_benchmark_evals.benchmarks.registry import PUBLIC_BENCHMARK_EVALS
 from .public_benchmark_evals.metadata import (
     PUBLIC_BENCHMARK_METADATA_KEY,
     is_active_public_benchmark_score,
+)
+from .routing_model_catalog import (
+    RouterModelExecutionConfig,
+    normalize_router_model_thinking_level,
+    router_model_thinking_level_alias_rank,
 )
 
 
@@ -139,7 +144,7 @@ class EvalService:
         self,
         session: AsyncSession,
         *,
-        model_ids: Sequence[str],
+        model_configs: Mapping[str, RouterModelExecutionConfig],
     ) -> tuple[PublicEvalCatalogCard, ...]:
         configs = tuple(
             config for config in PUBLIC_BENCHMARK_EVALS.values() if config.enabled
@@ -153,12 +158,12 @@ class EvalService:
         )
         records = {record.id: record for record in result.scalars()}
         scores_by_eval: dict[str, list[EvalScore]] = {}
-        if model_ids and records:
+        if model_configs and records:
             score_result = await session.execute(
                 select(EvalScore)
                 .where(
                     EvalScore.eval_id.in_(tuple(records)),
-                    EvalScore.model_id.in_(tuple(model_ids)),
+                    EvalScore.model_id.in_(tuple(model_configs)),
                 )
                 .order_by(
                     EvalScore.eval_id.asc(),
@@ -186,9 +191,9 @@ class EvalService:
                     source_url=config.source_url,
                     harness=config.harness,
                     updated_at=None if record is None else record.updated_at,
-                    scores=tuple(
-                        _public_catalog_score(score)
-                        for score in scores_by_eval.get(config.id, ())
+                    scores=_public_catalog_scores(
+                        scores_by_eval.get(config.id, ()),
+                        model_configs=model_configs,
                     ),
                 )
             )
@@ -522,13 +527,44 @@ class EvalService:
             )
 
 
-def _public_catalog_score(score: EvalScore) -> PublicEvalCatalogScore:
+def _public_catalog_scores(
+    scores: Sequence[EvalScore],
+    *,
+    model_configs: Mapping[str, RouterModelExecutionConfig],
+) -> tuple[PublicEvalCatalogScore, ...]:
+    resolved: dict[
+        tuple[str, str | None],
+        tuple[tuple[int, int], PublicEvalCatalogScore],
+    ] = {}
+    for score in scores:
+        source_level = _metadata_thinking_level(score.metadata_json)
+        thinking_level = normalize_router_model_thinking_level(
+            source_level,
+            model_id=score.model_id,
+            model_configs=model_configs,
+        )
+        key = (score.model_id, thinking_level)
+        rank = router_model_thinking_level_alias_rank(
+            source_level,
+            normalized_level=thinking_level,
+        )
+        existing = resolved.get(key)
+        if existing is not None and existing[0] <= rank:
+            continue
+        resolved[key] = (rank, _public_catalog_score(score, thinking_level))
+    return tuple(score for _, score in resolved.values())
+
+
+def _public_catalog_score(
+    score: EvalScore,
+    thinking_level: str | None,
+) -> PublicEvalCatalogScore:
     metadata_json = score.metadata_json
     return PublicEvalCatalogScore(
         model_id=score.model_id,
         score=score.score,
         notes=score.notes,
-        thinking_level=_metadata_thinking_level(metadata_json),
+        thinking_level=thinking_level,
         source_row_name=_metadata_string(metadata_json, "source_row_name"),
         source_date=_metadata_string(metadata_json, "source_date"),
         last_synced_at=_metadata_string(metadata_json, "last_synced_at"),

@@ -13,10 +13,14 @@ export function effectiveReasoningForModel(args: {
   selectedModel: string;
   supportedLevels: string[];
   selectedReasoningEffort?: ReasoningEffort;
+  defaultReasoningEffort?: ReasoningEffort;
 }): ReasoningEffort | undefined {
   const requested =
     requestedReasoningEffort(args.request) ?? args.selectedReasoningEffort;
-  const effective = requested ?? implicitReasoningEffort(args.supportedLevels);
+  const effective =
+    requested ??
+    args.defaultReasoningEffort ??
+    implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
   if (!args.supportedLevels.includes(effective)) {
@@ -27,14 +31,14 @@ export function effectiveReasoningForModel(args: {
       "reasoning_effort"
     );
   }
-  return effective === "off" ? undefined : effective;
+  return effective;
 }
 
 // Routed serving always supplies the selected pair's effort. For direct
-// internal provider calls that do not (currently the selector), prefer medium
-// or the closest supported level instead of relying on provider-specific
-// implicit behavior. Explicit "off" remains available for routed candidates
-// that support a true non-reasoning mode.
+// internal provider calls that do not (currently the selector), use cataloged
+// provider defaults when available, then fall back to medium or the closest
+// supported level for custom models. Explicit "off" remains available for
+// routed candidates that support a true non-reasoning mode.
 const IMPLICIT_REASONING_PREFERENCE: readonly ReasoningEffort[] = ["medium", "low", "high", "minimal", "xhigh", "max"];
 
 function implicitReasoningEffort(supportedLevels: string[]): ReasoningEffort | undefined {

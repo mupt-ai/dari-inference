@@ -82,6 +82,13 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "fireworks/nvidia/Nemotron-120B-A12B",
     }.isdisjoint(model_ids)
     assert all(model["context_window"] is not None for model in catalog_models.values())
+    assert catalog_models["openai/gpt-5.5"]["default_thinking_level"] == "medium"
+    assert (
+        catalog_models["anthropic/claude-fable-5"]["default_thinking_level"] == "high"
+    )
+    assert (
+        catalog_models["fireworks/zai-org/GLM-5.2"]["default_thinking_level"] == "max"
+    )
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
         "low": 236,
@@ -122,6 +129,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "xhigh",
         "max",
     ]
+    assert terra["default_thinking_level"] == "medium"
     assert terra["average_output_tokens"] == {
         "off": 99,
         "low": 236,
@@ -297,6 +305,7 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
             "base_url": "https://llm.acme.example/v1",
             "context_window": 262000,
             "supported_thinking_levels": None,
+            "default_thinking_level": None,
             "average_output_tokens": None,
             "cost": {
                 "input": 0.3,

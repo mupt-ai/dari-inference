@@ -51,9 +51,11 @@ from .routing_model_catalog import (
     RouterModelExecutionConfig,
     delete_custom_router_model,
     list_router_model_catalog,
+    normalize_router_model_thinking_level,
     normalize_provider_name,
     provider_for_model,
     provider_label,
+    router_model_thinking_level_alias_rank,
     router_model_execution_configs,
     router_model_ids,
     upsert_custom_router_model,
@@ -670,8 +672,9 @@ class ModelRouterService:
                 custom_config=custom_config,
                 current_strategy=record.routing_strategy,
                 current_config=_stored_heuristic_config(record.heuristic_config_json),
-                current_custom_config=CustomRouterConfig.from_storage(
-                    record.custom_config_json
+                current_custom_config=_stored_custom_router_config(
+                    record.custom_config_json,
+                    model_configs=model_configs,
                 ),
                 eval_ids=normalized_eval_ids,
                 model_thinking_levels=normalized_model_thinking_levels,
@@ -869,7 +872,10 @@ class ModelRouterService:
             zdr=router.zdr,
             evals=tuple(
                 await self._resolved_router_evals(
-                    session, router_id=router.id, enabled_models=routable_models
+                    session,
+                    router_id=router.id,
+                    enabled_models=routable_models,
+                    model_configs=model_configs,
                 )
             ),
             prefix_hits=await self._fresh_prefix_hits(
@@ -877,10 +883,14 @@ class ModelRouterService:
                 router_id=router.id,
                 prefix_hashes=prefix_hashes,
                 zdr=router.zdr,
+                model_configs=model_configs,
             ),
             routing_strategy=router.routing_strategy,
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
-            custom_config=CustomRouterConfig.from_storage(router.custom_config_json),
+            custom_config=_stored_custom_router_config(
+                router.custom_config_json,
+                model_configs=model_configs,
+            ),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
             model_prices={
@@ -903,6 +913,7 @@ class ModelRouterService:
         router_id: str,
         prefix_hashes: list[str] | None,
         zdr: bool,
+        model_configs: dict[str, RouterModelExecutionConfig],
     ) -> tuple[ResolvedRoutingPrefixHit, ...]:
         if not prefix_hashes:
             return ()
@@ -920,7 +931,11 @@ class ModelRouterService:
                 conversation_id=entry.conversation_id,
                 model=entry.model,
                 next_model=entry.next_model,
-                next_reasoning_effort=entry.next_reasoning_effort,
+                next_reasoning_effort=normalize_router_model_thinking_level(
+                    entry.next_reasoning_effort,
+                    model_id=entry.next_model,
+                    model_configs=model_configs,
+                ),
                 message_depth=entry.message_depth,
                 block_depth=entry.block_depth,
                 prompt_tokens=entry.prompt_tokens,
@@ -929,7 +944,11 @@ class ModelRouterService:
                 cache_write_tokens=entry.cache_write_tokens,
                 tool_choice_fp=entry.tool_choice_fp,
                 response_format_fp=entry.response_format_fp,
-                reasoning_bucket=entry.reasoning_bucket,
+                reasoning_bucket=normalize_router_model_thinking_level(
+                    entry.reasoning_bucket,
+                    model_id=entry.model,
+                    model_configs=model_configs,
+                ),
                 # ZDR ingest already stores NULL reasons, but entries written
                 # before a router toggled ZDR on may still carry one; never
                 # serve reasons for a ZDR router.
@@ -1004,7 +1023,10 @@ class ModelRouterService:
             deleted_at=record.deleted_at,
             routing_strategy=record.routing_strategy,
             heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
-            custom_config=CustomRouterConfig.from_storage(record.custom_config_json),
+            custom_config=_stored_custom_router_config(
+                record.custom_config_json,
+                model_configs=model_configs,
+            ),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
             speculative_routing=record.speculative_routing,
@@ -1099,6 +1121,7 @@ class ModelRouterService:
         *,
         router_id: str,
         enabled_models: tuple[str, ...],
+        model_configs: dict[str, RouterModelExecutionConfig],
     ) -> list[ResolvedRouterEval]:
         result = await session.execute(
             select(ModelRouterEvalImport, Eval)
@@ -1120,7 +1143,10 @@ class ModelRouterService:
                     max_score=eval_record.max_score,
                     scores=tuple(
                         await self._resolved_eval_scores(
-                            session, eval_record.id, enabled_models
+                            session,
+                            eval_record.id,
+                            enabled_models,
+                            model_configs,
                         )
                     ),
                 )
@@ -1128,19 +1154,43 @@ class ModelRouterService:
         return evals
 
     async def _resolved_eval_scores(
-        self, session: AsyncSession, eval_id: str, enabled_models: tuple[str, ...]
+        self,
+        session: AsyncSession,
+        eval_id: str,
+        enabled_models: tuple[str, ...],
+        model_configs: dict[str, RouterModelExecutionConfig],
     ) -> list[ResolvedRouterEvalScore]:
-        return [
-            ResolvedRouterEvalScore(
+        resolved: dict[
+            tuple[str, str | None],
+            tuple[tuple[int, int], ResolvedRouterEvalScore],
+        ] = {}
+        for score in await visible_eval_scores(
+            session, eval_id, model_ids=enabled_models
+        ):
+            source_level = _eval_score_thinking_level(score.metadata_json)
+            thinking_level = normalize_router_model_thinking_level(
+                source_level,
                 model_id=score.model_id,
-                score=score.score,
-                notes=score.notes,
-                thinking_level=_eval_score_thinking_level(score.metadata_json),
+                model_configs=model_configs,
             )
-            for score in await visible_eval_scores(
-                session, eval_id, model_ids=enabled_models
+            key = (score.model_id, thinking_level)
+            rank = router_model_thinking_level_alias_rank(
+                source_level,
+                normalized_level=thinking_level,
             )
-        ]
+            existing = resolved.get(key)
+            if existing is not None and existing[0] <= rank:
+                continue
+            resolved[key] = (
+                rank,
+                ResolvedRouterEvalScore(
+                    model_id=score.model_id,
+                    score=score.score,
+                    notes=score.notes,
+                    thinking_level=thinking_level,
+                ),
+            )
+        return [score for _, score in resolved.values()]
 
     async def _eval_score_count(self, session: AsyncSession, eval_id: str) -> int:
         return await visible_eval_score_count(session, eval_id)
@@ -1738,6 +1788,14 @@ def _normalize_model_thinking_levels(
                     f"{supported_values}."
                 )
             if supported is not None and level not in supported:
+                alias = normalize_router_model_thinking_level(
+                    level,
+                    model_id=model,
+                    model_configs=model_configs,
+                )
+                if not explicit and alias != level:
+                    levels.add(alias)
+                    continue
                 if explicit:
                     raise ValueError(
                         f"Thinking level {level!r} is not supported by router model "
@@ -1769,6 +1827,39 @@ def _normalize_model_thinking_levels(
             level for level in REASONING_EFFORT_VALUES if level in levels
         ]
     return normalized
+
+
+def _stored_custom_router_config(
+    value: dict[str, Any] | None,
+    *,
+    model_configs: dict[str, RouterModelExecutionConfig],
+) -> CustomRouterConfig | None:
+    config = CustomRouterConfig.from_storage(value)
+    if config is None:
+        return None
+
+    def aliased_level(model: str, level: str | None) -> str | None:
+        return normalize_router_model_thinking_level(
+            level,
+            model_id=model,
+            model_configs=model_configs,
+        )
+
+    return replace(
+        config,
+        rules=tuple(
+            replace(
+                rule,
+                thinking_level=aliased_level(rule.use, rule.thinking_level),
+            )
+            for rule in config.rules
+        ),
+        default_thinking_level=(
+            aliased_level(config.default, config.default_thinking_level)
+            if config.default is not None
+            else None
+        ),
+    )
 
 
 def _normalize_fast_models(
@@ -1812,14 +1903,18 @@ def _normalize_fast_models(
     return tuple(model for model in models if model in selected)
 
 
-def _eval_score_thinking_level(metadata_json: object) -> str | None:
+def _eval_score_thinking_level(
+    metadata_json: object,
+) -> str | None:
     if not isinstance(metadata_json, dict):
         return None
     value = metadata_json.get("thinking_level")
     if not isinstance(value, str):
         return None
     normalized = value.strip().lower()
-    return normalized if normalized in REASONING_EFFORT_VALUES else None
+    if normalized not in REASONING_EFFORT_VALUES:
+        return None
+    return normalized
 
 
 def _normalize_eval_ids(eval_ids: list[str] | None) -> tuple[str, ...]:

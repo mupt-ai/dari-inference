@@ -1,0 +1,326 @@
+import { afterAll, expect, test } from "bun:test";
+import {
+  completeSimple as completePiSimple,
+  getModel,
+  getSupportedThinkingLevels,
+  streamSimple,
+} from "@mupt-ai/pi-ai/compat";
+
+import { chatCompletionsToInteraction } from "../interaction/chat_completions";
+import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
+import type { ReasoningEffort, ResolvedRouterModelConfig } from "../types";
+import { buildContext } from "./pi_context";
+import { buildOptions } from "./pi_options";
+
+const piModulePath = "./pi.ts?payload-contract";
+const { buildModel } = (await import(piModulePath)) as typeof import("./pi");
+const originalFetch = globalThis.fetch;
+
+afterAll(() => {
+  globalThis.fetch = originalFetch;
+});
+
+const pi = {
+  completeSimple: completePiSimple,
+  streamSimple,
+  getModel,
+  getSupportedThinkingLevels,
+} as unknown as Parameters<typeof buildModel>[0] & Parameters<typeof buildOptions>[4];
+
+type PayloadCase = {
+  model: string;
+  config: ResolvedRouterModelConfig;
+  level?: ReasoningEffort;
+  expected: Record<string, unknown>;
+  absent?: string[];
+};
+
+const openAILevels = ["off", "low", "medium", "high", "xhigh", "max"] as const;
+const openAIModels = [
+  "openai/gpt-5.6-sol",
+  "openai/gpt-5.6-terra",
+  "openai/gpt-5.6-luna",
+] as const;
+
+const cases: PayloadCase[] = [
+  ...openAIModels.flatMap((model) =>
+    openAILevels.map((level) => ({
+      model,
+      config: modelConfig("openai", model.slice("openai/".length), "openai-responses", 1_050_000, [...openAILevels], "medium"),
+      level,
+      expected: {
+        reasoning: {
+          effort: level === "off" ? "none" : level,
+          ...(level === "off" ? {} : { summary: "auto" }),
+        },
+      },
+    })),
+  ),
+  ...(["off", "low", "medium", "high", "xhigh"] as const).map((level) => ({
+    model: "openai/gpt-5.5",
+    config: modelConfig(
+      "openai",
+      "gpt-5.5",
+      "openai-responses",
+      1_050_000,
+      ["off", "low", "medium", "high", "xhigh"],
+      "medium",
+    ),
+    level,
+    expected: {
+      reasoning: {
+        effort: level === "off" ? "none" : level,
+        ...(level === "off" ? {} : { summary: "auto" }),
+      },
+    },
+  })),
+  {
+    model: "openai/gpt-4.1-mini",
+    config: modelConfig("openai", "gpt-4.1-mini", "openai-responses", 1_047_576, ["off"], "off"),
+    level: "off",
+    expected: {},
+    absent: ["reasoning"],
+  },
+  ...adaptiveAnthropicCases(
+    "anthropic/claude-fable-5",
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+  ),
+  ...adaptiveAnthropicCases(
+    "anthropic/claude-opus-4-8",
+    ["off", "low", "medium", "high", "xhigh", "max"],
+    "off",
+  ),
+  ...adaptiveAnthropicCases(
+    "anthropic/claude-sonnet-4-6",
+    ["off", "low", "medium", "high", "max"],
+    "off",
+  ),
+  ...(["off", "low", "medium", "high"] as const).map((level) => ({
+    model: "anthropic/claude-haiku-4-5",
+    config: modelConfig(
+      "anthropic",
+      "claude-haiku-4-5",
+      "anthropic-messages",
+      200_000,
+      ["off", "low", "medium", "high"],
+      "off",
+    ),
+    level,
+    expected:
+      level === "off"
+        ? { thinking: { type: "disabled" } }
+        : {
+            thinking: {
+              type: "enabled",
+              budget_tokens: { low: 2_048, medium: 8_192, high: 16_384 }[level],
+              display: "summarized",
+            },
+          },
+  })),
+  ...["deepseek-v4-pro", "deepseek-v4-flash"].flatMap((nativeName) => {
+    const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : "DeepSeek-V4-Flash";
+    return (["off", "high", "max"] as const).map((level) => ({
+      model: `fireworks/deepseek-ai/${displayName}`,
+      config: modelConfig(
+        "fireworks",
+        `accounts/fireworks/models/${nativeName}`,
+        "openai-completions",
+        1_000_000,
+        ["off", "high", "max"],
+        "high",
+      ),
+      level,
+      expected: { reasoning_effort: level === "off" ? "none" : level },
+    }));
+  }),
+  ...(["off", "high", "max"] as const).map((level) => ({
+    model: "fireworks/zai-org/GLM-5.2",
+    config: modelConfig(
+      "fireworks",
+      "accounts/fireworks/models/glm-5p2",
+      "openai-completions",
+      1_048_575,
+      ["off", "high", "max"],
+      "max",
+    ),
+    level,
+    expected: { reasoning_effort: level === "off" ? "none" : level },
+  })),
+];
+
+const defaultExpectations: Record<
+  string,
+  Pick<PayloadCase, "expected" | "absent">
+> = {
+  "openai/gpt-5.6-sol": {
+    expected: { reasoning: { effort: "medium", summary: "auto" } },
+  },
+  "openai/gpt-5.6-terra": {
+    expected: { reasoning: { effort: "medium", summary: "auto" } },
+  },
+  "openai/gpt-5.6-luna": {
+    expected: { reasoning: { effort: "medium", summary: "auto" } },
+  },
+  "openai/gpt-5.5": {
+    expected: { reasoning: { effort: "medium", summary: "auto" } },
+  },
+  "openai/gpt-4.1-mini": { expected: {}, absent: ["reasoning"] },
+  "anthropic/claude-fable-5": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
+  },
+  "anthropic/claude-opus-4-8": {
+    expected: { thinking: { type: "disabled" } },
+    absent: ["output_config"],
+  },
+  "anthropic/claude-sonnet-4-6": {
+    expected: { thinking: { type: "disabled" } },
+    absent: ["output_config"],
+  },
+  "anthropic/claude-haiku-4-5": {
+    expected: { thinking: { type: "disabled" } },
+  },
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    expected: { reasoning_effort: "high" },
+  },
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+    expected: { reasoning_effort: "high" },
+  },
+  "fireworks/zai-org/GLM-5.2": {
+    expected: { reasoning_effort: "max" },
+  },
+};
+
+const defaultCases = Object.entries(defaultExpectations).map(
+  ([model, expectation]): PayloadCase => {
+    const explicitCase = cases.find((candidate) => candidate.model === model);
+    if (explicitCase === undefined) {
+      throw new Error(`No explicit payload contract found for ${model}.`);
+    }
+    return {
+      model,
+      config: explicitCase.config,
+      ...expectation,
+    };
+  },
+);
+
+test("every built-in thinking level serializes to the intended provider payload", async () => {
+  for (const payloadCase of cases) {
+    const payload = await capturePayload(payloadCase);
+    expect(payload).toMatchObject(payloadCase.expected);
+    for (const field of payloadCase.absent ?? []) {
+      expect(payload).not.toHaveProperty(field);
+    }
+  }
+}, 20_000);
+
+test("every built-in model uses its cataloged provider default", async () => {
+  for (const payloadCase of defaultCases) {
+    const payload = await capturePayload(payloadCase);
+    expect(payload).toMatchObject(payloadCase.expected);
+    for (const field of payloadCase.absent ?? []) {
+      expect(payload).not.toHaveProperty(field);
+    }
+  }
+}, 20_000);
+
+function adaptiveAnthropicCases(
+  model: string,
+  levels: ReasoningEffort[],
+  defaultLevel: ReasoningEffort,
+): PayloadCase[] {
+  return levels.map((level) => ({
+    model,
+    config: modelConfig(
+      "anthropic",
+      model.slice("anthropic/".length),
+      "anthropic-messages",
+      1_000_000,
+      levels,
+      defaultLevel,
+    ),
+    level,
+    expected:
+      level === "off"
+        ? { thinking: { type: "disabled" } }
+        : {
+            thinking: { type: "adaptive", display: "summarized" },
+            output_config: { effort: level },
+          },
+    absent: level === "off" ? ["output_config"] : undefined,
+  }));
+}
+
+function modelConfig(
+  provider: string,
+  nativeModelId: string,
+  api: string,
+  contextWindow: number,
+  supportedThinkingLevels: ReasoningEffort[],
+  defaultThinkingLevel: ReasoningEffort,
+): ResolvedRouterModelConfig {
+  const baseUrl =
+    provider === "openai"
+      ? "https://api.openai.com/v1"
+      : provider === "anthropic"
+        ? "https://api.anthropic.com"
+        : "https://api.fireworks.ai/inference/v1";
+  return {
+    provider,
+    native_model_id: nativeModelId,
+    api,
+    base_url: baseUrl,
+    context_window: contextWindow,
+    supported_thinking_levels: supportedThinkingLevels,
+    default_thinking_level: defaultThinkingLevel,
+    cost: { input: 0, output: 0 },
+  };
+}
+
+async function capturePayload(payloadCase: PayloadCase): Promise<Record<string, unknown>> {
+  let captured: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    if (typeof init?.body === "string") {
+      captured = JSON.parse(init.body) as Record<string, unknown>;
+    }
+    return new Response(JSON.stringify({ error: { message: "payload captured" } }), {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  const model = buildModel(pi, payloadCase.model, null, payloadCase.config);
+  const request = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "payload contract" }],
+    ...(payloadCase.level !== undefined
+      ? { reasoning_effort: payloadCase.level }
+      : {}),
+  });
+  const options = buildOptions(
+    request,
+    "test-api-key",
+    payloadCase.model,
+    model,
+    pi,
+  );
+  try {
+    await completePiSimple(
+      model as unknown as Parameters<typeof completePiSimple>[0],
+      buildContext(request, providerIdentityFromModel(model)) as unknown as Parameters<typeof completePiSimple>[1],
+      options as Parameters<typeof completePiSimple>[2],
+    );
+  } catch {
+    // The mock intentionally returns 400 after capturing the serialized body.
+  }
+  if (captured === undefined) {
+    throw new Error(
+      `No provider payload captured for ${payloadCase.model}/${payloadCase.level ?? "default"}.`,
+    );
+  }
+  return captured;
+}
