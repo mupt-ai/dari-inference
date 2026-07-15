@@ -11,6 +11,22 @@ depends_on = None
 
 def upgrade() -> None:
     """Apply the migration."""
+    # Clear legacy assignments before enforcing same-organization membership.
+    op.execute(
+        sa.text(
+            """
+            UPDATE organization_api_keys AS api_key
+            SET attributed_to_user_id = NULL
+            WHERE api_key.attributed_to_user_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM organization_memberships AS membership
+                  WHERE membership.organization_id = api_key.organization_id
+                    AND membership.user_id = api_key.attributed_to_user_id
+              )
+            """
+        )
+    )
     op.drop_constraint(
         "fk_organization_api_keys_attributed_to_user_id_users",
         "organization_api_keys",

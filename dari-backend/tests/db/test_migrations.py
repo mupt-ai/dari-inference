@@ -56,6 +56,10 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert (
         "ALTER TABLE organization_api_keys ADD COLUMN attributed_to_user_id TEXT" in sql
     )
+    assert "UPDATE organization_api_keys AS api_key" in sql
+    assert "FROM organization_memberships AS membership" in sql
+    assert "membership.organization_id = api_key.organization_id" in sql
+    assert "membership.user_id = api_key.attributed_to_user_id" in sql
     assert "fk_organization_api_keys_attribution_membership" in sql
     assert (
         "CREATE INDEX ix_organization_api_keys_attributed_to_user_id "
