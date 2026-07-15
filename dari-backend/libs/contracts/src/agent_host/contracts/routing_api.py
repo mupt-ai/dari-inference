@@ -306,6 +306,7 @@ class RouterRequestResponseBody(BaseModel):
     has_tools: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
+    selected_reasoning_effort: ReasoningEffort | None
     selected_provider: str | None
     provider_key_source: ProviderKeySource | None
     selector: RouterRequestSelectorResponseBody | None
@@ -485,6 +486,15 @@ class RoutingSelectorIngestEval(BaseModel):
     name: str
 
 
+class RoutingSelectorCandidateIngest(BaseModel):
+    """One model/thinking-level pair considered by the selector."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str
+    thinking_level: ReasoningEffort
+
+
 class RoutingSelectorIngest(BaseModel):
     """The selector-model invocation for one routing request.
 
@@ -496,7 +506,8 @@ class RoutingSelectorIngest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     selector_model: str
-    candidate_models: list[str]
+    # Accept model-only entries while older routing revisions drain.
+    candidate_models: list[str | RoutingSelectorCandidateIngest]
     evals: list[RoutingSelectorIngestEval] = Field(default_factory=list)
     cost_estimates: list[dict[str, object]] | None = None
     previous_model: str | None = None

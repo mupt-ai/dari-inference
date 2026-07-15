@@ -128,6 +128,7 @@ def _request_summary(
         has_tools=False,
         request_metadata={},
         selected_model="openai/gpt-4.1-mini",
+        selected_reasoning_effort="off",
         selected_provider="openai",
         provider_key_source="managed",
         selector=None,

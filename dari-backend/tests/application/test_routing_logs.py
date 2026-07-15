@@ -28,6 +28,7 @@ from agent_host.contracts import (
     RoutingPrefixEntryIngest,
     RoutingProviderCallIngest,
     RoutingRequestIngestPayload,
+    RoutingSelectorCandidateIngest,
     RoutingSelectorIngest,
     RoutingSelectorIngestEval,
     RoutingUsageIngest,
@@ -176,7 +177,14 @@ def _payload(
         client_response_json='{"object":"chat.completion"}',
         selector=RoutingSelectorIngest(
             selector_model="openai/gpt-5.4-nano",
-            candidate_models=["anthropic/claude-sonnet-4-6", "openai/gpt-4.1-mini"],
+            candidate_models=[
+                RoutingSelectorCandidateIngest(
+                    model="anthropic/claude-sonnet-4-6", thinking_level="high"
+                ),
+                RoutingSelectorCandidateIngest(
+                    model="openai/gpt-4.1-mini", thinking_level="off"
+                ),
+            ],
             evals=[RoutingSelectorIngestEval(id="evl_1", name="Benchmark")],
             cost_estimates=[
                 {
@@ -195,7 +203,11 @@ def _payload(
             stop_reason="stop",
             usage=usage,
         ),
-        decision_details={"type": "slm", "note": "test"},
+        decision_details={
+            "type": "slm",
+            "note": "test",
+            "selected_reasoning_effort": "high",
+        },
         prefix_entry=RoutingPrefixEntryIngest(
             prefix_hash=prefix_hash,
             conversation_id="c-123",
@@ -246,7 +258,11 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.selector_cache_read_tokens == 2000
 
     assert row.provider_stop_reason == "stop"
-    assert row.decision_details == {"type": "slm", "note": "test"}
+    assert row.decision_details == {
+        "type": "slm",
+        "note": "test",
+        "selected_reasoning_effort": "high",
+    }
     # Truncated to 2000 chars (secret scrubbing happens reporter-side).
     assert row.error_message is not None
     assert len(row.error_message) == 2000

@@ -40,7 +40,11 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
                   : "Finetuned SLM Router"
             }
           />
-          <MetadataItem label="Selected Model" value={request.selected_model ?? "—"} mono />
+          <MetadataItem
+            label="Selected Model"
+            value={formatModelTarget(request.selected_model, request.selected_reasoning_effort)}
+            mono
+          />
           <MetadataItem label="Provider Key" value={request.provider_key_source ?? "—"} />
           <MetadataItem label="Warm Tokens" value={nullableNumber(request.prefix_warm_tokens)} />
         </dl>
@@ -128,7 +132,7 @@ function prettyPrint(text: string): string {
 
 function SelectorDetails({ request }: { request: RouterRequest }) {
   const selector = request.selector;
-  const candidateModels = stringArray(selector?.candidate_models);
+  const candidateModels = modelTargets(selector?.candidate_models);
   const evals = recordArray(selector?.evals);
   const pruning = pruningDetails(request.decision_details);
 
@@ -148,12 +152,12 @@ function SelectorDetails({ request }: { request: RouterRequest }) {
           value={
             candidateModels.length > 0 ? (
               <span className="flex flex-wrap gap-1.5">
-                {candidateModels.map((model) => (
+                {candidateModels.map(({ model, thinkingLevel }) => (
                   <span
-                    key={model}
+                    key={`${model}:${thinkingLevel ?? "unknown"}`}
                     className="border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs"
                   >
-                    {model}
+                    {formatModelTarget(model, thinkingLevel)}
                   </span>
                 ))}
               </span>
@@ -277,10 +281,27 @@ function formatCost(value: string | null): string {
   return `$${numeric.toFixed(6)}`;
 }
 
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
+type ModelTarget = {
+  model: string;
+  thinkingLevel: string | null;
+};
+
+function modelTargets(value: unknown): ModelTarget[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item === "string") return [{ model: item, thinkingLevel: null }];
+    const candidate = record(item);
+    const model = candidate?.model;
+    const thinkingLevel = candidate?.thinking_level;
+    return typeof model === "string"
+      ? [{ model, thinkingLevel: typeof thinkingLevel === "string" ? thinkingLevel : null }]
+      : [];
+  });
+}
+
+function formatModelTarget(model: string | null, thinkingLevel: string | null): string {
+  if (!model) return "—";
+  return thinkingLevel ? `${model} / ${thinkingLevel}` : model;
 }
 
 function recordArray(value: unknown): Record<string, unknown>[] {

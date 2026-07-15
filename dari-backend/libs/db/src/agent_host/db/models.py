@@ -2394,7 +2394,7 @@ class RoutingRequest(Base):
     # instead when the ingested value exceeded the column size bound; readers
     # must check the shape before iterating.
     selector_model: Mapped[str | None] = mapped_column(Text, nullable=True)
-    selector_candidate_models: Mapped[list[str] | dict[str, Any] | None] = (
+    selector_candidate_models: Mapped[list[Any] | dict[str, Any] | None] = (
         mapped_column(JSON_TYPE, nullable=True)
     )
     selector_evals: Mapped[list[dict[str, Any]] | dict[str, Any] | None] = (

@@ -379,9 +379,10 @@ function selectorIngest(
 ): Record<string, unknown> {
   return {
     selector_model: run.selectorModel,
-    candidate_models: [
-      ...new Set(run.selectorInput.candidate_pairs.map((candidate) => candidate.model)),
-    ],
+    candidate_models: run.selectorInput.candidate_pairs.map((candidate) => ({
+      model: candidate.model,
+      thinking_level: candidate.thinking_level,
+    })),
     evals: run.selectorInput.imported_evals.flatMap((card) => {
       const id = card.id;
       const name = card.name;

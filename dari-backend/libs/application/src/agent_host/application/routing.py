@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import (
     REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    ReasoningEffort,
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
@@ -225,6 +226,7 @@ class RouterRequestSummary:
     has_tools: bool
     request_metadata: dict[str, Any]
     selected_model: str | None
+    selected_reasoning_effort: ReasoningEffort | None
     selected_provider: str | None
     provider_key_source: str | None
     selector: RouterRequestSelectorSummary | None
@@ -1233,6 +1235,9 @@ def _router_request_summary(
         has_tools=record.has_tools,
         request_metadata=_request_metadata(record),
         selected_model=record.selected_model,
+        selected_reasoning_effort=_coerce_reasoning_effort(
+            decision_details.get("selected_reasoning_effort")
+        ),
         selected_provider=record.selected_provider,
         provider_key_source=record.provider_key_source,
         selector=_selector_summary(record, zdr=zdr),
@@ -1356,6 +1361,14 @@ def _request_routing_strategy(decision_details: dict[str, Any]) -> str:
     if isinstance(strategy, str) and strategy in SUPPORTED_ROUTING_STRATEGIES:
         return strategy
     return ROUTING_STRATEGY_SLM
+
+
+def _coerce_reasoning_effort(value: object) -> ReasoningEffort | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return value
+    return None
 
 
 def _cost_text(value: object) -> str | None:

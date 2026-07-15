@@ -285,6 +285,7 @@ export type RouterRequest = {
   has_tools: boolean;
   request_metadata: Record<string, unknown>;
   selected_model: string | null;
+  selected_reasoning_effort: ReasoningEffort | null;
   selected_provider: string | null;
   provider_key_source: ProviderKeySource | null;
   selector: RouterRequestSelector | null;
