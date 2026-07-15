@@ -53,6 +53,10 @@ export type AppContext = {
   onSwitchOrg: (organizationId: string) => Promise<void>;
   onDeleteOrg: (organizationId: string) => Promise<void>;
   onInvitationAccepted: (organization: Organization) => Promise<void>;
+  onCurrentUserRoleChanged: (
+    organizationId: string,
+    role: Organization["role"]
+  ) => void;
 };
 
 const CURRENT_ORG_KEY = "dari.currentOrgId";
@@ -240,6 +244,25 @@ export default function AppLayout({ session }: { session: Session }) {
     [currentOrgId]
   );
 
+  const handleCurrentUserRoleChanged = useCallback(
+    (organizationId: string, role: Organization["role"]) => {
+      const updateRole = (organization: Organization) =>
+        organization.id === organizationId
+          ? { ...organization, role }
+          : organization;
+      setOrganizations((current) => current.map(updateRole));
+      setUser((current) =>
+        current
+          ? {
+              ...current,
+              organizations: current.organizations.map(updateRole),
+            }
+          : current
+      );
+    },
+    []
+  );
+
   const currentOrg = currentOrgId
     ? organizations.find((o) => o.id === currentOrgId) ?? null
     : null;
@@ -286,6 +309,7 @@ export default function AppLayout({ session }: { session: Session }) {
     onSwitchOrg: handleSwitchOrg,
     onDeleteOrg: handleDeleteOrg,
     onInvitationAccepted: handleInvitationAccepted,
+    onCurrentUserRoleChanged: handleCurrentUserRoleChanged,
   };
 
   return (
