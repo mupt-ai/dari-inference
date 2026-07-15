@@ -43,6 +43,7 @@ export default function RouterNew() {
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
     Record<string, ReasoningEffort[]>
   >({});
+  const [fastModels, setFastModels] = useState<string[]>([]);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
@@ -138,6 +139,7 @@ export default function RouterNew() {
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
+        fast_models: fastModels,
         speculative_routing: speculativeRouting,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
@@ -239,6 +241,8 @@ export default function RouterNew() {
           modelCatalogError={modelCatalogError}
           modelThinkingLevels={modelThinkingLevels}
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
+          fastModels={fastModels}
+          onFastModelsChange={setFastModels}
           providers={providers}
           credentials={credentials}
           credentialsError={credentialsError}

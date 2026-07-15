@@ -45,6 +45,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
                 "model_thinking_levels": {
                     "openai/gpt-5.6-terra": ["medium", "high", "max"]
                 },
+                "fast_models": ["openai/gpt-5.6-terra"],
                 "provider_keys": {"openai": "sk-openai"},
             },
         )
@@ -89,11 +90,26 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "xhigh": 400,
         "max": 260,
     }
+    assert catalog_models["openai/gpt-5.6-terra"]["supports_fast_mode"] is True
+    assert catalog_models["openai/gpt-5.6-terra"]["fast_mode_cost"] == {
+        "input": 5.0,
+        "output": 30.0,
+        "cached_input": 0.5,
+        "cache_write": 6.25,
+    }
     assert update_attempt.status_code == 405
     assert created.status_code == 201
+    assert created.json()["fast_models"] == ["openai/gpt-5.6-terra"]
     assert resolved.status_code == 200
     assert resolved.json()["model_thinking_levels"] == {
         "openai/gpt-5.6-terra": ["medium", "high", "max"]
+    }
+    assert resolved.json()["fast_models"] == ["openai/gpt-5.6-terra"]
+    assert resolved.json()["model_prices"]["openai/gpt-5.6-terra"] == {
+        "input": 5.0,
+        "output": 30.0,
+        "cached_input": 0.5,
+        "cache_write": 6.25,
     }
     terra = resolved.json()["model_configs"]["openai/gpt-5.6-terra"]
     assert terra["native_model_id"] == "gpt-5.6-terra"
@@ -113,6 +129,13 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "high": 260,
         "xhigh": 260,
         "max": 260,
+    }
+    assert terra["fast_mode"] is True
+    assert terra["fast_mode_cost"] == {
+        "input": 5.0,
+        "output": 30.0,
+        "cached_input": 0.5,
+        "cache_write": 6.25,
     }
 
 
@@ -282,6 +305,8 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
                 "cache_write": 0.1,
             },
             "supports_managed_key": False,
+            "fast_mode": False,
+            "fast_mode_cost": None,
         }
     }
     acme_group = next(

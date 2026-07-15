@@ -136,6 +136,7 @@ class ModelRouterSummary:
     heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
+    fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
     personal_oauth_fallback_enabled: bool = True
 
@@ -191,6 +192,7 @@ class ResolvedModelRouter:
     heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
+    fast_models: tuple[str, ...] = ()
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
@@ -494,6 +496,7 @@ class ModelRouterService:
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
+        fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -516,6 +519,11 @@ class ModelRouterService:
         )
         normalized_model_thinking_levels = _normalize_model_thinking_levels(
             model_thinking_levels,
+            models=normalized_models,
+            model_configs=model_configs,
+        )
+        normalized_fast_models = _normalize_fast_models(
+            fast_models,
             models=normalized_models,
             model_configs=model_configs,
         )
@@ -583,7 +591,10 @@ class ModelRouterService:
         session.add(record)
         await session.flush()
         await _replace_router_enabled_models(
-            session, router_id=record.id, model_ids=normalized_models
+            session,
+            router_id=record.id,
+            model_ids=normalized_models,
+            fast_model_ids=normalized_fast_models,
         )
         await self._replace_router_eval_imports(
             session,
@@ -612,6 +623,7 @@ class ModelRouterService:
         heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
+        fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -622,7 +634,11 @@ class ModelRouterService:
         catalog_model_ids = await router_model_ids(
             session, organization_id=organization_id
         )
-        current_models = await _enabled_models_for(session, record.id)
+        current_model_settings = await _router_model_settings_for(session, record.id)
+        current_models = tuple(model for model, _ in current_model_settings)
+        current_fast_models = tuple(
+            model for model, fast_mode in current_model_settings if fast_mode
+        )
         normalized_models = _normalize_models(
             enabled_models,
             existing_models=current_models,
@@ -644,6 +660,12 @@ class ModelRouterService:
             models=normalized_models,
             model_configs=model_configs,
             current=record.model_thinking_levels,
+        )
+        normalized_fast_models = _normalize_fast_models(
+            fast_models,
+            models=normalized_models,
+            model_configs=model_configs,
+            current=current_fast_models,
         )
         strategy, heuristic_config_json, custom_config = (
             _resolve_routing_strategy_config(
@@ -680,7 +702,10 @@ class ModelRouterService:
         )
         record.name = _normalize_name(name)
         await _replace_router_enabled_models(
-            session, router_id=record.id, model_ids=normalized_models
+            session,
+            router_id=record.id,
+            model_ids=normalized_models,
+            fast_model_ids=normalized_fast_models,
         )
         record.provider_names = sorted(_providers_for_models(normalized_models))
         record.provider_keys_ciphertext = await self._encrypt_provider_credentials(
@@ -792,7 +817,11 @@ class ModelRouterService:
         attributed_user_id: str | None = None,
     ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
-        enabled_models = await _enabled_models_for(session, router.id)
+        model_settings = await _router_model_settings_for(session, router.id)
+        enabled_models = tuple(model for model, _ in model_settings)
+        stored_fast_models = tuple(
+            model for model, fast_mode in model_settings if fast_mode
+        )
         model_configs = await router_model_execution_configs(
             session,
             enabled_models,
@@ -829,6 +858,17 @@ class ModelRouterService:
             model_configs,
             active_credentials,
         )
+        fast_models = _normalize_fast_models(
+            None,
+            models=routable_models,
+            model_configs=runtime_model_configs,
+            current=stored_fast_models,
+        )
+        fast_model_set = set(fast_models)
+        resolved_model_configs = {
+            model_id: replace(config, fast_mode=model_id in fast_model_set)
+            for model_id, config in runtime_model_configs.items()
+        }
         resolved = ResolvedModelRouter(
             organization_id=router.organization_id,
             api_key_id=api_key_id,
@@ -852,10 +892,16 @@ class ModelRouterService:
             heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
             custom_config=CustomRouterConfig.from_storage(router.custom_config_json),
             model_thinking_levels=model_thinking_levels,
+            fast_models=fast_models,
             model_prices={
-                model_id: config.cost for model_id, config in model_configs.items()
+                model_id: (
+                    config.fast_mode_cost
+                    if model_id in fast_model_set and config.fast_mode_cost is not None
+                    else config.cost
+                )
+                for model_id, config in model_configs.items()
             },
-            model_configs=runtime_model_configs,
+            model_configs=resolved_model_configs,
             speculative_routing=router.speculative_routing,
         )
         return resolved
@@ -919,7 +965,11 @@ class ModelRouterService:
         self, session: AsyncSession, record: ModelRouter
     ) -> ModelRouterSummary:
         credentials = await self._provider_credentials(record)
-        enabled_models = await _enabled_models_for(session, record.id)
+        model_settings = await _router_model_settings_for(session, record.id)
+        enabled_models = tuple(model for model, _ in model_settings)
+        stored_fast_models = tuple(
+            model for model, fast_mode in model_settings if fast_mode
+        )
         model_configs = await router_model_execution_configs(
             session,
             enabled_models,
@@ -943,6 +993,12 @@ class ModelRouterService:
             model_configs=model_configs,
             current=record.model_thinking_levels,
         )
+        fast_models = _normalize_fast_models(
+            None,
+            models=enabled_models,
+            model_configs=model_configs,
+            current=stored_fast_models,
+        )
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
@@ -960,6 +1016,7 @@ class ModelRouterService:
             heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
             custom_config=CustomRouterConfig.from_storage(record.custom_config_json),
             model_thinking_levels=model_thinking_levels,
+            fast_models=fast_models,
             speculative_routing=record.speculative_routing,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
         )
@@ -1726,6 +1783,47 @@ def _normalize_model_thinking_levels(
     return normalized
 
 
+def _normalize_fast_models(
+    value: object,
+    *,
+    models: tuple[str, ...],
+    model_configs: dict[str, RouterModelExecutionConfig],
+    current: object = None,
+) -> tuple[str, ...]:
+    explicit = value is not None
+    source = value if explicit else current
+    if source is None:
+        return ()
+    if explicit and not isinstance(source, list):
+        raise ValueError("Fast models must be a list of model IDs.")
+    if not explicit and not isinstance(source, (list, tuple)):
+        raise ValueError("Fast models must be a list of model IDs.")
+
+    selected: set[str] = set()
+    enabled = set(models)
+    for raw_model in source:
+        if not isinstance(raw_model, str) or not raw_model.strip():
+            raise ValueError("Fast model IDs must be non-empty strings.")
+        model = raw_model.strip()
+        if model not in enabled:
+            if explicit:
+                raise ValueError(
+                    f"Fast model {model!r} must be one of the router's enabled models."
+                )
+            continue
+        config = model_configs.get(model)
+        if (
+            config is None
+            or not config.supports_fast_mode
+            or config.fast_mode_cost is None
+        ):
+            if explicit:
+                raise ValueError(f"Router model {model!r} does not support Fast Mode.")
+            continue
+        selected.add(model)
+    return tuple(model for model in models if model in selected)
+
+
 def _eval_score_thinking_level(metadata_json: object) -> str | None:
     if not isinstance(metadata_json, dict):
         return None
@@ -1762,32 +1860,43 @@ def _normalize_name(value: str) -> str:
     return normalized
 
 
-async def _enabled_models_for(session: AsyncSession, router_id: str) -> tuple[str, ...]:
-    result = await session.scalars(
-        select(ModelRouterEnabledModel.model_id)
+async def _router_model_settings_for(
+    session: AsyncSession, router_id: str
+) -> tuple[tuple[str, bool], ...]:
+    result = await session.execute(
+        select(
+            ModelRouterEnabledModel.model_id,
+            ModelRouterEnabledModel.fast_mode,
+        )
         .where(ModelRouterEnabledModel.router_id == router_id)
         .order_by(
             ModelRouterEnabledModel.row_index.asc(),
             ModelRouterEnabledModel.model_id.asc(),
         )
     )
-    return tuple(result)
+    return tuple((model_id, fast_mode) for model_id, fast_mode in result)
 
 
 async def _replace_router_enabled_models(
-    session: AsyncSession, *, router_id: str, model_ids: tuple[str, ...]
+    session: AsyncSession,
+    *,
+    router_id: str,
+    model_ids: tuple[str, ...],
+    fast_model_ids: tuple[str, ...],
 ) -> None:
     await session.execute(
         delete(ModelRouterEnabledModel).where(
             ModelRouterEnabledModel.router_id == router_id
         )
     )
+    fast_models = set(fast_model_ids)
     for index, model_id in enumerate(model_ids):
         session.add(
             ModelRouterEnabledModel(
                 router_id=router_id,
                 model_id=model_id,
                 row_index=index,
+                fast_mode=model_id in fast_models,
             )
         )
 
@@ -2209,6 +2318,8 @@ def _model_configs_for_credentials(
                 provider="openai-codex",
                 api="openai-codex-responses",
                 base_url="https://chatgpt.com/backend-api",
+                supports_fast_mode=False,
+                fast_mode_cost=None,
             )
             if config.provider == "openai"
             else config

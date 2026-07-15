@@ -133,6 +133,7 @@ async def resolve_model_router(
             else None
         ),
         model_thinking_levels=resolved.model_thinking_levels,
+        fast_models=list(resolved.fast_models),
         model_prices={
             model: {
                 "input": cost.input,
@@ -160,6 +161,17 @@ async def resolve_model_router(
                     "cache_write": config.cost.cache_write,
                 },
                 "supports_managed_key": config.supports_managed_key,
+                "fast_mode": config.fast_mode,
+                "fast_mode_cost": (
+                    {
+                        "input": config.fast_mode_cost.input,
+                        "output": config.fast_mode_cost.output,
+                        "cached_input": config.fast_mode_cost.cached_input,
+                        "cache_write": config.fast_mode_cost.cache_write,
+                    }
+                    if config.fast_mode_cost is not None
+                    else None
+                ),
             }
             for model, config in resolved.model_configs.items()
         },

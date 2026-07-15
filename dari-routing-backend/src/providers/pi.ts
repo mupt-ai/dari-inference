@@ -138,7 +138,7 @@ export function buildModel(
   const nativeId = config?.native_model_id ?? nativeModelId(modelId);
   const registered = resolveModelMetadata(pi, provider, modelId, nativeId);
   const id = registered?.id ?? (provider === "anthropic" ? nativeId.replace(/(?<=\d)\.(?=\d)/g, "-") : nativeId);
-  const price = pricing ?? modelPricingFromConfig(config) ?? null;
+  const price = executionPricing(pricing, config);
   const configuredThinkingLevels = config?.supported_thinking_levels;
   // A null catalog value delegates to Pi's registry when it knows the model.
   // Custom OpenAI-compatible models are not necessarily registered, so keep
@@ -178,6 +178,7 @@ export function buildModel(
     ...(effectiveThinkingLevels
       ? { supportedThinkingLevels: [...effectiveThinkingLevels] }
       : {}),
+    fastMode: config?.fast_mode ?? false,
   };
 }
 
@@ -235,13 +236,34 @@ function contextWindowForModel(
 }
 
 function modelPricingFromConfig(config: ResolvedRouterModelConfig | undefined): ModelPricing | null {
-  if (!config?.cost || typeof config.cost.input !== "number" || typeof config.cost.output !== "number") return null;
+  const configuredCost =
+    config?.fast_mode && config.provider === "anthropic" && config.fast_mode_cost
+      ? config.fast_mode_cost
+      : config?.cost;
+  if (!configuredCost || typeof configuredCost.input !== "number" || typeof configuredCost.output !== "number") return null;
   return {
-    input: config.cost.input,
-    output: config.cost.output,
-    cacheRead: config.cost.cached_input ?? config.cost.input,
-    cacheWrite: config.cost.cache_write ?? config.cost.input,
+    input: configuredCost.input,
+    output: configuredCost.output,
+    cacheRead: configuredCost.cached_input ?? configuredCost.input,
+    cacheWrite: configuredCost.cache_write ?? configuredCost.input,
   };
+}
+
+function executionPricing(
+  pricing: ModelPricing | null | undefined,
+  config: ResolvedRouterModelConfig | undefined
+): ModelPricing | null {
+  if (
+    config?.fast_mode &&
+    config.provider === "openai" &&
+    config.api === "openai-responses"
+  ) {
+    // The control plane publishes fast prices for routing decisions and the UI,
+    // while Pi multiplies the standard rates using the service tier actually
+    // returned by OpenAI. Feeding Pi premium rates here would charge twice.
+    return modelPricingFromConfig({ ...config, fast_mode: false });
+  }
+  return pricing ?? modelPricingFromConfig(config);
 }
 
 function defaultApi(provider: string): string {

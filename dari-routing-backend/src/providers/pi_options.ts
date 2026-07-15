@@ -9,6 +9,8 @@ type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
+const ANTHROPIC_FAST_MODE_BETA = "fast-mode-2026-02-01";
+
 export function buildOptions(
   request: InteractionRequest,
   apiKey: string,
@@ -52,6 +54,20 @@ export function buildOptions(
   const parallelToolCalls = request.parallelToolCalls;
   if (parallelToolCalls !== undefined) {
     payloadPatches.push((payload) => payloadWithParallelToolCalls(payload, parallelToolCalls, model));
+  }
+  if (model.fastMode === true) {
+    if (model.provider === "openai" && model.api === "openai-responses") {
+      // Pi's simple adapter currently drops serviceTier while lowering its
+      // options, so patch the provider payload as well. Keep the option for
+      // usage-pricing fallback once the adapter preserves it end to end.
+      options.serviceTier = "priority";
+      payloadPatches.push((payload) => ({ ...payload, service_tier: "priority" }));
+    } else if (model.provider === "openai" && model.api === "openai-completions") {
+      payloadPatches.push((payload) => ({ ...payload, service_tier: "priority" }));
+    } else if (model.provider === "anthropic" && model.api === "anthropic-messages") {
+      payloadPatches.push((payload) => ({ ...payload, speed: "fast" }));
+      options.headers = { "anthropic-beta": ANTHROPIC_FAST_MODE_BETA };
+    }
   }
 
   const requestedReasoning = effectiveReasoningForModel({

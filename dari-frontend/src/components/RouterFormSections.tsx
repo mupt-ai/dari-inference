@@ -151,6 +151,8 @@ export function RouterModelsKeysSection({
   modelCatalogError,
   modelThinkingLevels,
   onModelThinkingLevelsChange,
+  fastModels,
+  onFastModelsChange,
   providers,
   credentials,
   credentialsError,
@@ -172,6 +174,8 @@ export function RouterModelsKeysSection({
   onModelThinkingLevelsChange: (
     next: Record<string, ReasoningEffort[]>,
   ) => void;
+  fastModels: string[];
+  onFastModelsChange: (next: string[]) => void;
   providers: string[];
   credentials: OrganizationCredential[] | null;
   credentialsError: string | null;
@@ -203,6 +207,8 @@ export function RouterModelsKeysSection({
           groups={modelGroups}
           value={modelThinkingLevels}
           onChange={onModelThinkingLevelsChange}
+          fastModels={fastModels}
+          onFastModelsChange={onFastModelsChange}
           disabled={disabled}
         />
       )}

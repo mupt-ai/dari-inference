@@ -184,6 +184,8 @@ export type RouterModel = {
   api?: string | null;
   custom?: boolean;
   supports_managed_key?: boolean;
+  supports_fast_mode?: boolean;
+  fast_mode_cost?: RouterModelCost | null;
 };
 
 export type RouterModelGroup = {
@@ -238,6 +240,7 @@ export type Router = {
   heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
+  fast_models: string[];
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -576,6 +579,7 @@ export async function createRouter(
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
+    fast_models?: string[];
     speculative_routing?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
@@ -600,6 +604,7 @@ export async function updateRouter(
     heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
+    fast_models?: string[];
     speculative_routing?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }

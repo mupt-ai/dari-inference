@@ -170,6 +170,8 @@ export type ResolvedRouterModelConfig = {
   average_output_tokens?: Partial<Record<ReasoningEffort, number>> | null;
   cost: RouterModelPrice;
   supports_managed_key?: boolean;
+  fast_mode?: boolean;
+  fast_mode_cost?: RouterModelPrice | null;
 };
 
 export type ResolvedRouter = {
@@ -188,6 +190,7 @@ export type ResolvedRouter = {
   heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
+  fast_models?: string[];
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
   credit_exhausted?: boolean;

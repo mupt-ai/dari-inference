@@ -654,6 +654,12 @@ class ModelRouterEnabledModel(Base):
     )
     model_id: Mapped[str] = mapped_column(Text, primary_key=True)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    fast_mode: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
 
     router: Mapped[ModelRouter] = relationship(
         back_populates="enabled_model_links",
