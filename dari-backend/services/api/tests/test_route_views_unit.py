@@ -18,6 +18,8 @@ from agent_host.application import (
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationEmailError,
     OrganizationInvitationError,
+    OrganizationMemberNotFoundError,
+    OrganizationMemberRoleConflictError,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
@@ -35,6 +37,7 @@ from agent_host.contracts import (
     OrganizationMemberSummary,
     OrganizationSummary,
     SetOrganizationApiKeyAttributionPayload,
+    UpdateOrganizationMemberRolePayload,
 )
 from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
 from app.dependencies import OrganizationRouteAuthContext
@@ -244,6 +247,24 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
             ],
         ),
         (
+            "update_member_role",
+            (
+                "user_123",
+                UpdateOrganizationMemberRolePayload(
+                    role=OrganizationRole.ADMIN,
+                    expected_role=OrganizationRole.MEMBER,
+                ),
+            ),
+            _member(),
+            [
+                (OrganizationNotFoundError("missing org"), 404),
+                (OrganizationMemberNotFoundError("missing member"), 404),
+                (OrganizationAccessError("forbidden"), 403),
+                (OrganizationPermissionError("owner required"), 403),
+                (OrganizationMemberRoleConflictError("stale role"), 409),
+            ],
+        ),
+        (
             "invite_member",
             (
                 InviteOrganizationMemberPayload(
@@ -328,14 +349,21 @@ async def test_organization_routes_translate_service_errors(
     view = getattr(organization_views, view_name)
     org_context_views = {
         "list_members",
+        "update_member_role",
         "invite_member",
         "list_api_keys",
         "create_api_key",
         "set_api_key_attribution",
         "revoke_api_key",
     }
+    member_service_views = {"list_members", "update_member_role"}
     service = FakeService(result=result)
-    kwargs: dict[str, Any] = {"session": object(), "organization_service": service}
+    service_keyword = (
+        "member_service"
+        if view_name in member_service_views
+        else "organization_service"
+    )
+    kwargs: dict[str, Any] = {"session": object(), service_keyword: service}
     if view_name in org_context_views:
         kwargs["org"] = _org_route_auth()
     else:
@@ -348,7 +376,7 @@ async def test_organization_routes_translate_service_errors(
     for exc, status_code in branches:
         error_kwargs: dict[str, Any] = {
             "session": object(),
-            "organization_service": FakeService(exc=exc),
+            service_keyword: FakeService(exc=exc),
         }
         if view_name in org_context_views:
             error_kwargs["org"] = _org_route_auth()

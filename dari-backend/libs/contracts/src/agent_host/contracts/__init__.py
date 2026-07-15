@@ -248,6 +248,7 @@ from .organizations import (
     OrganizationMemberSummary,
     OrganizationSummary,
     SetOrganizationApiKeyAttributionRequest,
+    UpdateOrganizationMemberRoleRequest,
 )
 from .organizations_api import (
     BootstrapUserResponseBody,
@@ -264,6 +265,7 @@ from .organizations_api import (
     OrganizationResponseBody,
     OrganizationsResponseBody,
     SetOrganizationApiKeyAttributionPayload,
+    UpdateOrganizationMemberRolePayload,
 )
 from .sessions_api import (
     SESSION_LLM_API_KEY_OVERRIDE_SECRET_NAME,
@@ -488,6 +490,8 @@ __all__ = [
     "OrganizationSummary",
     "SetOrganizationApiKeyAttributionPayload",
     "SetOrganizationApiKeyAttributionRequest",
+    "UpdateOrganizationMemberRolePayload",
+    "UpdateOrganizationMemberRoleRequest",
     "AGENT_HOST_METADATA_KEY",
     "MODEL_BACKEND_KIND_DIRECT",
     "MODEL_BACKEND_KIND_ROUTER",

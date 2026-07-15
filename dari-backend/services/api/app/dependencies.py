@@ -23,6 +23,7 @@ from agent_host.application import (
     MessageService,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
+    OrganizationMemberService,
     OrganizationService,
     ModelRouterService,
     RoutingRequestLogService,
@@ -143,6 +144,13 @@ def get_organization_service(request: Request) -> OrganizationService:
     if service is None:
         raise RuntimeError("Organization service is not configured.")
     return service
+
+
+def get_organization_member_service(
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationMemberService:
+    """Build the active-membership service around the configured org service."""
+    return OrganizationMemberService(organization_service)
 
 
 def get_organization_credential_service(
