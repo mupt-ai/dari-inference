@@ -327,6 +327,10 @@ class OrganizationApiKey(Base):
             "key_type in ('management', 'routing')",
             name="ck_organization_api_keys_key_type_valid",
         ),
+        CheckConstraint(
+            "created_for_user_id IS NULL OR attributed_to_user_id IS NULL",
+            name="ck_organization_api_keys_user_identity_exclusive",
+        ),
         ForeignKeyConstraint(
             ["organization_id", "attributed_to_user_id"],
             [

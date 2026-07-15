@@ -81,7 +81,12 @@ SUPPORTED_API_KEY_TYPES = {
 
 @dataclass(frozen=True, slots=True)
 class AuthenticatedOrganizationApiKey:
-    """Resolved auth context for one presented org API key."""
+    """Resolved auth context for one presented org API key.
+
+    A key may be created for a user or administratively attributed to a user,
+    but never both. Managed CLI keys use ``created_for_user_id``; manual keys
+    use the mutable ``attributed_to_user_id`` assignment.
+    """
 
     organization_id: str
     api_key_id: str
@@ -604,6 +609,10 @@ class OrganizationService:
             raise ValueError("Revoked API keys cannot be attributed.")
 
         if request.user_id is not None:
+            if record.created_for_user_id is not None:
+                raise ValueError(
+                    "API keys created for a user cannot also be attributed to a teammate."
+                )
             membership = await session.get(
                 OrganizationMembership,
                 {
@@ -1088,6 +1097,10 @@ class OrganizationService:
         expires_at: datetime | None,
         key_type: str,
     ) -> "_IssuedApiKeyRecord":
+        if created_for_user_id is not None and attributed_to_user_id is not None:
+            raise ValueError(
+                "API keys cannot be both created for a user and attributed to a teammate."
+            )
         token = secrets.token_urlsafe(32)
         plaintext_key = f"dari_{token}"
         return _IssuedApiKeyRecord(

@@ -61,6 +61,11 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "membership.organization_id = api_key.organization_id" in sql
     assert "membership.user_id = api_key.attributed_to_user_id" in sql
     assert "fk_organization_api_keys_attribution_membership" in sql
+    assert "SET attributed_to_user_id = NULL" in sql
+    assert "WHERE created_for_user_id IS NOT NULL" in sql
+    assert "AND attributed_to_user_id IS NOT NULL" in sql
+    assert "ck_organization_api_keys_user_identity_exclusive" in sql
+    assert "created_for_user_id IS NULL OR attributed_to_user_id IS NULL" in sql
     assert (
         "CREATE INDEX ix_organization_api_keys_attributed_to_user_id "
         "ON organization_api_keys (attributed_to_user_id)"

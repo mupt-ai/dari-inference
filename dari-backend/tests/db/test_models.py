@@ -487,6 +487,11 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     assert "management" in key_type_check
     assert "routing" in key_type_check
     assert "full_access" not in key_type_check
+    identity_check = api_key_constraints[
+        "ck_organization_api_keys_user_identity_exclusive"
+    ]
+    assert "created_for_user_id IS NULL" in identity_check
+    assert "attributed_to_user_id IS NULL" in identity_check
     assert {
         "id",
         "organization_id",
