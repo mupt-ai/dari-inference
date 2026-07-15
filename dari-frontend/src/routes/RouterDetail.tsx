@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -21,12 +21,12 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
+import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
 import {
   deleteRouter,
   getRouter,
   listRouterRequests,
   updateRouter,
-  type ProviderKeySource,
   type Router as ModelRouter,
   type RouterRequest,
   type RoutingStrategy,
@@ -48,12 +48,6 @@ import { ROUTING_URL } from "@/lib/env";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import {
-  providerRequiresRouterKey,
-  providerSupportsManagedKey,
-  providersForModels,
-  resolveProviderKeySource,
-} from "@/routes/routerModels";
 
 const TABS = [
   { key: "general", label: "General" },
@@ -78,10 +72,8 @@ export default function RouterDetail() {
     Record<string, ReasoningEffort[]>
   >({});
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
-  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
-  const [providerKeySources, setProviderKeySources] = useState<
-    Record<string, ProviderKeySource>
-  >({});
+  const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
@@ -120,6 +112,9 @@ export default function RouterDetail() {
         setName(item.name);
         setModelThinkingLevels(item.model_thinking_levels);
         setSpeculativeRouting(item.speculative_routing);
+        setPersonalOAuthFallbackEnabled(
+          item.personal_oauth_fallback_enabled
+        );
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
@@ -163,41 +158,28 @@ export default function RouterDetail() {
   }, [ctx.currentOrg.id, requestsRouterId, tab]);
 
   const models = Object.keys(modelThinkingLevels);
-  const providers = useMemo(
-    () => providersForModels(models, modelGroups),
-    [models, modelGroups]
-  );
-  const resolvedProviderKeySources = useMemo(
-    () =>
-      Object.fromEntries(
-        providers.map((provider) => [
-          provider,
-          resolveProviderKeySource(
-            providerKeySources[provider] ?? router?.provider_key_sources[provider],
-            modelGroups
-              ? providerSupportsManagedKey(provider, modelGroups, models)
-              : null
-          ),
-        ])
-      ),
-    [providers, providerKeySources, router, modelGroups, models]
-  );
-  const routerKeyProviders = providers.filter((provider) =>
-    providerRequiresRouterKey(provider, modelGroups, models)
-  );
-  const configuredUserKeyProviders = router
-    ? routerKeyProviders.filter(
-        (provider) => router.provider_key_sources[provider] === "user"
-      )
-    : [];
-  const missingUserKeyProviders = router
-    ? routerKeyProviders.filter(
-        (provider) =>
-          resolvedProviderKeySources[provider] === "user" &&
-          router.provider_key_sources[provider] !== "user" &&
-          !providerKeys[provider]?.trim()
-      )
-    : [];
+  const {
+    configuredDirectKeyProviders,
+    credentials,
+    credentialsError,
+    handleProviderCredentialChange,
+    handleProviderKeyChange,
+    handleProviderKeyModeChange,
+    hasChanges: providerCredentialsHaveChanges,
+    missingUserKeyProviders,
+    providerCredentialIds,
+    providerCredentialIdUpdates,
+    providerKeys,
+    providerKeyModes,
+    providerKeySources,
+    providerKeyUpdates,
+    providers,
+  } = useRouterProviderCredentials({
+    organizationId: ctx.currentOrg.id,
+    models,
+    modelGroups,
+    router,
+  });
   const missingUserProviderKeys =
     modelGroups === null || missingUserKeyProviders.length > 0;
   const endpoint =
@@ -241,30 +223,16 @@ export default function RouterDetail() {
         router.model_thinking_levels,
       ) ||
       speculativeRouting !== router.speculative_routing ||
+      personalOAuthFallbackEnabled !==
+        router.personal_oauth_fallback_enabled ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "heuristic" &&
         !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       (strategy === "custom" &&
         !customConfigsEqual(customConfig, router.custom_config)) ||
-      routerKeyProviders.some(
-        (provider) =>
-          resolvedProviderKeySources[provider] !==
-          router.provider_key_sources[provider]
-      ) ||
-      Object.values(providerKeys).some((key) => key.trim() !== "")
+      providerCredentialsHaveChanges
     : false;
-
-  function handleProviderKeyChange(provider: string, value: string) {
-    setProviderKeys((current) => ({ ...current, [provider]: value }));
-  }
-
-  function handleProviderKeySourceChange(
-    provider: string,
-    source: ProviderKeySource
-  ) {
-    setProviderKeySources((current) => ({ ...current, [provider]: source }));
-  }
 
   function handleModelThinkingLevelsChange(
     next: Record<string, ReasoningEffort[]>,
@@ -313,39 +281,28 @@ export default function RouterDetail() {
       const updated = await updateRouter(ctx.currentOrg.id, router.id, {
         name: name.trim(),
         enabled_models: models,
-        provider_keys: Object.fromEntries(
-          providers
-            .filter(
-              (provider) =>
-                routerKeyProviders.includes(provider) &&
-                resolvedProviderKeySources[provider] === "user"
-            )
-            .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
-            .filter(([, key]) => key !== "")
-        ),
-        provider_key_sources: Object.fromEntries(
-          routerKeyProviders.map((provider) => [
-            provider,
-            resolvedProviderKeySources[provider],
-          ])
-        ),
+        provider_keys: providerKeyUpdates,
+        provider_credential_ids: providerCredentialIdUpdates,
+        provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         speculative_routing: speculativeRouting,
+        personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       setRouter(updated);
       setName(updated.name);
       setModelThinkingLevels(updated.model_thinking_levels);
       setSpeculativeRouting(updated.speculative_routing);
+      setPersonalOAuthFallbackEnabled(
+        updated.personal_oauth_fallback_enabled
+      );
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
       setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setCustom(customFormStateFromConfig(updated.custom_config));
-      setProviderKeys({});
-      setProviderKeySources({});
     } catch (e) {
       setSaveError(errorMessage(e));
     } finally {
@@ -529,13 +486,17 @@ export default function RouterDetail() {
           modelThinkingLevels={modelThinkingLevels}
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           providers={providers}
+          credentials={credentials}
+          credentialsError={credentialsError}
           providerKeys={providerKeys}
-          providerKeySources={resolvedProviderKeySources}
+          providerCredentialIds={providerCredentialIds}
+          providerKeyModes={providerKeyModes}
           onProviderKeyChange={handleProviderKeyChange}
-          onProviderKeySourceChange={handleProviderKeySourceChange}
+          onProviderCredentialChange={handleProviderCredentialChange}
+          onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
-          configuredUserKeyProviders={configuredUserKeyProviders}
+          configuredDirectKeyProviders={configuredDirectKeyProviders}
           disabled={saving}
           formId="router-settings-form"
         />
@@ -547,6 +508,11 @@ export default function RouterDetail() {
           speculativeRouting={speculativeRouting}
           onSpeculativeRoutingChange={setSpeculativeRouting}
           speculativeRoutingId="router-detail-speculative-routing"
+          personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
+          onPersonalOAuthFallbackEnabledChange={
+            setPersonalOAuthFallbackEnabled
+          }
+          personalOAuthFallbackId="router-detail-personal-oauth-fallback"
           evals={evals}
           evalsError={evalsError}
           evalIds={evalIds}

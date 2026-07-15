@@ -481,7 +481,11 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     assert {
         "id",
         "organization_id",
+        "owner_user_id",
+        "scope",
         "name",
+        "credential_kind",
+        "oauth_provider",
         "ciphertext",
         "kms_key_name",
         "value_fingerprint",
@@ -496,10 +500,14 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_credentials_created_by_user_id",
         "ix_organization_credentials_organization_id",
         "ix_organization_credentials_organization_id_updated_at",
+        "ix_organization_credentials_owner_user_id",
+        "ix_organization_credentials_owner_user_id_updated_at",
         "ix_organization_credentials_updated_by_user_id",
+        "uq_organization_credentials_organization_name",
+        "uq_organization_credentials_user_name",
     } <= {index.name for index in credential_table.indexes}
     assert {
         constraint.name
         for constraint in credential_table.constraints
         if getattr(constraint, "name", None)
-    } >= {"uq_organization_credentials_organization_id_name"}
+    } >= {"ck_organization_credentials_scope_owner"}

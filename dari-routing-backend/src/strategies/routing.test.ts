@@ -544,6 +544,28 @@ test("requests the full public eval catalog only for experiment resolves", async
   ]);
 });
 
+test("forwards scoped runtime user identity only with organization resolution", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+  const bodies: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return Response.json({});
+  }) as typeof fetch;
+
+  await resolveRouter({
+    routerId: "rtr_1",
+    organizationId: "org_1",
+    userId: "usr_1",
+  });
+  await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" });
+
+  expect(bodies).toEqual([
+    { organization_id: "org_1", user_id: "usr_1" },
+    { api_key: "dak_1" },
+  ]);
+});
+
 test("requires a stored provider key for the selected model", () => {
   expect(
     providerKeyForSelectedModel({

@@ -44,10 +44,16 @@ export async function resolveRouter(args: {
   routerId: string;
   apiKey?: string;
   organizationId?: string;
+  userId?: string;
   prefixHashes?: string[];
   includePublicEvalCatalog?: boolean;
 }): Promise<ResolvedRouter> {
-  const identity = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
+  const identity = args.organizationId
+    ? {
+        organization_id: args.organizationId,
+        ...(args.userId ? { user_id: args.userId } : {}),
+      }
+    : { api_key: args.apiKey };
   const body = {
     ...identity,
     ...(args.prefixHashes?.length

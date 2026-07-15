@@ -58,6 +58,7 @@ export type ClaimedMessage = {
   messageId: string;
   sessionId: string;
   organizationId: string;
+  userId?: string | null;
   agentId: string;
   versionId: string;
   attempt: number;
@@ -1151,6 +1152,7 @@ export async function claimNextMessage(): Promise<ClaimedMessage | null> {
         m.attempt,
         s.id as session_id,
         s.organization_id,
+        s.created_by_user_id,
         s.agent_id,
         s.version_id,
         s.internet_access,
@@ -1224,6 +1226,7 @@ export async function claimNextMessage(): Promise<ClaimedMessage | null> {
       messageId: row.message_id,
       sessionId: row.session_id,
       organizationId: row.organization_id,
+      userId: row.created_by_user_id,
       agentId: row.agent_id,
       versionId: row.version_id,
       attempt: nextAttempt,
@@ -1765,6 +1768,7 @@ async function runtimeEnv(message: ClaimedMessage, flue: FlueConfig): Promise<Re
     message: {
       sessionId: message.sessionId,
       organizationId: message.organizationId,
+      userId: message.userId,
       manifest: message.manifest,
     },
     flue,

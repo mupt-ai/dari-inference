@@ -349,6 +349,25 @@ test("null catalog levels defer to known metadata and keep unknown custom models
   ).toBe("max");
 });
 
+test("builds OpenAI subscription models with the Codex Responses transport", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openai-codex",
+    native_model_id: "gpt-4.1-mini",
+    api: "openai-codex-responses",
+    base_url: "https://chatgpt.com/backend-api",
+    supported_thinking_levels: ["medium", "high"],
+    supports_managed_key: true,
+    cost: { input: 1, output: 2 },
+  };
+
+  expect(buildModel(piFixture, "openai/gpt-4.1-mini", null, config)).toMatchObject({
+    id: "gpt-4.1-mini",
+    provider: "openai-codex",
+    api: "openai-codex-responses",
+    baseUrl: "https://chatgpt.com/backend-api",
+  });
+});
+
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {
   expect(
     buildReasoningOptions("fireworks/zai-org/GLM-5.2", {

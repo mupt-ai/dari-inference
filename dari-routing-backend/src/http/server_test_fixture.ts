@@ -314,6 +314,7 @@ export function sseEvents(text: string): Array<{ event: string; data: Record<str
 
 export function runtimeRoutingToken(args: {
   organizationId: string;
+  userId?: string;
   routerId?: string;
   secret?: string;
   exp?: number;
@@ -321,6 +322,7 @@ export function runtimeRoutingToken(args: {
   const payload = Buffer.from(
     JSON.stringify({
       organization_id: args.organizationId,
+      ...(args.userId ? { user_id: args.userId } : {}),
       router_id: args.routerId ?? "rtr_managed",
       exp: args.exp ?? Math.floor(Date.now() / 1000) + 60,
     }),

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
@@ -11,11 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
-import {
-  createRouter,
-  type ProviderKeySource,
-  type RoutingStrategy,
-} from "@/lib/auth";
+import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
+import { createRouter, type RoutingStrategy } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
@@ -29,12 +26,6 @@ import {
 } from "@/lib/routerHeuristics";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import {
-  providerRequiresRouterKey,
-  providerSupportsManagedKey,
-  providersForModels,
-  resolveProviderKeySource,
-} from "@/routes/routerModels";
 
 const STEPS = [
   { key: "name", label: "Name" },
@@ -53,10 +44,8 @@ export default function RouterNew() {
     Record<string, ReasoningEffort[]>
   >({});
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
-  const [providerKeys, setProviderKeys] = useState<Record<string, string>>({});
-  const [providerKeySources, setProviderKeySources] = useState<
-    Record<string, ProviderKeySource>
-  >({});
+  const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
@@ -69,32 +58,25 @@ export default function RouterNew() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const models = Object.keys(modelThinkingLevels);
-
-  const providers = useMemo(
-    () => providersForModels(models, modelGroups),
-    [models, modelGroups]
-  );
-  const resolvedProviderKeySources = useMemo(
-    () =>
-      Object.fromEntries(
-        providers.map((provider) => [
-          provider,
-          resolveProviderKeySource(
-            providerKeySources[provider],
-            providerSupportsManagedKey(provider, modelGroups, models)
-          ),
-        ])
-      ),
-    [providers, providerKeySources, modelGroups, models]
-  );
-  const routerKeyProviders = providers.filter((provider) =>
-    providerRequiresRouterKey(provider, modelGroups, models)
-  );
-  const missingUserKeyProviders = routerKeyProviders.filter(
-    (provider) =>
-      resolvedProviderKeySources[provider] === "user" &&
-      !providerKeys[provider]?.trim()
-  );
+  const {
+    credentials,
+    credentialsError,
+    handleProviderCredentialChange,
+    handleProviderKeyChange,
+    handleProviderKeyModeChange,
+    missingUserKeyProviders,
+    providerCredentialIds,
+    providerCredentialIdUpdates,
+    providerKeys,
+    providerKeyModes,
+    providerKeySources,
+    providerKeyUpdates,
+    providers,
+  } = useRouterProviderCredentials({
+    organizationId: ctx.currentOrg.id,
+    models,
+    modelGroups,
+  });
 
   const stepIndex = STEPS.findIndex((item) => item.key === step);
   const stepValid: Record<StepKey, boolean> = {
@@ -110,17 +92,6 @@ export default function RouterNew() {
         : validateCustomForm(custom, modelThinkingLevels) === null),
   };
   const canCreate = stepValid.name && stepValid.models && stepValid.routing;
-
-  function handleProviderKeyChange(provider: string, value: string) {
-    setProviderKeys((current) => ({ ...current, [provider]: value }));
-  }
-
-  function handleProviderKeySourceChange(
-    provider: string,
-    source: ProviderKeySource
-  ) {
-    setProviderKeySources((current) => ({ ...current, [provider]: source }));
-  }
 
   function handleModelThinkingLevelsChange(
     next: Record<string, ReasoningEffort[]>,
@@ -159,27 +130,16 @@ export default function RouterNew() {
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
-        provider_keys: Object.fromEntries(
-          providers
-            .filter(
-              (provider) =>
-                routerKeyProviders.includes(provider) &&
-                resolvedProviderKeySources[provider] === "user"
-            )
-            .map((provider) => [provider, providerKeys[provider]?.trim() ?? ""])
-        ),
-        provider_key_sources: Object.fromEntries(
-          routerKeyProviders.map((provider) => [
-            provider,
-            resolvedProviderKeySources[provider],
-          ])
-        ),
+        provider_keys: providerKeyUpdates,
+        provider_credential_ids: providerCredentialIdUpdates,
+        provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
         heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         speculative_routing: speculativeRouting,
+        personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -280,10 +240,14 @@ export default function RouterNew() {
           modelThinkingLevels={modelThinkingLevels}
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           providers={providers}
+          credentials={credentials}
+          credentialsError={credentialsError}
           providerKeys={providerKeys}
-          providerKeySources={resolvedProviderKeySources}
+          providerCredentialIds={providerCredentialIds}
+          providerKeyModes={providerKeyModes}
           onProviderKeyChange={handleProviderKeyChange}
-          onProviderKeySourceChange={handleProviderKeySourceChange}
+          onProviderCredentialChange={handleProviderCredentialChange}
+          onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="continue"
           disabled={creating}
@@ -298,6 +262,11 @@ export default function RouterNew() {
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             speculativeRoutingId="router-create-speculative-routing"
+            personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
+            onPersonalOAuthFallbackEnabledChange={
+              setPersonalOAuthFallbackEnabled
+            }
+            personalOAuthFallbackId="router-create-personal-oauth-fallback"
             evals={evals}
             evalsError={evalsError}
             evalIds={evalIds}

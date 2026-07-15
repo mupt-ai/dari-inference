@@ -114,12 +114,25 @@ export async function acceptOrganizationInvitation(
 export type OrganizationCredential = {
   id: string;
   name: string;
+  credential_kind: "secret" | "oauth";
+  credential_scope: "organization" | "user";
+  owner_user_id: string | null;
+  oauth_provider: SubscriptionOAuthProvider | null;
   created_by_user_id: string;
   updated_by_user_id: string;
   created_at: string;
   updated_at: string;
   last_used_at: string | null;
   deleted_at: string | null;
+};
+
+export type SubscriptionOAuthProvider = "openai_codex";
+
+export type SubscriptionOAuthStart = {
+  provider: SubscriptionOAuthProvider;
+  session_token: string;
+  authorization_url: string;
+  expires_at: string;
 };
 
 export type UpsertedOrganizationCredential = OrganizationCredential & {
@@ -216,8 +229,10 @@ export type Router = {
   enabled_models: string[];
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
+  provider_credential_ids: Record<string, string>;
   zdr: boolean;
   speculative_routing: boolean;
+  personal_oauth_fallback_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   heuristic_config: RouterHeuristicConfig | null;
@@ -383,11 +398,41 @@ export async function upsertCredential(
 
 export async function deleteCredential(
   organizationId: string,
-  name: string
+  name: string,
+  credentialScope: "organization" | "user" = "organization"
+): Promise<OrganizationCredential> {
+  const scopeQuery =
+    credentialScope === "user" ? "?scope=user" : "";
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}${scopeQuery}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function startSubscriptionOAuth(
+  organizationId: string,
+  provider: SubscriptionOAuthProvider
+): Promise<SubscriptionOAuthStart> {
+  return apiFetch<SubscriptionOAuthStart>(
+    `/v1/organizations/${organizationId}/credentials/oauth/sessions`,
+    { method: "POST", body: { provider } }
+  );
+}
+
+export async function completeSubscriptionOAuth(
+  organizationId: string,
+  sessionToken: string,
+  authorizationResponse: string
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}`,
-    { method: "DELETE" }
+    `/v1/organizations/${organizationId}/credentials/oauth/sessions/complete`,
+    {
+      method: "POST",
+      body: {
+        session_token: sessionToken,
+        authorization_response: authorizationResponse,
+      },
+    }
   );
 }
 
@@ -522,6 +567,7 @@ export async function createRouter(
     name: string;
     enabled_models: string[];
     provider_keys: Record<string, string>;
+    provider_credential_ids?: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
@@ -529,6 +575,7 @@ export async function createRouter(
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
+    personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers`, {
@@ -544,6 +591,7 @@ export async function updateRouter(
     name: string;
     enabled_models: string[];
     provider_keys: Record<string, string>;
+    provider_credential_ids?: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
@@ -551,6 +599,7 @@ export async function updateRouter(
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     speculative_routing?: boolean;
+    personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

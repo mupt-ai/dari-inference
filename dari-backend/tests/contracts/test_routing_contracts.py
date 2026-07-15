@@ -47,6 +47,40 @@ def test_router_payload_accepts_imported_eval_ids() -> None:
     assert payload.eval_ids == ["evl_swe_bench"]
 
 
+def test_router_payload_accepts_existing_provider_credentials() -> None:
+    create_payload = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_credential_ids={"openai": "cred_openai"},
+        provider_key_sources={"openai": "user"},
+    )
+    update_payload = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.5"],
+        provider_credential_ids={"openai": "cred_openai"},
+        provider_key_sources={"openai": "user"},
+    )
+
+    assert create_payload.provider_credential_ids == {"openai": "cred_openai"}
+    assert update_payload.provider_credential_ids == {"openai": "cred_openai"}
+
+
+def test_router_payload_rejects_ambiguous_provider_credential_updates() -> None:
+    payloads = (CreateRouterPayload, UpdateRouterPayload)
+
+    for payload_type in payloads:
+        with pytest.raises(
+            ValidationError,
+            match="Choose an existing credential or enter a new key for openai, not both",
+        ):
+            payload_type(
+                name="Router",
+                enabled_models=["openai/gpt-5.5"],
+                provider_keys={"OpenAI": "sk-openai"},
+                provider_credential_ids={"openai": "cred_openai"},
+            )
+
+
 def test_update_router_payload_preserves_omitted_eval_ids() -> None:
     omitted = UpdateRouterPayload(
         name="Router",
@@ -104,16 +138,20 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         speculative_routing=False,
+        personal_oauth_fallback_enabled=False,
     )
 
     assert default_strategy.routing_strategy == "slm"
     assert default_strategy.heuristic_config is None
     assert default_strategy.speculative_routing is True
+    assert default_strategy.personal_oauth_fallback_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
+    assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
     assert heuristic.heuristic_config is not None
     assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
+    assert update_default.personal_oauth_fallback_enabled is None
 
     with pytest.raises(ValidationError):
         CreateRouterPayload(
@@ -209,6 +247,17 @@ def test_resolve_router_payload_limits_prefix_hashes() -> None:
 
     with pytest.raises(ValidationError):
         ResolveRouterPayload(api_key="dak_router", prefix_hashes=[*hashes, "b" * 64])
+
+
+def test_resolve_router_payload_requires_organization_for_user_identity() -> None:
+    attributed = ResolveRouterPayload(
+        organization_id="org_1",
+        user_id="usr_1",
+    )
+
+    assert attributed.user_id == "usr_1"
+    with pytest.raises(ValidationError, match="user_id requires organization_id"):
+        ResolveRouterPayload(api_key="dak_router", user_id="usr_1")
 
 
 def test_router_mutation_payloads_reject_unknown_fields() -> None:

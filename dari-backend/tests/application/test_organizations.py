@@ -527,6 +527,7 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
             )
             assert authenticated is not None
             assert authenticated.effective_user_id == owner.user_id
+            assert authenticated.credential_user_id == member.id
 
             with pytest.raises(OrganizationPermissionError):
                 await service.set_api_key_attribution(

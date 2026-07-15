@@ -236,6 +236,98 @@ def test_router_management_accepts_platform_api_key() -> None:
     assert deleted.json()["deleted_at"] is not None
 
 
+def test_router_create_reuses_existing_organization_credential() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.existing_credential",
+            subject="sup_routing_existing_credential",
+            email="routing-existing-credential@example.test",
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+            json={"name": "OPENAI_API_KEY", "value": "sk-existing-openai"},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Existing credential router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_credential_ids": {
+                    "openai": credential.json()["id"],
+                },
+                "provider_key_sources": {"openai": "user"},
+            },
+        )
+        updated = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Existing credential router",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_credential_ids": {
+                    "openai": credential.json()["id"],
+                },
+                "provider_key_sources": {"openai": "user"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        rotated = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
+            headers=_auth_headers(token),
+            json={"value": "sk-rotated-openai"},
+        )
+        resolved_after_rotation = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        credentials = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        removed = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
+            headers=_auth_headers(token),
+        )
+        resolved_after_removal = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+
+    assert credential.status_code == 201
+    assert created.status_code == 201
+    assert created.json()["provider_key_sources"] == {"openai": "user"}
+    assert created.json()["provider_credential_ids"] == {
+        "openai": credential.json()["id"]
+    }
+    assert updated.status_code == 200
+    assert updated.json()["provider_credential_ids"] == {
+        "openai": credential.json()["id"]
+    }
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {"openai": "sk-existing-openai"}
+    assert rotated.status_code == 200
+    assert resolved_after_rotation.status_code == 200
+    assert resolved_after_rotation.json()["provider_keys"] == {
+        "openai": "sk-rotated-openai"
+    }
+    assert credentials.status_code == 200
+    assert credentials.json()["credentials"][0]["last_used_at"] is not None
+    assert removed.status_code == 200
+    assert resolved_after_removal.status_code == 503
+    assert resolved_after_removal.json()["detail"] == (
+        "Selected credential is unavailable for this organization."
+    )
+
+
 def test_router_heuristic_strategy_round_trip() -> None:
     canonical_config = {
         "performance_weight": 0.6,

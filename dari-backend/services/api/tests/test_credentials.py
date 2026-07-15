@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
+from agent_host.contracts import (
+    SubscriptionOAuthAuthorization,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+)
 from tests.helpers import (
     build_archive_bytes,
     build_test_client,
@@ -10,6 +17,41 @@ from tests.helpers import (
 )
 
 _MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
+
+
+class FakeSubscriptionOAuthClient:
+    async def start(
+        self,
+        provider: SubscriptionOAuthProvider,
+    ) -> SubscriptionOAuthAuthorization:
+        return SubscriptionOAuthAuthorization(
+            authorization_url=f"https://auth.example.test/{provider.value}",
+            expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
+            flow_payload={"provider": provider.value},
+        )
+
+    async def complete(
+        self,
+        provider: SubscriptionOAuthProvider,
+        *,
+        flow_payload: dict[str, object],
+        authorization_response: str,
+    ) -> SubscriptionOAuthCredential:
+        assert flow_payload == {"provider": provider.value}
+        assert authorization_response == f"{provider.value}-code"
+        return SubscriptionOAuthCredential(
+            provider=provider,
+            access_token=f"{provider.value}-access",
+            refresh_token=f"{provider.value}-refresh",
+            expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            account_id="acct_123",
+        )
+
+    async def refresh(
+        self,
+        credential: SubscriptionOAuthCredential,
+    ) -> SubscriptionOAuthCredential:
+        raise AssertionError(f"unexpected refresh for {credential.provider}")
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -76,6 +118,10 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
         {
             "id": created_by_id.json()["id"],
             "name": "ACME_API_KEY",
+            "credential_kind": "secret",
+            "credential_scope": "organization",
+            "owner_user_id": None,
+            "oauth_provider": None,
             "created_by_user_id": created_by_id.json()["created_by_user_id"],
             "updated_by_user_id": created_by_id.json()["updated_by_user_id"],
             "created_at": created_by_id.json()["created_at"],
@@ -86,6 +132,10 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
         {
             "id": updated.json()["id"],
             "name": "OPENAI_API_KEY",
+            "credential_kind": "secret",
+            "credential_scope": "organization",
+            "owner_user_id": None,
+            "oauth_provider": None,
             "created_by_user_id": updated.json()["created_by_user_id"],
             "updated_by_user_id": updated.json()["updated_by_user_id"],
             "created_at": updated.json()["created_at"],
@@ -105,7 +155,57 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
     assert "value" not in recreated.json()
 
 
-def test_non_admin_members_cannot_manage_credentials() -> None:
+def test_owner_can_connect_chatgpt_subscription() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.payload",
+            subject="sup_owner_123",
+            email="owner@example.test",
+            display_name="Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(user_token),
+            json={"provider": "openai_codex"},
+        )
+        completed = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(user_token),
+            json={
+                "session_token": started.json()["session_token"],
+                "authorization_response": "openai_codex-code",
+            },
+        )
+        unsupported = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(user_token),
+            json={"provider": "anthropic"},
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(user_token),
+        )
+
+    assert started.status_code == 201
+    assert "access" not in started.text
+    assert completed.status_code == 200
+    assert completed.json()["name"] == "OPENAI_CODEX_OAUTH_TOKEN"
+    assert completed.json()["credential_scope"] == "user"
+    assert completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
+    assert unsupported.status_code == 422
+    assert listed.json()["credentials"][0]["credential_kind"] == "oauth"
+    assert listed.json()["credentials"][0]["oauth_provider"] == "openai_codex"
+    assert "access_token" not in listed.text
+
+
+def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() -> None:
     with build_test_client() as client:
         install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
@@ -120,6 +220,12 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
             headers=_auth_headers(owner_token),
         )
         organization_id = owner_bootstrap.json()["organizations"][0]["id"]
+        owner_secret = client.post(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(owner_token),
+            json={"name": "OWNER_ONLY_API_KEY", "value": "sk-owner"},
+        )
+        assert owner_secret.status_code == 201
         invitation = client.post(
             f"/v1/organizations/{organization_id}/invitations",
             headers=_auth_headers(owner_token),
@@ -144,10 +250,34 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
             headers=_auth_headers(member_token),
         )
         assert accepted.status_code == 200
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
 
-        listed = client.get(
+        listed_before_connect = client.get(
             f"/v1/organizations/{organization_id}/credentials",
             headers=_auth_headers(member_token),
+        )
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(member_token),
+            json={"provider": "openai_codex"},
+        )
+        completed = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(member_token),
+            json={
+                "session_token": started.json()["session_token"],
+                "authorization_response": "openai_codex-code",
+            },
+        )
+        listed_after_connect = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(member_token),
+        )
+        owner_listed = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(owner_token),
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/credentials",
@@ -163,11 +293,28 @@ def test_non_admin_members_cannot_manage_credentials() -> None:
             f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
             headers=_auth_headers(member_token),
         )
+        personal_deleted = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN?scope=user",
+            headers=_auth_headers(member_token),
+        )
 
-    assert listed.status_code == 403
+    assert listed_before_connect.status_code == 200
+    assert listed_before_connect.json() == {"credentials": []}
+    assert started.status_code == 201
+    assert completed.status_code == 200
+    assert completed.json()["credential_scope"] == "user"
+    assert listed_after_connect.status_code == 200
+    assert [item["id"] for item in listed_after_connect.json()["credentials"]] == [
+        completed.json()["id"]
+    ]
+    assert [item["id"] for item in owner_listed.json()["credentials"]] == [
+        owner_secret.json()["id"]
+    ]
     assert created.status_code == 403
     assert stored.status_code == 403
     assert deleted.status_code == 403
+    assert personal_deleted.status_code == 200
+    assert personal_deleted.json()["id"] == completed.json()["id"]
 
 
 def test_publish_rejects_unresolved_flue_runtime_credential() -> None:

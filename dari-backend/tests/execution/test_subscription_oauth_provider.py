@@ -1,0 +1,338 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+import hashlib
+from io import BytesIO
+import json
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from agent_host.application import (
+    SubscriptionOAuthClient as SubscriptionOAuthClientProtocol,
+)
+from agent_host.contracts import (
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+)
+from agent_host.execution import (
+    SubscriptionOAuthClient,
+    SubscriptionOAuthProviderError,
+)
+from agent_host.execution.oauth_connections import OpenAIOAuthConnection
+from agent_host.execution.oauth_connections import (
+    authorization,
+    encoding,
+    http,
+    openai,
+    tokens,
+)
+
+
+def openai_access_token(account_id: str | None = "acct_123") -> str:
+    header = encoding.url_safe_base64(b'{"alg":"none"}')
+    claims: dict[str, object] = {
+        "exp": int((datetime.now(tz=UTC) + timedelta(hours=1)).timestamp())
+    }
+    if account_id is not None:
+        claims["https://api.openai.com/auth"] = {
+            "chatgpt_account_id": account_id,
+        }
+    payload = encoding.url_safe_base64(json.dumps(claims).encode())
+    return f"{header}.{payload}.signature"
+
+
+def openai_client() -> SubscriptionOAuthClientProtocol:
+    return SubscriptionOAuthClient((OpenAIOAuthConnection(),))
+
+
+@pytest.mark.asyncio
+async def test_openai_pkce_flow_accepts_redirect(monkeypatch) -> None:
+    posted: list[dict[str, object]] = []
+
+    async def fake_post_form(url, payload, *, operation):  # noqa: ANN001, ANN202
+        assert url == openai.TOKEN_URL
+        assert operation == "OpenAI subscription token exchange"
+        posted.append(payload)
+        return {
+            "id_token": openai_access_token(),
+            "access_token": openai_access_token(None),
+            "refresh_token": "refresh-token",
+        }
+
+    monkeypatch.setattr(openai, "post_form", fake_post_form)
+    client = openai_client()
+
+    started = await client.start(SubscriptionOAuthProvider.OPENAI_CODEX)
+    query = parse_qs(urlparse(started.authorization_url).query)
+    state = started.flow_payload["state"]
+    completed = await client.complete(
+        SubscriptionOAuthProvider.OPENAI_CODEX,
+        flow_payload=started.flow_payload,
+        authorization_response=(
+            f"http://localhost:1455/auth/callback?code=openai-code&state={state}"
+        ),
+    )
+
+    assert started.authorization_url.startswith(openai.AUTHORIZE_URL)
+    assert query["client_id"] == [openai.CLIENT_ID]
+    assert query["redirect_uri"] == [openai.REDIRECT_URI]
+    assert query["scope"] == [openai.SCOPES]
+    assert query["code_challenge"] == [
+        encoding.url_safe_base64(
+            hashlib.sha256(started.flow_payload["code_verifier"].encode()).digest()
+        )
+    ]
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["id_token_add_organizations"] == ["true"]
+    assert query["codex_cli_simplified_flow"] == ["true"]
+    assert query["originator"] == ["dari"]
+    assert completed.account_id == "acct_123"
+    assert posted[0]["code"] == "openai-code"
+    assert posted[0]["code_verifier"] == started.flow_payload["code_verifier"]
+    assert posted[0]["redirect_uri"] == openai.REDIRECT_URI
+
+
+@pytest.mark.asyncio
+async def test_openai_refresh_replaces_tokens(monkeypatch) -> None:
+    async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
+        assert url == openai.TOKEN_URL
+        assert payload["refresh_token"] == "old-refresh"
+        assert operation == "OpenAI subscription token refresh"
+        return {
+            "access_token": openai_access_token("acct_refreshed"),
+            "refresh_token": "new-refresh",
+        }
+
+    monkeypatch.setattr(openai, "post_json", fake_post_json)
+    refreshed = await openai_client().refresh(
+        SubscriptionOAuthCredential(
+            provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+            access_token=openai_access_token("acct_old"),
+            refresh_token="old-refresh",
+            expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+            account_id="acct_old",
+        )
+    )
+
+    assert refreshed.refresh_token == "new-refresh"
+    assert refreshed.account_id == "acct_refreshed"
+
+
+@pytest.mark.asyncio
+async def test_openai_refresh_retains_omitted_rotating_fields(monkeypatch) -> None:
+    async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
+        return {"access_token": openai_access_token(None)}
+
+    monkeypatch.setattr(openai, "post_json", fake_post_json)
+    refreshed = await openai_client().refresh(
+        SubscriptionOAuthCredential(
+            provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+            access_token=openai_access_token("acct_existing"),
+            refresh_token="existing-refresh",
+            expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+            account_id="acct_existing",
+        )
+    )
+
+    assert refreshed.refresh_token == "existing-refresh"
+    assert refreshed.account_id == "acct_existing"
+
+
+@pytest.mark.asyncio
+async def test_provider_client_rejects_unknown_provider() -> None:
+    client = openai_client()
+    with pytest.raises(ValueError, match="Unsupported"):
+        await client.start("unknown")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="Unsupported"):
+        await client.complete(
+            "unknown",  # type: ignore[arg-type]
+            flow_payload={},
+            authorization_response="authorization-code",
+        )
+    with pytest.raises(ValueError, match="Unsupported"):
+        await client.refresh(
+            SubscriptionOAuthCredential(
+                provider="unknown",  # type: ignore[arg-type]
+                access_token="access",
+                refresh_token="refresh",
+                expires_at=datetime.now(tz=UTC),
+            )
+        )
+
+
+def test_provider_client_rejects_duplicate_connections() -> None:
+    with pytest.raises(ValueError, match="Duplicate"):
+        SubscriptionOAuthClient(
+            (OpenAIOAuthConnection(), OpenAIOAuthConnection()),
+        )
+
+
+@pytest.mark.asyncio
+async def test_completion_validates_response_and_state() -> None:
+    client = openai_client()
+    flow = {"code_verifier": "verifier", "state": "expected"}
+    with pytest.raises(ValueError, match="required"):
+        await client.complete(
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            flow_payload=flow,
+            authorization_response=" ",
+        )
+    with pytest.raises(ValueError, match="state does not match"):
+        await client.complete(
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            flow_payload=flow,
+            authorization_response="code#different",
+        )
+
+
+class FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):  # noqa: ANN002
+        return False
+
+    def read(self) -> bytes:
+        return self.body
+
+
+@pytest.mark.asyncio
+async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
+    requests: list[tuple[str, bytes, str, str]] = []
+
+    def fake_request(
+        url: str,
+        data: bytes,
+        content_type: str,
+        operation: str,
+    ) -> dict[str, object]:
+        requests.append((url, data, content_type, operation))
+        return {"ok": True}
+
+    monkeypatch.setattr(http, "request_json", fake_request)
+    assert await http.post_json(
+        "https://example.test/json",
+        {"grant_type": "refresh_token"},
+        operation="JSON test",
+    ) == {"ok": True}
+    assert await http.post_form(
+        "https://example.test/form",
+        {"code": "a b"},
+        operation="Form test",
+    ) == {"ok": True}
+    assert requests == [
+        (
+            "https://example.test/json",
+            b'{"grant_type": "refresh_token"}',
+            "application/json",
+            "JSON test",
+        ),
+        (
+            "https://example.test/form",
+            b"code=a+b",
+            "application/x-www-form-urlencoded",
+            "Form test",
+        ),
+    ]
+
+
+def test_request_json_decodes_success_and_sanitizes_failures(monkeypatch) -> None:
+    def succeed(request, timeout):  # noqa: ANN001, ANN202
+        assert request.get_header("User-agent") == "Dari/1.0"
+        assert timeout == 30
+        return FakeResponse(b'{"ok":true}')
+
+    monkeypatch.setattr(http, "urlopen", succeed)
+    assert http.request_json(
+        "https://example.test", b"{}", "application/json", "Test"
+    ) == {"ok": True}
+
+    monkeypatch.setattr(http, "urlopen", lambda request, timeout: FakeResponse(b"[]"))
+    with pytest.raises(SubscriptionOAuthProviderError, match="invalid response"):
+        http.request_json("https://example.test", b"{}", "application/json", "Test")
+
+    monkeypatch.setattr(
+        http,
+        "urlopen",
+        lambda request, timeout: FakeResponse(b"not-json"),
+    )
+    with pytest.raises(SubscriptionOAuthProviderError, match="invalid response"):
+        http.request_json("https://example.test", b"{}", "application/json", "Test")
+
+    monkeypatch.setattr(
+        http,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(
+            HTTPError(
+                "https://example.test",
+                401,
+                "unauthorized",
+                hdrs=None,
+                fp=BytesIO(b"private provider detail"),
+            )
+        ),
+    )
+    with pytest.raises(SubscriptionOAuthProviderError, match="status 401"):
+        http.request_json("https://example.test", b"{}", "application/json", "Test")
+
+    monkeypatch.setattr(
+        http,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(URLError("private")),
+    )
+    with pytest.raises(SubscriptionOAuthProviderError, match="could not reach"):
+        http.request_json("https://example.test", b"{}", "application/json", "Test")
+
+
+def test_token_and_authorization_helpers_validate_provider_payloads() -> None:
+    assert authorization.parse_authorization_response("code#state") == ("code", "state")
+    assert authorization.parse_authorization_response("code=abc&state=def") == (
+        "abc",
+        "def",
+    )
+    assert authorization.parse_authorization_response("plain-code") == (
+        "plain-code",
+        None,
+    )
+    assert authorization.parse_authorization_response("http://[") == (
+        "http://[",
+        None,
+    )
+    with pytest.raises(ValueError, match="required"):
+        authorization.parse_authorization_response(" ")
+    assert tokens.positive_int("7", default=2) == 7
+    assert tokens.positive_int("bad", default=2) == 2
+    assert tokens.positive_int(None, default=2) == 2
+    with pytest.raises(SubscriptionOAuthProviderError, match="incomplete"):
+        tokens.positive_int(None, default=None)
+    with pytest.raises(
+        SubscriptionOAuthProviderError,
+        match="account identifier",
+    ):
+        openai.credential_from_token(
+            {"access_token": "not-a-jwt", "refresh_token": "r", "expires_in": 1}
+        )
+    with pytest.raises(SubscriptionOAuthProviderError, match="incomplete"):
+        openai.credential_from_token(
+            {"access_token": openai_access_token(), "expires_in": 1}
+        )
+    assert tokens.jwt_payload("a.!.b") is None
+    assert tokens.jwt_payload(f"a.{encoding.url_safe_base64(b'[]')}.b") is None
+    with pytest.raises(
+        SubscriptionOAuthProviderError,
+        match="missing its expiration",
+    ):
+        openai.credential_from_token(
+            {
+                "access_token": (
+                    "a." + encoding.url_safe_base64(b'{"exp": 1e999}') + ".b"
+                ),
+                "refresh_token": "refresh",
+            },
+            fallback_account_id="acct_123",
+        )

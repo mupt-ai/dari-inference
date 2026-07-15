@@ -21,6 +21,7 @@ from agent_host.application import (
     EvalService,
     FileService,
     MessageService,
+    OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
@@ -151,6 +152,16 @@ def get_organization_credential_service(
     service = getattr(request.app.state, "organization_credential_service", None)
     if service is None:
         raise RuntimeError("Organization credential service is not configured.")
+    return service
+
+
+def get_organization_credential_oauth_service(
+    request: Request,
+) -> OrganizationCredentialOAuthService:
+    """Return the subscription OAuth credential application service."""
+    service = getattr(request.app.state, "organization_credential_oauth_service", None)
+    if service is None:
+        raise RuntimeError("Organization credential OAuth service is not configured.")
     return service
 
 

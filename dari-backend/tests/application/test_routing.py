@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -15,7 +15,9 @@ import pytest
 
 from agent_host.application import (
     EvalNotFoundError,
+    OrganizationCredentialService,
     OrganizationService,
+    serialize_subscription_oauth_credential,
 )
 from agent_host.application.routing import (
     ModelRouterService,
@@ -44,7 +46,13 @@ from agent_host.application.routing_model_catalog import (
     provider_for_model,
     router_model_execution_configs,
 )
-from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
+    SetOrganizationApiKeyAttributionRequest,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+)
 from agent_host.db import (
     Eval,
     EvalScore,
@@ -55,7 +63,10 @@ from agent_host.db import (
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
     metadata,
 )
-from agent_host.execution import InsecureTestCredentialCipher
+from agent_host.execution import (
+    InsecureTestCredentialCipher,
+    OrganizationCredentialResolver,
+)
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
@@ -91,12 +102,16 @@ async def _add_credential(
     credential_id: str,
     name: str,
     value: str,
+    credential_kind: str = "secret",
+    oauth_provider: str | None = None,
 ) -> OrganizationCredential:
     cipher = InsecureTestCredentialCipher()
     record = OrganizationCredential(
         id=credential_id,
         organization_id=organization_id,
         name=name,
+        credential_kind=credential_kind,
+        oauth_provider=oauth_provider,
         ciphertext=await cipher.encrypt(value),
         kms_key_name=cipher.key_name,
         value_fingerprint="test-fingerprint",
@@ -114,6 +129,7 @@ async def _add_credential(
 
 def _services(
     managed_keys: dict[str, str] | None = None,
+    organization_credential_resolver: OrganizationCredentialResolver | None = None,
 ) -> tuple[OrganizationService, ModelRouterService]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
@@ -122,7 +138,22 @@ def _services(
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
         managed_key_resolver=_FakeManagedKeyResolver(managed_keys),
+        organization_credential_resolver=organization_credential_resolver,
     )
+
+
+class _UnexpectedOAuthRefresh:
+    async def refresh(
+        self, credential: SubscriptionOAuthCredential
+    ) -> SubscriptionOAuthCredential:
+        raise AssertionError("this test credential should not need refresh")
+
+
+class _FailingOAuthRefresh:
+    async def refresh(
+        self, credential: SubscriptionOAuthCredential
+    ) -> SubscriptionOAuthCredential:
+        raise RuntimeError("provider refresh failed")
 
 
 @pytest.mark.asyncio
@@ -361,7 +392,12 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
 ):
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
-        {"OPENAI_API_KEY": "managed-openai"}
+        {"OPENAI_API_KEY": "managed-openai"},
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+            oauth_client=_UnexpectedOAuthRefresh(),
+        ),
     )
     try:
         async with session_factory() as session:
@@ -906,6 +942,381 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
 
 
 @pytest.mark.asyncio
+async def test_model_router_service_uses_existing_organization_credential() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_existing_credential",
+                    email="router-existing-credential@example.test",
+                    display_name="Router Existing Credential",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_openai_existing",
+                name="OPENAI_API_KEY",
+                value="sk-existing-openai",
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Existing Credential Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+                provider_credential_ids={"OpenAI": credential.id},
+                provider_key_sources={"openai": "user"},
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            await session.refresh(credential)
+            credential.ciphertext = await cipher.encrypt("sk-rotated-openai")
+            await session.commit()
+            rotated_resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            replacement_credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_openai_replacement",
+                name="OPENAI_API_KEY_REPLACEMENT",
+                value="sk-replacement-openai",
+            )
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name=router.name,
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+                provider_credential_ids={
+                    "openai": replacement_credential.id,
+                },
+                provider_key_sources={"openai": "user"},
+            )
+            updated_resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+
+            with pytest.raises(ValueError, match="not both"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Duplicate Credential Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-new-openai"},
+                    provider_credential_ids={"openai": credential.id},
+                )
+
+            incompatible_credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_mismatched_oauth",
+                name="MISMATCHED_OAUTH_TOKEN",
+                value=serialize_subscription_oauth_credential(
+                    SubscriptionOAuthCredential(
+                        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                        access_token="oauth-access-token",
+                        refresh_token="oauth-refresh-token",
+                        expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+                    )
+                ),
+                credential_kind="oauth",
+                oauth_provider=None,
+            )
+            with pytest.raises(ValueError, match="not compatible with OpenAI"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Mismatched OAuth Credential Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={},
+                    provider_credential_ids={"openai": incompatible_credential.id},
+                )
+
+            oauth_credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_openai_oauth",
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                value=serialize_subscription_oauth_credential(
+                    SubscriptionOAuthCredential(
+                        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                        access_token="oauth-access-token",
+                        refresh_token="oauth-refresh-token",
+                        expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+                    )
+                ),
+                credential_kind="oauth",
+                oauth_provider=SubscriptionOAuthProvider.OPENAI_CODEX.value,
+            )
+            with pytest.raises(ValueError, match="not compatible with OpenAI"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Organization OAuth Credential Router",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={},
+                    provider_credential_ids={"openai": oauth_credential.id},
+                )
+    finally:
+        await engine.dispose()
+
+    assert resolved is not None
+    assert resolved.provider_keys == {"openai": "sk-existing-openai"}
+    assert rotated_resolved is not None
+    assert rotated_resolved.provider_keys == {"openai": "sk-rotated-openai"}
+    assert resolved.provider_key_sources == {"openai": "user"}
+    assert router.provider_credential_ids == {"openai": credential.id}
+    assert credential.last_used_at is not None
+    assert updated.provider_credential_ids == {
+        "openai": replacement_credential.id,
+    }
+    assert updated_resolved is not None
+    assert updated_resolved.provider_keys == {"openai": "sk-replacement-openai"}
+
+
+@pytest.mark.asyncio
+async def test_personal_oauth_preference_requires_trusted_user_attribution() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_personal_oauth",
+                    email="router-personal-oauth@example.test",
+                    display_name="Router Personal OAuth",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(
+                    label="routing",
+                    key_type="routing",
+                ),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Personal OAuth Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-fallback-openai"},
+            )
+            strict_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Strict Personal OAuth Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-strict-fallback"},
+                personal_oauth_fallback_enabled=False,
+            )
+            assert router.personal_oauth_fallback_enabled is True
+            assert strict_router.personal_oauth_fallback_enabled is False
+            personal_credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                access_token="personal-oauth-access",
+                refresh_token="personal-oauth-refresh",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            credential_service = OrganizationCredentialService(cipher=cipher)
+            stored = await credential_service.upsert_oauth_credential(
+                session,
+                organization_id,
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                credential=personal_credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(personal_credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+
+            unassigned = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            hosted = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=bootstrapped.user_id),
+                user_id=bootstrapped.user_id,
+            )
+            assigned = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+
+            assert unassigned is not None
+            assert unassigned.provider_keys == {"openai": "sk-fallback-openai"}
+            for resolved in (hosted, assigned):
+                assert resolved is not None
+                assert resolved.provider_keys == {"openai": "personal-oauth-access"}
+                assert (
+                    resolved.model_configs["openai/gpt-4.1-mini"].provider
+                    == "openai-codex"
+                )
+
+            await credential_service.delete_credential(
+                session,
+                organization_id,
+                "OPENAI_CODEX_OAUTH_TOKEN",
+                credential_scope="user",
+                user_id=bootstrapped.user_id,
+            )
+            fallback_after_delete = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            assert fallback_after_delete is not None
+            assert fallback_after_delete.provider_keys == {
+                "openai": "sk-fallback-openai"
+            }
+            with pytest.raises(ValueError, match="fallback is disabled"):
+                await router_service.resolve_router(
+                    session,
+                    router_id=strict_router.id,
+                    plaintext_api_key=routing_key.api_key,
+                )
+            with pytest.raises(ValueError, match="not attributed to a user"):
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=strict_router.id,
+                    organization_id=organization_id,
+                )
+            assert stored.credential.credential_scope == "user"
+            assert stored.credential.owner_user_id == bootstrapped.user_id
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=cipher,
+            oauth_client=_FailingOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_refresh_fallback",
+                    email="router-refresh-fallback@example.test",
+                    display_name="Router Refresh Fallback",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                access_token="expired-oauth-access",
+                refresh_token="expired-oauth-refresh",
+                expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+            )
+            credential_service = OrganizationCredentialService(cipher=cipher)
+            await credential_service.upsert_oauth_credential(
+                session,
+                organization_id,
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+            fallback_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Refresh Fallback Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-refresh-fallback"},
+            )
+            strict_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Refresh Strict Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-unused-fallback"},
+                personal_oauth_fallback_enabled=False,
+            )
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=fallback_router.id,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            assert resolved is not None
+            assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
+            with pytest.raises(ValueError, match="fallback is disabled"):
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=strict_router.id,
+                    organization_id=organization_id,
+                    user_id=bootstrapped.user_id,
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_model_router_service_uses_managed_provider_keys() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
@@ -1225,7 +1636,7 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 ),
                 (
                     b'{"openai":{"source":"user"}}',
-                    "provider key for OpenAI is missing",
+                    "must contain exactly one key or credential ID",
                 ),
                 (b"{}", "credentials for OpenAI are missing"),
             ]

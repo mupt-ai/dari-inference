@@ -83,6 +83,7 @@ packages = [
   "agent_host.execution",
   "agent_host.execution.adapters",
   "agent_host.execution.cost_tracking",
+  "agent_host.execution.oauth_connections",
   "agent_host.execution.runtime",
   "agent_host.execution.sandboxes",
   "agent_host.execution.sandboxes.e2b",
@@ -109,6 +110,7 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
 "agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
 "agent_host.execution.cost_tracking" = "libs/execution/src/agent_host/execution/cost_tracking"
+"agent_host.execution.oauth_connections" = "libs/execution/src/agent_host/execution/oauth_connections"
 "agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"
 "agent_host.execution.sandboxes" = "libs/execution/src/agent_host/execution/sandboxes"
 "agent_host.execution.sandboxes.e2b" = "libs/execution/src/agent_host/execution/sandboxes/e2b"

@@ -7,6 +7,7 @@ import { buildRuntimeEnv } from "../dist/runtime-env.js";
 const baseMessage = {
   sessionId: "ses_123",
   organizationId: "org_123",
+  userId: "usr_123",
   manifest: { name: "chat" },
 };
 
@@ -108,6 +109,30 @@ test("routing env uses a scoped runtime token", async () => {
   const [payloadText, signature] = token.split(".");
   const expected = createHmac("sha256", "internal-secret").update(payloadText).digest("base64url");
   assert.equal(signature, expected);
+  assert.deepEqual(JSON.parse(Buffer.from(payloadText, "base64url").toString("utf8")), {
+    organization_id: "org_123",
+    user_id: "usr_123",
+    router_id: "rtr_123",
+    exp: 1_700_000_060,
+  });
+});
+
+test("routing env omits user identity for unattributed sessions", async () => {
+  const env = await buildRuntimeEnv({
+    message: { ...baseMessage, userId: null },
+    flue: { routingRouterId: "rtr_123" },
+    settings: {
+      workDir: "/tmp/flue-test",
+      routingBaseUrl: "https://routing.test",
+      routingInternalToken: "internal-secret",
+      routingTokenTtlSeconds: 60,
+      nowSeconds: () => 1_700_000_000,
+    },
+    resolveSecrets: resolver({}),
+  });
+
+  const token = env.DARI_ROUTING_API_KEY.slice("dari_runtime_".length);
+  const [payloadText] = token.split(".");
   assert.deepEqual(JSON.parse(Buffer.from(payloadText, "base64url").toString("utf8")), {
     organization_id: "org_123",
     router_id: "rtr_123",
