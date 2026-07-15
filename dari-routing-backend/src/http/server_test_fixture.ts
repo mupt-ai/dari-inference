@@ -202,6 +202,8 @@ export function routerFetchMock(args: {
 // override only the field under test.
 export const routerBase = {
   organization_id: "org_1",
+  api_key_id: "oak_1",
+  attributed_user_id: "usr_attributed",
   enabled_models: ["openai/gpt-4.1-mini"],
   provider_keys: { openai: "sk-managed-openai" },
   provider_key_sources: { openai: "managed" },

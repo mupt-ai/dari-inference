@@ -174,6 +174,8 @@ export type ResolvedRouterModelConfig = {
 
 export type ResolvedRouter = {
   organization_id: string;
+  api_key_id?: string | null;
+  attributed_user_id?: string | null;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;

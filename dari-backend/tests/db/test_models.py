@@ -17,6 +17,7 @@ from agent_host.db import (
     OrganizationInvitation,
     OrganizationMembership,
     RoutingModelCatalogEntry,
+    RoutingRequest,
     Session,
     SessionEvent,
     SessionRuntimeState,
@@ -63,6 +64,7 @@ def test_models_are_registered_with_metadata() -> None:
         RoutingModelCatalogEntry.__table__
         is metadata.tables["routing_model_catalog_entries"]
     )
+    assert RoutingRequest.__table__ is metadata.tables["routing_requests"]
     assert Session.__table__ is metadata.tables["sessions"]
     assert SessionEvent.__table__ is metadata.tables["session_events"]
     assert SessionRuntimeState.__table__ is metadata.tables["session_runtime_states"]
@@ -75,6 +77,42 @@ def test_models_are_registered_with_metadata() -> None:
 
 def test_message_status_values_are_stable() -> None:
     assert tuple(status.value for status in MessageStatus) == MESSAGE_STATUS_VALUES
+
+
+def test_routing_requests_track_api_key_and_historical_user_attribution() -> None:
+    table = RoutingRequest.__table__
+
+    assert {"api_key_id", "attributed_user_id"} <= set(table.c.keys())
+    assert {
+        "ix_routing_requests_api_key_id_created_at",
+        "ix_routing_requests_org_attributed_user_created_at",
+    } <= {index.name for index in table.indexes}
+    foreign_key_targets = {
+        element.target_fullname
+        for constraint in table.foreign_key_constraints
+        for element in constraint.elements
+    }
+    assert "organization_api_keys.id" in foreign_key_targets
+    assert "users.id" in foreign_key_targets
+
+
+def test_api_key_attribution_requires_current_organization_membership() -> None:
+    table = OrganizationApiKey.__table__
+    attribution_constraint = next(
+        constraint
+        for constraint in table.foreign_key_constraints
+        if constraint.name == "fk_organization_api_keys_attribution_membership"
+    )
+
+    assert [element.parent.name for element in attribution_constraint.elements] == [
+        "organization_id",
+        "attributed_to_user_id",
+    ]
+    assert [element.target_fullname for element in attribution_constraint.elements] == [
+        "organization_memberships.organization_id",
+        "organization_memberships.user_id",
+    ]
+    assert attribution_constraint.ondelete == "RESTRICT"
 
 
 def test_version_model_tracks_snapshot_and_runtime_metadata() -> None:

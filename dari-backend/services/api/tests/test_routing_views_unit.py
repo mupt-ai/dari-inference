@@ -116,6 +116,8 @@ def _request_summary(
 ) -> RouterRequestSummary:
     return RouterRequestSummary(
         id=request_id,
+        api_key_id="oak_123",
+        attributed_user_id="usr_attributed",
         routing_strategy="slm",
         prefix_match_depth=None,
         prefix_warm_tokens=None,
@@ -172,6 +174,8 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/client-request"
     )
     assert listed.requests[1].client_request_url is None
+    assert listed.requests[0].api_key_id == "oak_123"
+    assert listed.requests[0].attributed_user_id == "usr_attributed"
     assert listed.next_offset == 2
 
     async def _chunks() -> Any:
@@ -392,6 +396,8 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     settings = SimpleNamespace(routing_internal_token="internal-token")
     resolved = ResolvedModelRouter(
         organization_id="org_123",
+        api_key_id="oak_123",
+        attributed_user_id="usr_attributed",
         enabled_models=("openai/gpt-4.1-mini",),
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
@@ -444,6 +450,8 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=FakeCostEventService(),
     )
     assert response.provider_key_sources == {"openai": "managed"}
+    assert response.api_key_id == "oak_123"
+    assert response.attributed_user_id == "usr_attributed"
     assert response.speculative_routing is True
     assert response.credit_exhausted is False
 

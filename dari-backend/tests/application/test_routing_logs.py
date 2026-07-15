@@ -25,6 +25,7 @@ from agent_host.application import (
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import (
     BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
     RoutingPrefixEntryIngest,
     RoutingProviderCallIngest,
     RoutingRequestIngestPayload,
@@ -32,8 +33,15 @@ from agent_host.contracts import (
     RoutingSelectorIngest,
     RoutingSelectorIngestEval,
     RoutingUsageIngest,
+    SetOrganizationApiKeyAttributionRequest,
 )
-from agent_host.db import ModelRouter, RoutingPrefixEntry, RoutingRequest, metadata
+from agent_host.db import (
+    ModelRouter,
+    OrganizationApiKey,
+    RoutingPrefixEntry,
+    RoutingRequest,
+    metadata,
+)
 from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
 
 BUCKET = "test-routing-logs"
@@ -65,7 +73,7 @@ async def _build_sqlite_engine_and_factory() -> tuple[
 async def _bootstrap_org_and_router(
     session: AsyncSession,
     object_store: InMemoryObjectStore,
-) -> tuple[ModelRouterService, str, str, str]:
+) -> tuple[ModelRouterService, str, str, str, str]:
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
     )
@@ -91,7 +99,26 @@ async def _bootstrap_org_and_router(
         enabled_models=["openai/gpt-4.1-mini"],
         provider_keys={"openai": "sk-openai"},
     )
-    return router_service, organization_id, router.id, bootstrapped.user_id
+    api_key = await organization_service.create_api_key(
+        session,
+        organization_id,
+        CreateOrganizationApiKeyRequest(label="Routing Logs", key_type="routing"),
+        user_id=bootstrapped.user_id,
+    )
+    await organization_service.set_api_key_attribution(
+        session,
+        organization_id,
+        api_key.metadata.id,
+        SetOrganizationApiKeyAttributionRequest(user_id=bootstrapped.user_id),
+        user_id=bootstrapped.user_id,
+    )
+    return (
+        router_service,
+        organization_id,
+        router.id,
+        bootstrapped.user_id,
+        api_key.metadata.id,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +130,7 @@ class LogEnv:
     organization_id: str
     router_id: str
     user_id: str
+    api_key_id: str
 
 
 @pytest.fixture
@@ -116,6 +144,7 @@ async def log_env() -> AsyncIterator[LogEnv]:
             organization_id,
             router_id,
             user_id,
+            api_key_id,
         ) = await _bootstrap_org_and_router(session, object_store)
         yield LogEnv(
             session=session,
@@ -125,6 +154,7 @@ async def log_env() -> AsyncIterator[LogEnv]:
             organization_id=organization_id,
             router_id=router_id,
             user_id=user_id,
+            api_key_id=api_key_id,
         )
     await engine.dispose()
 
@@ -134,6 +164,8 @@ def _payload(
     organization_id: str,
     router_id: str,
     request_id: str = "chatcmpl-test-1",
+    api_key_id: str | None = None,
+    attributed_user_id: str | None = None,
     zdr: bool = False,
     prefix_hash: str = PREFIX_HASH,
     touched_prefix_hash: str | None = None,
@@ -155,6 +187,8 @@ def _payload(
         request_id=request_id,
         organization_id=organization_id,
         router_id=router_id,
+        api_key_id=api_key_id,
+        attributed_user_id=attributed_user_id,
         received_at=datetime.now(tz=UTC),
         completed_at=datetime.now(tz=UTC),
         stream=False,
@@ -231,6 +265,8 @@ def _env_payload(env: LogEnv, **overrides: object) -> RoutingRequestIngestPayloa
     return _payload(
         organization_id=env.organization_id,
         router_id=env.router_id,
+        api_key_id=env.api_key_id,
+        attributed_user_id=env.user_id,
         **overrides,  # type: ignore[arg-type]
     )
 
@@ -250,6 +286,8 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.legacy_routing_instructions_present is False
     assert row.conversation_id == "c-123"
     assert row.blob_bucket == BUCKET
+    assert row.api_key_id == log_env.api_key_id
+    assert row.attributed_user_id == log_env.user_id
 
     assert row.selector_model == "openai/gpt-5.4-nano"
     assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
@@ -288,6 +326,54 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
     assert entry.reasoning_bucket == "high"
+
+
+async def test_record_request_rejects_api_key_from_another_organization(
+    log_env: LogEnv,
+) -> None:
+    organization_service = OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender(),
+    )
+    other = await organization_service.bootstrap_user(
+        log_env.session,
+        BootstrapUserRequest(
+            supabase_user_id="sup_other_routing_logs",
+            email="other-routing-logs@example.test",
+            display_name="Other Routing Logs",
+        ),
+    )
+    other_key = await organization_service.create_api_key(
+        log_env.session,
+        other.organizations[0].id,
+        CreateOrganizationApiKeyRequest(label="Other Routing", key_type="routing"),
+        user_id=other.user_id,
+    )
+
+    with pytest.raises(ValueError, match="API key does not exist or does not belong"):
+        await log_env.service.record_request(
+            log_env.session,
+            _env_payload(log_env).model_copy(
+                update={"api_key_id": other_key.metadata.id}
+            ),
+        )
+
+
+async def test_record_request_keeps_request_time_attribution(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session,
+        _env_payload(log_env, request_id="chatcmpl-attribution-snapshot"),
+    )
+    api_key = await log_env.session.get(OrganizationApiKey, log_env.api_key_id)
+    assert api_key is not None
+    api_key.attributed_to_user_id = None
+    await log_env.session.commit()
+
+    request = await log_env.session.get(RoutingRequest, result.id)
+    assert request is not None
+    assert request.api_key_id == log_env.api_key_id
+    assert request.attributed_user_id == log_env.user_id
 
 
 async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> None:

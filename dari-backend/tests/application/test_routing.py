@@ -44,7 +44,12 @@ from agent_host.application.routing_model_catalog import (
     provider_for_model,
     router_model_execution_configs,
 )
-from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
+    EnsureManagedCliApiKeyRequest,
+    SetOrganizationApiKeyAttributionRequest,
+)
 from agent_host.db import (
     Eval,
     EvalScore,
@@ -146,6 +151,13 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=bootstrapped.user_id),
+                user_id=bootstrapped.user_id,
+            )
             catalog = await router_service.list_model_catalog(
                 session, organization_id, user_id=bootstrapped.user_id
             )
@@ -166,13 +178,15 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 ),
                 user_id=other_bootstrapped.user_id,
             )
-            management_key = await organization_service.create_api_key(
+            managed_cli_key = await organization_service.ensure_managed_cli_api_key(
                 session,
                 organization_id,
-                CreateOrganizationApiKeyRequest(
-                    label="management", key_type="management"
-                ),
+                EnsureManagedCliApiKeyRequest(device_name="test-cli"),
                 user_id=bootstrapped.user_id,
+            )
+            managed_cli_auth = await organization_service.authenticate_api_key(
+                session,
+                plaintext_key=managed_cli_key.api_key,
             )
             benchmark = Eval(
                 id="evl_router_benchmark",
@@ -267,8 +281,22 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             resolved = await router_service.resolve_router(
                 session, router_id=router.id, plaintext_api_key=routing_key.api_key
             )
-            management_resolved = await router_service.resolve_router(
-                session, router_id=router.id, plaintext_api_key=management_key.api_key
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
+            unassigned_resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            managed_cli_resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=managed_cli_key.api_key,
             )
             other_org_resolved = await router_service.resolve_router(
                 session,
@@ -330,6 +358,11 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
+    assert resolved.api_key_id == routing_key.metadata.id
+    assert resolved.attributed_user_id == bootstrapped.user_id
+    assert unassigned_resolved is not None
+    assert unassigned_resolved.api_key_id == routing_key.metadata.id
+    assert unassigned_resolved.attributed_user_id is None
     assert resolved.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
     assert resolved.model_thinking_levels == {
         "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
@@ -342,12 +375,16 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         resolved.evals[0].scores[0].model_id == "fireworks/deepseek-ai/DeepSeek-V4-Pro"
     )
     assert resolved.evals[0].scores[0].score == 92.0
-    assert management_resolved is None
+    assert managed_cli_auth is not None
+    assert managed_cli_auth.usage_attribution_user_id == bootstrapped.user_id
+    assert managed_cli_resolved is None
     assert other_org_resolved is None
     assert other_key_record is not None
     assert other_key_record.last_used_at is None
     assert missing_resolved is None
     assert org_resolved is not None
+    assert org_resolved.api_key_id is None
+    assert org_resolved.attributed_user_id is None
     assert org_resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert wrong_org_resolved is None
     assert missing_org_resolved is None

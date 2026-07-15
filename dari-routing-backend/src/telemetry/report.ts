@@ -279,6 +279,8 @@ export class RequestReporter {
         request_id: this.args.requestId,
         organization_id: a.credentials.organization_id,
         router_id: a.routerId,
+        api_key_id: a.credentials.api_key_id ?? null,
+        attributed_user_id: a.credentials.attributed_user_id ?? null,
         received_at: a.receivedAt.toISOString(),
         completed_at: new Date().toISOString(),
         stream: a.payload.stream === true,

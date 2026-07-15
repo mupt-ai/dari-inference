@@ -126,6 +126,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert resolved.status_code == 200
     assert resolved.json() == {
         "organization_id": organization_id,
+        "api_key_id": api_key.json()["id"],
+        "attributed_user_id": None,
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
@@ -182,7 +184,11 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "prefix_hits": [],
     }
     assert resolved_for_agent.status_code == 200
-    assert resolved_for_agent.json() == resolved.json()
+    assert resolved_for_agent.json() == {
+        **resolved.json(),
+        "api_key_id": None,
+        "attributed_user_id": None,
+    }
     assert missing_resolve_identity.status_code == 400
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
@@ -567,6 +573,8 @@ def test_router_can_use_managed_provider_keys() -> None:
     assert resolved.status_code == 200
     assert resolved.json() == {
         "organization_id": organization_id,
+        "api_key_id": api_key.json()["id"],
+        "attributed_user_id": None,
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},

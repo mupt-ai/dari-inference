@@ -110,6 +110,8 @@ async def resolve_model_router(
         )
     return ResolveRouterResponseBody(
         organization_id=resolved.organization_id,
+        api_key_id=resolved.api_key_id,
+        attributed_user_id=resolved.attributed_user_id,
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
         provider_key_sources=resolved.provider_key_sources,

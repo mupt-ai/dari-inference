@@ -56,10 +56,22 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert (
         "ALTER TABLE organization_api_keys ADD COLUMN attributed_to_user_id TEXT" in sql
     )
-    assert "fk_organization_api_keys_attributed_to_user_id_users" in sql
+    assert "fk_organization_api_keys_attribution_membership" in sql
     assert (
         "CREATE INDEX ix_organization_api_keys_attributed_to_user_id "
         "ON organization_api_keys (attributed_to_user_id)"
+    ) in sql
+    assert "ALTER TABLE routing_requests ADD COLUMN api_key_id TEXT" in sql
+    assert "ALTER TABLE routing_requests ADD COLUMN attributed_user_id TEXT" in sql
+    assert "fk_routing_requests_api_key_id_organization_api_keys" in sql
+    assert "fk_routing_requests_attributed_user_id_users" in sql
+    assert (
+        "CREATE INDEX ix_routing_requests_api_key_id_created_at "
+        "ON routing_requests (api_key_id, created_at)"
+    ) in sql
+    assert (
+        "CREATE INDEX ix_routing_requests_org_attributed_user_created_at "
+        "ON routing_requests (organization_id, attributed_user_id, created_at)"
     ) in sql
     assert "CREATE TABLE organization_credentials" in sql
     assert "CREATE TABLE routing_model_catalog_entries" in sql

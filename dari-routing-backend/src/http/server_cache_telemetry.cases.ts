@@ -30,6 +30,8 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(ingest.status).toBe("completed");
   expect(ingest.organization_id).toBe("org_1");
   expect(ingest.router_id).toBe("rtr_managed");
+  expect(ingest.api_key_id).toBe("oak_1");
+  expect(ingest.attributed_user_id).toBe("usr_attributed");
   expect(ingest.conversation_id).toBe(conversationId);
   expect(ingest.zdr).toBe(false);
   expect(typeof ingest.client_request_json).toBe("string");

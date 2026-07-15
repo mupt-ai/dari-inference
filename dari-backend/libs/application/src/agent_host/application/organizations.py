@@ -87,11 +87,12 @@ class AuthenticatedOrganizationApiKey:
     api_key_id: str
     created_by_user_id: str
     created_for_user_id: str | None
+    usage_attribution_user_id: str | None
     key_type: str
 
     @property
     def effective_user_id(self) -> str:
-        """Return the user who should be attributed to events for this key.
+        """Return the user identity used by existing authenticated operations.
 
         Prefers `created_for_user_id` (set for per-user CLI keys) and falls
         back to `created_by_user_id` (the key's creator), which is always set.
@@ -743,6 +744,11 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
+            usage_attribution_user_id=(
+                record.created_for_user_id
+                if record.key_kind == OrganizationApiKeyKind.MANAGED_CLI
+                else record.attributed_to_user_id
+            ),
             key_type=key_type,
         )
 
@@ -825,6 +831,11 @@ class OrganizationService:
             api_key_id=record.id,
             created_by_user_id=record.created_by_user_id,
             created_for_user_id=record.created_for_user_id,
+            usage_attribution_user_id=(
+                record.created_for_user_id
+                if record.key_kind == OrganizationApiKeyKind.MANAGED_CLI
+                else record.attributed_to_user_id
+            ),
             key_type=record.key_type,
         )
 
