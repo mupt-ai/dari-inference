@@ -425,6 +425,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "key_kind",
         "created_by_user_id",
         "created_for_user_id",
+        "attributed_to_user_id",
         "device_name",
         "last_used_at",
         "expires_at",
@@ -435,6 +436,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
     assert {
         "ix_organization_api_keys_created_by_user_id",
         "ix_organization_api_keys_created_for_user_id",
+        "ix_organization_api_keys_attributed_to_user_id",
         "ix_organization_api_keys_organization_id",
         "ix_organization_api_keys_organization_id_created_at",
     } <= {index.name for index in api_key_table.indexes}

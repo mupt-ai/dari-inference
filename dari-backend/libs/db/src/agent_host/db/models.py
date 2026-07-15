@@ -375,6 +375,16 @@ class OrganizationApiKey(Base):
         nullable=True,
         index=True,
     )
+    attributed_to_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_organization_api_keys_attributed_to_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
     device_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

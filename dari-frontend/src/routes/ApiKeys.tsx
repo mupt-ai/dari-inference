@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
-import { Check, Copy, MoreVertical, Plus, X } from "lucide-react";
+import { Ban, Check, Copy, MoreVertical, Plus, UserRoundPlus, X } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import { Button } from "@/components/ui/button";
@@ -22,13 +22,17 @@ import { Input } from "@/components/ui/input";
 import {
   createApiKey,
   listApiKeys,
+  listOrganizationMembers,
   revokeApiKey,
+  setApiKeyAttribution,
   type CreatableOrganizationApiKeyType,
   type IssuedOrganizationApiKey,
   type OrganizationApiKey,
   type OrganizationApiKeyType,
+  type OrganizationMember,
 } from "@/lib/auth";
 import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
+import { ApiKeyAttributionDialog } from "@/routes/ApiKeyAttributionDialog";
 import type { AppContext } from "@/routes/AppLayout";
 
 const API_KEY_TYPES: Array<{
@@ -48,9 +52,17 @@ const API_KEY_TYPES: Array<{
   },
 ];
 
+type MemberLoadState =
+  | { status: "loading" }
+  | { status: "ready"; members: OrganizationMember[] }
+  | { status: "failed" };
+
 export default function ApiKeys() {
   const ctx = useOutletContext<AppContext>();
   const [keys, setKeys] = useState<OrganizationApiKey[] | null>(null);
+  const [memberLoadState, setMemberLoadState] = useState<MemberLoadState>({
+    status: "loading",
+  });
   const [error, setError] = useState<string | null>(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -66,17 +78,39 @@ export default function ApiKeys() {
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
 
+  const [attributionKey, setAttributionKey] = useState<OrganizationApiKey | null>(null);
+  const [attributing, setAttributing] = useState(false);
+  const [attributionError, setAttributionError] = useState<string | null>(null);
+  const attributionOperationRef = useRef(0);
+
   useEffect(() => {
     let cancelled = false;
+    attributionOperationRef.current += 1;
+    setKeys(null);
+    setMemberLoadState({ status: "loading" });
+    setError(null);
+    setAttributionKey(null);
+    setAttributing(false);
+    setAttributionError(null);
     listApiKeys(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setKeys(items);
+      .then((keyItems) => {
+        if (!cancelled) setKeys(keyItems);
       })
       .catch((e) => {
         if (!cancelled) setError(errorMessage(e));
       });
+    listOrganizationMembers(ctx.currentOrg.id)
+      .then((memberItems) => {
+        if (!cancelled) {
+          setMemberLoadState({ status: "ready", members: memberItems });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMemberLoadState({ status: "failed" });
+      });
     return () => {
       cancelled = true;
+      attributionOperationRef.current += 1;
     };
   }, [ctx.currentOrg.id]);
 
@@ -138,6 +172,33 @@ export default function ApiKeys() {
       setRevokeError(errorMessage(err));
     } finally {
       setRevoking(false);
+    }
+  };
+
+  const handleSaveAttribution = async (userId: string | null) => {
+    if (!attributionKey) return;
+    const operation = ++attributionOperationRef.current;
+    setAttributing(true);
+    setAttributionError(null);
+    try {
+      const updated = await setApiKeyAttribution(
+        ctx.currentOrg.id,
+        attributionKey.id,
+        userId
+      );
+      if (operation !== attributionOperationRef.current) return;
+      setKeys((previous) =>
+        previous?.map((key) => (key.id === updated.id ? updated : key)) ?? previous
+      );
+      setAttributionKey(null);
+    } catch (err) {
+      if (operation === attributionOperationRef.current) {
+        setAttributionError(errorMessage(err));
+      }
+    } finally {
+      if (operation === attributionOperationRef.current) {
+        setAttributing(false);
+      }
     }
   };
 
@@ -238,6 +299,22 @@ export default function ApiKeys() {
         error={revokeError}
       />
 
+      {attributionKey && memberLoadState.status === "ready" && (
+        <ApiKeyAttributionDialog
+          apiKey={attributionKey}
+          members={memberLoadState.members}
+          saving={attributing}
+          error={attributionError}
+          onOpenChange={(open) => {
+            if (!open && !attributing) {
+              setAttributionKey(null);
+              setAttributionError(null);
+            }
+          }}
+          onSave={handleSaveAttribution}
+        />
+      )}
+
       {keys === null && !error ? (
         <div className="text-sm text-muted-foreground">Loading…</div>
       ) : visibleKeys && visibleKeys.length === 0 ? (
@@ -256,16 +333,36 @@ export default function ApiKeys() {
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setPendingRevoke(key)} className="text-destructive-foreground focus:bg-destructive/10 focus:text-destructive-foreground">
+                    <DropdownMenuItem
+                      disabled={memberLoadState.status !== "ready"}
+                      onSelect={() => {
+                        setAttributionError(null);
+                        setAttributionKey(key);
+                      }}
+                    >
+                      <UserRoundPlus className="size-4" aria-hidden="true" />
+                      Assign To Teammate
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => setPendingRevoke(key)}
+                      className="focus:bg-destructive/10"
+                    >
+                      <Ban className="size-4 text-destructive" aria-hidden="true" />
                       Revoke
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <div><span className="uppercase tracking-widest">Prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
-                <div><span className="uppercase tracking-widest">Type</span> <span className="text-foreground">{formatApiKeyType(key.key_type)}</span></div>
-                <div><span className="uppercase tracking-widest">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
+                <div><span className="uppercase">Prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
+                <div><span className="uppercase">Type</span> <span className="text-foreground">{formatApiKeyType(key.key_type)}</span></div>
+                <div>
+                  <span className="uppercase">Assigned To</span>{" "}
+                  <span className="text-foreground">
+                    {formatAttribution(key, memberLoadState)}
+                  </span>
+                </div>
+                <div><span className="uppercase">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
               </CardContent>
             </Card>
           ))}
@@ -373,4 +470,18 @@ function formatApiKeyType(keyType: OrganizationApiKeyType): string {
     case "routing":
       return "Routing";
   }
+}
+
+function formatAttribution(
+  key: OrganizationApiKey,
+  memberLoadState: MemberLoadState
+): string {
+  if (!key.attributed_to_user_id) return "—";
+  if (memberLoadState.status === "loading") return "Loading…";
+  if (memberLoadState.status === "failed") return "Unavailable";
+
+  const member = memberLoadState.members.find(
+    (candidate) => candidate.user_id === key.attributed_to_user_id
+  );
+  return member?.display_name?.trim() || member?.email || key.attributed_to_user_id;
 }

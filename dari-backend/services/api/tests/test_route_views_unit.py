@@ -34,6 +34,7 @@ from agent_host.contracts import (
     OrganizationInvitationSummary,
     OrganizationMemberSummary,
     OrganizationSummary,
+    SetOrganizationApiKeyAttributionPayload,
 )
 from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
 from app.dependencies import OrganizationRouteAuthContext
@@ -111,6 +112,7 @@ def _api_key() -> OrganizationApiKeySummary:
         key_type="management",
         created_by_user_id="user_123",
         created_for_user_id=None,
+        attributed_to_user_id=None,
         device_name=None,
         created_at=NOW,
     )
@@ -281,6 +283,21 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
             ],
         ),
         (
+            "set_api_key_attribution",
+            (
+                "key_123",
+                SetOrganizationApiKeyAttributionPayload(user_id="user_456"),
+            ),
+            _api_key(),
+            [
+                (OrganizationApiKeyNotFoundError("missing key"), 404),
+                (OrganizationNotFoundError("missing org"), 404),
+                (OrganizationAccessError("forbidden"), 403),
+                (OrganizationPermissionError("admin required"), 403),
+                (ValueError("not a member"), 400),
+            ],
+        ),
+        (
             "revoke_api_key",
             ("key_123",),
             _api_key(),
@@ -314,6 +331,7 @@ async def test_organization_routes_translate_service_errors(
         "invite_member",
         "list_api_keys",
         "create_api_key",
+        "set_api_key_attribution",
         "revoke_api_key",
     }
     service = FakeService(result=result)

@@ -68,6 +68,7 @@ class OrganizationApiKeySummary:
     key_type: OrganizationApiKeyType
     created_by_user_id: str
     created_for_user_id: str | None
+    attributed_to_user_id: str | None
     device_name: str | None
     created_at: datetime
     last_used_at: datetime | None = None
@@ -108,6 +109,13 @@ class CreateOrganizationApiKeyRequest:
     label: str
     key_type: CreatableOrganizationApiKeyType = "management"
     expires_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SetOrganizationApiKeyAttributionRequest:
+    """Assign or clear the current administrative owner of an API key."""
+
+    user_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
