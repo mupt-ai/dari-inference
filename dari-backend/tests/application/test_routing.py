@@ -179,13 +179,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
-            await organization_service.set_api_key_attribution(
-                session,
-                organization_id,
-                routing_key.metadata.id,
-                SetOrganizationApiKeyAttributionRequest(user_id=bootstrapped.user_id),
-                user_id=bootstrapped.user_id,
-            )
+            assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
             catalog = await router_service.list_model_catalog(
                 session, organization_id, user_id=bootstrapped.user_id
             )
@@ -1207,6 +1201,14 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 user_id=bootstrapped.user_id,
             )
 
+            assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
             unassigned = await router_service.resolve_router(
                 session,
                 router_id=router.id,
@@ -1463,6 +1465,13 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 session,
                 organization_id,
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -1744,6 +1753,13 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 CreateOrganizationApiKeyRequest(label="resolve", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
             stored_error_cases = [
@@ -1807,6 +1823,13 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 session,
                 organization_id,
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -1884,6 +1907,13 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
                 session,
                 organization_id,
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(

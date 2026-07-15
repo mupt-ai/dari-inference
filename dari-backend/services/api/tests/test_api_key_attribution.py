@@ -88,6 +88,7 @@ def test_api_key_attribution_assigns_and_clears_a_teammate() -> None:
     assert invitation.status_code == 201
     assert accepted.status_code == 200
     assert created.status_code == 201
+    assert created.json()["attributed_to_user_id"] == owner["user_id"]
     assert attributed.status_code == 200
     assert attributed.json()["attributed_to_user_id"] == teammate["user_id"]
     assert member_attempt.status_code == 403

@@ -554,7 +554,7 @@ class OrganizationService:
         *,
         user_id: str,
     ) -> IssuedOrganizationApiKey:
-        """Create a new manual org API key."""
+        """Create a manual org API key initially attributed to its creator."""
         await _require_admin_membership(
             session,
             organization_id=organization_id,
@@ -566,6 +566,7 @@ class OrganizationService:
             key_kind=OrganizationApiKeyKind.MANUAL,
             created_by_user_id=user_id,
             created_for_user_id=None,
+            attributed_to_user_id=user_id,
             device_name=None,
             expires_at=request.expires_at,
             key_type=_validate_creatable_api_key_type(request.key_type),
@@ -656,6 +657,7 @@ class OrganizationService:
             key_kind=OrganizationApiKeyKind.MANAGED_CLI,
             created_by_user_id=user_id,
             created_for_user_id=user_id,
+            attributed_to_user_id=None,
             device_name=device_name,
             expires_at=None,
             key_type=API_KEY_TYPE_MANAGEMENT,
@@ -1081,6 +1083,7 @@ class OrganizationService:
         key_kind: OrganizationApiKeyKind,
         created_by_user_id: str,
         created_for_user_id: str | None,
+        attributed_to_user_id: str | None,
         device_name: str | None,
         expires_at: datetime | None,
         key_type: str,
@@ -1099,6 +1102,7 @@ class OrganizationService:
                 key_type=_validate_api_key_type(key_type),
                 created_by_user_id=created_by_user_id,
                 created_for_user_id=created_for_user_id,
+                attributed_to_user_id=attributed_to_user_id,
                 device_name=device_name,
                 expires_at=expires_at,
             ),

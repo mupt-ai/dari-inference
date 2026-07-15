@@ -450,6 +450,7 @@ async def test_api_key_revoke_and_authentication_edges() -> None:
                 key_kind=OrganizationApiKeyKind.MANUAL,
                 created_by_user_id=response.user_id,
                 created_for_user_id=None,
+                attributed_to_user_id=response.user_id,
                 device_name=None,
                 expires_at=None,
                 key_type="management",
@@ -511,6 +512,16 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
                 CreateOrganizationApiKeyRequest(label="Attributed Key"),
                 user_id=owner.user_id,
             )
+            assert issued.metadata.attributed_to_user_id == owner.user_id
+
+            creator_auth = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            assert creator_auth is not None
+            assert creator_auth.effective_user_id == owner.user_id
+            assert creator_auth.credential_user_id == owner.user_id
+
             attributed = await service.set_api_key_attribution(
                 session,
                 organization_id,

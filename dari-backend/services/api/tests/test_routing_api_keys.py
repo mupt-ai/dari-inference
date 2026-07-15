@@ -113,6 +113,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     )
     assert api_key.status_code == 201
     assert api_key.json()["key_type"] == "routing"
+    assert api_key.json()["attributed_to_user_id"] is not None
     assert "scopes" not in api_key.json()
     assert eval_card.status_code == 201
     assert eval_card.json()["row_count"] == 2
@@ -127,7 +128,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert resolved.json() == {
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
-        "attributed_user_id": None,
+        "attributed_user_id": api_key.json()["attributed_to_user_id"],
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
@@ -662,6 +663,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         )
 
     assert api_key.status_code == 201
+    assert api_key.json()["attributed_to_user_id"] is not None
     assert created.status_code == 201
     assert created.json()["providers"] == ["openai"]
     assert created.json()["provider_key_sources"] == {"openai": "managed"}
@@ -669,7 +671,7 @@ def test_router_can_use_managed_provider_keys() -> None:
     assert resolved.json() == {
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
-        "attributed_user_id": None,
+        "attributed_user_id": api_key.json()["attributed_to_user_id"],
         "enabled_models": ["openai/gpt-4.1-mini"],
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},
