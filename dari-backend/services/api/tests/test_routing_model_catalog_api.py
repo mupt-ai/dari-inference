@@ -80,6 +80,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.4-nano",
         "fireworks/nvidia/Nemotron-120B-A12B",
     }.isdisjoint(model_ids)
+    assert all(model["context_window"] is not None for model in catalog_models.values())
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
         "low": 236,
@@ -159,7 +160,21 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
                 "native_model_id": "Qwen/Qwen3-Coder",
                 "base_url": "https://llm.acme.example/v1",
                 "credential_id": credential.json()["id"],
+                "context_window": 262000,
                 "cost": {"input": 0.3, "output": 0.9},
+            },
+        )
+        missing_context_rejected = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/missing-context",
+                "provider": "acme",
+                "display_name": "Missing Context",
+                "native_model_id": "missing-context",
+                "base_url": "https://llm.acme.example/v1",
+                "credential_id": credential.json()["id"],
+                "cost": {"input": 0.2, "output": 0.8},
             },
         )
         http_rejected = client.post(
@@ -172,6 +187,7 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
                 "native_model_id": "http-model",
                 "base_url": "http://llm.acme.example/v1",
                 "credential_id": credential.json()["id"],
+                "context_window": 128000,
                 "cost": {"input": 0.2, "output": 0.8},
             },
         )
@@ -233,6 +249,8 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
         "cached_input": 0.05,
         "cache_write": 0.1,
     }
+    assert missing_context_rejected.status_code == 422
+    assert missing_context_rejected.json()["detail"] == "Request validation failed"
     assert http_rejected.status_code == 400
     assert "HTTPS URL" in http_rejected.json()["detail"]
     assert managed_rejected.status_code == 400
@@ -298,6 +316,7 @@ def test_delete_org_custom_router_model_prunes_routers() -> None:
                 "native_model_id": "Qwen/Qwen3-Delete",
                 "base_url": "https://llm.acme.example/v1",
                 "credential_id": credential.json()["id"],
+                "context_window": 128000,
                 "cost": {"input": 0.2, "output": 0.8},
             },
         )

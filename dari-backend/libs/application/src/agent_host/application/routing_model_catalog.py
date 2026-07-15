@@ -810,6 +810,8 @@ def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> Non
         raise ValueError(f"Router model {entry.id!r} is missing native_model_id.")
     if _default_base_url(entry.provider) is None and entry.base_url is None:
         raise ValueError(f"Router model {entry.id!r} is missing base_url.")
+    if entry.context_window is None:
+        raise ValueError(f"Router model {entry.id!r} is missing context_window.")
     if entry.average_output_tokens is None:
         raise ValueError(f"Router model {entry.id!r} is missing average_output_tokens.")
 

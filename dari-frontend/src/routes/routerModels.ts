@@ -15,6 +15,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   fireworks: "Fireworks",
 };
 
+const DEFAULT_ROUTER_CONTEXT_WINDOW = 128_000;
+
 export function providersForModels(
   models: readonly string[],
   groups?: RouterModelGroup[] | null,
@@ -127,6 +129,40 @@ export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
       ? "Input Rate"
       : `${formatCost(model.cost.cached_input)}/M`;
   return `In ${formatCost(model.cost.input)}/M · Cached ${cachedInput} · Out ${formatCost(model.cost.output)}/M`;
+}
+
+export function effectiveRouterContextWindow(
+  models: readonly string[],
+  groups?: RouterModelGroup[] | null,
+): number | null {
+  if (models.length === 0) return null;
+  const catalog = new Map(
+    (groups ?? []).flatMap((group) =>
+      group.models.map((model) => [model.id, model] as const),
+    ),
+  );
+  const routableModels = models.flatMap((modelId) => {
+    const model = catalog.get(modelId);
+    return model ? [model] : [];
+  });
+  if (routableModels.length === 0) return DEFAULT_ROUTER_CONTEXT_WINDOW;
+  return Math.min(
+    ...routableModels.map((model) => {
+      const contextWindow =
+        model.context_window ?? DEFAULT_ROUTER_CONTEXT_WINDOW;
+      return Number.isFinite(contextWindow) && contextWindow > 0
+        ? Math.floor(contextWindow)
+        : DEFAULT_ROUTER_CONTEXT_WINDOW;
+    }),
+  );
+}
+
+export function formatContextWindow(contextWindow: number): string {
+  const tokens = new Intl.NumberFormat("en", {
+    notation: "compact",
+    maximumFractionDigits: 2,
+  }).format(contextWindow);
+  return `${tokens} Tokens`;
 }
 
 export function supportedThinkingLevelsForModel(

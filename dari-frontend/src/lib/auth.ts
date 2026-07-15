@@ -487,7 +487,7 @@ export type CreateCustomRouterModelInput = {
   native_model_id: string;
   base_url: string;
   credential_id: string;
-  context_window?: number;
+  context_window: number;
   supported_thinking_levels?: ReasoningEffort[] | null;
   cost: RouterModelCost;
 };

@@ -150,7 +150,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "native_model_id": "gpt-4.1-mini",
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
-                "context_window": None,
+                "context_window": 1_047_576,
                 "supported_thinking_levels": ["off"],
                 "average_output_tokens": {"off": 99},
                 "cost": {
@@ -591,7 +591,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "native_model_id": "gpt-4.1-mini",
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
-                "context_window": None,
+                "context_window": 1_047_576,
                 "supported_thinking_levels": ["off"],
                 "average_output_tokens": {"off": 99},
                 "cost": {

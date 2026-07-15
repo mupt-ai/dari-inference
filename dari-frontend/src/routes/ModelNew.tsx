@@ -49,6 +49,7 @@ const STEPS = [
 const VIEW_STEPS = [STEPS[0], STEPS[2]] as const;
 
 const DECIMAL_PATTERN = /^\d*(?:\.\d*)?$/;
+const INTEGER_PATTERN = /^\d*$/;
 
 type StepKey = (typeof STEPS)[number]["key"];
 type FormMode = "create" | "edit" | "view";
@@ -127,6 +128,7 @@ function ModelFormPage({
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [nativeModelId, setNativeModelId] = useState(initial.nativeModelId);
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
+  const [contextWindow, setContextWindow] = useState(initial.contextWindow);
   const [thinkingLevels, setThinkingLevels] = useState(initial.thinkingLevels);
   const [credentialMode, setCredentialMode] = useState<"existing" | "new">(
     "existing"
@@ -200,7 +202,8 @@ function ModelFormPage({
       normalizedModelSlug &&
       displayName.trim() &&
       nativeModelId.trim() &&
-      baseUrl.trim()
+      baseUrl.trim() &&
+      positiveInteger(contextWindow)
   );
   const credentialValid =
     credentialMode === "existing"
@@ -248,7 +251,7 @@ function ModelFormPage({
         native_model_id: nativeModelId.trim(),
         base_url: baseUrl.trim(),
         credential_id: credential?.id ?? credentialId,
-        context_window: initialModel?.context_window ?? undefined,
+        context_window: Number(contextWindow),
         supported_thinking_levels:
           thinkingLevels.length > 0 ? thinkingLevels : null,
         cost: {
@@ -445,6 +448,23 @@ function ModelFormPage({
               disabled={saving}
               readOnly={viewing}
               placeholder={viewing ? "Provider Default" : undefined}
+              className="h-8 px-2 font-mono text-sm"
+            />
+          </Field>
+          <Field
+            label="Context Window"
+            hint="Maximum combined input and output tokens accepted by this model."
+          >
+            <Input
+              value={contextWindow}
+              onChange={(event) => {
+                if (INTEGER_PATTERN.test(event.target.value)) {
+                  setContextWindow(event.target.value);
+                }
+              }}
+              inputMode="numeric"
+              disabled={saving}
+              readOnly={viewing}
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
@@ -661,6 +681,7 @@ function initialModelState(model: RouterModel | undefined) {
       nativeModelId: "Qwen/Qwen3-Coder",
       baseUrl: "https://llm.acme.example/v1",
       credentialId: "",
+      contextWindow: "128000",
       inputPrice: "0.20",
       outputPrice: "0.80",
       cachedInputPrice: "",
@@ -680,6 +701,7 @@ function initialModelState(model: RouterModel | undefined) {
       (model.id.startsWith(prefix) ? model.id.slice(prefix.length) : model.id),
     baseUrl: model.base_url ?? "",
     credentialId: model.credential_id ?? "",
+    contextWindow: model.context_window?.toString() ?? "",
     inputPrice: String(model.cost.input),
     outputPrice: String(model.cost.output),
     cachedInputPrice: model.cost.cached_input?.toString() ?? "",
@@ -724,6 +746,11 @@ function pricingValid(
     decimalOptional(cachedInputPrice) &&
     decimalOptional(cacheWritePrice)
   );
+}
+
+function positiveInteger(value: string): boolean {
+  const parsed = Number(value);
+  return INTEGER_PATTERN.test(value) && Number.isInteger(parsed) && parsed > 0;
 }
 
 function decimalComplete(value: string): boolean {

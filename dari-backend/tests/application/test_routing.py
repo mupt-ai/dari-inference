@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import (
@@ -1629,8 +1630,12 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         _execution_native_model_id(fireworks)
     with pytest.raises(ValueError, match="missing base_url"):
         _validate_platform_execution_metadata(custom)
-    with pytest.raises(ValueError, match="missing average_output_tokens"):
+    with pytest.raises(ValueError, match="missing context_window"):
         _validate_platform_execution_metadata(built_in)
+    with pytest.raises(ValueError, match="missing average_output_tokens"):
+        _validate_platform_execution_metadata(
+            dataclasses.replace(built_in, context_window=128_000)
+        )
     assert _default_api("acme") == "openai-completions"
     assert _default_base_url("acme") is None
     with pytest.raises(ValueError, match="non-empty string"):
@@ -1641,6 +1646,19 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         _optional_base_url("https://example.com:bad", "Base URL")
     with pytest.raises(ValueError, match="must start with a lowercase letter"):
         _validate_provider_name("Bad Provider", label="Provider")
+
+
+def test_default_router_model_catalog_has_context_windows() -> None:
+    entries = default_router_model_catalog_entries()
+
+    assert all(entry.context_window is not None for entry in entries)
+    assert {
+        "openai/gpt-5.5": 272_000,
+        "openai/gpt-4.1-mini": 1_047_576,
+        "anthropic/claude-opus-4-8": 1_000_000,
+        "anthropic/claude-sonnet-4-6": 1_000_000,
+        "anthropic/claude-haiku-4-5": 200_000,
+    }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
 
 def test_default_router_model_catalog_includes_claude_fable() -> None:

@@ -11,6 +11,8 @@ import {
   type ReasoningEffort,
 } from "@/lib/reasoning";
 import {
+  effectiveRouterContextWindow,
+  formatContextWindow,
   formatCost,
   modelCostLabel,
   modelDisplayName,
@@ -46,6 +48,11 @@ export function RouterModelChecklist({
           .map(([modelId]) => modelId),
       ),
     [value],
+  );
+
+  const contextWindow = useMemo(
+    () => effectiveRouterContextWindow([...selected], groups),
+    [groups, selected],
   );
 
   const rows = useMemo<ModelRow[]>(() => {
@@ -226,9 +233,17 @@ export function RouterModelChecklist({
       </div>
 
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>
-          {selected.size} Selected · {filteredRows.length} Shown
-        </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span>
+            {selected.size} Selected · {filteredRows.length} Shown
+          </span>
+          <span title="Minimum context window across routable selected models">
+            <span className="uppercase tracking-widest">Context Window</span>{" "}
+            <span className="text-foreground">
+              {contextWindow === null ? "—" : formatContextWindow(contextWindow)}
+            </span>
+          </span>
+        </div>
         <button
           type="button"
           onClick={toggleShown}

@@ -203,7 +203,7 @@ class CreateCustomRouterModelPayload(BaseModel):
     native_model_id: str = Field(min_length=1, max_length=240)
     base_url: str = Field(min_length=1, max_length=1000)
     credential_id: str = Field(min_length=1, max_length=255)
-    context_window: int | None = Field(default=None, gt=0)
+    context_window: int = Field(gt=0)
     supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
 
