@@ -1,5 +1,11 @@
 import { useMemo } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { TriangleAlert, X } from "lucide-react";
 
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
 import { useEvalScoreCoverage } from "@/hooks/useEvalScoreCoverage";
 import type { EvalSummary } from "@/lib/auth";
 import {
@@ -76,47 +82,107 @@ export function RouterEvalScoreCoverageWarning({
 }) {
   if (missingCoverage.length === 0) return null;
 
+  const modelCount = new Set(
+    missingCoverage.flatMap((item) => item.models.map((model) => model.modelId)),
+  ).size;
+
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="mt-3 border border-brand/40 bg-brand/10 p-3 text-sm"
-    >
-      <p className="font-medium text-foreground">Missing Eval Score Coverage</p>
-      <p className="mt-1 text-xs text-muted-foreground">
+    <DialogPrimitive.Root>
+      <DialogPrimitive.Trigger asChild>
+        <button
+          type="button"
+          className="mt-3 inline-flex items-center gap-1.5 text-xs text-brand underline-offset-2 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+          <span role="status" aria-live="polite">
+            Missing Eval Score Coverage — {missingCoverage.length}{" "}
+            {missingCoverage.length === 1 ? "Eval" : "Evals"}, {modelCount}{" "}
+            {modelCount === 1 ? "Model" : "Models"}
+          </span>
+        </button>
+      </DialogPrimitive.Trigger>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          className={`${DIALOG_CONTENT_CLASS} max-w-lg border border-border`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <DialogPrimitive.Title className="text-base font-medium text-foreground">
+              Missing Eval Score Coverage
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close
+              aria-label="Close"
+              className="text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="mt-3 max-h-96 overflow-y-auto">
+            <RouterEvalScoreCoverageDetails
+              missingCoverage={missingCoverage}
+              evalNames={evalNames}
+            />
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+export function RouterEvalScoreCoverageDetails({
+  missingCoverage,
+  evalNames,
+}: {
+  missingCoverage: readonly MissingEvalScoreCoverage[];
+  evalNames: Readonly<Record<string, string>>;
+}) {
+  return (
+    <div className="space-y-3 text-xs">
+      <p className="text-muted-foreground">
         These enabled model and thinking-level combinations do not have a score
         in the affected eval. A generic “Any” score covers every thinking level.
         Heuristic routing treats missing scores as the lowest score.
       </p>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
-        {missingCoverage.map((item) => (
+      {missingCoverage.map((item) => {
+        const unscoredModels = item.models.filter(
+          (model) => !model.modelHasScores,
+        );
+        const partiallyScoredModels = item.models.filter(
+          (model) => model.modelHasScores,
+        );
+        return (
           <section
             key={item.evalId}
             className="min-w-0 border-l border-brand/40 pl-3"
           >
-            <p className="truncate text-xs font-medium text-foreground">
+            <p className="truncate font-medium text-foreground">
               {evalNames[item.evalId] ?? item.evalId}
             </p>
-            <ul className="mt-1 space-y-1">
-              {item.models.map((model) => (
-                <li
-                  key={model.modelId}
-                  title={model.modelId}
-                  className="text-xs text-muted-foreground"
-                >
+            <ul className="mt-1 space-y-1 text-muted-foreground">
+              {unscoredModels.length > 0 ? (
+                <li title={unscoredModels.map((model) => model.modelId).join(", ")}>
+                  No Model Scores —{" "}
+                  <code className="text-foreground">
+                    {unscoredModels
+                      .map((model) => shortModelName(model.modelId))
+                      .join(", ")}
+                  </code>
+                </li>
+              ) : null}
+              {partiallyScoredModels.map((model) => (
+                <li key={model.modelId} title={model.modelId}>
                   <code className="text-foreground">
                     {shortModelName(model.modelId)}
                   </code>{" "}
-                  — {model.modelHasScores ? "Missing " : "No Model Scores"}
-                  {model.modelHasScores
-                    ? model.thinkingLevels.map(thinkingLevelLabel).join(", ")
-                    : null}
+                  — Missing{" "}
+                  {model.thinkingLevels.map(thinkingLevelLabel).join(", ")}
                 </li>
               ))}
             </ul>
           </section>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 }

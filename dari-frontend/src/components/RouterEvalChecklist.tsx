@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 
 import { TabButton } from "@/components/TabButton";
 import { HelpTooltip } from "@/components/EvalFormSections";
@@ -43,21 +43,14 @@ export function RouterEvalChecklist({
   const publicGroup = groups.find((group) => group.kind === "global")!;
 
   const activeGroup = activeTab === "your" ? yourGroup : publicGroup;
-  const hiddenMatchingItemCount =
-    activeGroup.matchingItemCount - activeGroup.items.length;
-  const activeItemIds = useMemo(
-    () => new Set(activeGroup.items.map((item) => item.id)),
-    [activeGroup.items]
-  );
-  const hiddenSelectedItems = useMemo(() => {
+  const selectedItems = useMemo(() => {
     const seen = new Set<string>();
     return value.flatMap((evalId) => {
-      if (seen.has(evalId) || activeItemIds.has(evalId)) return [];
+      if (seen.has(evalId)) return [];
       seen.add(evalId);
-      const item = evalsById.get(evalId);
-      return [{ id: evalId, name: item?.name ?? evalId }];
+      return [{ id: evalId, name: evalsById.get(evalId)?.name ?? evalId }];
     });
-  }, [activeItemIds, evalsById, value]);
+  }, [evalsById, value]);
 
   const toggle = (evalId: string) => {
     const next = new Set(selected);
@@ -83,68 +76,76 @@ export function RouterEvalChecklist({
             inform routing decisions.
           </HelpTooltip>
         </div>
-        <span className="shrink-0 text-xs text-muted-foreground">
+        <span
+          className={`shrink-0 text-xs ${
+            importLimitReached ? "text-brand" : "text-muted-foreground"
+          }`}
+        >
           {value.length}/{ROUTER_EVAL_IMPORTS_MAX_COUNT} Selected
         </span>
       </div>
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Filter Evals…"
-          aria-label="Filter Evals"
-          className="h-8 pl-8 text-sm"
-          disabled={disabled}
-        />
-      </div>
 
-      <div className="flex gap-6 border-b border-border">
-        <TabButton
-          active={activeTab === "your"}
-          onClick={() => setActiveTab("your")}
-        >
-          {yourGroup.label}
-        </TabButton>
-        <TabButton
-          active={activeTab === "public"}
-          onClick={() => setActiveTab("public")}
-        >
-          {publicGroup.label}
-        </TabButton>
+      {selectedItems.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {selectedItems.map((item) => (
+            <span
+              key={item.id}
+              className="inline-flex max-w-full items-center gap-1 border border-border bg-muted/20 py-0.5 pl-2 pr-0.5 text-xs"
+            >
+              <span className="truncate">{item.name}</span>
+              <button
+                type="button"
+                onClick={() => removeSelected(item.id)}
+                disabled={disabled}
+                aria-label={`Remove ${item.name}`}
+                className="p-0.5 text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-border">
+        <div className="flex gap-6">
+          <TabButton
+            active={activeTab === "your"}
+            onClick={() => setActiveTab("your")}
+          >
+            {yourGroup.label}
+          </TabButton>
+          <TabButton
+            active={activeTab === "public"}
+            onClick={() => setActiveTab("public")}
+          >
+            {publicGroup.label}
+          </TabButton>
+        </div>
+        <div className="relative mb-1.5 w-56 max-w-full">
+          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Filter Evals…"
+            aria-label="Filter Evals"
+            className="h-7 pl-7 text-xs"
+            disabled={disabled}
+          />
+        </div>
       </div>
 
       {importLimitReached ? (
         <p id="router-eval-import-limit" className="text-xs text-muted-foreground">
-          Selection limit reached. Remove a selected eval before attaching
-          another.
-        </p>
-      ) : null}
-
-      {hiddenSelectedItems.length > 0 ? (
-        <HiddenSelectedEvals
-          items={hiddenSelectedItems}
-          disabled={disabled}
-          onRemove={removeSelected}
-        />
-      ) : null}
-
-      {hiddenMatchingItemCount > 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Showing the first {activeGroup.items.length} of{" "}
-          {activeGroup.matchingItemCount}
-          {query.trim() ? " matches" : " evals"}.{" "}
-          {query.trim()
-            ? "Refine your search to narrow the list."
-            : "Search to find other evals."}
+          Selection limit reached. Remove an eval to add another.
         </p>
       ) : null}
 
       {activeGroup.items.length === 0 ? (
         <EmptyGroup group={activeGroup} query={query} />
       ) : (
-        <div className="grid gap-2 md:grid-cols-3">
+        <div className="max-h-64 divide-y divide-border overflow-y-auto border border-border">
           {activeGroup.items.map((item) => (
             <EvalChecklistItem
               key={item.id}
@@ -157,43 +158,6 @@ export function RouterEvalChecklist({
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function HiddenSelectedEvals({
-  items,
-  disabled,
-  onRemove,
-}: {
-  items: { id: string; name: string }[];
-  disabled?: boolean;
-  onRemove: (evalId: string) => void;
-}) {
-  return (
-    <div className="rounded border border-border bg-muted/20 p-2">
-      <div className="text-xs font-medium text-muted-foreground">
-        Selected Evals Not Shown
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {items.map((item) => (
-          <span
-            key={item.id}
-            className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-background px-2 py-1 text-xs text-muted-foreground"
-          >
-            <span className="truncate text-foreground">{item.name}</span>
-            <button
-              type="button"
-              onClick={() => onRemove(item.id)}
-              disabled={disabled}
-              className="font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label={`Remove ${item.name}`}
-            >
-              Remove
-            </button>
-          </span>
-        ))}
-      </div>
     </div>
   );
 }
@@ -241,10 +205,10 @@ function EvalChecklistItem({
   return (
     <label
       title={item.name}
-      className={`group/eval flex min-w-0 items-start gap-2 rounded border border-border bg-muted/10 p-2 text-sm ${
+      className={`flex min-w-0 items-start gap-2.5 px-3 py-2 text-sm transition-colors ${
         unavailable
           ? "cursor-not-allowed opacity-60"
-          : "cursor-pointer hover:border-brand/50"
+          : "cursor-pointer hover:bg-muted/30"
       }`}
     >
       <Checkbox
@@ -255,17 +219,18 @@ function EvalChecklistItem({
         className="mt-0.5"
       />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-foreground">{item.name}</span>
-        <span className="mt-1 block text-xs text-muted-foreground">
-          {item.description ? (
-            <span className="line-clamp-2">{item.description}</span>
-          ) : (
-            <span className="block truncate">
-              {formatScoreRange(item.min_score, item.max_score)} ·{" "}
-              {item.row_count} Rows
-            </span>
-          )}
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="truncate text-foreground">{item.name}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {formatScoreRange(item.min_score, item.max_score)} ·{" "}
+            {item.row_count} Rows
+          </span>
         </span>
+        {item.description ? (
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+            {item.description}
+          </span>
+        ) : null}
       </span>
     </label>
   );

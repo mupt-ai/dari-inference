@@ -1,6 +1,11 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+mock.module("@/components/ui/dialog-classes", () => ({
+  DIALOG_OVERLAY_CLASS: "",
+  DIALOG_CONTENT_CLASS: "",
+}));
+
 mock.module("@/hooks/useEvalScoreCoverage", () => ({
   useEvalScoreCoverage: () => ({ scoreCoverage: {}, error: null }),
 }));
@@ -15,34 +20,50 @@ mock.module("@/routes/routerModels", () => ({
   shortModelName: (modelId: string) => modelId.split("/").at(-1) ?? modelId,
 }));
 
-test("renders missing model and thinking-level score coverage", async () => {
+const missingCoverage = [
+  {
+    evalId: "evl_reasoning",
+    models: [
+      {
+        modelId: "openai/gpt-5.5",
+        modelHasScores: true,
+        thinkingLevels: ["low", "high"],
+      },
+      {
+        modelId: "fireworks/qwen-coder",
+        modelHasScores: false,
+        thinkingLevels: ["medium"],
+      },
+    ],
+  },
+] as const;
+
+test("renders a compact coverage summary with counts", async () => {
   const { RouterEvalScoreCoverageWarning } = await import(
     "../src/components/RouterEvalScoreCoverage"
   );
   const html = renderToStaticMarkup(
     <RouterEvalScoreCoverageWarning
-      missingCoverage={[
-        {
-          evalId: "evl_reasoning",
-          models: [
-            {
-              modelId: "openai/gpt-5.5",
-              modelHasScores: true,
-              thinkingLevels: ["low", "high"],
-            },
-            {
-              modelId: "fireworks/qwen-coder",
-              modelHasScores: false,
-              thinkingLevels: ["medium"],
-            },
-          ],
-        },
-      ]}
+      missingCoverage={missingCoverage}
       evalNames={{ evl_reasoning: "Reasoning Bench" }}
     />,
   );
 
   expect(html).toContain("Missing Eval Score Coverage");
+  expect(html).toContain("1 Eval, 2 Models");
+});
+
+test("details list missing model and thinking-level score coverage", async () => {
+  const { RouterEvalScoreCoverageDetails } = await import(
+    "../src/components/RouterEvalScoreCoverage"
+  );
+  const html = renderToStaticMarkup(
+    <RouterEvalScoreCoverageDetails
+      missingCoverage={missingCoverage}
+      evalNames={{ evl_reasoning: "Reasoning Bench" }}
+    />,
+  );
+
   expect(html).toContain("Reasoning Bench");
   expect(html).toContain("gpt-5.5");
   expect(html).toContain("Missing Low, High");

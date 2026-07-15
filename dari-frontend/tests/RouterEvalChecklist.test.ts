@@ -35,7 +35,7 @@ test("keeps existing org evals distinct from filtered-out org evals", () => {
   expect(groups[1].items.map((item) => item.id)).toEqual(["evl_public"]);
 });
 
-test("shows at most six evals per tab and searches the full list", () => {
+test("returns every matching eval per tab and searches the full list", () => {
   const evals = [
     ...Array.from({ length: 6 }, (_, index) =>
       evalSummary({
@@ -66,15 +66,13 @@ test("shows at most six evals per tab and searches the full list", () => {
   ];
 
   const defaultGroups = buildEvalGroups(evals, "");
-  expect(defaultGroups[0].items).toHaveLength(6);
-  expect(defaultGroups[0].matchingItemCount).toBe(7);
-  expect(defaultGroups[1].items).toHaveLength(6);
-  expect(defaultGroups[1].matchingItemCount).toBe(7);
+  expect(defaultGroups[0].items).toHaveLength(7);
+  expect(defaultGroups[1].items).toHaveLength(7);
   const defaultIds = defaultGroups.flatMap((group) =>
     group.items.map((item) => item.id),
   );
-  expect(defaultIds).not.toContain("evl_org_coding");
-  expect(defaultIds).not.toContain("evl_public_coding");
+  expect(defaultIds).toContain("evl_org_coding");
+  expect(defaultIds).toContain("evl_public_coding");
 
   const searchGroups = buildEvalGroups(evals, "coding");
   expect(searchGroups[0].items.map((item) => item.id)).toEqual([

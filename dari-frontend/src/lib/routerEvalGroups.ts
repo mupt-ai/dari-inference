@@ -3,13 +3,10 @@ import { sortedPublicEvals } from "./evalOrdering";
 
 type EvalGroupKind = "organization" | "global";
 
-export const ROUTER_EVAL_RESULTS_MAX_COUNT = 6;
-
 export type EvalGroup = {
   kind: EvalGroupKind;
   label: string;
   items: EvalSummary[];
-  matchingItemCount: number;
   totalItems: number;
 };
 
@@ -29,15 +26,13 @@ export function buildEvalGroups(
     {
       kind: "organization",
       label: "Your Evals",
-      items: organizationEvals.slice(0, ROUTER_EVAL_RESULTS_MAX_COUNT),
-      matchingItemCount: organizationEvals.length,
+      items: organizationEvals,
       totalItems: evals.filter((item) => item.organization_id !== null).length,
     },
     {
       kind: "global",
       label: "Public Evals",
-      items: globalEvals.slice(0, ROUTER_EVAL_RESULTS_MAX_COUNT),
-      matchingItemCount: globalEvals.length,
+      items: globalEvals,
       totalItems: evals.filter((item) => item.organization_id === null).length,
     },
   ];
