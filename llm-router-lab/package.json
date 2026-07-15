@@ -24,9 +24,11 @@
     "dataset:router-policy": "bun src/cli/build-router-policy.ts",
     "dataset:router-reward": "bun src/cli/build-router-reward.ts",
     "dataset:router-dpo": "bun src/cli/build-router-dpo.ts",
+    "grpo:snapshot-evals": "bun src/cli/snapshot-grpo-evals.ts",
     "verify:router-decisions": "bun src/cli/verify-router-decisions.ts"
   },
   "dependencies": {
+    "@dari/routing-backend": "file:../dari-routing-backend",
     "@earendil-works/pi-agent-core": "^0.79.8",
     "@earendil-works/pi-ai": "^0.79.8",
     "@earendil-works/pi-coding-agent": "^0.79.8",

@@ -645,22 +645,8 @@ class Eval(Base):
 
     __tablename__ = "evals"
     __table_args__ = (
-        CheckConstraint(
-            "visibility in ('global', 'organization')",
-            name="ck_evals_visibility_values",
-        ),
-        CheckConstraint(
-            "source_kind in ('dari_curated', 'user_upload')",
-            name="ck_evals_source_kind_values",
-        ),
-        CheckConstraint(
-            "(visibility = 'global' and organization_id is null) or "
-            "(visibility = 'organization' and organization_id is not null)",
-            name="ck_evals_visibility_organization_consistency",
-        ),
         CheckConstraint("min_score < max_score", name="ck_evals_score_range_valid"),
         Index("ix_evals_organization_id_created_at", "organization_id", "created_at"),
-        Index("ix_evals_visibility_created_at", "visibility", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -678,8 +664,6 @@ class Eval(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     min_score: Mapped[float] = mapped_column(Float, nullable=False)
     max_score: Mapped[float] = mapped_column(Float, nullable=False)
-    visibility: Mapped[str] = mapped_column(Text, nullable=False)
-    source_kind: Mapped[str] = mapped_column(Text, nullable=False)
     created_by_user_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(

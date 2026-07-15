@@ -180,8 +180,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 description="Scores for router model choices.",
                 min_score=0,
                 max_score=100,
-                visibility="organization",
-                source_kind="user_upload",
                 created_by_user_id=bootstrapped.user_id,
                 created_at=NOW,
                 updated_at=NOW,
@@ -846,8 +844,6 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 description="Public benchmark scores.",
                 min_score=0,
                 max_score=100,
-                visibility="global",
-                source_kind="dari_curated",
                 created_by_user_id=None,
                 created_at=NOW,
                 updated_at=NOW,
@@ -903,7 +899,6 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     assert router.evals[0].id == "evl_public_swe_bench_pro_public"
     assert router.evals[0].row_count == 1
     assert resolved is not None
-    assert resolved.evals[0].source_kind == "dari_curated"
     assert [score.model_id for score in resolved.evals[0].scores] == [
         "anthropic/claude-sonnet-4-6"
     ]
@@ -1910,8 +1905,6 @@ async def test_legacy_stored_heuristic_config_round_trips_stripped() -> None:
                 description=None,
                 min_score=0,
                 max_score=100,
-                visibility="organization",
-                source_kind="user_upload",
                 created_by_user_id=bootstrapped.user_id,
                 created_at=NOW,
                 updated_at=NOW,
@@ -2031,8 +2024,6 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
                 description=None,
                 min_score=0,
                 max_score=100,
-                visibility="organization",
-                source_kind="user_upload",
                 created_by_user_id=bootstrapped.user_id,
                 created_at=NOW,
                 updated_at=NOW,

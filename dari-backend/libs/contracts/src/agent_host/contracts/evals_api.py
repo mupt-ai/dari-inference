@@ -4,14 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .reasoning_api import ReasoningEffort
-
-EvalVisibility = Literal["global", "organization"]
-EvalSourceKind = Literal["dari_curated", "user_upload"]
 
 EVAL_NAME_MAX_CHARS = 120
 EVAL_DESCRIPTION_MAX_CHARS = 2_000
@@ -128,8 +125,6 @@ class EvalSummaryResponseBody(BaseModel):
     description: str | None
     min_score: float
     max_score: float
-    visibility: EvalVisibility
-    source_kind: EvalSourceKind
     source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None

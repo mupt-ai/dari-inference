@@ -229,7 +229,6 @@ test("passes imported eval scorecards to the selector", async () => {
         description: "Resolved tasks.",
         min_score: 0,
         max_score: 100,
-        source_kind: "user_upload",
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
           { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
@@ -249,7 +248,6 @@ test("passes imported eval scorecards to the selector", async () => {
       description: "Resolved tasks.",
       min_score: 0,
       max_score: 100,
-      source: "user_upload",
       scores: [
         {
           model_id: "openai/gpt-4.1-mini",
@@ -279,7 +277,6 @@ test("drops imported eval scorecards with no current candidate scores", async ()
         description: null,
         min_score: 0,
         max_score: 100,
-        source_kind: "dari_curated",
         scores: [{ model_id: "openai/not-enabled-legacy", score: 99, notes: "removed" }],
       },
     ],
@@ -318,7 +315,6 @@ test("passes only matching thinking-level eval scores to the selector", async ()
         description: null,
         min_score: 0,
         max_score: 100,
-        source_kind: "user_upload",
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 11, notes: "low row", thinking_level: "low" },
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: "high row", thinking_level: "high" },
@@ -339,7 +335,6 @@ test("passes only matching thinking-level eval scores to the selector", async ()
       description: null,
       min_score: 0,
       max_score: 100,
-      source: "user_upload",
       scores: [
         { model_id: "openai/gpt-4.1-mini", score: 67, notes: "high row", thinking_level: "high" },
         { model_id: "anthropic/claude-sonnet-4-6", score: 22, notes: "off row", thinking_level: "off" },
@@ -359,7 +354,6 @@ test("passes public eval scorecards to the selector", async () => {
         description: "Public benchmark scores.",
         min_score: 0,
         max_score: 100,
-        source_kind: "dari_curated",
         scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
       },
     ],
@@ -370,7 +364,6 @@ test("passes public eval scorecards to the selector", async () => {
   );
   expect(selectorPayload.imported_evals[0]).toMatchObject({
     id: "evl_public_swe_bench_pro_public",
-    source: "dari_curated",
     scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
   });
 });
@@ -388,7 +381,6 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
         description: null,
         min_score: 0,
         max_score: 100,
-        source_kind: "user_upload",
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 67, notes: null },
           { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
@@ -400,7 +392,6 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
         description: null,
         min_score: 0,
         max_score: 100,
-        source_kind: "user_upload",
         scores: [{ model_id: "anthropic/claude-sonnet-4-6", score: 90, notes: null }],
       },
     ],
@@ -416,7 +407,6 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
       description: null,
       min_score: 0,
       max_score: 100,
-      source: "user_upload",
       scores: [
         {
           model_id: "openai/gpt-4.1-mini",
@@ -530,6 +520,28 @@ test("caps router prefix lookups to the internal contract limit", async () => {
   await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1", prefixHashes: hashes });
 
   expect(body?.prefix_hashes).toEqual(hashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT));
+});
+
+test("requests the full public eval catalog only for experiment resolves", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+  const bodies: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return Response.json({});
+  }) as typeof fetch;
+
+  await resolveRouter({ routerId: "rtr_1", organizationId: "org_1" });
+  await resolveRouter({
+    routerId: "rtr_1",
+    organizationId: "org_1",
+    includePublicEvalCatalog: true,
+  });
+
+  expect(bodies).toEqual([
+    { organization_id: "org_1" },
+    { organization_id: "org_1", include_public_eval_catalog: true },
+  ]);
 });
 
 test("requires a stored provider key for the selected model", () => {

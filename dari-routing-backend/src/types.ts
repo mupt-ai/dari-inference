@@ -87,8 +87,23 @@ export type RouterEval = {
   description?: string | null;
   min_score: number;
   max_score: number;
-  source_kind: "dari_curated" | "user_upload";
   scores: RouterEvalScore[];
+};
+
+export type PublicEvalCatalogScore = RouterEvalScore & {
+  source_row_name?: string | null;
+  source_date?: string | null;
+  last_synced_at?: string | null;
+  sample_count?: number | null;
+};
+
+export type PublicEvalCatalogCard = Omit<RouterEval, "scores"> & {
+  source_id: string;
+  source_name: string;
+  source_url: string;
+  harness: string;
+  updated_at: string | null;
+  scores: PublicEvalCatalogScore[];
 };
 
 export type ResolvedRouterPrefixHit = {
@@ -165,6 +180,7 @@ export type ResolvedRouter = {
   zdr?: boolean;
   speculative_routing?: boolean;
   evals?: RouterEval[];
+  public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
   heuristic_config?: HeuristicRouterConfig | null;

@@ -50,7 +50,6 @@ function evalCard(
     name: "Quality",
     min_score: 0,
     max_score: 100,
-    source_kind: "user_upload",
     scores,
   };
 }

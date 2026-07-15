@@ -33,7 +33,7 @@ selection. Each sync result also reports upstream labels that no alias claimed
 (`unmapped_labels`) — use these to find the exact upstream label when mapping a
 newly released model, instead of reading page source.
 
-Benchmark visibility is controlled by the code config:
+Benchmark availability is controlled by the code config:
 
 - Present with `enabled=True`: upsert the global eval, clear `deleted_at`, fetch
   upstream, and upsert emitted model scores as active.
@@ -42,7 +42,7 @@ Benchmark visibility is controlled by the code config:
 - Removed from `PUBLIC_BENCHMARK_EVALS`: soft-delete any existing global
   Dari-curated public benchmark eval row.
 
-Model score visibility is controlled by alias rows for enabled benchmarks:
+Model score availability is controlled by alias rows for enabled benchmarks:
 
 - A mapped model found upstream is inserted or updated as active.
 - Deleting an alias row (or an upstream row disappearing) marks the score

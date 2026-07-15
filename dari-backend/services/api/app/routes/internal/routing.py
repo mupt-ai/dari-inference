@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     CostEventService,
+    EvalService,
     ModelRouterService,
     RoutingRequestLogService,
 )
@@ -26,6 +27,7 @@ from app.dependencies import (
     get_app_settings,
     get_cost_event_service,
     get_db_session,
+    get_eval_service,
     get_model_router_service,
     get_routing_request_log_service,
     get_routing_usage_recorder,
@@ -59,6 +61,7 @@ async def resolve_model_router(
     settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_db_session),
     service: ModelRouterService = Depends(get_model_router_service),
+    eval_service: EvalService = Depends(get_eval_service),
     cost_event_service: CostEventService = Depends(get_cost_event_service),
 ) -> ResolveRouterResponseBody:
     _require_internal_token(settings, internal_token)
@@ -98,6 +101,12 @@ async def resolve_model_router(
     ):
         credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
             session, organization_id=resolved.organization_id
+        )
+    public_eval_catalog = None
+    if payload.include_public_eval_catalog:
+        public_eval_catalog = await eval_service.resolve_public_catalog(
+            session,
+            model_ids=resolved.enabled_models,
         )
     return ResolveRouterResponseBody(
         organization_id=resolved.organization_id,
@@ -152,7 +161,6 @@ async def resolve_model_router(
                 "description": eval_record.description,
                 "min_score": eval_record.min_score,
                 "max_score": eval_record.max_score,
-                "source_kind": eval_record.source_kind,
                 "scores": [
                     {
                         "model_id": score.model_id,
@@ -165,6 +173,38 @@ async def resolve_model_router(
             }
             for eval_record in resolved.evals
         ],
+        public_eval_catalog=(
+            None
+            if public_eval_catalog is None
+            else [
+                {
+                    "id": card.id,
+                    "name": card.name,
+                    "description": card.description,
+                    "min_score": card.min_score,
+                    "max_score": card.max_score,
+                    "source_id": card.source_id,
+                    "source_name": card.source_name,
+                    "source_url": card.source_url,
+                    "harness": card.harness,
+                    "updated_at": card.updated_at,
+                    "scores": [
+                        {
+                            "model_id": score.model_id,
+                            "score": score.score,
+                            "notes": score.notes,
+                            "thinking_level": score.thinking_level,
+                            "source_row_name": score.source_row_name,
+                            "source_date": score.source_date,
+                            "last_synced_at": score.last_synced_at,
+                            "sample_count": score.sample_count,
+                        }
+                        for score in card.scores
+                    ],
+                }
+                for card in public_eval_catalog
+            ]
+        ),
         prefix_hits=[
             ResolveRouterPrefixHitBody(
                 hash=hit.hash,

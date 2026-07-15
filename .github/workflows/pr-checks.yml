@@ -246,8 +246,8 @@ jobs:
       - name: typecheck
         run: bun run typecheck
 
-      - name: test
-        run: bun run test
+      - name: test coverage
+        run: bun run test:coverage
 
       - name: build
         run: bun run build

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SandboxHandle } from "../sandbox/runtime.js";
-import { NODE_STATE_PATH, readState } from "./nodeState.js";
+import {
+  createNextNodeState,
+  createRootNodeState,
+  NODE_STATE_PATH,
+  readState,
+  userMessage,
+  writeState,
+} from "./nodeState.js";
 import type { SandboxNodeState } from "./types.js";
 
 const STATE: SandboxNodeState = {
@@ -82,6 +89,58 @@ describe("node state reads", () => {
     await expectedFailure;
   });
 
+  it("falls back after retryable filesystem infrastructure errors", async () => {
+    const exec = vi.fn(async () => ({
+      stdout: { readText: async () => JSON.stringify(STATE) },
+      stderr: { readText: async () => "" },
+      wait: async () => 0,
+    }));
+    const sandbox = fakeSandbox({
+      readText: vi.fn(async () => {
+        throw new Error("fetch failed");
+      }),
+      exec,
+    });
+
+    await expect(readState(sandbox)).resolves.toMatchObject({ depth: 3 });
+    expect(exec).toHaveBeenCalledOnce();
+  });
+
+  it("reports fallback command failures with optional stderr", async () => {
+    for (const stderr of ["", "cat failed"]) {
+      const sandbox = fakeSandbox({
+        readText: vi.fn(async () => {
+          throw new Error("fetch failed");
+        }),
+        exec: vi.fn(async () => ({
+          stdout: { readText: async () => "" },
+          stderr: { readText: async () => stderr },
+          wait: async () => 7,
+        })),
+      });
+      await expect(readState(sandbox)).rejects.toThrow(
+        stderr.length === 0 ? "exited with code 7" : "exited with code 7: cat failed",
+      );
+    }
+  });
+
+  it("validates and exhausts the total read budget", async () => {
+    const sandbox = fakeSandbox({
+      readText: vi.fn(async () => await new Promise<string>(() => undefined)),
+      exec: vi.fn(),
+    });
+    await expect(readState(sandbox, { totalTimeoutMs: Number.POSITIVE_INFINITY })).rejects.toThrow(
+      "totalTimeoutMs must be finite",
+    );
+
+    vi.useFakeTimers();
+    const result = readState(sandbox, { totalTimeoutMs: 1, filesystemReadTimeoutMs: 5 });
+    const rejection = expect(result).rejects.toThrow(/read budget exhausted.*after 1ms/);
+    await vi.advanceTimersByTimeAsync(1);
+    await rejection;
+    expect(sandbox.exec).not.toHaveBeenCalled();
+  });
+
   it("does not hide non-infrastructure filesystem read errors", async () => {
     const exec = vi.fn();
     const sandbox = fakeSandbox({
@@ -93,6 +152,37 @@ describe("node state reads", () => {
 
     await expect(readState(sandbox)).rejects.toThrow(`missing ${NODE_STATE_PATH}`);
     expect(exec).not.toHaveBeenCalled();
+  });
+});
+
+describe("node state writes", () => {
+  it("creates root and continuation states and persists formatted JSON", async () => {
+    const root = createRootNodeState({
+      task: { environment: "test", taskId: "task-1" },
+      message: "Fix it",
+      instructions: "Use tools",
+    });
+    expect(root).toMatchObject({
+      depth: 0,
+      messages: [expect.objectContaining({ role: "user" })],
+      instructions: "Use tools",
+    });
+    expect(userMessage("Hello")).toMatchObject({
+      role: "user",
+      content: [{ type: "text", text: "Hello" }],
+    });
+
+    const next = createNextNodeState({ previous: root, messages: [], depth: 1 });
+    expect(next).toMatchObject({ task: root.task, depth: 1, messages: [], instructions: "Use tools" });
+
+    const makeDirectory = vi.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
+    const sandbox = fakeSandbox({ readText: vi.fn(), exec: vi.fn() });
+    sandbox.filesystem.makeDirectory = makeDirectory;
+    sandbox.filesystem.writeText = writeText;
+    await writeState(sandbox, next);
+    expect(makeDirectory).toHaveBeenCalledWith("/router-lab", { createParents: true });
+    expect(writeText).toHaveBeenCalledWith(`${JSON.stringify(next, null, 2)}\n`, NODE_STATE_PATH);
   });
 });
 

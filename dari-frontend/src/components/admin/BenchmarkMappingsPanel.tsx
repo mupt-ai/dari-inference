@@ -607,11 +607,7 @@ function publicBenchmarkOptions(evals: EvalSummary[]): BenchmarkOption[] {
     STATIC_BENCHMARK_OPTIONS.map((benchmark) => [benchmark.id, benchmark]),
   );
   for (const item of evals) {
-    if (
-      item.visibility !== "global" ||
-      item.source_kind !== "dari_curated" ||
-      !item.id.startsWith("evl_public_")
-    ) {
+    if (item.organization_id !== null || !item.id.startsWith("evl_public_")) {
       continue;
     }
     const sourceId = sourceIdFromEvalUrl(item.source_url);

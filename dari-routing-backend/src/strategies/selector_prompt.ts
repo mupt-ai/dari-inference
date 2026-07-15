@@ -3,6 +3,7 @@
 // message, keeping the system prompt byte-stable for provider prompt caching.
 
 import {
+  isRecord,
   routingCandidateKey,
   type CandidateCostEstimate,
   type ChatMessage,
@@ -13,6 +14,8 @@ import {
   type RouterEvalScore,
   type RoutingCandidate,
 } from "../types";
+
+const IMAGE_OMITTED_PLACEHOLDER = "<image omitted>";
 
 export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model/thinking-level pair for the user's request.
 
@@ -73,6 +76,23 @@ export type CustomSelectorInput = SelectorInput & {
   } | null;
 };
 
+// Selector serialization must not include image bytes. The provider-facing
+// request and prefix fingerprint still use the original content, while this
+// stable placeholder preserves the selector's own prompt cache behavior.
+export function selectorSafeMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.map((message) => {
+    if (!Array.isArray(message.content)) return message;
+    return {
+      ...message,
+      content: message.content.map((part) =>
+        isRecord(part) && part.type === "image_url"
+          ? { type: "image_url", image_url: { url: IMAGE_OMITTED_PLACEHOLDER } }
+          : part
+      ),
+    };
+  });
+}
+
 export function buildSelectorInput(args: {
   candidates: RoutingCandidate[];
   evals: RouterEval[];
@@ -132,7 +152,6 @@ function formatImportedEvals(
         description: evalCard.description ?? null,
         min_score: evalCard.min_score,
         max_score: evalCard.max_score,
-        source: evalCard.source_kind,
         scores,
       },
     ];

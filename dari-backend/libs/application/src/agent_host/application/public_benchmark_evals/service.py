@@ -269,8 +269,6 @@ async def _upsert_eval(
                 description=config.description,
                 min_score=config.min_score,
                 max_score=config.max_score,
-                visibility="global",
-                source_kind="dari_curated",
                 created_by_user_id=None,
                 created_at=now,
                 updated_at=now,
@@ -283,8 +281,6 @@ async def _upsert_eval(
     record.description = config.description
     record.min_score = config.min_score
     record.max_score = config.max_score
-    record.visibility = "global"
-    record.source_kind = "dari_curated"
     record.created_by_user_id = None
     record.updated_at = now
     record.deleted_at = None
@@ -296,7 +292,7 @@ async def _soft_delete_public_benchmark_eval(
     record = await session.get(Eval, eval_id)
     if record is None or record.deleted_at is not None:
         return False
-    if record.visibility != "global" or record.source_kind != "dari_curated":
+    if record.organization_id is not None:
         return False
     now = datetime.now(tz=UTC)
     record.deleted_at = now
@@ -309,8 +305,7 @@ async def _soft_delete_removed_public_benchmark_evals(
 ) -> tuple[str, ...]:
     result = await session.execute(
         select(Eval).where(
-            Eval.visibility == "global",
-            Eval.source_kind == "dari_curated",
+            Eval.organization_id.is_(None),
             Eval.deleted_at.is_(None),
             Eval.id.like("evl_public\\_%", escape="\\"),
         )
@@ -354,7 +349,6 @@ async def _upsert_scores(
         metadata = {
             PUBLIC_BENCHMARK_METADATA_KEY: True,
             PUBLIC_BENCHMARK_SYNC_STATUS_KEY: PUBLIC_BENCHMARK_SYNC_STATUS_ACTIVE,
-            "benchmark_id": config.id,
             "source_name": config.source_name,
             "source_url": config.source_url,
             "harness": config.harness,

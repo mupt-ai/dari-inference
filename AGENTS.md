@@ -59,7 +59,7 @@ Run commands from the relevant subproject unless shown otherwise.
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 
 # Router lab
-(cd llm-router-lab && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
+(cd llm-router-lab && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 
 # Docs
 (cd dari-docs && npm install && npx mint dev)

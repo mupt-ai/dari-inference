@@ -22,7 +22,7 @@ Run from `llm-router-lab/`:
 ```bash
 bun install --frozen-lockfile
 bun run typecheck
-bun run test
+bun run test:coverage
 bun run build
 ```
 

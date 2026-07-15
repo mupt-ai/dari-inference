@@ -31,7 +31,6 @@ import {
   missingRouterModelsForScores,
   readEvalScoreCsvFile,
 } from "@/lib/evalCsv";
-import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScore as formatEvalScore, parseEvalScoreRange } from "@/lib/evalScoreRange";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
@@ -83,7 +82,7 @@ export default function EvalDetail() {
     };
   }, [ctx.currentOrg.id, evalId]);
 
-  const editable = evalCard?.visibility === "organization";
+  const editable = evalCard?.organization_id === ctx.currentOrg.id;
   const scoreRange = parseEvalScoreRange(minScore, maxScore);
   const scoreRangeChanged = evalCard
     ? scoreRange?.min_score !== evalCard.min_score ||
@@ -195,9 +194,6 @@ export default function EvalDetail() {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="truncate text-xl font-medium">{evalCard.name}</h1>
-            <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-              {formatEvalSourceKind(evalCard.source_kind)}
-            </span>
             {evalCard.source_url ? (
               <a
                 href={evalCard.source_url}

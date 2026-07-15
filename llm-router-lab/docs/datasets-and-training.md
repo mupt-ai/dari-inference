@@ -11,48 +11,57 @@ Use a multi-task run for either path. Train/validation splitting happens by task
 not by decision, so a one-task quick-start run cannot provide a meaningful held-
 out split.
 
-## Prepare model eval metadata
+## Routing metadata source
 
-Router prompts include static benchmark scores for the offered model configs.
-These scores are input features, not per-decision outcomes. Keeping them separate
-from verifier labels avoids leaking the answer into the prompt.
+New routing experiments must use `src/routing/productionRouting.ts`.
+`loadProductionRoutingExperiment()` resolves one reusable experiment router for
+candidate model/thinking-level pairs, credentials, prices, and model metadata,
+and requests the complete enabled public benchmark catalog from Agent Host. Training does not
+use or mutate that router's imported-eval list. The lab keeps provider
+credentials inside the production-owned closure and exposes only the JSON-safe
+catalog and routing-state builder.
 
-The repository includes `evals/config_sources.sample.json`, which maps model
-config IDs to [Artificial Analysis](https://artificialanalysis.ai/) slugs, and
-`evals/evals.aa.json`, a generated score file. To refresh or customize the
-scores, first list metrics available for
-every mapped config:
+`src/grpo/evalPermutation.ts` snapshots that catalog once per run. Each GRPO
+group deterministically samples and shuffles 5–10 usable cards from the full
+catalog, preserves each card's description and source mapping, and records the
+jittered score with its raw score and scale. Group-level seeds provide replay
+provenance without being repeated on every score. The permutation is shared by
+every trajectory in the group. Production compatibility, cache-cost estimation,
+pruning, eval matching, and selector serialization still run after the group
+chooses its explicit eval and exact model/thinking-level candidate subsets.
+
+The loader requires the routing runtime's internal control-plane settings
+(`DARI_BACKEND_INTERNAL_URL` and `DARI_ROUTING_INTERNAL_TOKEN`) plus a router ID
+and either its API key or an organization ID. The lab does not maintain a second
+benchmark fetcher or checked-in score snapshot.
+
+Materialize the run-level catalog and seeded group permutations before a GRPO
+run:
 
 ```bash
-AA_API_KEY="..." bun evals/fetch_evals.ts list \
-  --configs evals/config_sources.sample.json
+bun run grpo:snapshot-evals -- \
+  --router-id rtr_example \
+  --organization-id org_example \
+  --out-dir runs/grpo-example/evals \
+  --groups 16 \
+  --seed 42
 ```
 
-Then write the eval file:
+This atomically creates the previously absent output directory with
+`public-eval-catalog.json` and `eval-groups.jsonl`; it refuses to overwrite an
+existing run snapshot. The first file contains every enabled public card.
+Unsynced cards have no update timestamp, and candidate-inapplicable cards have
+no scores; neither is sampled. Each JSONL row freezes one group's sampled card order and jitter
+provenance. For API-key resolution, omit
+`--organization-id` and set `DARI_ROUTER_API_KEY`; `--api-key-env` can name a
+different environment variable without putting the secret in process arguments.
 
-```bash
-AA_API_KEY="..." bun evals/fetch_evals.ts \
-  --configs evals/config_sources.sample.json \
-  --out evals/evals.aa.json
-```
-
-Use `--metrics key-a,key-b` to retain specific fully covered metrics. For a
-reproducible offline refresh, pass a cached API response with
-`--input aa-models.json` instead of `AA_API_KEY`.
-
-Every model config passed to a dataset builder must have scores in the eval
-file. Thinking levels are part of model identity, so `model:high` and
-`model:xhigh` need separate mappings. An eval file contains a `metrics` array;
-each metric has a key, a plain-language description, and a `scores` object keyed
-by model config. Scores must be 0–1 values where higher is better. A metric is
-**fully covered** when every selected config has a score.
-
-Exported prompts identify each sampled metric and show every offered model’s
-score. For a score `p` and benchmark size `n`, the exporter draws from a normal
-distribution with standard deviation `sqrt(p(1-p)/n)`, clamps the draw to 2.5
-standard deviations and then to `0.01..0.99`, and rounds to three decimals. The
-seeded random generator makes the result reproducible. When a metric does not
-provide `n`, the exporter assumes `200`.
+The legacy offline SFT and policy exporters predate that runtime boundary. They
+still accept an explicit external `--evals` artifact so historical datasets can
+be reproduced, but there is no repository-default eval file. Every selected
+model config must have a 0–1 higher-is-better score in each metric supplied to
+those commands. For a score `p` and benchmark size `n`, the legacy exporter
+jitters by `sqrt(p(1-p)/n)`; when `n` is absent it assumes `200`.
 
 ## Export an SFT dataset
 
@@ -63,7 +72,7 @@ order used for collection, and the eval metadata:
 bun run dataset:router-sft -- \
   --run-dir runs/swebench-first100 \
   --models fireworks/deepseek-v4-flash:high,fireworks/glm-5p2:high,fireworks/deepseek-v4-pro:high \
-  --evals evals/evals.aa.json \
+  --evals /path/to/router-evals.json \
   --hard-oversample 2 \
   --out-dir runs/swebench-first100/router-sft
 ```
@@ -216,7 +225,7 @@ bun run dataset:router-policy -- \
   --run-dir runs/swebench-first100-verified-labels-r2 \
   --source-run-dir runs/swebench-first100 \
   --models fireworks/deepseek-v4-flash:high,fireworks/glm-5p2:high,fireworks/deepseek-v4-pro:high \
-  --evals evals/evals.aa.json \
+  --evals /path/to/router-evals.json \
   --out-dir runs/swebench-first100/router-policy
 ```
 

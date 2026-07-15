@@ -55,7 +55,14 @@ from .cost_events import (
     LlmCostBreakdown,
     SandboxCostBreakdown,
 )
-from .evals import EvalDetail, EvalScoreSummary, EvalService, EvalSummary
+from .evals import (
+    EvalDetail,
+    EvalScoreSummary,
+    EvalService,
+    EvalSummary,
+    PublicEvalCatalogCard,
+    PublicEvalCatalogScore,
+)
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
@@ -153,6 +160,8 @@ __all__ = [
     "EvalScoreSummary",
     "EvalService",
     "EvalSummary",
+    "PublicEvalCatalogCard",
+    "PublicEvalCatalogScore",
     "ExpectedUserError",
     "FileAccessError",
     "FileService",

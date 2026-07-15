@@ -15,7 +15,6 @@ from pydantic import (
     model_validator,
 )
 
-from .evals_api import EvalSourceKind, EvalVisibility
 from .reasoning_api import ReasoningEffort
 
 
@@ -217,8 +216,6 @@ class RouterEvalSummaryResponseBody(BaseModel):
     description: str | None
     min_score: float
     max_score: float
-    visibility: EvalVisibility
-    source_kind: EvalSourceKind
     row_count: int
 
 
@@ -346,6 +343,7 @@ class ResolveRouterPayload(BaseModel):
         default=None,
         max_length=ROUTING_PREFIX_HASHES_MAX_COUNT,
     )
+    include_public_eval_catalog: bool = False
 
 
 class ResolveRouterEvalScoreBody(BaseModel):
@@ -365,8 +363,36 @@ class ResolveRouterEvalBody(BaseModel):
     description: str | None
     min_score: float
     max_score: float
-    source_kind: EvalSourceKind
     scores: list[ResolveRouterEvalScoreBody]
+
+
+class ResolvePublicEvalCatalogScoreBody(BaseModel):
+    """One active public benchmark score mapped to an enabled model."""
+
+    model_id: str
+    score: float
+    notes: str | None
+    thinking_level: ReasoningEffort | None = None
+    source_row_name: str | None = None
+    source_date: str | None = None
+    last_synced_at: str | None = None
+    sample_count: int | None = None
+
+
+class ResolvePublicEvalCatalogCardBody(BaseModel):
+    """One enabled public benchmark available for training permutations."""
+
+    id: str
+    name: str
+    description: str
+    min_score: float
+    max_score: float
+    source_id: str
+    source_name: str
+    source_url: str
+    harness: str
+    updated_at: datetime | None = None
+    scores: list[ResolvePublicEvalCatalogScoreBody]
 
 
 class ResolveRouterModelConfigBody(BaseModel):
@@ -416,6 +442,10 @@ class ResolveRouterResponseBody(BaseModel):
     zdr: bool = False
     speculative_routing: bool = True
     evals: list[ResolveRouterEvalBody]
+    public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
     heuristic_config: RouterHeuristicConfigBody | None = None

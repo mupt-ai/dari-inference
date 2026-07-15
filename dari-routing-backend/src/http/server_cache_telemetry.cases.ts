@@ -379,7 +379,6 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
           description: null,
           min_score: 0,
           max_score: 100,
-          source_kind: "user_upload",
           scores: [
             { model_id: incumbent, score: 71, notes: null },
             // A strong score for the pruned model must not leak into the
@@ -415,7 +414,6 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
       description: null,
       min_score: 0,
       max_score: 100,
-      source: "user_upload",
       scores: [
         {
           model_id: incumbent,
@@ -720,7 +718,6 @@ test("switch-back touches the selected model's own hit and logs selector-visible
           description: null,
           min_score: 0,
           max_score: 100,
-          source_kind: "user_upload",
           scores: [],
         },
       ],

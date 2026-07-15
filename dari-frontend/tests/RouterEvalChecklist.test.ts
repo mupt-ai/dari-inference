@@ -9,21 +9,18 @@ test("keeps existing org evals distinct from filtered-out org evals", () => {
       evalSummary({
         id: "evl_org",
         name: "Custom coding scorecard",
-        visibility: "organization",
-        source_kind: "user_upload",
+        organization_id: "org_1",
       }),
       evalSummary({
         id: "evl_public",
         name: "SWE-Bench Pro Public",
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 2,
       }),
       evalSummary({
         id: "evl_public_larger",
         name: "LiveCodeBench",
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 10,
       }),
     ],
@@ -44,30 +41,26 @@ test("shows at most six evals per tab and searches the full list", () => {
       evalSummary({
         id: `evl_org_${index}`,
         name: `Your Eval ${index}`,
-        visibility: "organization",
-        source_kind: "user_upload",
+        organization_id: "org_1",
       }),
     ),
     evalSummary({
       id: "evl_org_coding",
       name: "Private Coding Eval",
-      visibility: "organization",
-      source_kind: "user_upload",
+      organization_id: "org_1",
     }),
     ...Array.from({ length: 6 }, (_, index) =>
       evalSummary({
         id: `evl_public_${index}`,
         name: `Public Eval ${index}`,
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 10 - index,
       }),
     ),
     evalSummary({
       id: "evl_public_coding",
       name: "Public Coding Eval",
-      visibility: "global",
-      source_kind: "dari_curated",
+      organization_id: null,
       row_count: 1,
     }),
   ];
@@ -98,22 +91,19 @@ test("orders public evals by score count then name", () => {
       evalSummary({
         id: "evl_lower",
         name: "Zeta",
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 1,
       }),
       evalSummary({
         id: "evl_alpha",
         name: "Alpha",
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 3,
       }),
       evalSummary({
         id: "evl_beta",
         name: "Beta",
-        visibility: "global",
-        source_kind: "dari_curated",
+        organization_id: null,
         row_count: 3,
       }),
     ],
@@ -128,7 +118,10 @@ test("orders public evals by score count then name", () => {
 });
 
 function evalSummary(
-  overrides: Pick<EvalSummary, "id" | "name" | "visibility" | "source_kind"> &
+  overrides: Pick<
+    EvalSummary,
+    "id" | "name" | "organization_id"
+  > &
     Partial<Pick<EvalSummary, "row_count">>
 ): EvalSummary {
   return {

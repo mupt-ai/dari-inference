@@ -377,8 +377,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                     "description": eval_summary.description,
                     "min_score": eval_summary.min_score,
                     "max_score": eval_summary.max_score,
-                    "visibility": eval_summary.visibility,
-                    "source_kind": eval_summary.source_kind,
                     "row_count": eval_summary.row_count,
                 }
                 for eval_summary in item.evals

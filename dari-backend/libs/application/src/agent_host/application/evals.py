@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 import math
-from typing import Literal
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,9 +31,10 @@ from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
 from .public_benchmark_evals.benchmarks.registry import PUBLIC_BENCHMARK_EVALS
-
-EvalVisibility = Literal["global", "organization"]
-EvalSourceKind = Literal["dari_curated", "user_upload"]
+from .public_benchmark_evals.metadata import (
+    PUBLIC_BENCHMARK_METADATA_KEY,
+    is_active_public_benchmark_score,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,8 +56,6 @@ class EvalSummary:
     description: str | None
     min_score: float
     max_score: float
-    visibility: EvalVisibility
-    source_kind: EvalSourceKind
     source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None
@@ -69,6 +68,33 @@ class EvalSummary:
 @dataclass(frozen=True, slots=True)
 class EvalDetail(EvalSummary):
     scores: tuple[EvalScoreSummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PublicEvalCatalogScore:
+    model_id: str
+    score: float
+    notes: str | None
+    thinking_level: str | None
+    source_row_name: str | None
+    source_date: str | None
+    last_synced_at: str | None
+    sample_count: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class PublicEvalCatalogCard:
+    id: str
+    name: str
+    description: str
+    min_score: float
+    max_score: float
+    source_id: str
+    source_name: str
+    source_url: str
+    harness: str
+    updated_at: datetime | None
+    scores: tuple[PublicEvalCatalogScore, ...]
 
 
 class EvalService:
@@ -87,7 +113,8 @@ class EvalService:
             .where(
                 Eval.deleted_at.is_(None),
                 or_(
-                    Eval.visibility == "global", Eval.organization_id == organization_id
+                    Eval.organization_id.is_(None),
+                    Eval.organization_id == organization_id,
                 ),
             )
             .order_by(Eval.created_at.desc(), Eval.id.asc())
@@ -107,6 +134,65 @@ class EvalService:
         )
         record = await self._get_visible_eval(session, organization_id, eval_id)
         return await self._detail(session, record)
+
+    async def resolve_public_catalog(
+        self,
+        session: AsyncSession,
+        *,
+        model_ids: Sequence[str],
+    ) -> tuple[PublicEvalCatalogCard, ...]:
+        configs = tuple(
+            config for config in PUBLIC_BENCHMARK_EVALS.values() if config.enabled
+        )
+        result = await session.execute(
+            select(Eval).where(
+                Eval.id.in_(tuple(config.id for config in configs)),
+                Eval.organization_id.is_(None),
+                Eval.deleted_at.is_(None),
+            )
+        )
+        records = {record.id: record for record in result.scalars()}
+        scores_by_eval: dict[str, list[EvalScore]] = {}
+        if model_ids and records:
+            score_result = await session.execute(
+                select(EvalScore)
+                .where(
+                    EvalScore.eval_id.in_(tuple(records)),
+                    EvalScore.model_id.in_(tuple(model_ids)),
+                )
+                .order_by(
+                    EvalScore.eval_id.asc(),
+                    EvalScore.row_index.asc(),
+                    EvalScore.id.asc(),
+                )
+            )
+            for score in score_result.scalars():
+                if score.metadata_json.get(
+                    PUBLIC_BENCHMARK_METADATA_KEY
+                ) is True and is_active_public_benchmark_score(score.metadata_json):
+                    scores_by_eval.setdefault(score.eval_id, []).append(score)
+        cards: list[PublicEvalCatalogCard] = []
+        for config in configs:
+            record = records.get(config.id)
+            cards.append(
+                PublicEvalCatalogCard(
+                    id=config.id,
+                    name=config.name,
+                    description=config.description,
+                    min_score=config.min_score,
+                    max_score=config.max_score,
+                    source_id=config.source_id,
+                    source_name=config.source_name,
+                    source_url=config.source_url,
+                    harness=config.harness,
+                    updated_at=None if record is None else record.updated_at,
+                    scores=tuple(
+                        _public_catalog_score(score)
+                        for score in scores_by_eval.get(config.id, ())
+                    ),
+                )
+            )
+        return tuple(cards)
 
     async def create_eval(
         self,
@@ -139,8 +225,6 @@ class EvalService:
             ),
             min_score=score_range[0],
             max_score=score_range[1],
-            visibility="organization",
-            source_kind="user_upload",
             created_by_user_id=user_id,
             created_at=now,
             updated_at=now,
@@ -302,7 +386,8 @@ class EvalService:
                 Eval.id == eval_id,
                 Eval.deleted_at.is_(None),
                 or_(
-                    Eval.visibility == "global", Eval.organization_id == organization_id
+                    Eval.organization_id.is_(None),
+                    Eval.organization_id == organization_id,
                 ),
             )
         )
@@ -322,7 +407,6 @@ class EvalService:
         statement = select(Eval).where(
             Eval.id == eval_id,
             Eval.organization_id == organization_id,
-            Eval.visibility == "organization",
             Eval.deleted_at.is_(None),
         )
         if lock:
@@ -340,8 +424,6 @@ class EvalService:
             description=record.description,
             min_score=record.min_score,
             max_score=record.max_score,
-            visibility=_eval_visibility(record.visibility),
-            source_kind=_eval_source_kind(record.source_kind),
             source_url=_public_benchmark_source_url(record.id),
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
@@ -438,6 +520,36 @@ class EvalService:
                     created_at=created_at,
                 )
             )
+
+
+def _public_catalog_score(score: EvalScore) -> PublicEvalCatalogScore:
+    metadata_json = score.metadata_json
+    return PublicEvalCatalogScore(
+        model_id=score.model_id,
+        score=score.score,
+        notes=score.notes,
+        thinking_level=_metadata_thinking_level(metadata_json),
+        source_row_name=_metadata_string(metadata_json, "source_row_name"),
+        source_date=_metadata_string(metadata_json, "source_date"),
+        last_synced_at=_metadata_string(metadata_json, "last_synced_at"),
+        sample_count=_metadata_positive_int(metadata_json, "sample_count"),
+    )
+
+
+def _metadata_string(metadata_json: object, key: str) -> str | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    value = metadata_json.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _metadata_positive_int(metadata_json: object, key: str) -> int | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    value = metadata_json.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
 
 
 def _normalize_score_rows(
@@ -572,18 +684,6 @@ def _object_attributes(value: object) -> dict[str, object]:
         "thinking_level": getattr(value, "thinking_level", None),
         "metadata_json": getattr(value, "metadata_json", None),
     }
-
-
-def _eval_visibility(value: str) -> EvalVisibility:
-    if value == "global":
-        return "global"
-    return "organization"
-
-
-def _eval_source_kind(value: str) -> EvalSourceKind:
-    if value == "dari_curated":
-        return "dari_curated"
-    return "user_upload"
 
 
 def _public_benchmark_source_url(eval_id: str) -> str | None:

@@ -226,8 +226,6 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
     evalCard.name,
     String(evalCard.min_score),
     String(evalCard.max_score),
-    evalCard.source_kind,
-    evalCard.visibility,
   ]);
 
   return [

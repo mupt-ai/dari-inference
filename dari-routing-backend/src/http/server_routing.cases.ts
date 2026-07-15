@@ -59,7 +59,6 @@ test("passes resolved eval scorecards to the selector", async () => {
           description: "Resolved tasks.",
           min_score: 0,
           max_score: 100,
-          source_kind: "user_upload",
           scores: [
             { model_id: "openai/gpt-4.1-mini", score: 67, notes: "fast" },
             { model_id: "anthropic/claude-sonnet-4-6", score: 81, notes: null },
@@ -80,7 +79,6 @@ test("passes resolved eval scorecards to the selector", async () => {
       description: "Resolved tasks.",
       min_score: 0,
       max_score: 100,
-      source: "user_upload",
       scores: [
         {
           model_id: "openai/gpt-4.1-mini",
@@ -389,7 +387,6 @@ test("heuristic routers select deterministically without calling the selector", 
           name: "SWE-bench Verified",
           min_score: 0,
           max_score: 100,
-          source_kind: "user_upload",
           scores: [
             { model_id: "openai/gpt-5.5", score: 80, notes: null },
             { model_id: "openai/gpt-4.1-mini", score: 60, notes: null },

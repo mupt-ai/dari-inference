@@ -10,6 +10,7 @@ import {
   buildSelectorInput,
   CUSTOM_SELECTOR_SYSTEM_PROMPT,
   SELECTOR_SYSTEM_PROMPT,
+  selectorSafeMessages,
   type CustomSelectorInput,
   type SelectorInput,
 } from "./selector_prompt";
@@ -44,6 +45,7 @@ export async function resolveRouter(args: {
   apiKey?: string;
   organizationId?: string;
   prefixHashes?: string[];
+  includePublicEvalCatalog?: boolean;
 }): Promise<ResolvedRouter> {
   const identity = args.organizationId ? { organization_id: args.organizationId } : { api_key: args.apiKey };
   const body = {
@@ -51,6 +53,7 @@ export async function resolveRouter(args: {
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
+    ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
   };
 
   let response: Response;
@@ -68,8 +71,6 @@ export async function resolveRouter(args: {
   }
   return (await response.json()) as ResolvedRouter;
 }
-
-const IMAGE_OMITTED_PLACEHOLDER = "<image omitted>";
 
 export type SelectorRun = {
   decision: RoutingDecision;
@@ -240,24 +241,6 @@ function buildSelectorRequest(args: {
       },
     },
   };
-}
-
-// Selector-serialization only: the hash chain and the provider call use the
-// raw content, so a changed image still predicts (and causes) a cache miss,
-// while the selector's own prompt stays byte-stable regardless of image
-// bytes and keeps cache-hitting.
-function selectorSafeMessages(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((message) => {
-    if (!Array.isArray(message.content)) return message;
-    return {
-      ...message,
-      content: message.content.map((part) =>
-        isRecord(part) && part.type === "image_url"
-          ? { type: "image_url", image_url: { url: IMAGE_OMITTED_PLACEHOLDER } }
-          : part
-      ),
-    };
-  });
 }
 
 export function providerKeyForSelectedModel(args: {

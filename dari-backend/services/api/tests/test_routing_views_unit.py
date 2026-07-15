@@ -14,6 +14,8 @@ from agent_host.application import (
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    PublicEvalCatalogCard,
+    PublicEvalCatalogScore,
     ResolvedModelRouter,
     ResolvedRouterEval,
     ResolvedRouterEvalScore,
@@ -66,6 +68,18 @@ class FakeCostEventService:
         return self.credit_exhausted
 
 
+class FakeEvalService:
+    def __init__(self, cards: tuple[PublicEvalCatalogCard, ...]) -> None:
+        self.cards = cards
+        self.model_ids: tuple[str, ...] | None = None
+
+    async def resolve_public_catalog(
+        self, session: object, *, model_ids: tuple[str, ...]
+    ) -> tuple[PublicEvalCatalogCard, ...]:
+        self.model_ids = model_ids
+        return self.cards
+
+
 def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
     return ModelRouterSummary(
         id="rtr_123",
@@ -81,8 +95,6 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
                 description="Benchmark scores.",
                 min_score=0,
                 max_score=100,
-                visibility="organization",
-                source_kind="user_upload",
                 row_count=1,
             ),
         ),
@@ -288,6 +300,8 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
     assert created.evals[0].id == "evl_123"
+    assert "visibility" not in created.evals[0].model_dump()
+    assert "source_kind" not in created.evals[0].model_dump()
     assert created.routing_strategy == "slm"
     assert created.heuristic_config is None
     assert created.speculative_routing is True
@@ -408,7 +422,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 description="Benchmark scores.",
                 min_score=0,
                 max_score=100,
-                source_kind="user_upload",
                 scores=(
                     ResolvedRouterEvalScore(
                         model_id="openai/gpt-4.1-mini",
@@ -458,6 +471,56 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     )
     assert worker_resolve.credit_exhausted is False
     assert worker_cost_service.calls == 0
+
+    catalog_service = FakeEvalService(
+        (
+            PublicEvalCatalogCard(
+                id="evl_public_test",
+                name="Public Test",
+                description="Routing benchmark description.",
+                min_score=0,
+                max_score=100,
+                source_id="test",
+                source_name="Test",
+                source_url="https://example.test",
+                harness="Test harness",
+                updated_at=NOW,
+                scores=(
+                    PublicEvalCatalogScore(
+                        model_id="openai/gpt-4.1-mini",
+                        score=80,
+                        notes="upstream row",
+                        thinking_level="off",
+                        source_row_name="GPT Mini",
+                        source_date=None,
+                        last_synced_at=None,
+                        sample_count=None,
+                    ),
+                ),
+            ),
+        )
+    )
+    experiment_resolve = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        ResolveRouterPayload(
+            organization_id="org_123",
+            include_public_eval_catalog=True,
+        ),
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(result=resolved),
+        eval_service=catalog_service,
+        cost_event_service=FakeCostEventService(),
+    )
+    assert catalog_service.model_ids == ("openai/gpt-4.1-mini",)
+    assert experiment_resolve.public_eval_catalog is not None
+    assert experiment_resolve.public_eval_catalog[0].description == (
+        "Routing benchmark description."
+    )
+    assert "source_kind" not in response.evals[0].model_dump()
+    assert "source_kind" not in experiment_resolve.public_eval_catalog[0].model_dump()
+    assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert response.evals[0].scores[0].score == 87.0
     assert response.routing_strategy == "heuristic"
     assert response.heuristic_config is not None

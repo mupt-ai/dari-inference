@@ -180,17 +180,12 @@ export type RouterModelGroup = {
   models: RouterModel[];
 };
 
-type EvalVisibility = "global" | "organization";
-export type EvalSourceKind = "dari_curated" | "user_upload";
-
 type RouterEvalSummary = {
   id: string;
   name: string;
   description: string | null;
   min_score: number;
   max_score: number;
-  visibility: EvalVisibility;
-  source_kind: EvalSourceKind;
   row_count: number;
 };
 
@@ -337,8 +332,6 @@ export type EvalSummary = {
   description: string | null;
   min_score: number;
   max_score: number;
-  visibility: EvalVisibility;
-  source_kind: EvalSourceKind;
   source_url: string | null;
   organization_id: string | null;
   created_by_user_id: string | null;

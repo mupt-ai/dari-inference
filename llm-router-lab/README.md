@@ -25,9 +25,15 @@ reference training tools; it does not contain a production router runtime.
 ## Monorepo boundary
 
 This project lives beside `../dari-routing-backend`, which owns production
-routing behavior. Experiments may import production routing context, pruning,
-pricing, or cache logic when parity matters; production services must not
-import from the lab. Keep the package environments and lockfiles separate.
+routing behavior. New online routing experiments use
+`src/routing/productionRouting.ts` and the explicit `@dari/routing-backend`
+package export for compatibility, pruning, pricing, cache state, and selector
+serialization. Agent Host supplies the complete enabled public eval catalog;
+`src/grpo/evalPermutation.ts` snapshots it and samples seeded 5–10-card group
+permutations with descriptions and score provenance. Training does not depend
+on one router's imported-eval list, and the lab keeps no independent checked-in
+eval snapshot. Production services must not import from the lab; the projects
+retain separate package environments and lockfiles.
 
 Generated runs, datasets, traces, and checkpoints are ignored and may live
 outside this checkout. Commands accept explicit input and output paths so large
@@ -44,7 +50,7 @@ Install the dependencies and check the checkout:
 ```bash
 bun install
 bun run typecheck
-bun run test
+bun run test:coverage
 ```
 
 Authenticate with Modal, then set the key for the provider used below. You can
@@ -139,6 +145,6 @@ the artifacts and dataset tools.
 
 ```bash
 bun run typecheck
-bun run test
+bun run test:coverage
 bun run build
 ```

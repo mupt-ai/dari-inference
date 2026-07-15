@@ -14,7 +14,6 @@ import {
 import { useEvals } from "@/hooks/useEvals";
 import type { EvalSummary } from "@/lib/auth";
 import { sortedPublicEvals } from "@/lib/evalOrdering";
-import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import { formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
@@ -25,10 +24,10 @@ export default function Evals() {
   const [activeTab, setActiveTab] = useState<"your" | "public">("your");
 
   const globalEvals = sortedPublicEvals(
-    evals?.filter((item) => item.visibility === "global") ?? []
+    evals?.filter((item) => item.organization_id === null) ?? []
   );
   const organizationEvals =
-    evals?.filter((item) => item.visibility === "organization") ?? [];
+    evals?.filter((item) => item.organization_id !== null) ?? [];
 
   useEffect(() => {
     if (evals === null) return;
@@ -126,9 +125,6 @@ function EvalCard({ item }: { item: EvalSummary }) {
         className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       />
       <CardHeader className="pointer-events-none relative z-10 block space-y-0 p-4 pb-3">
-        <span className="float-right mb-1 ml-4 shrink-0 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-          {formatEvalSourceKind(item.source_kind)}
-        </span>
         <CardTitle data-card-title className="min-w-0 break-words leading-snug">
           {item.name}
         </CardTitle>

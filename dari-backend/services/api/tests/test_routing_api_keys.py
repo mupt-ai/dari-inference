@@ -169,7 +169,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "description": "Imported by a router.",
                 "min_score": 0.0,
                 "max_score": 100.0,
-                "source_kind": "user_upload",
                 "scores": [
                     {
                         "model_id": "openai/gpt-4.1-mini",

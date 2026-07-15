@@ -91,8 +91,9 @@ def test_eval_lifecycle_with_score_imports() -> None:
 
     assert boolean_score.status_code == 422
     assert created.status_code == 201
-    assert created.json()["visibility"] == "organization"
-    assert created.json()["source_kind"] == "user_upload"
+    assert "visibility" not in created.json()
+    assert "source_kind" not in created.json()
+    assert created.json()["organization_id"] == organization_id
     assert created.json()["row_count"] == 2
     assert created.json()["min_score"] == 0
     assert created.json()["max_score"] == 100

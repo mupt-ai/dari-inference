@@ -86,6 +86,9 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "AND enabled.model_id LIKE 'baseten/%'" in sql
     assert "DELETE FROM eval_scores AS score" in sql
     assert "UPDATE eval_scores AS score" in sql
+    assert "SET metadata_json = metadata_json - 'benchmark_id'" in sql
+    assert "ALTER TABLE evals DROP COLUMN visibility" in sql
+    assert "ALTER TABLE evals DROP COLUMN source_kind" in sql
     assert "baseten/deepseek-ai/DeepSeek-V4-Pro" in sql
     assert "fireworks/deepseek-ai/DeepSeek-V4-Pro" in sql
     assert "DELETE FROM routing_prefix_entries WHERE model LIKE 'baseten/%'" in sql

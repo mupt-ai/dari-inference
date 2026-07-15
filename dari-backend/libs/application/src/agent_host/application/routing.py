@@ -91,8 +91,6 @@ class ModelRouterEvalSummary:
     description: str | None
     min_score: float
     max_score: float
-    visibility: str
-    source_kind: str
     row_count: int
 
 
@@ -131,7 +129,6 @@ class ResolvedRouterEval:
     description: str | None
     min_score: float
     max_score: float
-    source_kind: str
     scores: tuple[ResolvedRouterEvalScore, ...]
 
 
@@ -914,7 +911,8 @@ class ModelRouterService:
                 Eval.id.in_(eval_ids),
                 Eval.deleted_at.is_(None),
                 or_(
-                    Eval.visibility == "global", Eval.organization_id == organization_id
+                    Eval.organization_id.is_(None),
+                    Eval.organization_id == organization_id,
                 ),
             )
         )
@@ -945,8 +943,6 @@ class ModelRouterService:
                     description=eval_record.description,
                     min_score=eval_record.min_score,
                     max_score=eval_record.max_score,
-                    visibility=eval_record.visibility,
-                    source_kind=eval_record.source_kind,
                     row_count=await self._eval_score_count(session, eval_record.id),
                 )
             )
@@ -977,7 +973,6 @@ class ModelRouterService:
                     description=eval_record.description,
                     min_score=eval_record.min_score,
                     max_score=eval_record.max_score,
-                    source_kind=eval_record.source_kind,
                     scores=tuple(
                         await self._resolved_eval_scores(
                             session, eval_record.id, enabled_models

@@ -152,6 +152,52 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.heuristic_config is None
     assert response.speculative_routing is True
     assert response.model_prices == {}
+    assert response.public_eval_catalog is None
+    assert "public_eval_catalog" not in response.model_dump()
+
+
+def test_resolve_router_accepts_full_public_eval_catalog() -> None:
+    payload = ResolveRouterPayload(
+        organization_id="org_1",
+        include_public_eval_catalog=True,
+    )
+    response = ResolveRouterResponseBody(
+        organization_id="org_1",
+        enabled_models=["openai/gpt-5.5"],
+        provider_keys={"openai": "sk-openai"},
+        provider_key_sources={"openai": "user"},
+        evals=[],
+        public_eval_catalog=[
+            {
+                "id": "evl_public_test",
+                "name": "Public Test",
+                "description": "A routing benchmark.",
+                "min_score": 0,
+                "max_score": 100,
+                "source_id": "test_source",
+                "source_name": "Test Source",
+                "source_url": "https://example.test/benchmark",
+                "harness": "Test harness",
+                "updated_at": "2026-07-14T00:00:00Z",
+                "scores": [
+                    {
+                        "model_id": "openai/gpt-5.5",
+                        "thinking_level": "high",
+                        "score": 80,
+                        "notes": "upstream row",
+                        "source_row_name": "GPT-5.5 High",
+                        "sample_count": 500,
+                    }
+                ],
+            }
+        ],
+    )
+
+    assert payload.include_public_eval_catalog is True
+    assert response.public_eval_catalog is not None
+    assert response.public_eval_catalog[0].description == "A routing benchmark."
+    assert response.public_eval_catalog[0].updated_at is not None
+    assert response.public_eval_catalog[0].scores[0].source_row_name == "GPT-5.5 High"
 
 
 def test_resolve_router_payload_limits_prefix_hashes() -> None:

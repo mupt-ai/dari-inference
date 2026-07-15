@@ -1211,10 +1211,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         vals_eval,
     ]
     assert all(record is not None for record in eval_records)
-    assert all(record.visibility == "global" for record in eval_records if record)
-    assert all(
-        record.source_kind == "dari_curated" for record in eval_records if record
-    )
+    assert all(record.organization_id is None for record in eval_records if record)
     assert public_eval.name == PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID].name
     assert (
         private_eval.name == PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID].name
@@ -1272,6 +1269,10 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert (
         by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json["sync_status"]
         == "active"
+    )
+    assert (
+        "benchmark_id"
+        not in by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json
     )
 
 

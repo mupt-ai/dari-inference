@@ -16,6 +16,7 @@ from agent_host.application import EvalNotFoundError, EvalService, OrganizationS
 from agent_host.application.public_benchmark_evals import HIL_EVAL_ID
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     HIL_SOURCE_URL,
+    PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
@@ -137,8 +138,7 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
     assert created.description == "public benchmark scores"
     assert created.min_score == 0
     assert created.max_score == 100
-    assert created.visibility == "organization"
-    assert created.source_kind == "user_upload"
+    assert created.organization_id == organization_id
     assert created.source_url is None
     assert created.row_count == 2
     assert [(row.row_index, row.model_id, row.score) for row in created.scores] == [
@@ -184,8 +184,6 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
                 description="Dari curated public benchmark.",
                 min_score=0,
                 max_score=100,
-                visibility="global",
-                source_kind="dari_curated",
                 created_by_user_id=None,
                 created_at=NOW,
                 updated_at=NOW,
@@ -228,12 +226,113 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
         await engine.dispose()
 
     assert [item.id for item in listed] == [HIL_EVAL_ID]
-    assert listed[0].visibility == "global"
-    assert listed[0].source_kind == "dari_curated"
+    assert listed[0].organization_id is None
     assert listed[0].source_url == HIL_SOURCE_URL
     assert listed[0].row_count == 1
     assert found.source_url == HIL_SOURCE_URL
     assert found.scores[0].score == 72.0
+
+
+@pytest.mark.asyncio
+async def test_eval_service_resolves_complete_public_catalog_for_models() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    _, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            config = PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
+            session.add(
+                Eval(
+                    id=config.id,
+                    organization_id=None,
+                    name=config.name,
+                    description=config.description,
+                    min_score=config.min_score,
+                    max_score=config.max_score,
+                    created_by_user_id=None,
+                    created_at=NOW,
+                    updated_at=NOW,
+                    deleted_at=None,
+                )
+            )
+            session.add_all(
+                [
+                    EvalScore(
+                        id="evr_catalog_visible",
+                        eval_id=config.id,
+                        row_index=0,
+                        model_id="openai/gpt-5.5",
+                        score=72.0,
+                        notes="GPT-5.5, 2026-07-01",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                            "thinking_level": "high",
+                            "source_row_name": "GPT-5.5",
+                            "source_date": "2026-07-01",
+                            "last_synced_at": "2026-07-14T00:00:00+00:00",
+                            "sample_count": 500,
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_other_model",
+                        eval_id=config.id,
+                        row_index=1,
+                        model_id="anthropic/claude-fable-5",
+                        score=75.0,
+                        notes="Fable",
+                        metadata_json={"public_benchmark": True},
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_inactive",
+                        eval_id=config.id,
+                        row_index=2,
+                        model_id="openai/gpt-5.5",
+                        score=70.0,
+                        notes="stale",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "inactive",
+                            "thinking_level": "off",
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_legacy",
+                        eval_id=config.id,
+                        row_index=3,
+                        model_id="openai/gpt-5.5",
+                        score=71.0,
+                        notes="legacy user-managed row",
+                        metadata_json={},
+                        created_at=NOW,
+                    ),
+                ]
+            )
+            await session.commit()
+            catalog = await eval_service.resolve_public_catalog(
+                session,
+                model_ids=("openai/gpt-5.5",),
+            )
+    finally:
+        await engine.dispose()
+
+    enabled_count = sum(config.enabled for config in PUBLIC_BENCHMARK_EVALS.values())
+    assert len(catalog) == enabled_count
+    card = next(card for card in catalog if card.id == HIL_EVAL_ID)
+    assert card.description == PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].description
+    assert card.source_url == HIL_SOURCE_URL
+    assert card.updated_at == NOW.replace(tzinfo=None)
+    assert len(card.scores) == 1
+    assert card.scores[0].model_id == "openai/gpt-5.5"
+    assert card.scores[0].thinking_level == "high"
+    assert card.scores[0].source_row_name == "GPT-5.5"
+    assert card.scores[0].source_date == "2026-07-01"
+    assert card.scores[0].sample_count == 500
+    unsynced = next(card for card in catalog if card.id != HIL_EVAL_ID)
+    assert unsynced.updated_at is None
+    assert unsynced.scores == ()
 
 
 @pytest.mark.asyncio

@@ -1,11 +1,10 @@
 import type { JsonObject } from "../types.js";
 import { clampedNormal, sampleWithoutReplacement, type Rng } from "../utils/random.js";
 
-// One benchmark's raw scores, as pulled by evals/fetch_evals.ts. `n` is the
-// benchmark's task count, used for the binomial standard error when rows
-// jitter these values at export time; sources that don't know it (the
-// Artificial Analysis API reports only scores) omit it and DEFAULT_EVAL_N
-// stands in.
+// One benchmark's raw scores in the legacy offline dataset format. `n` is
+// the benchmark's task count, used for the binomial standard error when rows
+// jitter these values at export time; external artifacts that omit it use
+// DEFAULT_EVAL_N.
 export interface EvalMetric {
   key: string;
   description: string;
@@ -20,7 +19,7 @@ export const DEFAULT_EVAL_N = 200;
 export function validateEvals(evals: JsonObject, selectedWorstFirst: readonly string[]): EvalMetric[] {
   const metricsRaw = evals["metrics"];
   if (!Array.isArray(metricsRaw) || metricsRaw.length === 0) {
-    throw new Error('Evals file must have a non-empty "metrics" array (see evals/fetch_evals.ts)');
+    throw new Error('Evals file must have a non-empty "metrics" array');
   }
   return metricsRaw.map((metricRaw, index) => {
     if (typeof metricRaw !== "object" || metricRaw === null || Array.isArray(metricRaw)) {

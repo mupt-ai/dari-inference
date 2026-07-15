@@ -7,7 +7,6 @@ import { HelpTooltip } from "@/components/EvalFormSections";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { EvalSummary } from "@/lib/auth";
-import { formatEvalSourceKind } from "@/lib/evalSourceKind";
 import { formatScoreRange } from "@/lib/evalScoreRange";
 import { buildEvalGroups, type EvalGroup } from "@/lib/routerEvalGroups";
 
@@ -28,10 +27,8 @@ export function RouterEvalChecklist({
 }) {
   const [query, setQuery] = useState("");
   const [activeTab, setActiveTab] = useState<EvalTab>(() => {
-    const hasYourEvals = evals.some(
-      (item) => item.visibility === "organization"
-    );
-    const hasPublicEvals = evals.some((item) => item.visibility === "global");
+    const hasYourEvals = evals.some((item) => item.organization_id !== null);
+    const hasPublicEvals = evals.some((item) => item.organization_id === null);
     return hasYourEvals || !hasPublicEvals ? "your" : "public";
   });
   const selected = useMemo(() => new Set(value), [value]);
@@ -269,9 +266,6 @@ function EvalChecklistItem({
             </span>
           )}
         </span>
-      </span>
-      <span className="shrink-0 rounded border border-border bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground">
-        {formatEvalSourceKind(item.source_kind)}
       </span>
     </label>
   );
