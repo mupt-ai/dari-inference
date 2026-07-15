@@ -23,6 +23,7 @@ from agent_host.application.routing import (
     ModelRouterService,
     _normalize_fast_models,
     _normalize_model_thinking_levels,
+    _stored_custom_router_config,
     _stored_heuristic_config,
     normalize_heuristic_config,
 )
@@ -35,7 +36,9 @@ from agent_host.application.routing_model_catalog import (
     _default_base_url,
     _execution_native_model_id,
     _normalize_average_output_tokens,
+    _normalize_default_thinking_level,
     _normalize_supported_thinking_levels,
+    _normalize_thinking_level_aliases,
     _optional_base_url,
     _optional_string,
     _required_string,
@@ -62,6 +65,7 @@ from agent_host.db import (
     ModelRouterEnabledModel,
     OrganizationApiKey,
     OrganizationCredential,
+    RoutingPrefixEntry,
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
     metadata,
 )
@@ -223,17 +227,39 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 deleted_at=None,
             )
             session.add(benchmark)
-            session.add(
-                EvalScore(
-                    id="evr_router_benchmark_fireworks",
-                    eval_id=benchmark.id,
-                    row_index=0,
-                    model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
-                    score=92.0,
-                    notes="best on internal QA",
-                    metadata_json={},
-                    created_at=NOW,
-                )
+            session.add_all(
+                [
+                    EvalScore(
+                        id="evr_router_benchmark_fireworks_low",
+                        eval_id=benchmark.id,
+                        row_index=0,
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        score=92.0,
+                        notes="legacy low run",
+                        metadata_json={"thinking_level": "low"},
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_router_benchmark_fireworks_medium",
+                        eval_id=benchmark.id,
+                        row_index=1,
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        score=94.0,
+                        notes="legacy medium run",
+                        metadata_json={"thinking_level": "medium"},
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_router_benchmark_fireworks_high",
+                        eval_id=benchmark.id,
+                        row_index=2,
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        score=96.0,
+                        notes="canonical high run",
+                        metadata_json={"thinking_level": "high"},
+                        created_at=NOW,
+                    ),
+                ]
             )
             router = await router_service.create_router(
                 session,
@@ -300,8 +326,34 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 enabled_models=["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
                 provider_keys={"fireworks": ""},
             )
+            prefix_hash = "a" * 64
+            session.add(
+                RoutingPrefixEntry(
+                    prefix_hash=prefix_hash,
+                    router_id=router.id,
+                    conversation_id="conv_legacy_fireworks_effort",
+                    model="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                    next_model="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                    next_reasoning_effort="medium",
+                    message_depth=2,
+                    block_depth=2,
+                    input_tokens=1_000,
+                    cache_read_tokens=500,
+                    cache_write_tokens=0,
+                    prompt_tokens=1_000,
+                    tool_choice_fp="t" * 64,
+                    response_format_fp="r" * 64,
+                    reasoning_bucket="low",
+                    reason="continue with DeepSeek",
+                    updated_at=datetime.now(tz=UTC),
+                )
+            )
+            await session.commit()
             resolved = await router_service.resolve_router(
-                session, router_id=router.id, plaintext_api_key=routing_key.api_key
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+                prefix_hashes=[prefix_hash],
             )
             await organization_service.set_api_key_attribution(
                 session,
@@ -391,12 +443,18 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.speculative_routing is False
+    assert len(resolved.prefix_hits) == 1
+    assert resolved.prefix_hits[0].reasoning_bucket == "high"
+    assert resolved.prefix_hits[0].next_reasoning_effort == "high"
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
+    assert len(resolved.evals[0].scores) == 1
     assert (
         resolved.evals[0].scores[0].model_id == "fireworks/deepseek-ai/DeepSeek-V4-Pro"
     )
-    assert resolved.evals[0].scores[0].score == 92.0
+    assert resolved.evals[0].scores[0].score == 96.0
+    assert resolved.evals[0].scores[0].notes == "canonical high run"
+    assert resolved.evals[0].scores[0].thinking_level == "high"
     assert managed_cli_auth is not None
     assert managed_cli_auth.credential_user_id == bootstrapped.user_id
     assert managed_cli_resolved is None
@@ -2119,6 +2177,76 @@ def test_model_thinking_level_validation_errors(
         )
 
 
+def test_model_thinking_levels_apply_catalog_aliases_to_stale_state() -> None:
+    config = RouterModelExecutionConfig(
+        provider="fireworks",
+        native_model_id="accounts/fireworks/models/glm-5p2",
+        api="openai-completions",
+        base_url="https://api.fireworks.ai/inference/v1",
+        context_window=1_048_575,
+        cost=RouterModelCost(input=1.4, output=4.4),
+        supported_thinking_levels=("off", "high", "max"),
+        average_output_tokens={"off": 295, "high": 295, "max": 295},
+        thinking_level_aliases={"low": "high", "medium": "high"},
+        supports_managed_key=True,
+    )
+
+    assert _normalize_model_thinking_levels(
+        None,
+        models=("fireworks/zai-org/GLM-5.2",),
+        model_configs={"fireworks/zai-org/GLM-5.2": config},
+        current={"fireworks/zai-org/GLM-5.2": ["low", "medium"]},
+    ) == {"fireworks/zai-org/GLM-5.2": ["high"]}
+
+
+def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() -> None:
+    model_id = "fireworks/zai-org/GLM-5.2"
+    config = RouterModelExecutionConfig(
+        provider="fireworks",
+        native_model_id="accounts/fireworks/models/glm-5p2",
+        api="openai-completions",
+        base_url="https://api.fireworks.ai/inference/v1",
+        context_window=1_048_575,
+        cost=RouterModelCost(input=1.4, output=4.4),
+        supported_thinking_levels=("off", "high", "max"),
+        average_output_tokens={"off": 295, "high": 295, "max": 295},
+        thinking_level_aliases={"low": "high", "medium": "high"},
+        supports_managed_key=True,
+    )
+    stored = {
+        "rules": [
+            {
+                "when": "routine implementation",
+                "use": model_id,
+                "thinking_level": "low",
+            }
+        ],
+        "default": model_id,
+        "default_thinking_level": "medium",
+    }
+
+    normalized = _stored_custom_router_config(
+        stored,
+        model_configs={model_id: config},
+    )
+
+    assert normalized is not None
+    assert normalized.to_json() == {
+        "rules": [
+            {
+                "when": "routine implementation",
+                "use": model_id,
+                "thinking_level": "high",
+            }
+        ],
+        "default": model_id,
+        "default_thinking_level": "high",
+    }
+    normalized.require_enabled_model_thinking_levels({model_id: ["high"]})
+    with pytest.raises(ValueError, match="thinking level 'low' must be enabled"):
+        CustomRouterConfig.normalize(stored, {model_id: ["high"]})
+
+
 @pytest.mark.parametrize(
     ("value", "message"),
     [
@@ -2167,6 +2295,53 @@ def test_catalog_average_output_tokens_normalize_thinking_level_keys() -> None:
     ) == {"off": 1200, "medium": 2500}
 
 
+@pytest.mark.parametrize(
+    ("value", "supported_levels", "message"),
+    [
+        ([], ("off", "high"), "must be an object"),
+        ({"low": "high"}, None, "requires supported_thinking_levels"),
+        ({"turbo": "high"}, ("off", "high"), "key 'turbo' must be one of"),
+        ({"low": "turbo"}, ("off", "high"), "must be one of"),
+        ({"high": "high"}, ("off", "high"), "already a supported"),
+        ({"low": "medium"}, ("off", "high"), "must map to a supported"),
+        ({}, ("off", "high"), "at least one thinking-level alias"),
+    ],
+)
+def test_catalog_thinking_level_alias_validation_errors(
+    value: object,
+    supported_levels: tuple[str, ...] | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_thinking_level_aliases(
+            value,
+            supported_levels=supported_levels,
+            label="Test aliases",
+        )
+
+
+@pytest.mark.parametrize(
+    ("value", "supported_levels", "message"),
+    [
+        (1, ("off",), "must be a string"),
+        ("turbo", ("off",), "must be one of"),
+        ("high", ("off",), "must be one of the model's supported"),
+        ("off", None, "must be one of the model's supported"),
+    ],
+)
+def test_catalog_default_thinking_level_validation_errors(
+    value: object,
+    supported_levels: tuple[str, ...] | None,
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_default_thinking_level(
+            value,
+            supported_levels=supported_levels,
+            label="Test default",
+        )
+
+
 def test_catalog_execution_metadata_validation_errors() -> None:
     fireworks = RouterModelCatalogEntry(
         id="fireworks/example/model",
@@ -2200,6 +2375,14 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         _validate_platform_execution_metadata(
             dataclasses.replace(built_in, context_window=128_000)
         )
+    with pytest.raises(ValueError, match="missing default_thinking_level"):
+        _validate_platform_execution_metadata(
+            dataclasses.replace(
+                built_in,
+                context_window=128_000,
+                average_output_tokens={"off": 99},
+            )
+        )
     assert _default_api("acme") == "openai-completions"
     assert _default_base_url("acme") is None
     with pytest.raises(ValueError, match="non-empty string"):
@@ -2217,11 +2400,14 @@ def test_default_router_model_catalog_has_context_windows() -> None:
 
     assert all(entry.context_window is not None for entry in entries)
     assert {
-        "openai/gpt-5.5": 272_000,
+        "openai/gpt-5.5": 1_050_000,
         "openai/gpt-4.1-mini": 1_047_576,
         "anthropic/claude-opus-4-8": 1_000_000,
         "anthropic/claude-sonnet-4-6": 1_000_000,
         "anthropic/claude-haiku-4-5": 200_000,
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
+        "fireworks/zai-org/GLM-5.2": 1_048_575,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
 
@@ -2236,11 +2422,19 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     assert fable.cost.output == 50
     assert fable.cost.cached_input == 1
     assert fable.cost.cache_write == 12.5
-    assert fable.supported_thinking_levels == ("medium", "high", "xhigh")
+    assert fable.supported_thinking_levels == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
     assert fable.average_output_tokens == {
+        "low": 465,
         "medium": 465,
         "high": 465,
         "xhigh": 465,
+        "max": 465,
     }
 
 
@@ -2261,10 +2455,18 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
         "low",
         "medium",
         "high",
+        "max",
     )
     assert entries[
         "fireworks/deepseek-ai/DeepSeek-V4-Pro"
-    ].supported_thinking_levels == ("off", "low", "medium", "high")
+    ].supported_thinking_levels == ("off", "high", "max")
+    assert entries["fireworks/deepseek-ai/DeepSeek-V4-Pro"].thinking_level_aliases == {
+        "low": "high",
+        "medium": "high",
+    }
+    assert entries["anthropic/claude-fable-5"].default_thinking_level == "high"
+    assert entries["anthropic/claude-opus-4-8"].default_thinking_level == "off"
+    assert entries["fireworks/zai-org/GLM-5.2"].default_thinking_level == "max"
 
 
 def test_default_router_model_catalog_has_current_openai_models() -> None:

@@ -181,6 +181,7 @@ export type RouterModel = {
   credential_id?: string | null;
   context_window?: number | null;
   supported_thinking_levels?: ReasoningEffort[] | null;
+  default_thinking_level?: ReasoningEffort | null;
   api?: string | null;
   custom?: boolean;
   supports_managed_key?: boolean;

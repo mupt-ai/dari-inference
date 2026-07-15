@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 import dataclasses
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -52,6 +52,8 @@ class RouterModelCatalogEntry:
     api: str | None = None
     context_window: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
+    default_thinking_level: str | None = None
+    thinking_level_aliases: dict[str, str] | None = None
     average_output_tokens: dict[str, int] | None = None
     supports_managed_key: bool = True
     supports_fast_mode: bool = False
@@ -83,10 +85,41 @@ class RouterModelExecutionConfig:
     supported_thinking_levels: tuple[str, ...] | None
     supports_managed_key: bool
     average_output_tokens: dict[str, int] | None = None
+    default_thinking_level: str | None = None
+    thinking_level_aliases: dict[str, str] | None = None
     credential_id: str | None = None
     fast_mode: bool = False
     supports_fast_mode: bool = False
     fast_mode_cost: RouterModelCost | None = None
+
+
+def normalize_router_model_thinking_level(
+    level: str | None,
+    *,
+    model_id: str | None,
+    model_configs: Mapping[str, RouterModelExecutionConfig],
+) -> str | None:
+    if level is None or model_id is None:
+        return level
+    config = model_configs.get(model_id)
+    aliases = config.thinking_level_aliases if config is not None else None
+    return aliases.get(level, level) if aliases is not None else level
+
+
+def router_model_thinking_level_alias_rank(
+    level: str | None,
+    *,
+    normalized_level: str | None,
+) -> tuple[int, int]:
+    if level is None or normalized_level is None or level == normalized_level:
+        return (0, 0)
+    effort_positions = {
+        effort: index for index, effort in enumerate(REASONING_EFFORT_VALUES)
+    }
+    return (
+        1,
+        abs(effort_positions[level] - effort_positions[normalized_level]),
+    )
 
 
 KNOWN_PROVIDER_LABELS: dict[str, str] = {
@@ -124,6 +157,8 @@ class _CatalogModel(BaseModel):
     api: str | None = None
     context_window: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
+    default_thinking_level: str | None = None
+    thinking_level_aliases: dict[str, str] | None = None
     average_output_tokens: dict[str, StrictInt] | None = None
     supports_managed_key: bool = True
     supports_fast_mode: bool = False
@@ -175,6 +210,8 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
             api=model.api,
             context_window=model.context_window,
             supported_thinking_levels=model.supported_thinking_levels,
+            default_thinking_level=model.default_thinking_level,
+            thinking_level_aliases=model.thinking_level_aliases,
             average_output_tokens=model.average_output_tokens,
             supports_managed_key=model.supports_managed_key,
             supports_fast_mode=model.supports_fast_mode,
@@ -712,6 +749,16 @@ def _normalize_catalog_entries(
             item.supported_thinking_levels,
             label=f"models[{index}].supported_thinking_levels",
         )
+        thinking_level_aliases = _normalize_thinking_level_aliases(
+            item.thinking_level_aliases,
+            supported_levels=supported_levels,
+            label=f"models[{index}].thinking_level_aliases",
+        )
+        default_thinking_level = _normalize_default_thinking_level(
+            item.default_thinking_level,
+            supported_levels=supported_levels,
+            label=f"models[{index}].default_thinking_level",
+        )
         supports_fast_mode = (
             item.supports_fast_mode if organization_id is None else False
         )
@@ -745,6 +792,8 @@ def _normalize_catalog_entries(
                     item.context_window, label=f"models[{index}].context_window"
                 ),
                 supported_thinking_levels=supported_levels,
+                default_thinking_level=default_thinking_level,
+                thinking_level_aliases=thinking_level_aliases,
                 average_output_tokens=_normalize_average_output_tokens(
                     item.average_output_tokens,
                     supported_levels=supported_levels,
@@ -844,6 +893,68 @@ def _normalize_average_output_tokens(
     return normalized
 
 
+def _normalize_thinking_level_aliases(
+    value: object,
+    *,
+    supported_levels: tuple[str, ...] | None,
+    label: str,
+) -> dict[str, str] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object keyed by legacy thinking level.")
+    if supported_levels is None:
+        raise ValueError(f"{label} requires supported_thinking_levels.")
+
+    normalized: dict[str, str] = {}
+    for raw_source, raw_target in value.items():
+        if not isinstance(raw_source, str) or not isinstance(raw_target, str):
+            raise ValueError(f"{label} keys and values must be strings.")
+        source = raw_source.strip().lower()
+        target = raw_target.strip().lower()
+        if source not in REASONING_EFFORT_VALUES:
+            supported = ", ".join(REASONING_EFFORT_VALUES)
+            raise ValueError(f"{label} key {raw_source!r} must be one of: {supported}.")
+        if target not in REASONING_EFFORT_VALUES:
+            supported = ", ".join(REASONING_EFFORT_VALUES)
+            raise ValueError(f"{label}.{source} must be one of: {supported}.")
+        if source in supported_levels:
+            raise ValueError(
+                f"{label} key {source!r} is already a supported thinking level."
+            )
+        if target not in supported_levels:
+            raise ValueError(
+                f"{label}.{source} must map to a supported thinking level."
+            )
+        if source in normalized:
+            raise ValueError(f"{label} contains duplicate thinking level {source!r}.")
+        normalized[source] = target
+    if not normalized:
+        raise ValueError(f"{label} must include at least one thinking-level alias.")
+    return normalized
+
+
+def _normalize_default_thinking_level(
+    value: object,
+    *,
+    supported_levels: tuple[str, ...] | None,
+    label: str,
+) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{label} must be a string.")
+    level = value.strip().lower()
+    if level not in REASONING_EFFORT_VALUES:
+        supported = ", ".join(REASONING_EFFORT_VALUES)
+        raise ValueError(f"{label} must be one of: {supported}.")
+    if supported_levels is None or level not in supported_levels:
+        raise ValueError(
+            f"{label} must be one of the model's supported thinking levels."
+        )
+    return level
+
+
 def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> None:
     if entry.provider == "fireworks" and entry.native_model_id is None:
         raise ValueError(f"Router model {entry.id!r} is missing native_model_id.")
@@ -853,6 +964,10 @@ def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> Non
         raise ValueError(f"Router model {entry.id!r} is missing context_window.")
     if entry.average_output_tokens is None:
         raise ValueError(f"Router model {entry.id!r} is missing average_output_tokens.")
+    if entry.default_thinking_level is None:
+        raise ValueError(
+            f"Router model {entry.id!r} is missing default_thinking_level."
+        )
 
 
 def _execution_config_from_entry(
@@ -867,6 +982,8 @@ def _execution_config_from_entry(
         cost=entry.cost,
         supported_thinking_levels=entry.supported_thinking_levels,
         average_output_tokens=entry.average_output_tokens,
+        default_thinking_level=entry.default_thinking_level,
+        thinking_level_aliases=entry.thinking_level_aliases,
         supports_managed_key=entry.supports_managed_key,
         credential_id=entry.credential_id,
         supports_fast_mode=entry.supports_fast_mode,

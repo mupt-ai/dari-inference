@@ -21,12 +21,24 @@ const THINKING_LEVEL_COPY: Record<
     label: "Off",
     description: "Use a non-reasoning mode when the model supports one.",
   },
-  minimal: { label: "Minimal", description: "Smallest reasoning budget." },
-  low: { label: "Low", description: "Lower reasoning budget." },
-  medium: { label: "Medium", description: "Balanced reasoning budget." },
-  high: { label: "High", description: "Higher reasoning budget." },
-  xhigh: { label: "Extra High", description: "Very high reasoning budget." },
-  max: { label: "Max", description: "Maximum reasoning budget." },
+  minimal: {
+    label: "Minimal",
+    description: "Use the model's smallest available thinking effort.",
+  },
+  low: { label: "Low", description: "Use a lower thinking effort." },
+  medium: {
+    label: "Medium",
+    description: "Balance capability, latency, and cost.",
+  },
+  high: { label: "High", description: "Use a higher thinking effort." },
+  xhigh: {
+    label: "Extra High",
+    description: "Use an extended thinking effort.",
+  },
+  max: {
+    label: "Max",
+    description: "Use the model's maximum thinking effort.",
+  },
 };
 
 export const THINKING_LEVEL_OPTIONS = REASONING_EFFORTS.map((value) => ({

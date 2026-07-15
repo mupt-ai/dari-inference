@@ -1,8 +1,8 @@
 import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
-import { effectiveReasoningForModel, requestedReasoningEffort } from "./reasoning";
-import { isRecord } from "../types";
+import { effectiveReasoningForModel } from "./reasoning";
+import { isReasoningEffort, isRecord } from "../types";
 import type { ReasoningEffort } from "../types";
 
 type PiOptionsSupport = {
@@ -70,16 +70,19 @@ export function buildOptions(
     }
   }
 
-  const requestedReasoning = effectiveReasoningForModel({
+  const effectiveReasoning = effectiveReasoningForModel({
     request,
     selectedModel,
     supportedLevels: supportedThinkingLevels(model, pi),
     selectedReasoningEffort,
+    defaultReasoningEffort: isReasoningEffort(model.defaultThinkingLevel)
+      ? model.defaultThinkingLevel
+      : undefined,
   });
-  if (requestedReasoning !== undefined) {
-    options.reasoning = requestedReasoning;
+  if (effectiveReasoning !== undefined && effectiveReasoning !== "off") {
+    options.reasoning = effectiveReasoning;
   } else if (
-    (requestedReasoningEffort(request) ?? selectedReasoningEffort) === "off" &&
+    effectiveReasoning === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {

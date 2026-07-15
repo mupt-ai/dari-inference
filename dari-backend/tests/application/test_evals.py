@@ -18,6 +18,7 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     HIL_SOURCE_URL,
     PUBLIC_BENCHMARK_EVALS,
 )
+from agent_host.application.routing_model_catalog import router_model_execution_configs
 from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
 
@@ -260,14 +261,14 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         id="evr_catalog_visible",
                         eval_id=config.id,
                         row_index=0,
-                        model_id="openai/gpt-5.5",
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
                         score=72.0,
-                        notes="GPT-5.5, 2026-07-01",
+                        notes="DeepSeek V4 Pro, 2026-07-01",
                         metadata_json={
                             "public_benchmark": True,
                             "sync_status": "active",
-                            "thinking_level": "high",
-                            "source_row_name": "GPT-5.5",
+                            "thinking_level": "low",
+                            "source_row_name": "DeepSeek V4 Pro",
                             "source_date": "2026-07-01",
                             "last_synced_at": "2026-07-14T00:00:00+00:00",
                             "sample_count": 500,
@@ -275,9 +276,42 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         created_at=NOW,
                     ),
                     EvalScore(
-                        id="evr_catalog_other_model",
+                        id="evr_catalog_medium_alias",
                         eval_id=config.id,
                         row_index=1,
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        score=74.0,
+                        notes="DeepSeek V4 Pro Medium",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                            "thinking_level": "medium",
+                            "source_row_name": "DeepSeek V4 Pro Medium",
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_canonical_high",
+                        eval_id=config.id,
+                        row_index=2,
+                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        score=76.0,
+                        notes="DeepSeek V4 Pro High",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                            "thinking_level": "high",
+                            "source_row_name": "DeepSeek V4 Pro High",
+                            "source_date": "2026-07-02",
+                            "last_synced_at": "2026-07-15T00:00:00+00:00",
+                            "sample_count": 600,
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_other_model",
+                        eval_id=config.id,
+                        row_index=3,
                         model_id="anthropic/claude-fable-5",
                         score=75.0,
                         notes="Fable",
@@ -287,7 +321,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                     EvalScore(
                         id="evr_catalog_inactive",
                         eval_id=config.id,
-                        row_index=2,
+                        row_index=4,
                         model_id="openai/gpt-5.5",
                         score=70.0,
                         notes="stale",
@@ -301,7 +335,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                     EvalScore(
                         id="evr_catalog_legacy",
                         eval_id=config.id,
-                        row_index=3,
+                        row_index=5,
                         model_id="openai/gpt-5.5",
                         score=71.0,
                         notes="legacy user-managed row",
@@ -311,9 +345,13 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                 ]
             )
             await session.commit()
+            model_configs = await router_model_execution_configs(
+                session,
+                ("fireworks/deepseek-ai/DeepSeek-V4-Pro",),
+            )
             catalog = await eval_service.resolve_public_catalog(
                 session,
-                model_ids=("openai/gpt-5.5",),
+                model_configs=model_configs,
             )
     finally:
         await engine.dispose()
@@ -325,11 +363,12 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
     assert card.source_url == HIL_SOURCE_URL
     assert card.updated_at == NOW.replace(tzinfo=None)
     assert len(card.scores) == 1
-    assert card.scores[0].model_id == "openai/gpt-5.5"
+    assert card.scores[0].model_id == "fireworks/deepseek-ai/DeepSeek-V4-Pro"
+    assert card.scores[0].score == 76.0
     assert card.scores[0].thinking_level == "high"
-    assert card.scores[0].source_row_name == "GPT-5.5"
-    assert card.scores[0].source_date == "2026-07-01"
-    assert card.scores[0].sample_count == 500
+    assert card.scores[0].source_row_name == "DeepSeek V4 Pro High"
+    assert card.scores[0].source_date == "2026-07-02"
+    assert card.scores[0].sample_count == 600
     unsynced = next(card for card in catalog if card.id != HIL_EVAL_ID)
     assert unsynced.updated_at is None
     assert unsynced.scores == ()

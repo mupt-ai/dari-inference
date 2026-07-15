@@ -76,9 +76,12 @@ class FakeEvalService:
         self.model_ids: tuple[str, ...] | None = None
 
     async def resolve_public_catalog(
-        self, session: object, *, model_ids: tuple[str, ...]
+        self,
+        session: object,
+        *,
+        model_configs: dict[str, RouterModelExecutionConfig],
     ) -> tuple[PublicEvalCatalogCard, ...]:
-        self.model_ids = model_ids
+        self.model_ids = tuple(model_configs)
         return self.cards
 
 

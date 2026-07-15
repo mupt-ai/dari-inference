@@ -113,7 +113,7 @@ async def resolve_model_router(
     if payload.include_public_eval_catalog:
         public_eval_catalog = await eval_service.resolve_public_catalog(
             session,
-            model_ids=resolved.enabled_models,
+            model_configs=resolved.model_configs,
         )
     return ResolveRouterResponseBody(
         organization_id=resolved.organization_id,
@@ -153,6 +153,7 @@ async def resolve_model_router(
                 "supported_thinking_levels": list(config.supported_thinking_levels)
                 if config.supported_thinking_levels is not None
                 else None,
+                "default_thinking_level": config.default_thinking_level,
                 "average_output_tokens": config.average_output_tokens,
                 "cost": {
                     "input": config.cost.input,

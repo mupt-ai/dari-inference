@@ -181,6 +181,7 @@ class RouterModelResponseBody(BaseModel):
     api: str | None = None
     context_window: int | None = None
     supported_thinking_levels: list[ReasoningEffort] | None = None
+    default_thinking_level: ReasoningEffort | None = None
     average_output_tokens: dict[ReasoningEffort, int] | None = None
     supports_managed_key: bool = True
     supports_fast_mode: bool = False
@@ -449,6 +450,7 @@ class ResolveRouterModelConfigBody(BaseModel):
     base_url: str | None = None
     context_window: int | None = None
     supported_thinking_levels: list[ReasoningEffort] | None = None
+    default_thinking_level: ReasoningEffort | None = None
     average_output_tokens: dict[ReasoningEffort, int] | None = None
     cost: RouterModelCostResponseBody
     supports_managed_key: bool = True

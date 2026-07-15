@@ -154,6 +154,7 @@ export function buildModel(
   const configuredThinking = effectiveThinkingLevels
     ? thinkingMetadata(effectiveThinkingLevels, registered)
     : null;
+  const defaultThinkingLevel = config?.default_thinking_level ?? undefined;
   const api = config?.api ?? registered?.api ?? defaultApi(provider);
   const baseUrl = config?.base_url ?? registered?.baseUrl ?? defaultBaseUrl(provider);
   if (!baseUrl) {
@@ -174,6 +175,7 @@ export function buildModel(
     cost: price ?? registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens: registered?.maxTokens ?? contextWindow,
+    ...(defaultThinkingLevel !== undefined ? { defaultThinkingLevel } : {}),
     ...(configuredThinking ? { thinkingLevelMap: configuredThinking.thinkingLevelMap } : {}),
     ...(effectiveThinkingLevels
       ? { supportedThinkingLevels: [...effectiveThinkingLevels] }
