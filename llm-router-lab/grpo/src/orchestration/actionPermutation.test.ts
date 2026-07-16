@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+
+import type { ProductionRoutingState } from "../routing/productionRouting.js";
+import {
+  createGrpoAnonymousRoutingState,
+  parseGrpoActionSelection,
+} from "./actionPermutation.js";
+
+const CHEAP = "fireworks/cheap";
+const STRONG = "fireworks/strong";
+const MEDIUM = "openrouter/medium";
+
+function productionState(): ProductionRoutingState {
+  const candidates = [
+    { model: CHEAP, reasoningEffort: "low" },
+    { model: STRONG, reasoningEffort: "high" },
+    { model: MEDIUM, reasoningEffort: "medium" },
+  ];
+  return {
+    routing: {
+      candidates,
+      costEstimates: [],
+    },
+    selectorInput: {
+      candidate_pairs: candidates.map((candidate) => ({
+        model: candidate.model,
+        thinking_level: candidate.reasoningEffort,
+      })),
+      imported_evals: [
+        {
+          id: "evl_swe",
+          name: "SWE-bench",
+          description: "Coding reliability",
+          min_score: 0,
+          max_score: 100,
+          scores: [
+            { model_id: CHEAP, thinking_level: "low", score: 40, notes: "cheap model" },
+            { model_id: STRONG, thinking_level: "high", score: 90, notes: "strong model" },
+            { model_id: MEDIUM, thinking_level: "medium", score: 70, notes: "medium model" },
+          ],
+        },
+      ],
+      previous_decision: {
+        model: MEDIUM,
+        thinking_level: "medium",
+        reason: `previously selected ${MEDIUM}`,
+      },
+      cost_estimates: [
+        {
+          model: CHEAP,
+          reasoning_effort: "low",
+          pricing_known: true,
+          fixed_turn_cost_estimate: { total_cost_usd: 0.01 },
+        },
+        {
+          model: STRONG,
+          reasoning_effort: "high",
+          pricing_known: true,
+          fixed_turn_cost_estimate: { total_cost_usd: 0.05 },
+        },
+        {
+          model: MEDIUM,
+          reasoning_effort: "medium",
+          pricing_known: true,
+          fixed_turn_cost_estimate: { total_cost_usd: 0.03 },
+        },
+      ],
+      messages: [{ role: "user", content: "Fix the failing test." }],
+    },
+    selectorSystemPrompt: "production prompt",
+  };
+}
+
+describe("GRPO action permutation", () => {
+  it("deterministically anonymizes every candidate-bearing selector field", () => {
+    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const replay = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+
+    expect(replay).toEqual(first);
+    expect(first.actionPermutation.slots.map((slot) => slot.action)).toEqual(["A", "B", "C"]);
+    expect(first.selectorInput["candidate_actions"]).toEqual([
+      { action: "A" },
+      { action: "B" },
+      { action: "C" },
+    ]);
+
+    const prompt = JSON.stringify(first.selectorInput);
+    expect(prompt).not.toContain(CHEAP);
+    expect(prompt).not.toContain(STRONG);
+    expect(prompt).not.toContain(MEDIUM);
+    expect(prompt).not.toContain("thinking_level");
+    expect(prompt).not.toContain("reasoning_effort");
+    expect(prompt).not.toContain("cheap model");
+    expect(prompt).toContain('"previous_action"');
+    expect(prompt).toContain('"cost_estimates"');
+  });
+
+  it("changes the mapping across seeds while retaining the same candidates", () => {
+    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const second = createGrpoAnonymousRoutingState({ state: productionState(), seed: 43 });
+
+    expect(second.actionPermutation.slots).not.toEqual(first.actionPermutation.slots);
+    expect(
+      new Set(second.actionPermutation.slots.map((slot) => JSON.stringify(slot.candidate))),
+    ).toEqual(new Set(first.actionPermutation.slots.map((slot) => JSON.stringify(slot.candidate))));
+  });
+
+  it("resolves the strict JSON action back to the real pair", () => {
+    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const selection = parseGrpoActionSelection('{"action":"B"}', state.actionPermutation);
+
+    expect(selection.action).toBe("B");
+    expect(selection.candidate).toEqual(state.actionPermutation.slots[1]?.candidate);
+    expect(() =>
+      parseGrpoActionSelection('{"action":"B","reason":"extra"}', state.actionPermutation),
+    ).toThrow("must contain exactly");
+    expect(() =>
+      parseGrpoActionSelection('{"action":"Z"}', state.actionPermutation),
+    ).toThrow("unavailable action Z");
+  });
+
+  it("rejects routing states that cannot form a relative group", () => {
+    const state = productionState();
+    state.routing["candidates"] = [{ model: CHEAP, reasoningEffort: "low" }];
+    state.selectorInput["candidate_pairs"] = [{ model: CHEAP, thinking_level: "low" }];
+
+    expect(() => createGrpoAnonymousRoutingState({ state, seed: 42 })).toThrow(
+      "at least two post-pruning candidates",
+    );
+  });
+
+  it("rejects malformed or identity-leaking production selector shapes", () => {
+    const state = productionState();
+    state.routing["candidates"] = Array.from({ length: 27 }, (_, index) => ({
+      model: `fireworks/model-${index}`,
+      reasoningEffort: "low",
+    }));
+    expect(() => createGrpoAnonymousRoutingState({ state, seed: 42 })).toThrow("at most 26");
+
+    const missingCandidates = productionState();
+    delete missingCandidates.routing["candidates"];
+    expect(() => createGrpoAnonymousRoutingState({ state: missingCandidates, seed: 42 })).toThrow(
+      "candidates must be an array",
+    );
+
+    const duplicate = productionState();
+    const duplicateCandidate = (duplicate.routing["candidates"] as unknown[])[0];
+    duplicate.routing["candidates"] = [
+      duplicateCandidate as never,
+      duplicateCandidate as never,
+    ];
+    expect(() => createGrpoAnonymousRoutingState({ state: duplicate, seed: 42 })).toThrow(
+      "Duplicate production routing candidate",
+    );
+
+    const badSelector = productionState();
+    badSelector.selectorInput["candidate_pairs"] = null;
+    expect(() => createGrpoAnonymousRoutingState({ state: badSelector, seed: 42 })).toThrow(
+      "candidate_pairs must be an array",
+    );
+
+    const mismatch = productionState();
+    mismatch.selectorInput["candidate_pairs"] = [];
+    expect(() => createGrpoAnonymousRoutingState({ state: mismatch, seed: 42 })).toThrow(
+      "routing and selector candidates do not match",
+    );
+
+    const badEvals = productionState();
+    badEvals.selectorInput["imported_evals"] = null;
+    expect(() => createGrpoAnonymousRoutingState({ state: badEvals, seed: 42 })).toThrow(
+      "imported_evals must be an array",
+    );
+
+    const badScores = productionState();
+    badScores.selectorInput["imported_evals"] = [{ id: "eval", scores: null }];
+    expect(() => createGrpoAnonymousRoutingState({ state: badScores, seed: 42 })).toThrow(
+      "scores must be an array",
+    );
+
+    const badCosts = productionState();
+    badCosts.selectorInput["cost_estimates"] = {};
+    expect(() => createGrpoAnonymousRoutingState({ state: badCosts, seed: 42 })).toThrow(
+      "cost_estimates must be an array or null",
+    );
+    expect(() => createGrpoAnonymousRoutingState({ state: productionState(), seed: 1.5 })).toThrow(
+      "seed must be a safe integer",
+    );
+  });
+
+  it("rejects malformed action completions", () => {
+    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    expect(() => parseGrpoActionSelection("not json", state.actionPermutation)).toThrow(
+      "not valid JSON",
+    );
+    expect(() => parseGrpoActionSelection('{"action":1}', state.actionPermutation)).toThrow(
+      "action must be a string",
+    );
+    expect(() => parseGrpoActionSelection("[]", state.actionPermutation)).toThrow(
+      "must be an object",
+    );
+  });
+});

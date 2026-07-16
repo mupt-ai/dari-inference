@@ -43,11 +43,13 @@ export type ProductionRoutingState = {
 
 export type ProductionRoutingExperiment = {
   publicEvalCatalog: PublicEvalCatalogCard[];
+  sourceRoutingStrategy: ResolvedRouter["routing_strategy"];
   buildRoutingState: (args: {
     request: ChatCompletionRequest;
     evals: RouterEval[];
     candidates?: RoutingCandidate[];
     prefixHits?: ResolvedRouterPrefixHit[];
+    previousDecision?: PreviousDecision;
   }) => Promise<ProductionRoutingState>;
 };
 
@@ -66,18 +68,30 @@ export async function loadProductionRoutingExperiment(
   if (publicEvalCatalog === undefined || publicEvalCatalog === null) {
     throw new Error("Router resolution did not return the public eval catalog");
   }
+  // Experiments train the selector policy even when the source production
+  // router currently serves custom or heuristic rules. Preserve every
+  // production-owned candidate, credential, price, and eval field while
+  // switching only the in-process strategy used to construct selector state.
+  const experimentCredentials: ResolvedRouter = {
+    ...credentials,
+    routing_strategy: "slm",
+    heuristic_config: null,
+    custom_config: null,
+  };
   return {
     publicEvalCatalog,
+    sourceRoutingStrategy: credentials.routing_strategy,
     buildRoutingState: async (stateArgs) =>
       await buildProductionRoutingState({
         routerId: args.routerId,
         request: stateArgs.request,
         credentials: {
-          ...credentialsForCandidateSubset(credentials, stateArgs.candidates),
+          ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
           evals: stateArgs.evals,
           prefix_hits: stateArgs.prefixHits ?? [],
           public_eval_catalog: undefined,
         },
+        previousDecision: stateArgs.previousDecision,
       }),
   };
 }
@@ -87,6 +101,7 @@ export async function buildProductionRoutingState(args: {
   request: ChatCompletionRequest;
   credentials: ResolvedRouter;
   evals?: RouterEval[];
+  previousDecision?: PreviousDecision;
 }): Promise<ProductionRoutingState> {
   const interaction = internalChatCompletionsToInteraction(args.request);
   const context = await buildRoutingContext({
@@ -94,6 +109,7 @@ export async function buildProductionRoutingState(args: {
     interaction,
     payload: args.request,
     credentials: args.credentials,
+    previousDecision: args.previousDecision,
   });
   if (context.strategy !== "slm") {
     throw new Error(

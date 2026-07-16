@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+
+import type { SandboxNodeState } from "../agent/types.js";
+import { routingRequestForNodeState } from "./routingRequest.js";
+
+function nodeState(): SandboxNodeState {
+  return {
+    schemaVersion: 1,
+    kind: "sandbox_node_state",
+    task: { environment: "swebench_verified", taskId: "task-1" },
+    depth: 1,
+    createdAt: "2026-07-14T00:00:00Z",
+    instructions: "You are a coding agent.",
+    messages: [
+      {
+        role: "user",
+        content: [{ type: "text", text: "Fix the test." }],
+        timestamp: 1,
+      },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "private reasoning" },
+          { type: "text", text: "I will inspect it." },
+          {
+            type: "toolCall",
+            id: "call-1",
+            name: "read",
+            arguments: { path: "src/index.ts" },
+          },
+        ],
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "read",
+        content: [{ type: "text", text: "export const value = 1;" }],
+        isError: false,
+        timestamp: 3,
+      },
+    ],
+  } as SandboxNodeState;
+}
+
+describe("GRPO production routing request", () => {
+  it("converts the live Pi trace into production chat-completions input", () => {
+    const request = routingRequestForNodeState(nodeState());
+
+    expect(request["messages"]).toEqual([
+      { role: "system", content: "You are a coding agent." },
+      { role: "user", content: [{ type: "text", text: "Fix the test." }] },
+      {
+        role: "assistant",
+        content: "I will inspect it.",
+        tool_calls: [
+          {
+            id: "call-1",
+            type: "function",
+            function: { name: "read", arguments: '{"path":"src/index.ts"}' },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call-1",
+        content: [{ type: "text", text: "export const value = 1;" }],
+      },
+    ]);
+    expect(JSON.stringify(request)).not.toContain("private reasoning");
+    expect(request["parallel_tool_calls"]).toBe(false);
+    expect(request["tools"]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "function",
+          function: expect.objectContaining({ name: "read" }),
+        }),
+      ]),
+    );
+  });
+
+  it("preserves string content and emits null for an empty assistant turn", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "plain prompt", timestamp: 1 },
+      { role: "assistant", content: [], timestamp: 2 },
+      {
+        role: "toolResult",
+        toolCallId: "call-2",
+        toolName: "read",
+        content: [
+          { type: "text", text: "visible" },
+          { type: "image", data: "hidden", mimeType: "image/png" },
+        ],
+        isError: false,
+        timestamp: 3,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state);
+    expect(request["messages"]).toEqual([
+      { role: "system", content: "You are a coding agent." },
+      { role: "user", content: "plain prompt" },
+      { role: "assistant", content: null },
+      { role: "tool", tool_call_id: "call-2", content: [{ type: "text", text: "visible" }] },
+    ]);
+  });
+
+  it("keeps the task and recent context inside an opt-in router history budget", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: `old-${"a".repeat(700)}` }],
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-old",
+        toolName: "read",
+        content: [{ type: "text", text: `middle-${"b".repeat(700)}` }],
+        isError: false,
+        timestamp: 3,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-new",
+        toolName: "read",
+        content: [{ type: "text", text: `latest-start-${"c".repeat(900)}-latest-end` }],
+        isError: false,
+        timestamp: 4,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 700 });
+    const messages = request["messages"] as Array<Record<string, unknown>>;
+
+    expect(messages[0]).toEqual({ role: "system", content: "You are a coding agent." });
+    expect(messages[1]).toEqual({ role: "user", content: "original task" });
+    expect(messages[2]?.["content"]).toContain("Router-only compaction");
+    expect(JSON.stringify(messages)).not.toContain("old-aaa");
+    expect(JSON.stringify(messages)).not.toContain("middle-bbb");
+    expect(messages.at(-1)?.["content"]).toContain("latest-start");
+    expect(messages.at(-1)?.["content"]).toContain("latest-end");
+    expect(messages.at(-1)?.["content"]).toContain("router history truncated");
+  });
+
+  it("retains complete recent messages before compacting the boundary message", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: `boundary-${"a".repeat(900)}-boundary-end` }],
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-new",
+        toolName: "read",
+        content: [{ type: "text", text: "complete recent result" }],
+        isError: false,
+        timestamp: 3,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 700 });
+    const messages = request["messages"] as Array<Record<string, unknown>>;
+
+    expect(messages.at(-1)?.["content"]).toEqual([{ type: "text", text: "complete recent result" }]);
+    expect(messages.at(-2)?.["content"]).toContain("boundary-");
+    expect(messages.at(-2)?.["content"]).toContain("boundary-end");
+  });
+
+  it("leaves already bounded history unchanged", () => {
+    const state = nodeState();
+    expect(routingRequestForNodeState(state, { historyCharBudget: 10_000 })).toEqual(
+      routingRequestForNodeState(state),
+    );
+  });
+
+  it("rejects an invalid router history budget", () => {
+    expect(() => routingRequestForNodeState(nodeState(), { historyCharBudget: 511 })).toThrow(
+      "at least 512",
+    );
+  });
+
+  it("rejects an unsupported trace role", () => {
+    const state = nodeState();
+    state.messages = [{ role: "system", content: "bad" }] as never;
+    expect(() => routingRequestForNodeState(state)).toThrow("Unsupported sandbox message role");
+  });
+});

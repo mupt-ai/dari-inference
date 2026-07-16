@@ -70,6 +70,7 @@ export async function buildRoutingContext(args: {
   interaction: InteractionRequest;
   payload: ChatCompletionRequest;
   credentials: ResolvedRouter;
+  previousDecision?: PreviousDecision;
 }): Promise<RoutingContext> {
   const configuredCandidateModels = validateRoutingRequest(
     args.payload,
@@ -91,6 +92,10 @@ export async function buildRoutingContext(args: {
   });
   const zdr = args.credentials.zdr === true;
   const strategy = routingStrategy(args.credentials);
+  const previousDecision = compatiblePreviousDecision(
+    args.previousDecision,
+    compatible.candidates,
+  );
   const cost = buildRoutingCostContext({
     payload: args.payload,
     chainsByModel: prefix.chainByModel,
@@ -98,6 +103,7 @@ export async function buildRoutingContext(args: {
     credentials: args.credentials,
     candidates: compatible.candidates,
     zdr,
+    previousDecision,
   });
   const pruning = strategy === "slm"
     ? pruneSwitchCandidates({
@@ -156,6 +162,7 @@ function buildRoutingCostContext(args: {
   credentials: ResolvedRouter;
   candidates: RoutingCandidate[];
   zdr: boolean;
+  previousDecision?: PreviousDecision;
 }): {
   blockDepth: number;
   hits: ChainHits;
@@ -167,7 +174,7 @@ function buildRoutingCostContext(args: {
   const blockDepth = conversationBlockCount(args.payload);
   let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
   let costEstimates: CandidateCostEstimate[] = [];
-  let previousDecision: PreviousDecision | undefined;
+  let previousDecision = args.previousDecision;
   const pricing = pricingLookupForRouter(args.credentials);
   let conversationId: string = randomUUID();
 
@@ -175,7 +182,7 @@ function buildRoutingCostContext(args: {
     hits = deriveModelChainHits(args.chainsByModel, args.credentials.prefix_hits);
     if (hits.deepest) {
       conversationId = hits.deepest.entry.conversation_id;
-      previousDecision = previousDecisionFromHit(
+      previousDecision ??= previousDecisionFromHit(
         hits.deepest.entry,
         args.candidates,
         args.zdr,
@@ -223,6 +230,17 @@ function buildRoutingCostContext(args: {
     pricing,
     conversationId,
   };
+}
+
+function compatiblePreviousDecision(
+  previousDecision: PreviousDecision | undefined,
+  candidates: RoutingCandidate[],
+): PreviousDecision | undefined {
+  if (previousDecision === undefined) return undefined;
+  const previousKey = routingCandidateKey(previousDecision);
+  return candidates.some((candidate) => routingCandidateKey(candidate) === previousKey)
+    ? previousDecision
+    : undefined;
 }
 
 function previousDecisionFromHit(
