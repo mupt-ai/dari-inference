@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
+import routerModelCatalog from "../../../dari-backend/config/router-model-catalog.json";
 import { calculateScenario, costForTurn, DEFAULT_SCENARIO, estimateCachedTokens } from "../src/core/calculator";
-import { clonePreset, defaultModelIdForProvider, modelById } from "../src/core/pricing";
-import type { ScenarioInput, TokenShape } from "../src/core/types";
+import {
+  clonePreset,
+  defaultModelIdForProvider,
+  modelById,
+  modelsForProvider,
+  pricingForModel
+} from "../src/core/pricing";
+import type { Provider, ScenarioInput, TokenShape } from "../src/core/types";
 
 const MTOK = 1_000_000;
 
@@ -178,18 +185,22 @@ describe("Fireworks cache calculus", () => {
     }
   });
 
-  test("uses requested provider defaults", () => {
-    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.5");
+  test("uses Sol as the incumbent and GLM 5.2 as the switch candidate", () => {
+    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.6-sol");
     expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5");
-    expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/glm-5p2");
-    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.5");
-    expect(DEFAULT_SCENARIO.candidateModelId).toBe("anthropic/claude-fable-5");
+    expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/zai-org/GLM-5.2");
+    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.6-sol");
+    expect(DEFAULT_SCENARIO.candidateModelId).toBe("fireworks/zai-org/GLM-5.2");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
       newInputTokensPerTurn: 1200,
-      billedOutputTokensPerTurn: 300,
+      billedOutputTokensPerTurn: 236,
       serializedAssistantTokensPerTurn: 150
     });
-    expect(DEFAULT_SCENARIO.candidateShape).toEqual(DEFAULT_SCENARIO.currentShape);
+    expect(DEFAULT_SCENARIO.candidateShape).toEqual({
+      newInputTokensPerTurn: 1200,
+      billedOutputTokensPerTurn: 295,
+      serializedAssistantTokensPerTurn: 150
+    });
   });
 
   test("includes Claude Fable 5 pricing and cache threshold", () => {
@@ -207,14 +218,62 @@ describe("Fireworks cache calculus", () => {
   });
 
   test("includes Fireworks DeepSeek V4 Flash pricing", () => {
-    const flash = modelById("fireworks/deepseek-v4-flash");
+    const flash = modelById("fireworks/deepseek-ai/DeepSeek-V4-Flash");
 
     expect(flash.pricing).toEqual({
       input: 0.14,
-      cachedInput: 0.028,
+      cachedInput: 0.03,
       output: 0.28
     });
-    expect(flash.contextWindow).toBe(1_040_000);
+    expect(flash.contextWindow).toBe(1_000_000);
+  });
+
+  test("maps every router catalog model and its calculator-relevant metadata", () => {
+    for (const catalogModel of routerModelCatalog.models) {
+      const preset = modelById(catalogModel.id);
+      expect(modelsForProvider(catalogModel.provider as Provider).map((model) => model.id)).toContain(catalogModel.id);
+      expect(preset.label).toContain(catalogModel.display_name);
+      expect(preset.contextWindow).toBe(catalogModel.context_window);
+      expect(preset.supportedThinkingLevels).toEqual(catalogModel.supported_thinking_levels);
+      expect(preset.defaultThinkingLevel).toBe(catalogModel.default_thinking_level);
+      expect(preset.averageOutputTokens).toEqual(catalogModel.average_output_tokens);
+      expect(preset.supportsFastMode).toBe(catalogModel.supports_fast_mode ?? false);
+      expect(preset.pricing).toMatchObject({
+        input: catalogModel.cost.input,
+        cachedInput: catalogModel.cost.cached_input,
+        output: catalogModel.cost.output
+      });
+      if (catalogModel.fast_mode_cost) {
+        expect(preset.fastModePricing).toMatchObject({
+          input: catalogModel.fast_mode_cost.input,
+          cachedInput: catalogModel.fast_mode_cost.cached_input,
+          output: catalogModel.fast_mode_cost.output
+        });
+      } else {
+        expect(preset.fastModePricing).toBeUndefined();
+      }
+    }
+  });
+
+  test("restores GPT-5.6 Sol, Terra, and Luna with thinking and fast-mode data", () => {
+    const sol = modelById("openai/gpt-5.6-sol");
+    const terra = modelById("openai/gpt-5.6-terra");
+    const luna = modelById("openai/gpt-5.6-luna");
+
+    expect(sol.supportedThinkingLevels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
+    expect(sol.averageOutputTokens.medium).toBe(236);
+    expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60 });
+    expect(terra.pricing).toEqual({ input: 2.5, cachedInput: 0.25, output: 15 });
+    expect(luna.pricing).toEqual({ input: 1, cachedInput: 0.1, output: 6 });
+  });
+
+  test("keeps canonical catalog IDs while accepting legacy Fireworks embed IDs", () => {
+    expect(modelById("fireworks/glm-5p2").id).toBe("fireworks/zai-org/GLM-5.2");
+    expect(modelById("fireworks/deepseek-v4-pro").id).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  });
+
+  test("rejects Fast Mode for models without catalog Fast Mode pricing", () => {
+    expect(() => pricingForModel("fireworks/zai-org/GLM-5.2", true)).toThrow("does not support Fast Mode");
   });
 
   test("fails explicitly for unknown model IDs", () => {

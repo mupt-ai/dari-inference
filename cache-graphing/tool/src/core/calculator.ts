@@ -1,4 +1,4 @@
-import { clonePreset, defaultCacheHitProbabilityForModel } from "./pricing";
+import { clonePreset, defaultCacheHitProbabilityForModel, modelById } from "./pricing";
 import type {
   CostBucket,
   CurvePoint,
@@ -16,25 +16,32 @@ const OPENAI_CACHE_INCREMENT_TOKENS = 128;
 const TOKEN_AXIS_TARGET_POINTS = 241;
 const TOKEN_AXIS_MAX_PROVIDER_POINTS = 1400;
 
+const DEFAULT_CURRENT_MODEL_ID = "openai/gpt-5.6-sol";
+const DEFAULT_CANDIDATE_MODEL_ID = "fireworks/zai-org/GLM-5.2";
+const DEFAULT_CURRENT_MODEL = modelById(DEFAULT_CURRENT_MODEL_ID);
+const DEFAULT_CANDIDATE_MODEL = modelById(DEFAULT_CANDIDATE_MODEL_ID);
+
 export const DEFAULT_SCENARIO: ScenarioInput = {
-  currentModelId: "openai/gpt-5.5",
-  candidateModelId: "anthropic/claude-fable-5",
+  currentModelId: DEFAULT_CURRENT_MODEL_ID,
+  candidateModelId: DEFAULT_CANDIDATE_MODEL_ID,
   branchPrefixTokens: 48000,
   currentShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 300,
+    billedOutputTokensPerTurn:
+      DEFAULT_CURRENT_MODEL.averageOutputTokens[DEFAULT_CURRENT_MODEL.defaultThinkingLevel] ?? 300,
     serializedAssistantTokensPerTurn: 150
   },
   candidateShape: {
     newInputTokensPerTurn: 1200,
-    billedOutputTokensPerTurn: 300,
+    billedOutputTokensPerTurn:
+      DEFAULT_CANDIDATE_MODEL.averageOutputTokens[DEFAULT_CANDIDATE_MODEL.defaultThinkingLevel] ?? 300,
     serializedAssistantTokensPerTurn: 150
   },
   turns: 12,
   tokenAxisMax: 80000,
   chartBasis: "turns",
-  currentHitRate: defaultCacheHitProbabilityForModel("openai/gpt-5.5"),
-  candidateHitRate: defaultCacheHitProbabilityForModel("anthropic/claude-fable-5"),
+  currentHitRate: defaultCacheHitProbabilityForModel(DEFAULT_CURRENT_MODEL_ID),
+  candidateHitRate: defaultCacheHitProbabilityForModel(DEFAULT_CANDIDATE_MODEL_ID),
   anthropicWriteMode: "5m"
 };
 

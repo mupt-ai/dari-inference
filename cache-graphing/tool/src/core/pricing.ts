@@ -1,4 +1,30 @@
-import type { ModelPreset, Provider } from "./types";
+import routerModelCatalog from "../../../../dari-backend/config/router-model-catalog.json";
+
+import type { CachePolicy, ModelPreset, ModelPricing, Provider, ThinkingLevel } from "./types";
+
+type CatalogCost = {
+  input: number;
+  output: number;
+  cached_input: number;
+  cache_write: number;
+};
+
+type CatalogModel = {
+  id: string;
+  provider: string;
+  display_name: string;
+  context_window: number;
+  supported_thinking_levels: string[];
+  default_thinking_level: string;
+  average_output_tokens: Record<string, number | undefined>;
+  supports_fast_mode?: boolean;
+  cost: CatalogCost;
+  fast_mode_cost?: CatalogCost;
+};
+
+type Catalog = {
+  models: CatalogModel[];
+};
 
 const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
   openai: 0.95,
@@ -7,9 +33,9 @@ const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
 };
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
-  openai: "openai/gpt-5.5",
+  openai: "openai/gpt-5.6-sol",
   anthropic: "anthropic/claude-fable-5",
-  fireworks: "fireworks/glm-5p2"
+  fireworks: "fireworks/zai-org/GLM-5.2"
 };
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -18,119 +44,36 @@ const PROVIDER_LABELS: Record<Provider, string> = {
   fireworks: "Fireworks"
 };
 
-// Model label without its leading provider name (e.g. "OpenAI GPT-5.4" → "GPT-5.4").
+const CACHE_POLICY_BY_PROVIDER: Record<Provider, CachePolicy> = {
+  openai: "openai-auto",
+  anthropic: "anthropic-5m",
+  fireworks: "fireworks-auto"
+};
+
+const ANTHROPIC_CACHE_MINIMUMS: Record<string, number> = {
+  "anthropic/claude-fable-5": 512,
+  "anthropic/claude-opus-4-8": 1024,
+  "anthropic/claude-sonnet-4-6": 1024,
+  "anthropic/claude-haiku-4-5": 4096
+};
+
+// Preserve model IDs published by the embed before the router catalog adopted canonical Fireworks IDs.
+const LEGACY_MODEL_IDS: Record<string, string> = {
+  "fireworks/glm-5p2": "fireworks/zai-org/GLM-5.2",
+  "fireworks/deepseek-v4-pro": "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  "fireworks/deepseek-v4-flash": "fireworks/deepseek-ai/DeepSeek-V4-Flash"
+};
+
+// Model label without its leading provider name (e.g. "OpenAI GPT-5.6 Sol" → "GPT-5.6 Sol").
 export function shortModelLabel(model: ModelPreset): string {
   const prefix = `${PROVIDER_LABELS[model.provider]} `;
   return model.label.startsWith(prefix) ? model.label.slice(prefix.length) : model.label;
 }
 
-const MODEL_PRESETS: ModelPreset[] = [
-  {
-    id: "openai/gpt-5.5",
-    label: "OpenAI GPT-5.5",
-    provider: "openai",
-    policy: "openai-auto",
-    pricing: {
-      input: 5,
-      cachedInput: 0.5,
-      output: 30
-    },
-    minCacheTokens: 1024,
-    contextWindow: 1000000,
-    sourceNote: "OpenAI API pricing page, standard tier and standard context, checked 2026-06-23."
-  },
-  {
-    id: "openai/gpt-5.4",
-    label: "OpenAI GPT-5.4",
-    provider: "openai",
-    policy: "openai-auto",
-    pricing: {
-      input: 2.5,
-      cachedInput: 0.25,
-      output: 15
-    },
-    minCacheTokens: 1024,
-    contextWindow: 1000000,
-    sourceNote: "OpenAI API pricing page, standard tier and standard context, checked 2026-06-23."
-  },
-  {
-    id: "openai/gpt-5.4-mini",
-    label: "OpenAI GPT-5.4 Mini",
-    provider: "openai",
-    policy: "openai-auto",
-    pricing: {
-      input: 0.75,
-      cachedInput: 0.075,
-      output: 4.5
-    },
-    minCacheTokens: 1024,
-    contextWindow: 400000,
-    sourceNote: "OpenAI API pricing page, standard tier, checked 2026-06-23."
-  },
-  {
-    id: "anthropic/claude-fable-5",
-    label: "Anthropic Claude Fable 5",
-    provider: "anthropic",
-    policy: "anthropic-5m",
-    pricing: {
-      input: 10,
-      cachedInput: 1,
-      cacheWrite5m: 12.5,
-      cacheWrite1h: 20,
-      output: 50
-    },
-    minCacheTokens: 512,
-    contextWindow: 1000000,
-    sourceNote: "Anthropic pricing page and prompt caching docs, checked 2026-07-01."
-  },
-  {
-    id: "anthropic/claude-opus-4-8",
-    label: "Anthropic Claude Opus 4.8",
-    provider: "anthropic",
-    policy: "anthropic-5m",
-    pricing: {
-      input: 5,
-      cachedInput: 0.5,
-      cacheWrite5m: 6.25,
-      cacheWrite1h: 10,
-      output: 25
-    },
-    minCacheTokens: 1024,
-    contextWindow: 1000000,
-    sourceNote: "Anthropic pricing page and prompt caching docs, checked 2026-06-23."
-  },
-  {
-    id: "anthropic/claude-sonnet-4-6",
-    label: "Anthropic Claude Sonnet 4.6",
-    provider: "anthropic",
-    policy: "anthropic-5m",
-    pricing: {
-      input: 3,
-      cachedInput: 0.3,
-      cacheWrite5m: 3.75,
-      cacheWrite1h: 6,
-      output: 15
-    },
-    minCacheTokens: 1024,
-    contextWindow: 1000000,
-    sourceNote: "Anthropic pricing page and prompt caching docs, checked 2026-06-23."
-  },
-  {
-    id: "anthropic/claude-haiku-4-5",
-    label: "Anthropic Claude Haiku 4.5",
-    provider: "anthropic",
-    policy: "anthropic-5m",
-    pricing: {
-      input: 1,
-      cachedInput: 0.1,
-      cacheWrite5m: 1.25,
-      cacheWrite1h: 2,
-      output: 5
-    },
-    minCacheTokens: 4096,
-    contextWindow: 200000,
-    sourceNote: "Anthropic pricing page and prompt caching docs, checked 2026-06-23."
-  },
+const catalog: Catalog = routerModelCatalog;
+const CATALOG_PRESETS = catalog.models.map(catalogModelToPreset);
+
+const CUSTOM_PRESETS: ModelPreset[] = [
   {
     id: "openai/custom",
     label: "OpenAI Custom Rates",
@@ -141,6 +84,10 @@ const MODEL_PRESETS: ModelPreset[] = [
       cachedInput: 0.1,
       output: 4
     },
+    supportsFastMode: false,
+    supportedThinkingLevels: ["off"],
+    defaultThinkingLevel: "off",
+    averageOutputTokens: { off: 300 },
     minCacheTokens: 1024,
     contextWindow: 128000,
     sourceNote: "Editable starter rates. Refresh against OpenAI pricing before external use."
@@ -157,66 +104,21 @@ const MODEL_PRESETS: ModelPreset[] = [
       cacheWrite1h: 6,
       output: 15
     },
+    supportsFastMode: false,
+    supportedThinkingLevels: ["off"],
+    defaultThinkingLevel: "off",
+    averageOutputTokens: { off: 300 },
     minCacheTokens: 1024,
     contextWindow: 200000,
     sourceNote: "Editable starter rates using Anthropic cache multipliers."
-  },
-  {
-    id: "fireworks/glm-5p2",
-    label: "Fireworks GLM 5.2",
-    provider: "fireworks",
-    policy: "fireworks-auto",
-    pricing: {
-      input: 1.4,
-      cachedInput: 0.14,
-      output: 4.4
-    },
-    contextWindow: 1040000,
-    sourceNote: "Fireworks serverless pricing and model page, standard serving path, checked 2026-06-30."
-  },
-  {
-    id: "fireworks/deepseek-v4-pro",
-    label: "Fireworks DeepSeek V4-Pro",
-    provider: "fireworks",
-    policy: "fireworks-auto",
-    pricing: {
-      input: 1.74,
-      cachedInput: 0.145,
-      output: 3.48
-    },
-    contextWindow: 1040000,
-    sourceNote: "Fireworks serverless pricing table, standard serving path, checked 2026-06-30."
-  },
-  {
-    id: "fireworks/deepseek-v4-flash",
-    label: "Fireworks DeepSeek V4 Flash",
-    provider: "fireworks",
-    policy: "fireworks-auto",
-    pricing: {
-      input: 0.14,
-      cachedInput: 0.028,
-      output: 0.28
-    },
-    contextWindow: 1040000,
-    sourceNote: "Fireworks serverless pricing table, standard serving path, checked 2026-07-01."
-  },
-  {
-    id: "fireworks/nemotron-3-ultra-nvfp4",
-    label: "Fireworks Nemotron 3 Ultra NVFP4",
-    provider: "fireworks",
-    policy: "fireworks-auto",
-    pricing: {
-      input: 0.6,
-      cachedInput: 0.12,
-      output: 2.4
-    },
-    contextWindow: 262000,
-    sourceNote: "Fireworks serverless pricing and model page, standard serving path, checked 2026-06-30."
-  },
+  }
 ];
 
+const MODEL_PRESETS = [...CATALOG_PRESETS, ...CUSTOM_PRESETS];
+
 export function modelById(modelId: string): ModelPreset {
-  const preset = MODEL_PRESETS.find((model) => model.id === modelId);
+  const canonicalId = LEGACY_MODEL_IDS[modelId] ?? modelId;
+  const preset = MODEL_PRESETS.find((model) => model.id === canonicalId);
   if (!preset) throw new Error(`Unknown model preset: ${modelId}`);
   return preset;
 }
@@ -225,7 +127,10 @@ export function clonePreset(modelId: string): ModelPreset {
   const preset = modelById(modelId);
   return {
     ...preset,
-    pricing: { ...preset.pricing }
+    pricing: { ...preset.pricing },
+    fastModePricing: preset.fastModePricing ? { ...preset.fastModePricing } : undefined,
+    supportedThinkingLevels: [...preset.supportedThinkingLevels],
+    averageOutputTokens: { ...preset.averageOutputTokens }
   };
 }
 
@@ -242,4 +147,104 @@ export function defaultModelIdForProvider(provider: Provider): string {
 
 export function defaultCacheHitProbabilityForModel(modelId: string): number {
   return DEFAULT_CACHE_HIT_PROBABILITY[modelById(modelId).provider];
+}
+
+export function pricingForModel(modelId: string, fastMode = false): ModelPricing {
+  const model = modelById(modelId);
+  const pricing = fastMode ? model.fastModePricing : model.pricing;
+  if (!pricing) throw new Error(`${model.label} does not support Fast Mode.`);
+  return { ...pricing };
+}
+
+export function thinkingLevelLabel(level: ThinkingLevel): string {
+  if (level === "xhigh") return "Extra High";
+  return level.charAt(0).toUpperCase() + level.slice(1);
+}
+
+function catalogModelToPreset(model: CatalogModel): ModelPreset {
+  const provider = catalogProvider(model.provider, model.id);
+  const supportedThinkingLevels = model.supported_thinking_levels.map((level) => catalogThinkingLevel(level, model.id));
+  if (supportedThinkingLevels.length === 0) {
+    throw new Error(`Catalog model ${model.id} has no supported thinking levels.`);
+  }
+
+  const defaultThinkingLevel = catalogThinkingLevel(model.default_thinking_level, model.id);
+  if (!supportedThinkingLevels.includes(defaultThinkingLevel)) {
+    throw new Error(`Catalog model ${model.id} does not support its default thinking level.`);
+  }
+  const supportsFastMode = model.supports_fast_mode === true;
+  if (supportsFastMode !== Boolean(model.fast_mode_cost)) {
+    throw new Error(`Catalog model ${model.id} has inconsistent fast-mode metadata.`);
+  }
+
+  return {
+    id: model.id,
+    label: `${PROVIDER_LABELS[provider]} ${model.display_name}`,
+    provider,
+    policy: CACHE_POLICY_BY_PROVIDER[provider],
+    pricing: catalogPricing(model.cost, provider),
+    supportsFastMode,
+    fastModePricing: model.fast_mode_cost ? catalogPricing(model.fast_mode_cost, provider) : undefined,
+    supportedThinkingLevels,
+    defaultThinkingLevel,
+    averageOutputTokens: catalogOutputTokens(model.average_output_tokens, model.id),
+    minCacheTokens: cacheMinimum(model.id, provider),
+    contextWindow: model.context_window,
+    sourceNote: "Dari router model catalog; cache mechanics follow the provider assumptions documented in CACHING.md."
+  };
+}
+
+function catalogPricing(cost: CatalogCost, provider: Provider): ModelPricing {
+  const pricing: ModelPricing = {
+    input: cost.input,
+    cachedInput: cost.cached_input,
+    output: cost.output
+  };
+  if (provider === "anthropic") {
+    pricing.cacheWrite5m = cost.cache_write;
+    pricing.cacheWrite1h = cost.input * 2;
+  }
+  return pricing;
+}
+
+function catalogOutputTokens(
+  values: Record<string, number | undefined>,
+  modelId: string
+): Partial<Record<ThinkingLevel, number>> {
+  return Object.fromEntries(
+    Object.entries(values).map(([level, value]) => {
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+        throw new Error(`Catalog model ${modelId} has an invalid output-token estimate for ${level}.`);
+      }
+      return [catalogThinkingLevel(level, modelId), value];
+    })
+  );
+}
+
+function catalogProvider(provider: string, modelId: string): Provider {
+  if (provider === "openai" || provider === "anthropic" || provider === "fireworks") return provider;
+  throw new Error(`Catalog model ${modelId} uses unsupported provider ${provider}.`);
+}
+
+export function isThinkingLevel(level: string): level is ThinkingLevel {
+  return (
+    level === "off" ||
+    level === "minimal" ||
+    level === "low" ||
+    level === "medium" ||
+    level === "high" ||
+    level === "xhigh" ||
+    level === "max"
+  );
+}
+
+function catalogThinkingLevel(level: string, modelId: string): ThinkingLevel {
+  if (isThinkingLevel(level)) return level;
+  throw new Error(`Catalog model ${modelId} uses unsupported thinking level ${level}.`);
+}
+
+function cacheMinimum(modelId: string, provider: Provider): number | undefined {
+  if (provider === "openai") return 1024;
+  if (provider === "anthropic") return ANTHROPIC_CACHE_MINIMUMS[modelId] ?? 1024;
+  return undefined;
 }

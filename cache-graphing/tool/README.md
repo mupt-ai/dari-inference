@@ -29,6 +29,8 @@ https://dari.dev/cache-cost-curve/
 
 Inputs are deliberately explicit. The branch prefix is shared because both the current path and switched path send the same prior conversation at the branch point; the current model may read it from cache, while the switch candidate pays it cold on turn 1. The current cached model and switch candidate still have their own new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps model-specific reasoning-token billing and hidden-vs-serialized thinking assumptions visible without implying a separate candidate cache exists before the switch.
 
+Built-in model IDs, labels, context windows, pricing, fast-mode pricing, supported thinking levels, defaults, and average output-token estimates come from [`dari-backend/config/router-model-catalog.json`](../../dari-backend/config/router-model-catalog.json) at build time. Selecting a model or thinking level applies its catalog output-token estimate to `Billed Output Tokens Per Turn`; that field remains editable. Selecting Fast Mode applies the catalog's fast-mode rates. Custom-rate presets remain available for OpenAI and Anthropic.
+
 The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the branch-prefix input and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting branch-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
 
 The cache hit sliders are request-level probabilities, not token-weighted cached fractions. A value like `95%` means the model expects about 95 of 100 similar warm requests to report a cache read. The calculator uses that probability to compute an expected cost:
@@ -62,13 +64,13 @@ Historical cost before the branching point is treated as sunk cost for the defau
 
 Detailed provider mechanics, calculator mapping, known uncertainty, and source links live in [CACHING.md](./CACHING.md).
 
-OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets use standard-tier, standard-context pricing for GPT-5.5, GPT-5.4, and GPT-5.4 Mini. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
+OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets mirror the router catalog, including GPT-5.6 Sol, Terra, and Luna. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
 
-Anthropic estimates assume automatic prompt caching for multi-turn conversations, not custom breakpoint placement. Built-in Anthropic presets cover Claude Fable 5, Opus 4.8, Sonnet 4.6, and Haiku 4.5. Conceptually, the readable cache is the prefix that appeared in prior request inputs. Anthropic cache misses create cache writes at the current automatic breakpoint, and later turns can read those entries when the prefix remains identical. The calculator does not simulate expiry by future turn; fold eviction, stale-cache gaps, and cadence uncertainty into the request hit probability when needed. The default request hit probability is `99%` for serialized warm conversations above the model's cache threshold.
+Anthropic estimates assume automatic prompt caching for multi-turn conversations, not custom breakpoint placement. Built-in Anthropic presets mirror the router catalog. Conceptually, the readable cache is the prefix that appeared in prior request inputs. Anthropic cache misses create cache writes at the current automatic breakpoint, and later turns can read those entries when the prefix remains identical. The calculator does not simulate expiry by future turn; fold eviction, stale-cache gaps, and cadence uncertainty into the request hit probability when needed. The default request hit probability is `99%` for serialized warm conversations above the model's cache threshold.
 
-Fireworks estimates assume Standard serverless cached-input pricing with stable cache-affinity routing. Built-in Fireworks presets include GLM 5.2, DeepSeek V4-Pro, DeepSeek V4 Flash, and Nemotron 3 Ultra. Fireworks cache hits are replica-local, so the default request hit probability is `88%`, based on a 400-request-per-model local benchmark across GLM 5.2 and DeepSeek V4-Pro. Fireworks does not document an Anthropic-style write surcharge, cache-token minimum, or rounding increment, so the calculator does not apply them.
+Fireworks estimates assume Standard serverless cached-input pricing with stable cache-affinity routing. Built-in Fireworks presets mirror the router catalog, including GLM 5.2, DeepSeek V4 Pro, and DeepSeek V4 Flash. Fireworks cache hits are replica-local, so the default request hit probability is `88%`, based on a 400-request-per-model local benchmark across GLM 5.2 and DeepSeek V4-Pro. Fireworks does not document an Anthropic-style write surcharge, cache-token minimum, or rounding increment, so the calculator does not apply them.
 
-Reasoning or thinking strength is modeled through token counts, not a separate multiplier. The built-in turn-shape defaults use a rough xhigh Pi tool-turn average: `1200` new input tokens, `300` billed output tokens, and `150` serialized assistant/thinking tokens per turn. Set `Billed Output Tokens Per Turn` to visible output plus any billed reasoning/thinking tokens expected for that effort level. Set `Serialized Assistant Tokens Per Turn` to the assistant tokens that will actually be sent back in later requests. If hidden reasoning is not serialized, this can be lower than billed output. If Anthropic thinking blocks are preserved in later context, include them here.
+Reasoning or thinking strength is modeled through the catalog's output-token estimate, not a separate price multiplier. The selected thinking level updates `Billed Output Tokens Per Turn`; you can override it for a specific workload. The remaining built-in turn-shape defaults use `1200` new input tokens and `150` serialized assistant/thinking tokens per turn. Set `Billed Output Tokens Per Turn` to visible output plus any billed reasoning/thinking tokens expected for that effort level. Set `Serialized Assistant Tokens Per Turn` to the assistant tokens that will actually be sent back in later requests. If hidden reasoning is not serialized, this can be lower than billed output. If Anthropic thinking blocks are preserved in later context, include them here.
 
 ## Cache Benchmark Harness
 
@@ -106,28 +108,30 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
 ```html
 <script type="module" src="/assets/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve
-  current-model="openai/gpt-5.4"
-  candidate-model="anthropic/claude-sonnet-4-6"
+  current-model="openai/gpt-5.6-sol"
+  candidate-model="fireworks/zai-org/GLM-5.2"
+  current-thinking-level="medium"
+  candidate-thinking-level="max"
+  current-fast-mode="false"
+  candidate-fast-mode="false"
   branch-prefix-tokens="48000"
   current-new-input-tokens="1200"
-  current-output-tokens="300"
+  current-output-tokens="236"
   current-assistant-tokens="150"
   candidate-new-input-tokens="1200"
-  candidate-output-tokens="300"
+  candidate-output-tokens="295"
   candidate-assistant-tokens="150"
   turns="12"
   token-axis-max="80000"
   chart-basis="turns"
   current-hit-rate="0.95"
-  candidate-hit-rate="0.99"
+  candidate-hit-rate="0.88"
   anthropic-write-mode="5m"
-  current-input-rate="2.5"
-  current-cached-input-rate="0.25"
-  current-output-rate="15"
-  candidate-input-rate="3"
-  candidate-cached-input-rate="0.3"
-  candidate-output-rate="15"
-  candidate-cache-write-5m-rate="3.75"
-  candidate-cache-write-1h-rate="6">
+  current-input-rate="5"
+  current-cached-input-rate="0.5"
+  current-output-rate="30"
+  candidate-input-rate="1.4"
+  candidate-cached-input-rate="0.14"
+  candidate-output-rate="4.4">
 </dari-cache-cost-curve>
 ```

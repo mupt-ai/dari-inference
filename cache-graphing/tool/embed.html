@@ -16,20 +16,24 @@
   </head>
   <body>
     <dari-cache-cost-curve
-      current-model="openai/gpt-5.4"
-      candidate-model="anthropic/claude-sonnet-4-6"
+      current-model="openai/gpt-5.6-sol"
+      candidate-model="fireworks/zai-org/GLM-5.2"
+      current-thinking-level="medium"
+      candidate-thinking-level="max"
+      current-fast-mode="false"
+      candidate-fast-mode="false"
       branch-prefix-tokens="48000"
       current-new-input-tokens="1200"
-      current-output-tokens="300"
+      current-output-tokens="236"
       current-assistant-tokens="150"
       candidate-new-input-tokens="1200"
-      candidate-output-tokens="300"
+      candidate-output-tokens="295"
       candidate-assistant-tokens="150"
       turns="12"
       token-axis-max="80000"
       chart-basis="turns"
       current-hit-rate="0.95"
-      candidate-hit-rate="0.99"
+      candidate-hit-rate="0.88"
     ></dari-cache-cost-curve>
     <script type="module" src="/src/widget.ts"></script>
   </body>
