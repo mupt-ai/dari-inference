@@ -60,12 +60,22 @@ class OrganizationMemberResponseBody(BaseModel):
     display_name: str | None = None
     role: OrganizationRole
     created_at: datetime
+    is_personal_owner: bool = False
 
 
 class OrganizationMembersResponseBody(BaseModel):
     """Organization member list response."""
 
     members: list[OrganizationMemberResponseBody]
+
+
+class UpdateOrganizationMemberRolePayload(BaseModel):
+    """Change one active membership from an expected role to a new role."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: OrganizationRole
+    expected_role: OrganizationRole
 
 
 class InviteOrganizationMemberPayload(BaseModel):

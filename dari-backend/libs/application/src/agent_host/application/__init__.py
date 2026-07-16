@@ -20,6 +20,8 @@ from .errors import (
     OrganizationCreditExhaustedError,
     OrganizationInvitationEmailError,
     OrganizationInvitationError,
+    OrganizationMemberNotFoundError,
+    OrganizationMemberRoleConflictError,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationOutstandingMessageLimitExceededError,
@@ -83,6 +85,7 @@ from .invitation_emails import (
 )
 from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
+from .organization_members import OrganizationMemberService
 from .public_benchmark_evals import (
     PUBLIC_BENCHMARK_SOURCE_IDS,
     PublicBenchmarkAliasConflictError,
@@ -194,6 +197,9 @@ __all__ = [
     "OrganizationInvitationEmailError",
     "OrganizationInvitationEmailSender",
     "OrganizationInvitationError",
+    "OrganizationMemberNotFoundError",
+    "OrganizationMemberRoleConflictError",
+    "OrganizationMemberService",
     "OrganizationMembershipLimitExceededError",
     "OrganizationNotFoundError",
     "OrganizationOutstandingMessageLimitExceededError",

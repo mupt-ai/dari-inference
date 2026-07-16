@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useOutletContext } from "react-router-dom";
 
 import {
@@ -8,25 +8,23 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { OrganizationMembersCard } from "@/components/OrganizationMembersCard";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
-import { errorMessage, formatDate } from "@/lib/utils";
+import { errorMessage } from "@/lib/utils";
 import {
   inviteOrganizationMember,
-  listOrganizationMembers,
   type OrganizationInvitation,
-  type OrganizationMember,
   type OrganizationRole,
 } from "@/lib/auth";
+import {
+  formatOrganizationRole,
+  getInvitableOrganizationRoles,
+  isOrganizationRole,
+} from "@/lib/organizationRoles";
 import type { AppContext } from "@/routes/AppLayout";
-
-const ROLE_OPTIONS: OrganizationRole[] = ["member", "admin", "owner"];
-
-function formatRole(role: OrganizationRole): string {
-  return role.charAt(0).toUpperCase() + role.slice(1);
-}
 
 export default function Settings() {
   const ctx = useOutletContext<AppContext>();
@@ -34,8 +32,6 @@ export default function Settings() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [members, setMembers] = useState<OrganizationMember[] | null>(null);
-  const [membersError, setMembersError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<OrganizationRole>("member");
   const [inviting, setInviting] = useState(false);
@@ -56,24 +52,10 @@ export default function Settings() {
         : null;
   const canInvite =
     ctx.currentOrg.role === "owner" || ctx.currentOrg.role === "admin";
-
-  useEffect(() => {
-    let cancelled = false;
-    setMembers(null);
-    setMembersError(null);
-    listOrganizationMembers(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setMembers(items);
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setMembersError(errorMessage(e));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id]);
+  const invitableRoles = useMemo(
+    () => getInvitableOrganizationRoles(ctx.currentOrg.role),
+    [ctx.currentOrg.role]
+  );
 
   useEffect(() => {
     setInviteEmail("");
@@ -81,6 +63,10 @@ export default function Settings() {
     setInviteError(null);
     setLastInvitation(null);
   }, [ctx.currentOrg.id]);
+
+  useEffect(() => {
+    if (!invitableRoles.includes(inviteRole)) setInviteRole("member");
+  }, [inviteRole, invitableRoles]);
 
   const handleInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -156,7 +142,9 @@ export default function Settings() {
             </div>
             <div>
               <span className="uppercase tracking-widest">Your Role</span>{" "}
-              <span className="text-foreground">{formatRole(ctx.currentOrg.role)}</span>
+              <span className="text-foreground">
+                {formatOrganizationRole(ctx.currentOrg.role)}
+              </span>
             </div>
           </CardContent>
         </Card>
@@ -175,22 +163,28 @@ export default function Settings() {
                 onSubmit={handleInvite}
                 className="flex flex-col gap-3 md:flex-row md:items-start"
               >
+                <label htmlFor="invite-member-email" className="sr-only">
+                  Email Address
+                </label>
                 <Input
+                  id="invite-member-email"
                   type="email"
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
                   placeholder="teammate@example.com"
                   disabled={inviting}
+                  aria-invalid={inviteError ? true : undefined}
+                  aria-describedby={inviteError ? "invite-member-error" : undefined}
                   className="max-w-sm"
                 />
                 <DropdownSelect
                   value={inviteRole}
-                  onValueChange={(value) =>
-                    setInviteRole(value as OrganizationRole)
-                  }
-                  options={ROLE_OPTIONS.map((role) => ({
+                  onValueChange={(value) => {
+                    if (isOrganizationRole(value)) setInviteRole(value);
+                  }}
+                  options={invitableRoles.map((role) => ({
                     value: role,
-                    label: formatRole(role),
+                    label: formatOrganizationRole(role),
                   }))}
                   disabled={inviting}
                   ariaLabel="Invite Role"
@@ -209,77 +203,32 @@ export default function Settings() {
               </p>
             )}
             {inviteError && (
-              <p className="text-xs text-destructive-foreground">
+              <p
+                id="invite-member-error"
+                role="alert"
+                className="text-xs text-destructive-foreground"
+              >
                 {inviteError}
               </p>
             )}
             {lastInvitation && (
               <p className="text-xs text-brand">
                 Invitation email sent to {lastInvitation.email} for the{" "}
-                {formatRole(lastInvitation.role)} role.
+                {formatOrganizationRole(lastInvitation.role)} role.
               </p>
             )}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Members</CardTitle>
-            <CardDescription>
-              People who currently have access to this organization.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {membersError ? (
-              <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-                {membersError}
-              </div>
-            ) : members === null ? (
-              <div className="text-sm text-muted-foreground">Loading…</div>
-            ) : members.length === 0 ? (
-              <div className="text-sm text-muted-foreground">
-                No Members Found.
-              </div>
-            ) : (
-              <div className="overflow-hidden border border-border">
-                <table className="w-full text-sm">
-                  <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-widest text-muted-foreground">
-                    <tr>
-                      <th className="px-3 py-2 font-normal">User</th>
-                      <th className="px-3 py-2 font-normal">Role</th>
-                      <th className="px-3 py-2 font-normal">Joined</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {members.map((member) => (
-                      <tr
-                        key={member.user_id}
-                        className="border-b border-border last:border-b-0"
-                      >
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-foreground">
-                            {member.display_name || member.email}
-                          </div>
-                          {member.display_name && (
-                            <div className="text-xs text-muted-foreground">
-                              {member.email}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {formatRole(member.role)}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {formatDate(member.created_at)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <OrganizationMembersCard
+          organizationId={ctx.currentOrg.id}
+          organizationName={ctx.currentOrg.name}
+          actorUserId={ctx.user.user_id}
+          actorRole={ctx.currentOrg.role}
+          onCurrentUserRoleChanged={(role) =>
+            ctx.onCurrentUserRoleChanged(ctx.currentOrg.id, role)
+          }
+        />
 
         <Card className="border-destructive/40">
           <CardHeader>

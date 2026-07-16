@@ -11,6 +11,9 @@ from agent_host.application import (
     OrganizationApiKeyNotFoundError,
     OrganizationInvitationEmailError,
     OrganizationInvitationError,
+    OrganizationMemberNotFoundError,
+    OrganizationMemberRoleConflictError,
+    OrganizationMemberService,
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
@@ -37,12 +40,15 @@ from agent_host.contracts import (
     OrganizationsResponseBody,
     SetOrganizationApiKeyAttributionPayload,
     SetOrganizationApiKeyAttributionRequest,
+    UpdateOrganizationMemberRolePayload,
+    UpdateOrganizationMemberRoleRequest,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
     get_cost_event_service,
     get_current_user_id,
     get_db_session,
+    get_organization_member_service,
     get_organization_route_auth_context,
     get_organization_service,
 )
@@ -177,11 +183,13 @@ async def delete_organization(
 async def list_members(
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    organization_service: OrganizationService = Depends(get_organization_service),
+    member_service: OrganizationMemberService = Depends(
+        get_organization_member_service
+    ),
 ) -> OrganizationMembersResponseBody:
     """List members of one accessible organization."""
     try:
-        members = await organization_service.list_members(
+        members = await member_service.list_members(
             session,
             org.organization_id,
             user_id=org.user_id,
@@ -192,16 +200,44 @@ async def list_members(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return OrganizationMembersResponseBody(
         members=[
-            OrganizationMemberResponseBody(
-                user_id=member.user_id,
-                email=member.email,
-                display_name=member.display_name,
-                role=member.role,
-                created_at=member.created_at,
-            )
+            OrganizationMemberResponseBody.model_validate(member, from_attributes=True)
             for member in members
         ]
     )
+
+
+@router.patch(
+    "/{organization_id}/members/{member_user_id}",
+    response_model=OrganizationMemberResponseBody,
+)
+async def update_member_role(
+    member_user_id: str,
+    payload: UpdateOrganizationMemberRolePayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    member_service: OrganizationMemberService = Depends(
+        get_organization_member_service
+    ),
+) -> OrganizationMemberResponseBody:
+    """Change one active member's organization role."""
+    try:
+        member = await member_service.update_role(
+            session,
+            org.organization_id,
+            member_user_id,
+            UpdateOrganizationMemberRoleRequest(
+                role=payload.role,
+                expected_role=payload.expected_role,
+            ),
+            user_id=org.user_id,
+        )
+    except (OrganizationNotFoundError, OrganizationMemberNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except OrganizationMemberRoleConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return OrganizationMemberResponseBody.model_validate(member, from_attributes=True)
 
 
 @router.post(

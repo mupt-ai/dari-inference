@@ -43,6 +43,7 @@ class OrganizationMemberSummary:
     display_name: str | None
     role: OrganizationRole
     created_at: datetime
+    is_personal_owner: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +101,14 @@ class InviteOrganizationMemberRequest:
 
     email: str
     role: OrganizationRole
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateOrganizationMemberRoleRequest:
+    """Change one active membership from an expected role to a new role."""
+
+    role: OrganizationRole
+    expected_role: OrganizationRole
 
 
 @dataclass(frozen=True, slots=True)

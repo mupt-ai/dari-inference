@@ -22,7 +22,6 @@ from agent_host.contracts import (
     IssuedOrganizationApiKey,
     OrganizationApiKeySummary,
     OrganizationInvitationSummary,
-    OrganizationMemberSummary,
     OrganizationSummary,
     SetOrganizationApiKeyAttributionRequest,
 )
@@ -69,6 +68,7 @@ from .invitation_emails import (
     OrganizationInvitationEmail,
     OrganizationInvitationEmailSender,
 )
+from .organization_role_policy import require_invitation_role_permission
 
 MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
 API_KEY_TYPE_MANAGEMENT = "management"
@@ -344,36 +344,6 @@ class OrganizationService:
         await session.commit()
         return self._build_organization_summary(organization, OrganizationRole.OWNER)
 
-    async def list_members(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        *,
-        user_id: str,
-    ) -> list[OrganizationMemberSummary]:
-        """Return all members of one accessible organization."""
-        await self.require_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        result = await session.execute(
-            select(OrganizationMembership, User)
-            .join(User, User.id == OrganizationMembership.user_id)
-            .where(OrganizationMembership.organization_id == organization_id)
-            .order_by(OrganizationMembership.created_at.asc(), User.id.asc())
-        )
-        return [
-            OrganizationMemberSummary(
-                user_id=member_user.id,
-                email=member_user.email,
-                display_name=member_user.display_name,
-                role=membership.role,
-                created_at=normalize_utc(membership.created_at),
-            )
-            for membership, member_user in result.all()
-        ]
-
     async def invite_member(
         self,
         session: AsyncSession,
@@ -383,20 +353,25 @@ class OrganizationService:
         user_id: str,
     ) -> OrganizationInvitationSummary:
         """Create or return a pending organization invitation."""
-        organization, _membership = await _require_admin_membership(
+        organization, actor_membership = await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
+        )
+        require_invitation_role_permission(
+            actor_user_id=user_id,
+            actor_role=actor_membership.role,
+            invited_role=request.role,
         )
         inviter = await self._require_user(session, user_id)
         normalized_email = _normalize_email(request.email)
         existing_user = await self._get_user_by_email(session, normalized_email)
         if existing_user is not None:
-            membership = await session.get(
+            existing_membership = await session.get(
                 OrganizationMembership,
                 {"organization_id": organization_id, "user_id": existing_user.id},
             )
-            if membership is not None:
+            if existing_membership is not None:
                 raise OrganizationInvitationError(
                     f"{normalized_email!r} is already a member of {organization_id!r}."
                 )
@@ -412,6 +387,12 @@ class OrganizationService:
             .order_by(OrganizationInvitation.created_at.desc())
         )
         invitation = result.scalar_one_or_none()
+        if invitation is not None:
+            require_invitation_role_permission(
+                actor_user_id=user_id,
+                actor_role=actor_membership.role,
+                invited_role=invitation.role,
+            )
         created_invitation = invitation is None
         previous_role: OrganizationRole | None = None
         if invitation is None:
