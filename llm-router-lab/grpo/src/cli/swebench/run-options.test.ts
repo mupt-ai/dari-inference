@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseCli } from "../args.js";
-import { resolveOptions } from "./run-grpo.js";
+import { resolveOptions } from "./run-options.js";
 
 function options(...argv: string[]) {
   return resolveOptions(parseCli([

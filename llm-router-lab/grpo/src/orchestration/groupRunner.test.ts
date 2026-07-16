@@ -4,14 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { writeJson } from "../storage/jsonl.js";
+import { writeJson } from "../storage/json.js";
 import {
   combineTrajectoryContinuation,
   readReusableGrpoTrajectoryResult,
-  recoverGrpoPolicyUpdate,
-  runGrpoTaskGroup,
-  type GrpoGroupResult,
-} from "./groupRunner.js";
+} from "./groupArtifacts.js";
+import { recoverGrpoPolicyUpdate } from "./groupPolicyUpdate.js";
+import { runGrpoTaskGroup } from "./groupRunner.js";
+import type { GrpoGroupResult } from "./groupTypes.js";
 
 const roots: string[] = [];
 

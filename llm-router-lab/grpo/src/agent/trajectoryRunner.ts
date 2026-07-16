@@ -26,11 +26,11 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
   // pre-turn snapshot instead of trusting a half-mutated live one.
   let liveSandbox: SandboxHandle | undefined;
   try {
-    while (current.depth < options.search.maxTurns) {
+    while (current.depth < options.run.maxTurns) {
       preTurnSnapshots.push(current);
       const turnResult = await runTrajectoryTurn({
         manager: options.manager,
-        search: options.search,
+        run: options.run,
         runId: options.runId,
         trajectoryId: options.trajectoryId,
         policy: options.policy,
@@ -58,14 +58,14 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
     }
   } finally {
     if (liveSandbox !== undefined) {
-      await terminateQuietly(liveSandbox, sandboxCleanupTimeoutMs(options.search.sandboxOperationTimeoutMs));
+      await terminateQuietly(liveSandbox, sandboxCleanupTimeoutMs(options.run.sandboxOperationTimeoutMs));
       liveSandbox = undefined;
     }
   }
 
   const finalization = await finalizeTrajectory({
     manager: options.manager,
-    search: options.search,
+    run: options.run,
     trajectoryId: options.trajectoryId,
     policy: options.policy,
     snapshotId: current.snapshotId,
@@ -80,7 +80,7 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
       schemaVersion: 1,
       kind: "sandbox_trajectory",
       runId: options.runId,
-      task: options.search.task,
+      task: options.run.task,
       trajectoryId: options.trajectoryId,
       policy: options.policy,
       status,
@@ -88,7 +88,6 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
       finalSnapshotId: current.snapshotId,
       turns,
       modelCalls,
-      bestModel: options.bestModel,
       testsPassed: finalization.test?.passed,
       testExitCode: finalization.test?.exitCode,
       testArtifactDir: finalization.testArtifactDir,

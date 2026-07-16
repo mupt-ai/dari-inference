@@ -5,7 +5,7 @@ import type { Writable } from "node:stream";
 import { finished } from "node:stream/promises";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { resolveModel } from "../models/modelRegistry.js";
-import { ensureParent, writeJson } from "../storage/jsonl.js";
+import { ensureParent, writeJson } from "../storage/json.js";
 import { serializeError } from "../utils/errors.js";
 import { withTimeout } from "../utils/concurrency.js";
 import { elapsedMs } from "../utils/time.js";
@@ -49,7 +49,7 @@ import {
 
 export interface RunTrajectoryTurnOptions {
   manager: TrajectorySandboxManager;
-  search: SandboxRunOptions;
+  run: SandboxRunOptions;
   runId: string;
   trajectoryId: string;
   policy: SandboxPolicy;
@@ -102,7 +102,7 @@ export async function runTrajectoryTurn(options: RunTrajectoryTurnOptions): Prom
   const tracePath = join(artifactDir, "trace.json");
   await mkdir(artifactDir, { recursive: true });
 
-  await emitProgress(options.search, {
+  await emitProgress(options.run, {
     phase: "running_turn",
     message: `running ${options.trajectoryId} turn ${options.current.depth + 1}`,
     trajectoryId: options.trajectoryId,
@@ -149,7 +149,7 @@ export async function runTrajectoryTurn(options: RunTrajectoryTurnOptions): Prom
       );
       await writeJson(join(artifactDir, "infra_retries.json"), retryEvents);
       if (!retrying) break;
-      await emitProgress(options.search, {
+      await emitProgress(options.run, {
         phase: "running_turn",
         message: `retrying ${options.trajectoryId} turn ${options.current.depth + 1} after sandbox infrastructure failure (attempt ${attempt + 1}/${DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS})`,
         trajectoryId: options.trajectoryId,
@@ -217,7 +217,7 @@ async function runTrajectoryTurnAttempt(
     const nextState = prepareNodeStateForContinuation(
       createNextNodeState({ previous: state, messages: oneTurn.messages, depth: nextDepth }),
     );
-    await withSandboxOperationTimeout(options.search, writeState(sandbox, nextState), {
+    await withSandboxOperationTimeout(options.run, writeState(sandbox, nextState), {
       operation: "writeState",
       trajectoryId: options.trajectoryId,
       turnIndex: options.current.depth,
@@ -228,7 +228,7 @@ async function runTrajectoryTurnAttempt(
       schemaVersion: 1 as const,
       kind: "sandbox_turn" as const,
       runId: options.runId,
-      task: options.search.task,
+      task: options.run.task,
       trajectoryId: options.trajectoryId,
       policy: options.policy,
       turnIndex: options.current.depth,
@@ -293,7 +293,7 @@ async function runTrajectoryTurnAttempt(
   } catch (error) {
     throw new TrajectoryTurnAttemptError(phase, error, modelCallAttempts);
   } finally {
-    if (sandbox !== undefined) await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.search.sandboxOperationTimeoutMs));
+    if (sandbox !== undefined) await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.run.sandboxOperationTimeoutMs));
   }
 }
 
@@ -337,7 +337,7 @@ async function runModelTurnWithRetries(
         sandbox = providedSandbox;
         providedSandbox = undefined;
       } else {
-        sandbox = await withSandboxOperationTimeout(options.search, options.manager.createSandboxFromSnapshot(options.current.snapshotId), {
+        sandbox = await withSandboxOperationTimeout(options.run, options.manager.createSandboxFromSnapshot(options.current.snapshotId), {
           operation: "createSandboxFromSnapshot",
           trajectoryId: options.trajectoryId,
           turnIndex: options.current.depth,
@@ -346,7 +346,7 @@ async function runModelTurnWithRetries(
       attemptPhase = "readState";
       setPhase(attemptPhase);
       const state = prepareNodeStateForContinuation(
-        await readState(sandbox, nodeStateReadOptions(options.search.sandboxOperationTimeoutMs)),
+        await readState(sandbox, nodeStateReadOptions(options.run.sandboxOperationTimeoutMs)),
       );
       attemptPhase = "modelSelection";
       setPhase(attemptPhase);
@@ -356,19 +356,19 @@ async function runModelTurnWithRetries(
       setPhase(attemptPhase);
       const oneTurn = await runPiCoreSandboxTurn({
         sandbox,
-        workdir: options.search.sandbox.workdir,
+        workdir: options.run.sandbox.workdir,
         systemPrompt: state.instructions,
         messages: state.messages,
         model: resolveModel(model),
         modelRef: model,
-        modelTimeoutMs: options.search.modelTimeoutMs,
-        toolTimeoutMs: options.search.toolTimeoutMs,
-        operationTimeoutMs: options.search.sandboxOperationTimeoutMs,
+        modelTimeoutMs: options.run.modelTimeoutMs,
+        toolTimeoutMs: options.run.toolTimeoutMs,
+        operationTimeoutMs: options.run.sandboxOperationTimeoutMs,
         thinkingLevel: model.thinkingLevel,
-        turnTimeoutMs: turnTimeoutMs(options.search),
+        turnTimeoutMs: turnTimeoutMs(options.run),
         promptCacheScope: {
           runId: options.runId,
-          task: options.search.task,
+          task: options.run.task,
           trajectoryId: options.trajectoryId,
         },
       });
@@ -418,7 +418,7 @@ async function runModelTurnWithRetries(
         );
         await writeJson(retryEventsPath, retryEvents);
         await emitModelRetryProgress(options, model, paths.artifactDir, attempt + 1, `retrying after model-provider error: ${shortModelCallErrorMessage(classification)}`);
-        await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.search.sandboxOperationTimeoutMs));
+        await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.run.sandboxOperationTimeoutMs));
         sandbox = undefined;
         await sleepModelCallRetry(delayMs);
         continue;
@@ -458,7 +458,7 @@ async function runModelTurnWithRetries(
       };
     } catch (error) {
       if (sandbox !== undefined) {
-        await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.search.sandboxOperationTimeoutMs));
+        await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.run.sandboxOperationTimeoutMs));
         sandbox = undefined;
       }
       if (attemptPhase !== "agentTurn") throw error;
@@ -536,7 +536,7 @@ async function emitModelRetryProgress(
   attempt: number,
   message: string,
 ): Promise<void> {
-  await emitProgress(options.search, {
+  await emitProgress(options.run, {
     phase: "running_turn",
     message: `${message} (${options.trajectoryId} turn ${options.current.depth + 1}, attempt ${attempt}/${DEFAULT_MODEL_CALL_RETRY_ATTEMPTS})`,
     trajectoryId: options.trajectoryId,

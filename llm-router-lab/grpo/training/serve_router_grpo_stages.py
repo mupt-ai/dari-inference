@@ -11,11 +11,6 @@ import threading
 import time
 from typing import Any
 
-import torch
-
-from router_grpo import sample_constrained_action
-from router_policy import load_backbone
-
 
 MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_PROMPT_CHARS = 200_000
@@ -42,6 +37,8 @@ class Probe:
 
 class StageRuntime:
     def __init__(self, args: argparse.Namespace) -> None:
+        from router_model import load_router_model
+
         self.args = args
         self.manifest_path = Path(args.manifest).resolve()
         self.root = self.manifest_path.parent
@@ -81,7 +78,7 @@ class StageRuntime:
         first_checkpoint = self.resolve_checkpoint(first_id)
         model_path = str(self.resolve(required_string(self.manifest.get("model"), "model")))
         print(f"loading shared base and {first_id} on GPU1", flush=True)
-        self.tokenizer, self.model, _ = load_backbone(
+        self.tokenizer, self.model = load_router_model(
             model_path,
             str(first_checkpoint),
             trainable=False,
@@ -131,11 +128,14 @@ class StageRuntime:
                 self.resolve(required_string(item.get("artifactFile"), "probe artifact file")).read_text()
             )
             anonymous = required_object(artifact.get("anonymousState"), "anonymousState")
-            selector = required_object(anonymous.get("selectorRequest"), "selectorRequest")
-            messages = required_messages(selector.get("messages"))
+            policy_prompt = required_object(anonymous.get("policyPrompt"), "policyPrompt")
+            messages = required_messages(policy_prompt.get("messages"))
+            actions = required_actions(policy_prompt.get("actions"))
             permutation = required_object(anonymous.get("actionPermutation"), "actionPermutation")
             slots = required_slots(permutation.get("slots"))
-            actions = [required_string(slot.get("action"), "slot action") for slot in slots]
+            slot_actions = [required_string(slot.get("action"), "slot action") for slot in slots]
+            if actions != slot_actions:
+                raise ValueError("policy prompt actions do not match action permutation slots")
             if probe_id in probes:
                 raise ValueError(f"duplicate probe id: {probe_id}")
             probes[probe_id] = Probe(probe_id, label, messages, actions, slots)
@@ -227,6 +227,8 @@ class StageRuntime:
         kind: str,
         metadata: dict[str, Any],
     ) -> dict[str, Any]:
+        from router_grpo import sample_constrained_action
+
         started = time.perf_counter()
         with self.lock:
             self.model.set_adapter(self.adapter_names[stage_id])
@@ -337,6 +339,12 @@ def required_slots(value: Any) -> list[dict[str, Any]]:
     return value
 
 
+def required_actions(value: Any) -> list[str]:
+    if not isinstance(value, list) or len(value) < 2 or any(not isinstance(item, str) for item in value):
+        raise ValueError("policy prompt actions must contain at least two strings")
+    return value
+
+
 def required_seed(value: Any) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or value < 0:
         raise ValueError("seed must be a non-negative integer")
@@ -408,6 +416,8 @@ init().catch(error=>{document.getElementById('app').textContent=error.message});
 
 
 def main() -> None:
+    import torch
+
     if not torch.cuda.is_available():
         raise SystemExit("GRPO stage serving requires CUDA")
     args = parse_args()

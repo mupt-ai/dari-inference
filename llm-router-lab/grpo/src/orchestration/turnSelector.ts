@@ -4,13 +4,14 @@ import { join } from "node:path";
 import type { SandboxNodeState } from "../agent/types.js";
 import { parseModelSpec } from "../models/modelRegistry.js";
 import type { ProductionRoutingExperiment } from "../routing/productionRouting.js";
-import { writeJson } from "../storage/jsonl.js";
+import { writeJson } from "../storage/json.js";
 import type { JsonObject, ModelRef } from "../types.js";
 import {
   createGrpoAnonymousRoutingState,
   parseGrpoActionSelection,
 } from "./actionPermutation.js";
-import { GrpoPolicyClient, type GrpoPolicySample } from "./policyClient.js";
+import { GrpoPolicyClient } from "./policyClient.js";
+import type { GrpoPolicySample } from "./policyProtocol.js";
 import { routingRequestForNodeState } from "./routingRequest.js";
 
 export interface GrpoTurnDecision extends JsonObject {
@@ -82,16 +83,12 @@ export class GrpoTrajectoryTurnSelector {
       state: routingState,
       seed: actionSeed,
     });
-    const messages = anonymousState.selectorRequest["messages"];
-    if (!Array.isArray(messages)) throw new Error("GRPO selector request messages are missing");
-    const actions = anonymousState.actionPermutation.slots.map((slot) => slot.action);
     const sampleSeed = deriveSeed(
       this.options.groupSeed,
       `sample-${this.options.trajectoryId}-turn-${turnIndex}`,
     );
     const sample = await this.options.policyClient.sample({
-      messages: messages as JsonObject[],
-      actions,
+      ...anonymousState.policyPrompt,
       seed: sampleSeed,
     });
     if (this.policyVersion !== undefined && sample.policyVersion !== this.policyVersion) {

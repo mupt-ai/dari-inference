@@ -1,0 +1,373 @@
+import { readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+import {
+  DEFAULT_CONFIG,
+  DEFAULT_DATASET,
+  DEFAULT_SPLIT,
+} from "../../adapters/swebench/defaults.js";
+import {
+  parseTaskRows,
+  requiredRowString,
+  type SwebenchTaskRow,
+} from "../../adapters/swebench/swebench_rows.js";
+import {
+  createEvalCatalogSnapshot,
+  createEvalPermutation,
+  type GrpoEvalCatalogSnapshot,
+  type GrpoEvalPermutation,
+} from "../../orchestration/evalPermutation.js";
+import { readCompletedGroup } from "../../orchestration/groupArtifacts.js";
+import type { GrpoGroupResult } from "../../orchestration/groupTypes.js";
+import { GrpoPolicyClient } from "../../orchestration/policyClient.js";
+import type { GrpoPolicyHealth } from "../../orchestration/policyProtocol.js";
+import type { ProductionRoutingExperiment } from "../../routing/productionRouting.js";
+import {
+  pathExists,
+  readJson,
+  readJsonl,
+  writeTextAtomically,
+} from "../../storage/json.js";
+import { nowIso } from "../../utils/time.js";
+import { stringValueFlag, type Flags } from "../args.js";
+import { rowSelectionForFlags } from "./flags.js";
+import { loadRows } from "./rows.js";
+import type { RunGrpoOptions } from "./run-options.js";
+
+export interface GrpoRunState {
+  rows: SwebenchTaskRow[];
+  evalPermutations: GrpoEvalPermutation[];
+  policyAtLaunch: GrpoPolicyHealth;
+}
+
+interface GrpoRunManifest {
+  schemaVersion: 1;
+  kind: "swebench_grpo_run";
+  mode: "train" | "evaluation";
+  continueGrpoCheckpoint: boolean;
+  runId: string;
+  routerId: string;
+  sourceRoutingStrategy: string | null;
+  experimentRoutingStrategy: "slm";
+  identityKind: "api_key" | "organization_id";
+  policyEndpoint: string;
+  taskCount: number;
+  trajectoryCount: number;
+  trajectoryConcurrency: number;
+  maxTurns: number;
+  budgetUsd: number;
+  budgetScope: "model_provider_cost";
+  seed: number;
+  preferenceBonusWeight: number;
+  preferredModels: string[];
+  routerHistoryCharBudget: number | null;
+  dataset: string;
+  config: string;
+  split: string;
+  policyAtLaunch: GrpoPolicyHealth;
+  createdAt: string;
+}
+
+export async function loadOrCreateRunState(
+  options: RunGrpoOptions,
+  flags: Flags,
+  experiment: ProductionRoutingExperiment,
+  policyClient: GrpoPolicyClient,
+): Promise<GrpoRunState> {
+  const paths = runArtifactPaths(options.outDir);
+  if (await pathExists(paths.manifest)) {
+    return await loadRunState(paths, options, experiment);
+  }
+
+  const policyAtLaunch = await policyClient.health();
+  assertPolicyAtLaunch(options, policyAtLaunch);
+  const rows = await selectTaskRows(flags, options.taskCount);
+  if (rows.length !== options.taskCount) {
+    throw new Error(`Requested ${options.taskCount} SWE-bench tasks but selected ${rows.length}`);
+  }
+
+  const evalSnapshot = createEvalCatalogSnapshot({
+    routerId: options.routerId,
+    capturedAt: nowIso(),
+    catalog: experiment.publicEvalCatalog,
+  });
+  const evalPermutations = rows.map((_, index) =>
+    createEvalPermutation({ snapshot: evalSnapshot, seed: options.seed + index }),
+  );
+  const manifest = createRunManifest(options, experiment, policyAtLaunch);
+  await writeNewRunArtifacts(paths, rows, evalSnapshot, evalPermutations, manifest);
+  return { rows, evalPermutations, policyAtLaunch };
+}
+
+async function loadRunState(
+  paths: ReturnType<typeof runArtifactPaths>,
+  options: RunGrpoOptions,
+  experiment: ProductionRoutingExperiment,
+): Promise<GrpoRunState> {
+  const manifest = await readJson<GrpoRunManifest>(paths.manifest);
+  assertRunManifest(manifest, options, experiment);
+  assertPolicyAtLaunch(options, manifest.policyAtLaunch);
+  const rows = await readJson<SwebenchTaskRow[]>(paths.rows);
+  const evalPermutations = await readJsonl<GrpoEvalPermutation>(paths.evalGroups);
+  if (rows.length !== options.taskCount || evalPermutations.length !== rows.length) {
+    throw new Error("Frozen GRPO task/eval artifacts do not match the run manifest");
+  }
+  return { rows, evalPermutations, policyAtLaunch: manifest.policyAtLaunch };
+}
+
+function assertPolicyAtLaunch(options: RunGrpoOptions, health: GrpoPolicyHealth): void {
+  if (!health.healthy) {
+    throw new Error(`GRPO policy server is unhealthy: ${health.error ?? "unknown error"}`);
+  }
+  if (options.mode !== "train") return;
+  if (options.continueGrpoCheckpoint) {
+    if (health.initialization !== "resumed_checkpoint") {
+      throw new Error(
+        `Continued GRPO training requires a durable GRPO checkpoint; got ${health.initialization}`,
+      );
+    }
+    return;
+  }
+  if (
+    health.initialization !== "base_model" ||
+    health.policyVersion !== 0 ||
+    health.appliedUpdateCount !== 0
+  ) {
+    throw new Error(
+      `New GRPO run requires a clean base-model policy server; got ${health.initialization}, ` +
+        `policy v${health.policyVersion}, ${health.appliedUpdateCount} applied updates`,
+    );
+  }
+}
+
+function createRunManifest(
+  options: RunGrpoOptions,
+  experiment: ProductionRoutingExperiment,
+  policyAtLaunch: GrpoPolicyHealth,
+): GrpoRunManifest {
+  return {
+    schemaVersion: 1,
+    kind: "swebench_grpo_run",
+    mode: options.mode,
+    continueGrpoCheckpoint: options.continueGrpoCheckpoint,
+    runId: options.runId,
+    routerId: options.routerId,
+    sourceRoutingStrategy: experiment.sourceRoutingStrategy,
+    experimentRoutingStrategy: "slm",
+    identityKind: options.identityKind,
+    policyEndpoint: options.policyEndpoint,
+    taskCount: options.taskCount,
+    trajectoryCount: options.trajectoryCount,
+    trajectoryConcurrency: options.trajectoryConcurrency,
+    maxTurns: options.maxTurns,
+    budgetUsd: options.budgetUsd,
+    budgetScope: "model_provider_cost",
+    seed: options.seed,
+    preferenceBonusWeight: options.preferenceBonusWeight,
+    preferredModels: options.preferredModels,
+    routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,
+    dataset: DEFAULT_DATASET,
+    config: DEFAULT_CONFIG,
+    split: DEFAULT_SPLIT,
+    policyAtLaunch,
+    createdAt: nowIso(),
+  };
+}
+
+function assertRunManifest(
+  manifest: GrpoRunManifest,
+  options: RunGrpoOptions,
+  experiment: ProductionRoutingExperiment,
+): void {
+  const expected = createRunManifest(options, experiment, manifest.policyAtLaunch);
+  const stableExpected = { ...expected, createdAt: manifest.createdAt };
+  if (JSON.stringify(manifest) !== JSON.stringify(stableExpected)) {
+    throw new Error("Existing GRPO run manifest does not match requested options");
+  }
+}
+
+async function writeNewRunArtifacts(
+  paths: ReturnType<typeof runArtifactPaths>,
+  rows: SwebenchTaskRow[],
+  evalSnapshot: GrpoEvalCatalogSnapshot,
+  evalPermutations: GrpoEvalPermutation[],
+  manifest: GrpoRunManifest,
+): Promise<void> {
+  const artifacts = [
+    [paths.rows, `${JSON.stringify(rows, null, 2)}\n`],
+    [
+      paths.instances,
+      `${JSON.stringify(
+        rows.map((row, index) => ({
+          index,
+          instanceId: requiredRowString(row, "instance_id"),
+        })),
+        null,
+        2,
+      )}\n`,
+    ],
+    [paths.evalCatalog, `${JSON.stringify(evalSnapshot, null, 2)}\n`],
+    [
+      paths.evalGroups,
+      `${evalPermutations.map((permutation) => JSON.stringify(permutation)).join("\n")}\n`,
+    ],
+  ] as const;
+  await Promise.all(artifacts.map(([path, contents]) => writeTextAtomically(path, contents)));
+  await writeTextAtomically(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+function runArtifactPaths(outDir: string) {
+  return {
+    manifest: join(outDir, "run-manifest.json"),
+    rows: join(outDir, "selected-rows.json"),
+    instances: join(outDir, "instances.json"),
+    evalCatalog: join(outDir, "public-eval-catalog.json"),
+    evalGroups: join(outDir, "eval-groups.jsonl"),
+  };
+}
+
+async function selectTaskRows(flags: Flags, taskCount: number): Promise<SwebenchTaskRow[]> {
+  const selection = await rowSelectionForFlags(flags);
+  const rowsFile = stringValueFlag(flags, "rows-file");
+  const rowFileTemplate = stringValueFlag(flags, "row-file-template");
+  if (rowsFile !== undefined && rowFileTemplate !== undefined) {
+    throw new Error("Use only one of --rows-file and --row-file-template");
+  }
+  if (rowFileTemplate !== undefined) {
+    return await rowsFromTemplate(rowFileTemplate, selection.instanceIds, selection.offset, taskCount);
+  }
+  if (rowsFile === undefined) {
+    return await loadRows({
+      ...selection,
+      limit: taskCount,
+      dataset: DEFAULT_DATASET,
+      config: DEFAULT_CONFIG,
+      split: DEFAULT_SPLIT,
+    });
+  }
+  return rowsFromFile(rowsFile, selection.instanceIds, selection.offset, taskCount);
+}
+
+async function rowsFromTemplate(
+  template: string,
+  instanceIds: string[],
+  offset: number,
+  taskCount: number,
+): Promise<SwebenchTaskRow[]> {
+  if (!template.includes("{instance_id}")) {
+    throw new Error("--row-file-template must include {instance_id}");
+  }
+  const selectedIds = instanceIds.slice(offset, offset + taskCount);
+  if (selectedIds.length === 0) {
+    throw new Error("--row-file-template requires --instance-id or --instances-file");
+  }
+  return await Promise.all(
+    selectedIds.map(async (instanceId) => {
+      const path = resolve(template.replaceAll("{instance_id}", instanceId));
+      const rows = parseTaskRows(await readFile(path, "utf8"));
+      const row = rows.find(
+        (candidate) => requiredRowString(candidate, "instance_id") === instanceId,
+      );
+      if (row === undefined) throw new Error(`Instance ${instanceId} was not found in ${path}`);
+      return row;
+    }),
+  );
+}
+
+async function rowsFromFile(
+  rowsFile: string,
+  instanceIds: string[],
+  offset: number,
+  taskCount: number,
+): Promise<SwebenchTaskRow[]> {
+  const rows = parseTaskRows(await readFile(resolve(rowsFile), "utf8"));
+  if (instanceIds.length === 0) return rows.slice(offset, offset + taskCount);
+  const byId = new Map(rows.map((row) => [requiredRowString(row, "instance_id"), row]));
+  const selectedIds = instanceIds.slice(offset, offset + taskCount);
+  const missing = selectedIds.filter((instanceId) => !byId.has(instanceId));
+  if (missing.length > 0) {
+    throw new Error(`Instances ${missing.join(", ")} were not found in ${rowsFile}`);
+  }
+  return selectedIds.map((instanceId) => {
+    const row = byId.get(instanceId);
+    if (row === undefined) throw new Error(`Instance ${instanceId} was not found in ${rowsFile}`);
+    return row;
+  });
+}
+
+export async function assertPolicyContinuity(
+  options: RunGrpoOptions,
+  rows: SwebenchTaskRow[],
+  policyAtLaunch: GrpoPolicyHealth,
+  policyClient: GrpoPolicyClient,
+): Promise<void> {
+  const completed: GrpoGroupResult[] = [];
+  let sawGap = false;
+  for (const [index, row] of rows.entries()) {
+    const taskId = requiredRowString(row, "instance_id");
+    const group = await readCompletedGroup(
+      join(options.outDir, "tasks", taskId, "grpo"),
+      taskGroupId(options.runId, index),
+    );
+    if (group === undefined) {
+      sawGap = true;
+      continue;
+    }
+    if (sawGap) throw new Error("GRPO completed groups must form a contiguous task prefix");
+    const expectedVersion = options.mode === "train"
+      ? completed.at(-1)?.nextPolicyVersion ?? policyAtLaunch.policyVersion
+      : policyAtLaunch.policyVersion;
+    if (group.policyVersion !== expectedVersion) {
+      throw new Error(
+        `GRPO policy version chain is broken at ${group.groupId}: ` +
+          `expected ${expectedVersion}, got ${group.policyVersion}`,
+      );
+    }
+    if (options.mode === "evaluation" && group.nextPolicyVersion !== expectedVersion) {
+      throw new Error(`GRPO evaluation group ${group.groupId} changed the policy version`);
+    }
+    completed.push(group);
+  }
+
+  const health = await policyClient.health();
+  if (!health.healthy) {
+    throw new Error(`GRPO policy server is unhealthy: ${health.error ?? "unknown error"}`);
+  }
+  const expectedVersion = options.mode === "train"
+    ? completed.at(-1)?.nextPolicyVersion ?? policyAtLaunch.policyVersion
+    : policyAtLaunch.policyVersion;
+  if (health.policyVersion === expectedVersion) return;
+
+  const nextRow = rows[completed.length];
+  const nextGroupDir = nextRow === undefined
+    ? undefined
+    : join(options.outDir, "tasks", requiredRowString(nextRow, "instance_id"), "grpo");
+  const updateMayBeAhead =
+    health.policyVersion === expectedVersion + 1 &&
+    nextGroupDir !== undefined &&
+    (await pathExists(join(nextGroupDir, "policy-update-request.json")));
+  if (!updateMayBeAhead) {
+    throw new Error(
+      `GRPO policy server is v${health.policyVersion}, but completed groups require v${expectedVersion}`,
+    );
+  }
+}
+
+export async function assertEvaluationPolicyVersion(
+  policyClient: GrpoPolicyClient,
+  expectedVersion: number,
+): Promise<void> {
+  const health = await policyClient.health();
+  if (!health.healthy) {
+    throw new Error(`GRPO policy server is unhealthy: ${health.error ?? "unknown error"}`);
+  }
+  if (health.policyVersion !== expectedVersion) {
+    throw new Error(
+      `GRPO evaluation expected fixed policy v${expectedVersion}, server is v${health.policyVersion}`,
+    );
+  }
+}
+
+export function taskGroupId(runId: string, index: number): string {
+  return `${runId}-task-${String(index + 1).padStart(3, "0")}`;
+}

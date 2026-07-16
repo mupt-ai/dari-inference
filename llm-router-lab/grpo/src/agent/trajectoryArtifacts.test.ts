@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { initializeTreeSearchArtifacts, relativeContextPath, writeTrajectoryArtifacts } from "./treeArtifacts.js";
+import { initializeTrajectoryArtifacts, relativeContextPath, writeTrajectoryArtifacts } from "./trajectoryArtifacts.js";
 import type { RunTrajectoryResult } from "./trajectoryTypes.js";
 
 let outDir: string;
@@ -19,7 +19,7 @@ afterEach(async () => {
 
 describe("GRPO trajectory artifacts", () => {
   it("writes a gzipped raw context artifact per turn without embedded routing labels", async () => {
-    const artifacts = await initializeTreeSearchArtifacts({ outDir });
+    const artifacts = await initializeTrajectoryArtifacts({ outDir });
     const result = trajectoryResult();
 
     await writeTrajectoryArtifacts(artifacts, [result]);
@@ -94,7 +94,6 @@ function trajectoryResult(): RunTrajectoryResult {
       finalSnapshotId: "turn-snapshot",
       turns: 1,
       modelCalls: 1,
-      bestModel: { provider: "p", model: "best" },
       testsPassed: true,
       testExitCode: 0,
       durationMs: 10,

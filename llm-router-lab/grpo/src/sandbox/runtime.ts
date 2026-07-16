@@ -111,7 +111,7 @@ export interface SnapshotSandboxManager {
   snapshot(sandbox: SandboxHandle): Promise<string>;
 }
 
-export interface TreeSearchSandboxManager extends SnapshotSandboxManager {
+export interface TrajectoryRunManager extends SnapshotSandboxManager {
   createBaseSnapshot(options: CreateBaseSnapshotOptions): Promise<string>;
   snapshotExists(snapshotId: string): Promise<boolean>;
   close(): Promise<void>;

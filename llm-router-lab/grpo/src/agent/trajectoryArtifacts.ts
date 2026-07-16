@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, relative } from "node:path";
 import { gzipSync } from "node:zlib";
-import { writeJson } from "../storage/jsonl.js";
+import { writeJson } from "../storage/json.js";
 import type { SandboxModelCallStatus, SandboxTrajectoryRecord, SandboxTurnRecord } from "./types.js";
-import type { RunTrajectoryResult, TreeSearchArtifactPaths } from "./trajectoryTypes.js";
+import type { RunTrajectoryResult, TrajectoryArtifactPaths } from "./trajectoryTypes.js";
 
 export const RESULT_MANIFEST_FILE = "manifest.json";
 export const RESULT_PATHS_FILE = "paths.jsonl";
@@ -18,7 +18,7 @@ export const RESULT_SETUP_EVENTS_FILE = "setup-events.jsonl";
 export { BASE_SNAPSHOT_PROGRESS_FILE } from "../sandbox/defaults.js";
 export { DEFAULT_ARTIFACT_PREFIX } from "./defaults.js";
 
-export interface TreeSearchArtifacts extends TreeSearchArtifactPaths {
+export interface TrajectoryArtifacts extends TrajectoryArtifactPaths {
   outDir: string;
   contextsDir: string;
   debugDir: string;
@@ -27,10 +27,10 @@ export interface TreeSearchArtifacts extends TreeSearchArtifactPaths {
   rootPath: string;
 }
 
-export async function initializeTreeSearchArtifacts(options: {
+export async function initializeTrajectoryArtifacts(options: {
   outDir: string;
   preserveExisting?: boolean | undefined;
-}): Promise<TreeSearchArtifacts> {
+}): Promise<TrajectoryArtifacts> {
   await mkdir(options.outDir, { recursive: true });
   const debugDir = join(options.outDir, RESULT_DEBUG_DIR);
   const artifactsRoot = join(debugDir, RESULT_DEBUG_PATHS_DIR);
@@ -38,7 +38,7 @@ export async function initializeTreeSearchArtifacts(options: {
   const contextsDir = join(options.outDir, RESULT_CONTEXTS_DIR);
   await mkdir(contextsDir, { recursive: true });
 
-  const artifacts: TreeSearchArtifacts = {
+  const artifacts: TrajectoryArtifacts = {
     outDir: options.outDir,
     contextsDir,
     debugDir,
@@ -54,7 +54,7 @@ export async function initializeTreeSearchArtifacts(options: {
   return artifacts;
 }
 
-export async function writeTrajectoryArtifacts(artifacts: TreeSearchArtifacts, results: RunTrajectoryResult[]): Promise<void> {
+export async function writeTrajectoryArtifacts(artifacts: TrajectoryArtifacts, results: RunTrajectoryResult[]): Promise<void> {
   const steps = results.flatMap((result) => result.steps);
   await Promise.all([
     writeJsonlFile(
@@ -74,7 +74,7 @@ export async function writeJsonlFile<T>(path: string, rows: T[]): Promise<void> 
 }
 
 export async function writeRootSnapshotArtifact(
-  artifacts: Pick<TreeSearchArtifacts, "rootPath">,
+  artifacts: Pick<TrajectoryArtifacts, "rootPath">,
   value: unknown,
 ): Promise<void> {
   await writeJson(artifacts.rootPath, value);
@@ -116,7 +116,7 @@ function publicTurnRecord(turn: SandboxTurnRecord): Record<string, unknown> {
 }
 
 async function writeRawContextArtifacts(
-  artifacts: Pick<TreeSearchArtifacts, "outDir">,
+  artifacts: Pick<TrajectoryArtifacts, "outDir">,
   steps: Array<RunTrajectoryResult["steps"][number]>,
 ): Promise<void> {
   const referencedContextPaths = new Set(steps.map((step) => relativeContextPath(step.turn.trajectoryId, step.turn.turnIndex + 1)));

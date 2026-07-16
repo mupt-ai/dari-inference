@@ -7,7 +7,7 @@ import { minPositiveTimeoutMs, TimeoutError, withTimeout } from "../utils/concur
 import type { SandboxHandle } from "../sandbox/runtime.js";
 import type { SandboxPolicy, SandboxTestFile, SandboxTestResult, SandboxRunOptions } from "./types.js";
 import type { TrajectorySandboxManager } from "./trajectoryTypes.js";
-import { writeJson } from "../storage/jsonl.js";
+import { writeJson } from "../storage/json.js";
 import { emitProgress } from "./progress.js";
 import { terminateQuietly } from "../sandbox/sandboxOps.js";
 import { sandboxCleanupTimeoutMs } from "../sandbox/timeouts.js";
@@ -29,7 +29,7 @@ export interface TrajectoryFinalizationResult {
 
 export async function finalizeTrajectory(options: {
   manager: TrajectorySandboxManager;
-  search: SandboxRunOptions;
+  run: SandboxRunOptions;
   trajectoryId: string;
   policy: SandboxPolicy;
   snapshotId: string;
@@ -44,26 +44,26 @@ export async function finalizeTrajectory(options: {
   try {
     await mkdir(testArtifactDir, { recursive: true });
     if (options.canRunTests) {
-      await emitProgress(options.search, {
+      await emitProgress(options.run, {
         phase: "running_test",
         message: `running verifier/test command for ${options.trajectoryId}`,
         trajectoryId: options.trajectoryId,
         policy: options.policy,
         testArtifactDir,
-        testCommand: options.search.testCommand,
+        testCommand: options.run.testCommand,
       });
       test = await runTest(
         options.manager,
         options.snapshotId,
-        options.search.testCommand,
-        options.search.sandbox.workdir,
-        options.search.testFiles ?? [],
-        options.search.testTimeoutMs,
-        options.search.sandboxOperationTimeoutMs,
-        options.search.gradeTest,
+        options.run.testCommand,
+        options.run.sandbox.workdir,
+        options.run.testFiles ?? [],
+        options.run.testTimeoutMs,
+        options.run.sandboxOperationTimeoutMs,
+        options.run.gradeTest,
         retryEvents,
       );
-      if (options.search.gradeTest !== undefined) {
+      if (options.run.gradeTest !== undefined) {
         await writeJson(join(testArtifactDir, "grade.json"), {
           schemaVersion: 1,
           kind: "sandbox_test_grade",
@@ -76,7 +76,7 @@ export async function finalizeTrajectory(options: {
       await writeFile(join(testArtifactDir, "stdout.txt"), test.stdout, "utf8");
       await writeFile(join(testArtifactDir, "stderr.txt"), test.stderr, "utf8");
     } else {
-      await emitProgress(options.search, {
+      await emitProgress(options.run, {
         phase: "running_test",
         message: `skipping verifier/test command for ${options.trajectoryId}: ${options.testSkipReason ?? "trajectory is not testable"}`,
         trajectoryId: options.trajectoryId,

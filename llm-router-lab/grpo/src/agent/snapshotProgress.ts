@@ -1,7 +1,7 @@
 import type { BaseSnapshotProgressEvent } from "../sandbox/runtime.js";
 import type { SandboxRunProgressEvent } from "./types.js";
 
-export function treeProgressFromBaseSnapshot(
+export function runProgressFromBaseSnapshot(
   event: BaseSnapshotProgressEvent,
   setupProgressPath: string,
   artifactDir: string,

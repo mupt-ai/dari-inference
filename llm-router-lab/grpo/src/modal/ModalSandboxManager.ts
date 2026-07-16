@@ -11,7 +11,7 @@ import type {
   BaseSnapshotProgressPhase,
   CreateBaseSnapshotOptions,
   SandboxHandle,
-  TreeSearchSandboxManager,
+  TrajectoryRunManager,
 } from "../sandbox/runtime.js";
 import { modalCleanupTimeoutMs } from "./timeouts.js";
 import { runCommand } from "../utils/process.js";
@@ -37,7 +37,7 @@ export interface ExecResult {
   exitCode: number;
 }
 
-export class ModalSandboxManager implements TreeSearchSandboxManager {
+export class ModalSandboxManager implements TrajectoryRunManager {
   readonly client: ModalClient;
   private appPromise: Promise<App> | undefined;
   private readonly operationTimeoutMs: number | undefined;

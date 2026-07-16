@@ -20,9 +20,12 @@ export default defineConfig({
         "grpo/src/agent/trajectoryFinalize.ts",
         "grpo/src/agent/trajectoryRunner.ts",
         "grpo/src/agent/trajectoryTurn.ts",
-        "grpo/src/agent/treeProgress.ts",
+        "grpo/src/agent/snapshotProgress.ts",
+        "grpo/src/orchestration/groupArtifacts.ts",
+        "grpo/src/orchestration/groupPolicyUpdate.ts",
         "grpo/src/orchestration/groupRunner.ts",
         "grpo/src/orchestration/policyClient.ts",
+        "grpo/src/orchestration/policyProtocol.ts",
         "grpo/src/utils/progressLogger.ts",
       ],
       thresholds: {

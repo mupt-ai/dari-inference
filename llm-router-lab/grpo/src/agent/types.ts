@@ -170,7 +170,6 @@ export interface SandboxTrajectoryRecord {
   finalSnapshotId: string;
   turns: number;
   modelCalls: number;
-  bestModel: ModelRef;
   testsPassed?: boolean | undefined;
   testExitCode?: number | null | undefined;
   testArtifactDir?: string | undefined;

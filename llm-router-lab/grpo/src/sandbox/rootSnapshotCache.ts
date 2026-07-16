@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
-import { writeJson } from "../storage/jsonl.js";
+import { writeJson } from "../storage/json.js";
 import type { JsonObject } from "../types.js";
 import type { SandboxRootSnapshotCacheEntry, SandboxRootSnapshotCacheOptions } from "./types.js";
 

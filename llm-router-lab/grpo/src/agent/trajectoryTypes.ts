@@ -14,7 +14,7 @@ export type TrajectorySandboxManager = SnapshotSandboxManager;
 export interface RunTrajectoryOptions {
   manager: TrajectorySandboxManager;
   runId: string;
-  search: SandboxRunOptions;
+  run: SandboxRunOptions;
   trajectoryId: string;
   policy: SandboxPolicy;
   start: SnapshotRef;
@@ -22,7 +22,6 @@ export interface RunTrajectoryOptions {
     turnIndex: number,
     state: SandboxNodeState,
   ) => ModelRef | Promise<ModelRef>;
-  bestModel: ModelRef;
   artifactsRoot: string;
 }
 
@@ -41,7 +40,7 @@ export interface TrajectoryStep {
   firstStepStatus: "ok" | "model_error";
 }
 
-export interface TreeSearchArtifactPaths {
+export interface TrajectoryArtifactPaths {
   turnsPath: string;
   trajectoriesPath: string;
   artifactsRoot: string;

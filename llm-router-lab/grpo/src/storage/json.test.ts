@@ -2,7 +2,15 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendJsonl, ensureParent, writeJson, writeTextAtomically } from "./jsonl.js";
+import {
+  appendJsonl,
+  ensureParent,
+  pathExists,
+  readJson,
+  readJsonl,
+  writeJson,
+  writeTextAtomically,
+} from "./json.js";
 
 let dir: string;
 
@@ -22,6 +30,19 @@ describe("json storage", () => {
     await appendJsonl(path, { b: "two" });
 
     expect(await readFile(path, "utf8")).toBe('{"a":1}\n{"b":"two"}\n');
+  });
+
+  it("reads JSON and JSONL and reports whether paths exist", async () => {
+    const jsonPath = join(dir, "value.json");
+    const jsonlPath = join(dir, "records.jsonl");
+    await writeJson(jsonPath, { ok: true });
+    await appendJsonl(jsonlPath, { index: 1 });
+    await appendJsonl(jsonlPath, { index: 2 });
+
+    expect(await readJson(jsonPath)).toEqual({ ok: true });
+    expect(await readJsonl(jsonlPath)).toEqual([{ index: 1 }, { index: 2 }]);
+    expect(await pathExists(jsonPath)).toBe(true);
+    expect(await pathExists(join(dir, "missing.json"))).toBe(false);
   });
 
   it("atomically writes pretty JSON with a trailing newline", async () => {

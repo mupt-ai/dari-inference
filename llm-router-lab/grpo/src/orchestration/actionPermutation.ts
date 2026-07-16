@@ -27,12 +27,21 @@ export interface GrpoActionPermutation extends JsonObject {
   slots: GrpoActionSlot[];
 }
 
+export interface GrpoSelectorMessage extends JsonObject {
+  role: "system" | "user";
+  content: string;
+}
+
+export interface GrpoPolicyPrompt extends JsonObject {
+  messages: [system: GrpoSelectorMessage, user: GrpoSelectorMessage];
+  actions: string[];
+}
+
 export interface GrpoAnonymousRoutingState extends JsonObject {
   schemaVersion: 1;
   kind: "grpo_anonymous_routing_state";
   actionPermutation: GrpoActionPermutation;
-  selectorInput: JsonObject;
-  selectorRequest: JsonObject;
+  policyPrompt: GrpoPolicyPrompt;
 }
 
 export interface GrpoActionSelection extends JsonObject {
@@ -44,41 +53,57 @@ export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
 }): GrpoAnonymousRoutingState {
-  const candidates = routingCandidates(args.state);
+  const candidates = readRoutingCandidates(args.state);
+  const actionPermutation = createActionPermutation(candidates, args.seed);
+  const selectorInput = createAnonymousSelectorInput(
+    args.state.selectorInput,
+    actionPermutation.slots,
+  );
+  const policyPrompt = createPolicyPrompt(selectorInput, actionPermutation.slots);
+
+  return {
+    schemaVersion: 1,
+    kind: "grpo_anonymous_routing_state",
+    actionPermutation,
+    policyPrompt,
+  };
+}
+
+function createActionPermutation(
+  candidates: ProductionRoutingCandidate[],
+  seed: number,
+): GrpoActionPermutation {
   if (candidates.length < 2) {
     throw new Error(`GRPO requires at least two post-pruning candidates, got ${candidates.length}`);
   }
   if (candidates.length > 26) {
     throw new Error(`GRPO anonymous action slots support at most 26 candidates, got ${candidates.length}`);
   }
-  assertSafeSeed(args.seed);
+  assertSafeSeed(seed);
 
-  const ordered = shuffled(candidates, createRng(deriveSeed(args.seed, "actions")));
-  const slots = ordered.map((candidate, index) => ({
+  const orderedCandidates = shuffled(candidates, createRng(deriveSeed(seed, "actions")));
+  const slots = orderedCandidates.map((candidate, index) => ({
     action: String.fromCharCode("A".charCodeAt(0) + index),
     candidate,
   }));
-  const actionPermutation: GrpoActionPermutation = {
-    schemaVersion: 1,
-    kind: "grpo_action_permutation",
-    seed: args.seed,
-    slots,
-  };
-  const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
   return {
     schemaVersion: 1,
-    kind: "grpo_anonymous_routing_state",
-    actionPermutation,
-    selectorInput,
-    selectorRequest: {
-      messages: [
-        { role: "system", content: GRPO_ACTION_SYSTEM_PROMPT },
-        { role: "user", content: JSON.stringify(selectorInput) },
-      ],
-      response_format: actionResponseFormat(slots.map((slot) => slot.action)),
-      temperature: 1,
-      max_completion_tokens: 16,
-    },
+    kind: "grpo_action_permutation",
+    seed,
+    slots,
+  };
+}
+
+function createPolicyPrompt(
+  selectorInput: JsonObject,
+  slots: readonly GrpoActionSlot[],
+): GrpoPolicyPrompt {
+  return {
+    messages: [
+      { role: "system", content: GRPO_ACTION_SYSTEM_PROMPT },
+      { role: "user", content: JSON.stringify(selectorInput) },
+    ],
+    actions: slots.map((slot) => slot.action),
   };
 }
 
@@ -108,7 +133,7 @@ export function parseGrpoActionSelection(
   return { action, candidate: slot.candidate };
 }
 
-function routingCandidates(state: ProductionRoutingState): ProductionRoutingCandidate[] {
+function readRoutingCandidates(state: ProductionRoutingState): ProductionRoutingCandidate[] {
   const routing = jsonRecord(state.routing, "production routing state routing");
   const raw = routing["candidates"];
   if (!Array.isArray(raw)) {
@@ -133,7 +158,7 @@ function routingCandidates(state: ProductionRoutingState): ProductionRoutingCand
   return candidates;
 }
 
-function anonymizeSelectorInput(
+function createAnonymousSelectorInput(
   value: JsonObject,
   slots: readonly GrpoActionSlot[],
 ): JsonObject {
@@ -255,24 +280,6 @@ function anonymizeCosts(
       ...withoutKeys(cost, ["model", "reasoning_effort"]),
     };
   });
-}
-
-function actionResponseFormat(actions: readonly string[]): JsonObject {
-  return {
-    type: "json_schema",
-    json_schema: {
-      name: "grpo_routing_action",
-      strict: true,
-      schema: {
-        type: "object",
-        additionalProperties: false,
-        properties: {
-          action: { type: "string", enum: [...actions] },
-        },
-        required: ["action"],
-      },
-    },
-  };
 }
 
 function actionForCandidate(

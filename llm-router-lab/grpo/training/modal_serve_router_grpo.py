@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 import secrets
-from types import SimpleNamespace
 from typing import Any
 
 import modal
@@ -45,11 +44,9 @@ image = (
         }
     )
     .add_local_file(str(TRAINING_DIR / "router_grpo.py"), "/root/router_grpo.py")
-    .add_local_file(str(TRAINING_DIR / "router_policy.py"), "/root/router_policy.py")
-    .add_local_file(
-        str(TRAINING_DIR / "serve_router_grpo.py"),
-        "/root/serve_router_grpo.py",
-    )
+    .add_local_file(str(TRAINING_DIR / "router_model.py"), "/root/router_model.py")
+    .add_local_file(str(TRAINING_DIR / "policy_requests.py"), "/root/policy_requests.py")
+    .add_local_file(str(TRAINING_DIR / "policy_runtime.py"), "/root/policy_runtime.py")
 )
 
 app = modal.App(APP_NAME)
@@ -73,27 +70,25 @@ app = modal.App(APP_NAME)
 class RouterGrpoPolicy:
     @modal.enter()
     def load(self) -> None:
-        from serve_router_grpo import GrpoPolicyRuntime
+        from policy_runtime import GrpoPolicyConfig, GrpoPolicyRuntime
 
         CHECKPOINT_ROOT.mkdir(parents=True, exist_ok=True)
-        resume_from = latest_durable_checkpoint(CHECKPOINT_ROOT)
-        args = SimpleNamespace(
-            out=str(CHECKPOINT_ROOT),
-            model=MODEL_ID,
-            resume_from_checkpoint=(str(resume_from) if resume_from is not None else None),
-            host="0.0.0.0",
-            port=8765,
-            lr=1e-5,
-            lora_r=32,
-            lora_alpha=64,
-            clip_epsilon=0.2,
-            temperature=1.0,
-            max_prompt_tokens=65536,
-            max_update_prompt_tokens=8192,
-            max_grad_norm=1.0,
-            seed=7,
+        self.runtime = GrpoPolicyRuntime(
+            GrpoPolicyConfig(
+                output_dir=CHECKPOINT_ROOT,
+                model_name=MODEL_ID,
+                resume_checkpoint=latest_durable_checkpoint(CHECKPOINT_ROOT),
+                learning_rate=1e-5,
+                lora_r=32,
+                lora_alpha=64,
+                clip_epsilon=0.2,
+                temperature=1.0,
+                max_prompt_tokens=65_536,
+                max_update_prompt_tokens=8_192,
+                max_grad_norm=1.0,
+                seed=7,
+            )
         )
-        self.runtime = GrpoPolicyRuntime(args)
         try:
             model_cache_volume.commit()
         except Exception as error:
@@ -106,6 +101,7 @@ class RouterGrpoPolicy:
     @modal.asgi_app()
     def web(self):
         from fastapi import FastAPI, HTTPException, Request
+        from policy_requests import parse_sample_request, parse_update_request
 
         web_app = FastAPI()
 
@@ -138,22 +134,23 @@ class RouterGrpoPolicy:
         @web_app.post("/sample")
         async def sample(request: Request):
             body = await request_body(request)
-            return invoke(lambda: self.runtime.sample(body))
+            return invoke(lambda: self.runtime.sample(parse_sample_request(body)))
 
         @web_app.post("/update")
         async def update(request: Request):
             body = await request_body(request)
 
             def apply_and_commit():
-                result = self.runtime.update(body)
+                result = self.runtime.update(parse_update_request(body))
                 try:
                     checkpoint_volume.commit()
                 except Exception as error:
-                    self.runtime.fatal_error = (
+                    message = (
                         "checkpoint volume commit failed after optimizer update; "
                         "restart from the last durable checkpoint before retrying"
                     )
-                    raise RuntimeError(self.runtime.fatal_error) from error
+                    self.runtime.mark_fatal(message)
+                    raise RuntimeError(message) from error
                 return result
 
             return invoke(apply_and_commit)

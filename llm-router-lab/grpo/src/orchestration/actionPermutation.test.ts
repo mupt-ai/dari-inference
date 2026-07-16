@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
 import {
   createGrpoAnonymousRoutingState,
+  GRPO_ACTION_SYSTEM_PROMPT,
   parseGrpoActionSelection,
 } from "./actionPermutation.js";
 
@@ -78,13 +79,18 @@ describe("GRPO action permutation", () => {
 
     expect(replay).toEqual(first);
     expect(first.actionPermutation.slots.map((slot) => slot.action)).toEqual(["A", "B", "C"]);
-    expect(first.selectorInput["candidate_actions"]).toEqual([
+
+    const [systemMessage, userMessage] = first.policyPrompt.messages;
+    const promptInput = JSON.parse(userMessage.content);
+    expect(systemMessage).toEqual({ role: "system", content: GRPO_ACTION_SYSTEM_PROMPT });
+    expect(promptInput["candidate_actions"]).toEqual([
       { action: "A" },
       { action: "B" },
       { action: "C" },
     ]);
+    expect(first.policyPrompt.actions).toEqual(["A", "B", "C"]);
 
-    const prompt = JSON.stringify(first.selectorInput);
+    const prompt = userMessage.content;
     expect(prompt).not.toContain(CHEAP);
     expect(prompt).not.toContain(STRONG);
     expect(prompt).not.toContain(MEDIUM);
