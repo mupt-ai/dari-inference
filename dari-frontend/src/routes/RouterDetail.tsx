@@ -73,6 +73,8 @@ export default function RouterDetail() {
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [speculativeRoutingTouched, setSpeculativeRoutingTouched] =
+    useState(false);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
@@ -114,6 +116,7 @@ export default function RouterDetail() {
         setModelThinkingLevels(item.model_thinking_levels);
         setFastModels(item.fast_models);
         setSpeculativeRouting(item.speculative_routing);
+        setSpeculativeRoutingTouched(false);
         setPersonalOAuthFallbackEnabled(
           item.personal_oauth_fallback_enabled
         );
@@ -267,6 +270,11 @@ export default function RouterDetail() {
     await handleCopy("endpoint", endpoint);
   }
 
+  function handleSpeculativeRoutingChange(next: boolean) {
+    setSpeculativeRouting(next);
+    setSpeculativeRoutingTouched(true);
+  }
+
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -293,7 +301,9 @@ export default function RouterDetail() {
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
-        speculative_routing: speculativeRouting,
+        ...(speculativeRoutingTouched || router.routing_strategy !== "heuristic"
+          ? { speculative_routing: speculativeRouting }
+          : {}),
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       setRouter(updated);
@@ -301,6 +311,7 @@ export default function RouterDetail() {
       setModelThinkingLevels(updated.model_thinking_levels);
       setFastModels(updated.fast_models);
       setSpeculativeRouting(updated.speculative_routing);
+      setSpeculativeRoutingTouched(false);
       setPersonalOAuthFallbackEnabled(
         updated.personal_oauth_fallback_enabled
       );
@@ -513,7 +524,7 @@ export default function RouterDetail() {
         <RouterRoutingSection
           organizationId={ctx.currentOrg.id}
           speculativeRouting={speculativeRouting}
-          onSpeculativeRoutingChange={setSpeculativeRouting}
+          onSpeculativeRoutingChange={handleSpeculativeRoutingChange}
           speculativeRoutingId="router-detail-speculative-routing"
           personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
           onPersonalOAuthFallbackEnabledChange={

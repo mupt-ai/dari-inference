@@ -371,6 +371,7 @@ def test_router_heuristic_strategy_round_trip() -> None:
                 },
                 "eval_ids": [eval_id],
                 "routing_strategy": "heuristic",
+                "speculative_routing": True,
                 "heuristic_config": {
                     "performance_weight": 0.6,
                     "price_weight": 0.4,
@@ -418,9 +419,44 @@ def test_router_heuristic_strategy_round_trip() -> None:
                 "routing_strategy": "slm",
             },
         )
+        switched_to_disabled_heuristic = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router_id}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Heuristic router",
+                "enabled_models": [
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                "provider_keys": {},
+                "eval_ids": [eval_id],
+                "routing_strategy": "heuristic",
+                "speculative_routing": False,
+                "heuristic_config": {
+                    "performance_weight": 0.6,
+                    "price_weight": 0.4,
+                    "eval_weights": {eval_id: 1.0},
+                },
+            },
+        )
+        disabled_switch_back = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router_id}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Heuristic router",
+                "enabled_models": [
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                "provider_keys": {},
+                "eval_ids": [eval_id],
+                "routing_strategy": "slm",
+            },
+        )
 
     assert created.status_code == 201
     assert created.json()["routing_strategy"] == "heuristic"
+    assert created.json()["speculative_routing"] is False
     assert created.json()["heuristic_config"] == {
         **canonical_config,
         "eval_weights": {eval_id: 1.0},
@@ -429,6 +465,7 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert fetched.json()["heuristic_config"] == created.json()["heuristic_config"]
     assert resolved.status_code == 200
     assert resolved.json()["routing_strategy"] == "heuristic"
+    assert resolved.json()["speculative_routing"] is False
     assert resolved.json()["heuristic_config"] == created.json()["heuristic_config"]
     assert resolved.json()["model_prices"]["anthropic/claude-sonnet-4-6"] == {
         "input": 3,
@@ -441,6 +478,13 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert switched.status_code == 200
     assert switched.json()["routing_strategy"] == "slm"
     assert switched.json()["heuristic_config"] is None
+    assert switched.json()["speculative_routing"] is True
+    assert switched_to_disabled_heuristic.status_code == 200
+    assert switched_to_disabled_heuristic.json()["routing_strategy"] == "heuristic"
+    assert switched_to_disabled_heuristic.json()["speculative_routing"] is False
+    assert disabled_switch_back.status_code == 200
+    assert disabled_switch_back.json()["routing_strategy"] == "slm"
+    assert disabled_switch_back.json()["speculative_routing"] is False
 
 
 def test_router_custom_strategy_round_trip() -> None:

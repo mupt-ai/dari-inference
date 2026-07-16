@@ -572,9 +572,10 @@ class ModelRouterService:
                 custom_config.to_json() if custom_config is not None else None
             ),
             model_thinking_levels=normalized_model_thinking_levels,
-            speculative_routing=True
-            if speculative_routing is None
-            else speculative_routing,
+            speculative_routing=_stored_speculative_routing(
+                requested=speculative_routing,
+                current=None,
+            ),
             personal_oauth_fallback_enabled=(
                 True
                 if personal_oauth_fallback_enabled is None
@@ -717,8 +718,10 @@ class ModelRouterService:
             custom_config.to_json() if custom_config is not None else None
         )
         record.model_thinking_levels = normalized_model_thinking_levels
-        if speculative_routing is not None:
-            record.speculative_routing = speculative_routing
+        record.speculative_routing = _stored_speculative_routing(
+            requested=speculative_routing,
+            current=record.speculative_routing,
+        )
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         now = datetime.now(tz=UTC)
@@ -902,7 +905,10 @@ class ModelRouterService:
                 for model_id, config in model_configs.items()
             },
             model_configs=resolved_model_configs,
-            speculative_routing=router.speculative_routing,
+            speculative_routing=_effective_speculative_routing(
+                router.routing_strategy,
+                stored=router.speculative_routing,
+            ),
         )
         return resolved
 
@@ -1029,7 +1035,10 @@ class ModelRouterService:
             ),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
-            speculative_routing=record.speculative_routing,
+            speculative_routing=_effective_speculative_routing(
+                record.routing_strategy,
+                stored=record.speculative_routing,
+            ),
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
         )
 
@@ -2030,6 +2039,30 @@ def _resolve_routing_strategy_config(
     if config is None:
         raise ValueError("Heuristic routing requires a heuristic_config.")
     return strategy, normalize_heuristic_config(config, eval_ids), None
+
+
+def _stored_speculative_routing(
+    *,
+    requested: bool | None,
+    current: bool | None,
+) -> bool:
+    if requested is not None:
+        return requested
+    if current is not None:
+        return current
+    return True
+
+
+def _effective_speculative_routing(
+    strategy: str,
+    *,
+    stored: bool | None,
+) -> bool:
+    if strategy == ROUTING_STRATEGY_HEURISTIC:
+        return False
+    if stored is not None:
+        return stored
+    return True
 
 
 def _stored_heuristic_config(

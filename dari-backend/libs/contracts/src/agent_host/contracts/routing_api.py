@@ -127,7 +127,13 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     fast_models: list[str] = Field(default_factory=list)
-    speculative_routing: bool = True
+    speculative_routing: bool = Field(
+        default=True,
+        description=(
+            "Stored as the non-heuristic preference; heuristic routers are "
+            "returned and resolved as false."
+        ),
+    )
     personal_oauth_fallback_enabled: bool = True
 
 
@@ -150,7 +156,13 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     fast_models: list[str] | None = None
-    speculative_routing: bool | None = None
+    speculative_routing: bool | None = Field(
+        default=None,
+        description=(
+            "Stored as the non-heuristic preference; heuristic routers are "
+            "returned and resolved as false."
+        ),
+    )
     personal_oauth_fallback_enabled: bool | None = None
 
 
