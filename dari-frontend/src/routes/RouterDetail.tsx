@@ -75,6 +75,7 @@ export default function RouterDetail() {
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [speculativeRoutingTouched, setSpeculativeRoutingTouched] =
     useState(false);
+  const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
@@ -117,6 +118,7 @@ export default function RouterDetail() {
         setFastModels(item.fast_models);
         setSpeculativeRouting(item.speculative_routing);
         setSpeculativeRoutingTouched(false);
+        setPersonalOAuthEnabled(item.personal_oauth_enabled);
         setPersonalOAuthFallbackEnabled(
           item.personal_oauth_fallback_enabled
         );
@@ -229,6 +231,7 @@ export default function RouterDetail() {
       ) ||
       !sameIdSet(fastModels, router.fast_models) ||
       speculativeRouting !== router.speculative_routing ||
+      personalOAuthEnabled !== router.personal_oauth_enabled ||
       personalOAuthFallbackEnabled !==
         router.personal_oauth_fallback_enabled ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
@@ -304,6 +307,7 @@ export default function RouterDetail() {
         ...(speculativeRoutingTouched || router.routing_strategy !== "heuristic"
           ? { speculative_routing: speculativeRouting }
           : {}),
+        personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       setRouter(updated);
@@ -312,6 +316,7 @@ export default function RouterDetail() {
       setFastModels(updated.fast_models);
       setSpeculativeRouting(updated.speculative_routing);
       setSpeculativeRoutingTouched(false);
+      setPersonalOAuthEnabled(updated.personal_oauth_enabled);
       setPersonalOAuthFallbackEnabled(
         updated.personal_oauth_fallback_enabled
       );
@@ -526,6 +531,9 @@ export default function RouterDetail() {
           speculativeRouting={speculativeRouting}
           onSpeculativeRoutingChange={handleSpeculativeRoutingChange}
           speculativeRoutingId="router-detail-speculative-routing"
+          personalOAuthEnabled={personalOAuthEnabled}
+          onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
+          personalOAuthId="router-detail-personal-oauth"
           personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
           onPersonalOAuthFallbackEnabledChange={
             setPersonalOAuthFallbackEnabled

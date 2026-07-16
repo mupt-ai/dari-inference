@@ -313,6 +313,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.routing_strategy == "slm"
     assert created.heuristic_config is None
     assert created.speculative_routing is True
+    assert created.personal_oauth_enabled is True
     assert created.personal_oauth_fallback_enabled is True
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"

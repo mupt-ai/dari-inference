@@ -134,6 +134,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
             "returned and resolved as false."
         ),
     )
+    personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
 
 
@@ -163,6 +164,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
             "returned and resolved as false."
         ),
     )
+    personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
 
 
@@ -275,6 +277,7 @@ class RouterResponseBody(BaseModel):
     provider_credential_ids: ProviderCredentialIds
     zdr: bool
     speculative_routing: bool
+    personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy

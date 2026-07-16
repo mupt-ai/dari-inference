@@ -138,19 +138,23 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         speculative_routing=False,
+        personal_oauth_enabled=False,
         personal_oauth_fallback_enabled=False,
     )
 
     assert default_strategy.routing_strategy == "slm"
     assert default_strategy.heuristic_config is None
     assert default_strategy.speculative_routing is True
+    assert default_strategy.personal_oauth_enabled is True
     assert default_strategy.personal_oauth_fallback_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
+    assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
     assert heuristic.heuristic_config is not None
     assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
+    assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
 
     with pytest.raises(ValidationError):

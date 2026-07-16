@@ -251,6 +251,7 @@ export type Router = {
   provider_credential_ids: Record<string, string>;
   zdr: boolean;
   speculative_routing: boolean;
+  personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
@@ -596,6 +597,7 @@ export async function createRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {
@@ -621,6 +623,7 @@ export async function updateRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {

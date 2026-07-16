@@ -140,6 +140,7 @@ class ModelRouterSummary:
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
+    personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
 
 
@@ -496,6 +497,7 @@ class ModelRouterService:
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
@@ -576,6 +578,9 @@ class ModelRouterService:
                 requested=speculative_routing,
                 current=None,
             ),
+            personal_oauth_enabled=(
+                True if personal_oauth_enabled is None else personal_oauth_enabled
+            ),
             personal_oauth_fallback_enabled=(
                 True
                 if personal_oauth_fallback_enabled is None
@@ -624,6 +629,7 @@ class ModelRouterService:
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
@@ -722,6 +728,8 @@ class ModelRouterService:
             requested=speculative_routing,
             current=record.speculative_routing,
         )
+        if personal_oauth_enabled is not None:
+            record.personal_oauth_enabled = personal_oauth_enabled
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         now = datetime.now(tz=UTC)
@@ -833,10 +841,14 @@ class ModelRouterService:
             model_configs=model_configs,
         )
         credentials = credentials | custom_credentials
-        openai_credential = await self._resolve_attributed_user_openai_credential(
-            credential_user_id=credential_user_id,
-            routable_models=routable_models,
-            fallback_enabled=router.personal_oauth_fallback_enabled,
+        openai_credential = (
+            await self._resolve_attributed_user_openai_credential(
+                credential_user_id=credential_user_id,
+                routable_models=routable_models,
+                fallback_enabled=router.personal_oauth_fallback_enabled,
+            )
+            if router.personal_oauth_enabled
+            else None
         )
         if openai_credential is not None:
             credentials["openai"] = openai_credential
@@ -1039,6 +1051,7 @@ class ModelRouterService:
                 record.routing_strategy,
                 stored=record.speculative_routing,
             ),
+            personal_oauth_enabled=record.personal_oauth_enabled,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
         )
 

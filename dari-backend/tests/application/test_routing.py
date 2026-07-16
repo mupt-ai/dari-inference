@@ -1212,7 +1212,18 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 provider_keys={"openai": "sk-strict-fallback"},
                 personal_oauth_fallback_enabled=False,
             )
+            router_credential_only = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Router Credential Only",
+                enabled_models=["openai/gpt-5.6-terra"],
+                provider_keys={"openai": "sk-router-credential"},
+                personal_oauth_enabled=False,
+            )
+            assert router.personal_oauth_enabled is True
             assert router.personal_oauth_fallback_enabled is True
+            assert router_credential_only.personal_oauth_enabled is False
             assert strict_router.personal_oauth_fallback_enabled is False
             personal_credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
@@ -1255,6 +1266,12 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 router_id=router.id,
                 plaintext_api_key=routing_key.api_key,
             )
+            credential_only = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router_credential_only.id,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
 
             assert unassigned is not None
             assert unassigned.provider_keys == {"openai": "sk-fallback-openai"}
@@ -1280,6 +1297,32 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                     cached_input=0.25,
                     cache_write=3.125,
                 )
+
+            assert credential_only is not None
+            assert credential_only.provider_keys == {"openai": "sk-router-credential"}
+            oauth_enabled = await router_service.update_router(
+                session,
+                organization_id,
+                router_credential_only.id,
+                user_id=bootstrapped.user_id,
+                name=router_credential_only.name,
+                enabled_models=list(router_credential_only.enabled_models),
+                provider_keys={},
+                personal_oauth_enabled=True,
+            )
+            assert oauth_enabled.personal_oauth_enabled is True
+            oauth_enabled_resolved = (
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=router_credential_only.id,
+                    organization_id=organization_id,
+                    user_id=bootstrapped.user_id,
+                )
+            )
+            assert oauth_enabled_resolved is not None
+            assert oauth_enabled_resolved.provider_keys == {
+                "openai": "personal-oauth-access"
+            }
 
             await credential_service.delete_credential(
                 session,
