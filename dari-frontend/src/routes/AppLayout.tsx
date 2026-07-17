@@ -246,19 +246,15 @@ export default function AppLayout({ session }: { session: Session }) {
 
   const handleCurrentUserRoleChanged = useCallback(
     (organizationId: string, role: Organization["role"]) => {
-      const updateRole = (organization: Organization) =>
-        organization.id === organizationId
-          ? { ...organization, role }
-          : organization;
-      setOrganizations((current) => current.map(updateRole));
-      setUser((current) =>
-        current
-          ? {
-              ...current,
-              organizations: current.organizations.map(updateRole),
-            }
-          : current
-      );
+      setOrganizations((current) => {
+        const organization = current.find(
+          (item) => item.id === organizationId
+        );
+        if (!organization || organization.role === role) return current;
+        return current.map((item) =>
+          item.id === organizationId ? { ...item, role } : item
+        );
+      });
     },
     []
   );

@@ -23,6 +23,13 @@ export function formatOrganizationRole(role: OrganizationRole): string {
   return role.charAt(0).toUpperCase() + role.slice(1);
 }
 
+export function getOrganizationMemberRole(
+  members: readonly OrganizationMember[],
+  userId: string
+): OrganizationRole | null {
+  return members.find((member) => member.user_id === userId)?.role ?? null;
+}
+
 export function getInvitableOrganizationRoles(
   actorRole: OrganizationRole
 ): readonly OrganizationRole[] {

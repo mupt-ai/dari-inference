@@ -225,9 +225,7 @@ export default function Settings() {
           organizationName={ctx.currentOrg.name}
           actorUserId={ctx.user.user_id}
           actorRole={ctx.currentOrg.role}
-          onCurrentUserRoleChanged={(role) =>
-            ctx.onCurrentUserRoleChanged(ctx.currentOrg.id, role)
-          }
+          onCurrentUserRoleChanged={ctx.onCurrentUserRoleChanged}
         />
 
         <Card className="border-destructive/40">

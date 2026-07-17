@@ -63,7 +63,7 @@ export function OrganizationMemberRoleSelect({
           {formatOrganizationRole(member.role)}
           {updating ? (
             <LoaderCircle
-              className="size-3.5 animate-spin opacity-60 motion-reduce:animate-none"
+              className="size-3.5 animate-spin opacity-60"
               aria-hidden="true"
             />
           ) : (
