@@ -195,9 +195,15 @@ async def list_members(
             user_id=org.user_id,
         )
     except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=404,
+            detail="This organization is no longer available.",
+        ) from exc
     except OrganizationAccessError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=403,
+            detail="You don't have permission to view this organization's members.",
+        ) from exc
     return OrganizationMembersResponseBody(
         members=[
             OrganizationMemberResponseBody.model_validate(member, from_attributes=True)
@@ -232,11 +238,23 @@ async def update_member_role(
             user_id=org.user_id,
         )
     except (OrganizationNotFoundError, OrganizationMemberNotFoundError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=404,
+            detail="This organization or member is no longer available.",
+        ) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=403,
+            detail="You don't have permission to change this member's role.",
+        ) from exc
     except OrganizationMemberRoleConflictError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This role change is no longer allowed. "
+                "Review the latest roles and try again."
+            ),
+        ) from exc
     return OrganizationMemberResponseBody.model_validate(member, from_attributes=True)
 
 

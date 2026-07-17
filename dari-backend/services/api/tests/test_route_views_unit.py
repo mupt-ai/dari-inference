@@ -389,6 +389,83 @@ async def test_organization_routes_translate_service_errors(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("view_name", "args", "error", "expected_detail"),
+    [
+        (
+            "list_members",
+            (),
+            OrganizationNotFoundError("internal organization org_secret"),
+            "This organization is no longer available.",
+        ),
+        (
+            "list_members",
+            (),
+            OrganizationAccessError("internal user usr_secret"),
+            "You don't have permission to view this organization's members.",
+        ),
+        (
+            "update_member_role",
+            (
+                "user_123",
+                UpdateOrganizationMemberRolePayload(
+                    role=OrganizationRole.ADMIN,
+                    expected_role=OrganizationRole.MEMBER,
+                ),
+            ),
+            OrganizationMemberNotFoundError("internal member usr_secret"),
+            "This organization or member is no longer available.",
+        ),
+        (
+            "update_member_role",
+            (
+                "user_123",
+                UpdateOrganizationMemberRolePayload(
+                    role=OrganizationRole.ADMIN,
+                    expected_role=OrganizationRole.MEMBER,
+                ),
+            ),
+            OrganizationPermissionError("internal actor usr_secret"),
+            "You don't have permission to change this member's role.",
+        ),
+        (
+            "update_member_role",
+            (
+                "user_123",
+                UpdateOrganizationMemberRolePayload(
+                    role=OrganizationRole.ADMIN,
+                    expected_role=OrganizationRole.MEMBER,
+                ),
+            ),
+            OrganizationMemberRoleConflictError("internal role state"),
+            (
+                "This role change is no longer allowed. "
+                "Review the latest roles and try again."
+            ),
+        ),
+    ],
+)
+async def test_member_routes_hide_internal_service_error_details(
+    view_name: str,
+    args: tuple[Any, ...],
+    error: Exception,
+    expected_detail: str,
+) -> None:
+    view = getattr(organization_views, view_name)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await view(
+            *args,
+            session=object(),
+            org=_org_route_auth(),
+            member_service=FakeService(exc=error),
+        )
+
+    assert exc_info.value.detail == expected_detail
+    assert "internal" not in exc_info.value.detail
+
+
+@pytest.mark.asyncio
 async def test_billing_credit_purchase_config_route() -> None:
     billing_service = billing_views.BillingService(
         stripe_client=None,

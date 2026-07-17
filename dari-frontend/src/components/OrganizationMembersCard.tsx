@@ -25,10 +25,13 @@ import {
   type OrganizationRole,
 } from "@/lib/auth";
 import {
+  organizationMemberListErrorMessage,
+  organizationRoleUpdateErrorMessage,
+} from "@/lib/organizationMemberErrors";
+import {
   formatOrganizationRole,
   getOrganizationMemberRole,
 } from "@/lib/organizationRoles";
-import { errorMessage } from "@/lib/utils";
 
 type OrganizationMembersCardProps = {
   organizationId: string;
@@ -97,7 +100,7 @@ export function OrganizationMembersCard({
       }
     } catch (error) {
       if (activeOrganizationId.current === requestedOrganizationId) {
-        setMembersError(errorMessage(error));
+        setMembersError(organizationMemberListErrorMessage(error));
       }
     }
     return null;
@@ -157,7 +160,7 @@ export function OrganizationMembersCard({
       );
     } catch (error) {
       if (activeOrganizationId.current !== requestedOrganizationId) return;
-      const message = errorMessage(error);
+      const message = organizationRoleUpdateErrorMessage(error);
       const refreshedMembers = await loadMembers();
       if (activeOrganizationId.current !== requestedOrganizationId) return;
       const refreshedRole = refreshedMembers
