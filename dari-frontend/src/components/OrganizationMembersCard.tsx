@@ -9,7 +9,6 @@ import {
 
 import { OrganizationMemberRoleSelect } from "@/components/OrganizationMemberRoleSelect";
 import { OrganizationMembersTable } from "@/components/OrganizationMembersTable";
-import { OrganizationRoleChangeErrorAlert } from "@/components/OrganizationRoleChangeErrorAlert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -29,6 +28,10 @@ import {
   organizationMemberListErrorMessage,
   organizationRoleUpdateErrorMessage,
 } from "@/lib/organizationMemberErrors";
+import {
+  dismissOrganizationRoleChangeErrorToast,
+  showOrganizationRoleChangeErrorToast,
+} from "@/lib/organizationRoleChangeToast";
 import {
   formatOrganizationRole,
   getOrganizationMemberRole,
@@ -52,9 +55,10 @@ type PendingSelfDemotion = {
 
 type RoleChangeError = {
   userId: string;
-  memberLabel: string;
   message: string;
 };
+
+const ROLE_CHANGE_TOAST_FOCUS_DELAY_MS = 250;
 
 export function OrganizationMembersCard({
   organizationId,
@@ -75,6 +79,13 @@ export function OrganizationMembersCard({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const activeOrganizationId = useRef<string | null>(organizationId);
+  const roleChangeToastGeneration = useRef(0);
+
+  const dismissRoleChangeError = useCallback(() => {
+    roleChangeToastGeneration.current += 1;
+    dismissOrganizationRoleChangeErrorToast();
+    setRoleChangeError(null);
+  }, []);
 
   useLayoutEffect(() => {
     activeOrganizationId.current = organizationId;
@@ -118,12 +129,12 @@ export function OrganizationMembersCard({
     setMembers(null);
     setMembersError(null);
     setUpdatingUserIds(new Set());
-    setRoleChangeError(null);
+    dismissRoleChangeError();
     setPendingSelfDemotion(null);
     setDialogError(null);
     setStatusMessage("");
     void loadMembers();
-  }, [loadMembers]);
+  }, [dismissRoleChangeError, loadMembers]);
 
   const ownerCount = useMemo(
     () => members?.filter((member) => member.role === "owner").length ?? 0,
@@ -136,7 +147,7 @@ export function OrganizationMembersCard({
   ) => {
     const requestedOrganizationId = organizationId;
     setUpdatingUserIds((current) => new Set(current).add(member.user_id));
-    setRoleChangeError(null);
+    dismissRoleChangeError();
     setDialogError(null);
     setStatusMessage("");
     try {
@@ -159,6 +170,7 @@ export function OrganizationMembersCard({
         );
       }
       setPendingSelfDemotion(null);
+      dismissRoleChangeError();
       setStatusMessage(
         `${member.display_name || member.email} is now ${formatOrganizationRole(updatedMember.role)}.`
       );
@@ -173,17 +185,35 @@ export function OrganizationMembersCard({
       if (refreshedRole === nextRole) {
         setPendingSelfDemotion(null);
         setDialogError(null);
-        setRoleChangeError(null);
+        dismissRoleChangeError();
         setStatusMessage(
           `${member.display_name || member.email} is now ${formatOrganizationRole(nextRole)}.`
         );
       } else if (member.user_id === actorUserId) {
         setDialogError(message);
       } else {
+        const toastGeneration = ++roleChangeToastGeneration.current;
         setRoleChangeError({
           userId: member.user_id,
+          message,
+        });
+        showOrganizationRoleChangeErrorToast({
           memberLabel: member.display_name || member.email,
           message,
+          onDismiss: () => {
+            if (roleChangeToastGeneration.current !== toastGeneration) return;
+            setRoleChangeError((current) =>
+              current?.userId === member.user_id ? null : current
+            );
+            window.setTimeout(() => {
+              if (roleChangeToastGeneration.current !== toastGeneration) return;
+              const returnFocusTarget =
+                document.getElementById(
+                  `organization-member-role-${member.user_id}`
+                ) ?? document.getElementById("organization-member-search");
+              returnFocusTarget?.focus({ preventScroll: true });
+            }, ROLE_CHANGE_TOAST_FOCUS_DELAY_MS);
+          },
         });
       }
     } finally {
@@ -216,16 +246,6 @@ export function OrganizationMembersCard({
       setPendingSelfDemotion(null);
       setDialogError(null);
     }
-  };
-
-  const handleDismissRoleChangeError = () => {
-    if (!roleChangeError) return;
-    const returnFocusTarget =
-      document.getElementById(
-        `organization-member-role-${roleChangeError.userId}`
-      ) ?? document.getElementById("organization-member-search");
-    setRoleChangeError(null);
-    returnFocusTarget?.focus();
   };
 
   const pendingMember = pendingSelfDemotion
@@ -305,14 +325,6 @@ export function OrganizationMembersCard({
           )}
         </CardContent>
       </Card>
-
-      {roleChangeError ? (
-        <OrganizationRoleChangeErrorAlert
-          memberLabel={roleChangeError.memberLabel}
-          message={roleChangeError.message}
-          onDismiss={handleDismissRoleChangeError}
-        />
-      ) : null}
 
       <ConfirmDialog
         open={pendingSelfDemotion !== null}
