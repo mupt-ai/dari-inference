@@ -103,15 +103,21 @@ export function OrganizationMembersCard({
   > => {
     const requestedOrganizationId = organizationId;
     const requestGeneration = ++memberListRequestGeneration.current;
-    const mutationGeneration = memberListMutationGeneration.current;
-    const isCurrentRequest = () =>
+    const isLatestRequest = () =>
       activeOrganizationId.current === requestedOrganizationId &&
-      memberListRequestGeneration.current === requestGeneration &&
-      memberListMutationGeneration.current === mutationGeneration;
+      memberListRequestGeneration.current === requestGeneration;
     setMembersError(null);
-    try {
-      const nextMembers = await listOrganizationMembers(requestedOrganizationId);
-      if (isCurrentRequest()) {
+
+    while (isLatestRequest()) {
+      const mutationGeneration = memberListMutationGeneration.current;
+      try {
+        const nextMembers = await listOrganizationMembers(
+          requestedOrganizationId
+        );
+        if (!isLatestRequest()) return null;
+        if (memberListMutationGeneration.current !== mutationGeneration) {
+          continue;
+        }
         setMembers(nextMembers);
         const refreshedActorRole = getOrganizationMemberRole(
           nextMembers,
@@ -124,10 +130,11 @@ export function OrganizationMembersCard({
           );
         }
         return nextMembers;
-      }
-    } catch (error) {
-      if (isCurrentRequest()) {
-        setMembersError(organizationMemberListErrorMessage(error));
+      } catch (error) {
+        if (isLatestRequest()) {
+          setMembersError(organizationMemberListErrorMessage(error));
+        }
+        return null;
       }
     }
     return null;
