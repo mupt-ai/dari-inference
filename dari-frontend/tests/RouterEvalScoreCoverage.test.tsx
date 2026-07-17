@@ -12,10 +12,9 @@ mock.module("@/hooks/useEvalScoreCoverage", () => ({
 mock.module("@/lib/evalScoreCoverage", () => ({
   missingEvalScoreCoverage: () => [],
 }));
-mock.module("@/lib/reasoning", () => ({
-  thinkingLevelLabel: (level: string) =>
-    ({ low: "Low", high: "High" })[level] ?? level,
-}));
+
+const actualReasoning = await import("../src/lib/reasoning");
+mock.module("@/lib/reasoning", () => actualReasoning);
 
 const actualRouterModels = await import("../src/routes/routerModels");
 mock.module("@/routes/routerModels", () => actualRouterModels);
