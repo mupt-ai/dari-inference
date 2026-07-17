@@ -7,6 +7,11 @@ import html
 import json
 import re
 
+from agent_host.application.routing_model_catalog import (
+    default_router_model_catalog_entries,
+)
+from agent_host.contracts import REASONING_EFFORT_VALUES
+
 from agent_host.application.public_benchmark_evals.label_matching import (
     normalize_upstream_label,
 )
@@ -36,17 +41,23 @@ def extract_vals_ai_results(
             if match is None:
                 continue
             row_name, matched_alias = match
-            claimed_row_names.add(row_name)
-            score = _accuracy(overall_results[row_name])
+            row = overall_results[row_name]
+            score = _accuracy(row)
             if score is None:
                 continue
+            thinking_level = matched_alias.thinking_level
+            if thinking_level is None:
+                thinking_level = _source_reported_thinking_level(model_id, row)
+            if thinking_level is None:
+                continue
+            claimed_row_names.add(row_name)
             results.append(
                 PublicBenchmarkResult(
                     model_id=model_id,
                     score=score,
                     row_name=row_name,
                     date=_date(updated_at),
-                    thinking_level=matched_alias.thinking_level,
+                    thinking_level=thinking_level,
                 )
             )
     unmapped_labels = tuple(
@@ -153,6 +164,46 @@ def _accuracy(row: object) -> float | None:
     if isinstance(value, int | float):
         return float(value)
     return None
+
+
+def _thinking_level(row: object) -> str | None:
+    if not isinstance(row, dict):
+        return None
+    for field in ("reasoning_effort", "compute_effort"):
+        value = row.get(field)
+        if not isinstance(value, str):
+            continue
+        normalized = value.strip().lower()
+        if normalized == "none":
+            return "off"
+        if normalized in REASONING_EFFORT_VALUES:
+            return normalized
+    if row.get("reasoning") is False:
+        return "off"
+    return None
+
+
+def _source_reported_thinking_level(model_id: str, row: object) -> str | None:
+    thinking_level = _thinking_level(row)
+    if thinking_level is None:
+        return None
+    catalog_model = next(
+        (
+            entry
+            for entry in default_router_model_catalog_entries()
+            if entry.id == model_id
+        ),
+        None,
+    )
+    if catalog_model is None:
+        return thinking_level
+    thinking_level = (catalog_model.thinking_level_aliases or {}).get(
+        thinking_level, thinking_level
+    )
+    supported_levels = catalog_model.supported_thinking_levels
+    if supported_levels is not None and thinking_level not in supported_levels:
+        return None
+    return thinking_level
 
 
 def _date(value: str | None) -> str | None:

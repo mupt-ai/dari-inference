@@ -87,14 +87,7 @@ from .messages import MessageEventSpec, MessageProcessingResult, MessageService
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .organization_members import OrganizationMemberService
 from .public_benchmark_evals import (
-    PUBLIC_BENCHMARK_SOURCE_IDS,
-    PublicBenchmarkAliasConflictError,
-    PublicBenchmarkAliasNotFoundError,
     PublicBenchmarkEvalService,
-    create_public_benchmark_alias,
-    delete_public_benchmark_alias,
-    list_public_benchmark_aliases,
-    update_public_benchmark_alias,
 )
 from .publishing import AgentPublishingService, AgentSummary
 from .routing import (
@@ -205,14 +198,7 @@ __all__ = [
     "OrganizationOutstandingMessageLimitExceededError",
     "OrganizationPermissionError",
     "OrganizationService",
-    "PUBLIC_BENCHMARK_SOURCE_IDS",
-    "PublicBenchmarkAliasConflictError",
-    "PublicBenchmarkAliasNotFoundError",
     "PublicBenchmarkEvalService",
-    "create_public_benchmark_alias",
-    "delete_public_benchmark_alias",
-    "list_public_benchmark_aliases",
-    "update_public_benchmark_alias",
     "ResolvedModelRouter",
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -93,9 +94,19 @@ export default function EvalDetail() {
       (description.trim() || null) !== (evalCard.description ?? null) ||
       scoreRangeChanged
     : false;
-  const sortedScores = evalCard
-    ? [...evalCard.scores].sort((left, right) => right.score - left.score)
-    : [];
+  const catalogModelIds = useMemo(
+    () =>
+      modelGroups === null
+        ? null
+        : new Set(routerModels.map((model) => model.id)),
+    [modelGroups, routerModels],
+  );
+  const sortedScores =
+    evalCard && catalogModelIds !== null
+      ? evalCard.scores
+          .filter((score) => catalogModelIds.has(score.model_id))
+          .sort((left, right) => right.score - left.score)
+      : [];
   const shouldCheckMissingRouterModels = Boolean(evalCard && evalCard.scores.length > 0);
   const modelCatalogLoading = shouldCheckMissingRouterModels && modelGroups === null;
   const missingRouterModels =
@@ -310,21 +321,33 @@ export default function EvalDetail() {
         )}
         {modelCatalogLoading && !modelCatalogError ? (
           <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Checking Router Model Coverage…
+            Loading Catalog Models…
           </div>
         ) : null}
-        {shouldCheckMissingRouterModels && modelCatalogError ? (
+        {modelCatalogError ? (
           <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Missing Router Model Warnings Unavailable: {modelCatalogError}
+            Scores Unavailable: {modelCatalogError}
           </div>
         ) : null}
-        <EvalCsvMissingRouterModelsWarning
-          missingModels={missingRouterModels}
-          className="mb-4"
-          collapsible
-          defaultExpanded={false}
-        />
-        <ScoresTable scores={sortedScores} rowCount={evalCard.row_count} />
+        {!modelCatalogLoading && !modelCatalogError ? (
+          <>
+            <EvalCsvMissingRouterModelsWarning
+              missingModels={missingRouterModels}
+              className="mb-4"
+              collapsible
+              defaultExpanded={false}
+            />
+            <ScoresTable
+              scores={sortedScores}
+              rowCount={sortedScores.length}
+              emptyMessage={
+                evalCard.scores.length > 0
+                  ? "No score rows match the current model catalog."
+                  : "No Score Rows Yet."
+              }
+            />
+          </>
+        ) : null}
 
         {saveError && (
           <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -422,14 +445,16 @@ function ScoreUploadButton({
 function ScoresTable({
   scores,
   rowCount,
+  emptyMessage,
 }: {
   scores: Eval["scores"];
   rowCount: number;
+  emptyMessage: string;
 }) {
   if (scores.length === 0) {
     return (
       <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-        No Score Rows Yet.
+        {emptyMessage}
       </div>
     );
   }

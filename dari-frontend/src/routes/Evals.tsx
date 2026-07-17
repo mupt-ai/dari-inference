@@ -140,10 +140,6 @@ function EvalCard({ item }: { item: EvalSummary }) {
           </span>
         </div>
         <div>
-          <span className="uppercase tracking-widest">Scores</span>{" "}
-          <span className="text-foreground">{item.row_count}</span>
-        </div>
-        <div>
           <span className="uppercase tracking-widest">Updated</span>{" "}
           <span className="text-foreground">{formatDate(item.updated_at)}</span>
         </div>

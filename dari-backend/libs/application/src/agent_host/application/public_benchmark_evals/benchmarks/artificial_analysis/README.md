@@ -37,8 +37,8 @@ Extraction:
 
 1. Fetch the Artificial Analysis evaluation HTML.
 2. Isolate embedded model metadata objects by `model_url`.
-3. Match Dari model slugs through admin-managed source-wide aliases in the
-   `public_benchmark_model_aliases` table.
+3. Match Dari model slugs through the source-wide mappings in
+   `model-mappings.json`.
 4. Read the benchmark-specific model-level scalar field.
 5. Fall back to the page's JSON-LD dataset rows when the metadata field is not
    present for that benchmark.
@@ -62,8 +62,13 @@ Caveats:
 - Do not map `openai/gpt-5.5-pro` through `openai/gpt-5.5`; those are distinct
   router model slugs.
 - Settings rows such as `xhigh`, `high`, `medium`, `max`, `adaptive`,
-  `reasoning`, and `non-reasoning` are mapped only after review. Alias order
-  chooses the strongest reviewed setting first.
+  `reasoning`, and `non-reasoning` are mapped only after review, with a distinct
+  score row for each mapped reasoning level.
+- Use the exact setting in the model page title. For example, the current bare
+  GPT-5.5 slug is titled `GPT-5.5 (xhigh)`, while the current Fable, Opus,
+  adaptive Sonnet, DeepSeek, and GLM slugs are titled `max` variants.
+- `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
+  Analysis does not disclose an exact effort or manual thinking budget for it.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded
   model metadata payload. The JSON-LD block alone is not enough for the router
   catalog coverage because it only lists the current leaderboard rows.

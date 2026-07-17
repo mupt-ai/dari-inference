@@ -396,6 +396,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
         timeout_seconds=SCALE_TIMEOUT_SECONDS,
         enabled=True,
+        allow_empty_scores=True,
     ),
     SWE_ATLAS_QNA_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_QNA_EVAL_ID,

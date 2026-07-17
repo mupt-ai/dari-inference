@@ -9,11 +9,11 @@ from dataclasses import dataclass, field
 @dataclass(frozen=True, slots=True)
 class PublicBenchmarkAlias:
     upstream_label: str
-    thinking_level: str
+    thinking_level: str | None
 
 
 AliasMapping = Mapping[str, tuple[PublicBenchmarkAlias, ...]]
-"""Dari model slug -> one upstream alias for each mapped reasoning level."""
+"""Dari model slug -> reviewed aliases; None means derive the level from the row."""
 
 
 @dataclass(frozen=True, slots=True)

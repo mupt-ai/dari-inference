@@ -76,19 +76,23 @@ from agent_host.application.public_benchmark_evals.benchmarks.vals_ai import (
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai.extractor import (
     extract_vals_ai_results,
 )
+from agent_host.application.public_benchmark_evals.model_mappings import (
+    load_model_mapping_index,
+    resolve_model_mapping,
+)
 from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
     BenchmarkSyncError,
     BenchmarkSourceTooLargeError,
     HttpxBenchmarkFetchClient,
 )
-from agent_host.db import Eval, EvalScore, PublicBenchmarkModelAlias, metadata
+from agent_host.db import Eval, EvalScore, metadata
 
 
 def _alias_mapping(
-    aliases: dict[str, tuple[str | tuple[str, str], ...]],
+    aliases: dict[str, tuple[str | tuple[str, str | None], ...]],
     *,
-    thinking_level: str = "medium",
+    thinking_level: str | None = "medium",
 ) -> dict[str, tuple[PublicBenchmarkAlias, ...]]:
     return {
         slug: tuple(
@@ -127,81 +131,49 @@ AA_TEST_ALIASES = _alias_mapping(
 )
 VALS_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": ("openai/gpt-5.5",),
-        "openai/gpt-4.1-mini": ("openai/gpt-4.1-mini-2025-04-14",),
+        "openai/gpt-5.5": (("openai/gpt-5.5", None),),
+        "openai/gpt-4.1-mini": (("openai/gpt-4.1-mini-2025-04-14", "off"),),
         "openai/o4-mini": ("openai/o4-mini-2025-04-16",),
         "anthropic/claude-fable-5": ("anthropic/claude-fable-5",),
-        "anthropic/claude-haiku-4-5": ("anthropic/claude-haiku-4-5-20251001-thinking",),
     }
 )
 HIL_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": ("GPT-5.5",),
-        "anthropic/claude-opus-4-8": ("Claude Opus 4.8",),
+        "openai/gpt-5.5": (("GPT-5.5", "medium"),),
+        "anthropic/claude-opus-4-8": (("Claude Opus 4.8", "off"),),
     }
 )
 MCP_ATLAS_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": ("gpt-5.5 (xhigh)",),
-        "openai/gpt-5.4-mini": ("gpt-5.4-mini (xhigh)",),
-        "anthropic/claude-opus-4-8": ("claude-opus-4-8 (max)",),
-        "anthropic/claude-sonnet-4-6": ("claude-sonnet-4-6",),
-        "anthropic/claude-haiku-4-5": ("claude-haiku-4-5",),
+        "openai/gpt-5.5": (("gpt-5.5 (xhigh)", "xhigh"),),
+        "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
+        "anthropic/claude-opus-4-8": (("claude-opus-4-8 (max)", "max"),),
     }
 )
-SWE_BENCH_PRO_PUBLIC_TEST_ALIASES = _alias_mapping(
-    {
-        "anthropic/claude-haiku-4-5": ("claude-4-5-haiku",),
-    }
-)
+SWE_BENCH_PRO_PUBLIC_TEST_ALIASES = _alias_mapping({})
 SWE_ATLAS_QNA_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": ("GPT 5.5 (Codex) xHigh",),
-        "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
-        "anthropic/claude-sonnet-4-6": ("Sonnet 4.6 (Claude Code)",),
+        "openai/gpt-5.5": (("GPT 5.5 (Codex) xHigh", "xhigh"),),
+        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code) xhigh", "xhigh"),),
+        "anthropic/claude-sonnet-4-6": (("Sonnet 4.6 (Claude Code)", "high"),),
     }
 )
-SWE_ATLAS_CODE_TEST_ALIASES = _alias_mapping(
+SWE_ATLAS_REFACTORING_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": ("GPT-5.5 (Codex) xHigh",),
-        "anthropic/claude-opus-4-8": ("Opus 4.8 (Claude Code)",),
-        "anthropic/claude-sonnet-4-6": ("Sonnet-4.6 (Claude Code)",),
+        "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
+        "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
+        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code)", "high"),),
+        "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
     }
 )
-SEED_TEST_ALIASES: tuple[
-    tuple[str, str | None, dict[str, tuple[PublicBenchmarkAlias, ...]]], ...
-] = (
-    ("artificial_analysis", None, AA_TEST_ALIASES),
-    ("vals_ai", None, VALS_TEST_ALIASES),
-    ("scale_ai", HIL_EVAL_ID, HIL_TEST_ALIASES),
-    ("scale_ai", MCP_ATLAS_EVAL_ID, MCP_ATLAS_TEST_ALIASES),
-    ("scale_ai", SWE_BENCH_PRO_PUBLIC_EVAL_ID, SWE_BENCH_PRO_PUBLIC_TEST_ALIASES),
-    ("scale_ai", SWE_ATLAS_QNA_EVAL_ID, SWE_ATLAS_QNA_TEST_ALIASES),
-    ("scale_ai", SWE_ATLAS_REFACTORING_EVAL_ID, SWE_ATLAS_CODE_TEST_ALIASES),
-    ("scale_ai", SWE_ATLAS_TW_EVAL_ID, SWE_ATLAS_CODE_TEST_ALIASES),
+SWE_ATLAS_TW_TEST_ALIASES = _alias_mapping(
+    {
+        "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
+        "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
+        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code) xhigh", "xhigh"),),
+        "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
+    }
 )
-
-
-def _seed_alias_records() -> list[PublicBenchmarkModelAlias]:
-    records: list[PublicBenchmarkModelAlias] = []
-    for source_id, eval_id, aliases in SEED_TEST_ALIASES:
-        for slug, aliases_for_slug in aliases.items():
-            for alias_index, alias in enumerate(aliases_for_slug):
-                records.append(
-                    PublicBenchmarkModelAlias(
-                        id=f"pba_{source_id}_{eval_id or 'all'}_{slug}_{alias_index}".replace(
-                            "/", "_"
-                        ),
-                        source_id=source_id,
-                        eval_id=eval_id,
-                        upstream_label=alias.upstream_label,
-                        dari_model_slug=slug,
-                        thinking_level=alias.thinking_level,
-                    )
-                )
-    return records
-
-
 SWE_BENCH_PRO_PUBLIC_ENTRIES = [
     {
         "model": "claude-4-5-Sonnet",
@@ -426,6 +398,13 @@ MCP_ATLAS_ENTRIES = [
         "createdAt": "2026-04-28T17:25:29.000Z",
     },
     {
+        "model": "Claude Fable 5",
+        "rank": 6,
+        "score": 74.8,
+        "company": "anthropic",
+        "createdAt": "2026-07-13T17:25:29.000Z",
+    },
+    {
         "model": "gpt-5.4-mini (xhigh)",
         "rank": 16,
         "score": 56.7,
@@ -471,11 +450,13 @@ def _scale_source_text(entries: list[dict[str, object]]) -> str:
     )
 
 
-def _vals_source_text(rows: dict[str, float], updated: str = "2026-06-09") -> str:
-    overall_rows = {
-        model: [0, {"accuracy": [0, score], "provider": [0, "test"]}]
-        for model, score in rows.items()
-    }
+def _vals_source_text(rows: dict[str, object], updated: str = "2026-06-09") -> str:
+    overall_rows: dict[str, object] = {}
+    for model, value in rows.items():
+        row = value if isinstance(value, dict) else {"accuracy": value}
+        encoded_row = {field: [0, child] for field, child in row.items()}
+        encoded_row.setdefault("provider", [0, "test"])
+        overall_rows[model] = [0, encoded_row]
     props = {
         "benchmarkView": [
             0,
@@ -546,13 +527,19 @@ HIL_SOURCE_TEXT = _scale_source_text(HIL_ENTRIES)
 MCP_ATLAS_SOURCE_TEXT = _scale_source_text(MCP_ATLAS_ENTRIES)
 VALS_SOURCE_TEXT = _vals_source_text(
     {
-        "openai/gpt-5.5": 91.1,
+        "openai/gpt-5.5": {"accuracy": 91.1, "reasoning_effort": "xhigh"},
         "openai/gpt-5.5-pro": 99.0,
-        "openai/gpt-4.1-mini-2025-04-14": 42.0,
+        "openai/gpt-4.1-mini-2025-04-14": {
+            "accuracy": 42.0,
+            "reasoning_effort": "high",
+        },
         "openai/o4-mini-2025-04-16": 55.0,
         "google/gemini-2.5-pro-exp-03-25": 66.0,
         "google/gemini-2.5-pro": 67.0,
-        "anthropic/claude-haiku-4-5-20251001-thinking": 44.5,
+        "anthropic/claude-haiku-4-5-20251001-thinking": {
+            "accuracy": 44.5,
+            "reasoning": True,
+        },
     }
 )
 AA_SOURCE_TEXT = _aa_source_text(
@@ -651,6 +638,12 @@ AA_SOURCE_TEXT = _aa_source_text(
 )
 PUBLIC_ONLY_CONFIGS = {
     SWE_BENCH_PRO_PUBLIC_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
+}
+REQUIRED_PUBLIC_ONLY_CONFIGS = {
+    SWE_BENCH_PRO_PUBLIC_EVAL_ID: replace(
+        PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID],
+        allow_empty_scores=False,
+    )
 }
 PRIVATE_ONLY_CONFIGS = {
     SWE_BENCH_PRO_PRIVATE_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID]
@@ -809,22 +802,16 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as session:
-        session.add_all(_seed_alias_records())
-        await session.commit()
-    return engine, session_factory
+    return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
 def test_swe_bench_pro_public_extractor_uses_only_reviewed_aliases() -> None:
-    results = extract_scale_leaderboard_results(
+    extraction = extract_scale_leaderboard_results(
         SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT, SWE_BENCH_PRO_PUBLIC_TEST_ALIASES
-    ).results
+    )
 
-    by_model = {result.model_id: result for result in results}
-    assert by_model["anthropic/claude-haiku-4-5"].score == 39.45
-    assert "anthropic/claude-sonnet-4-5" not in by_model
-    assert "openai/gpt-5.4-mini" not in by_model
+    assert extraction.results == ()
+    assert "claude-4-5-haiku" in extraction.unmapped_labels
 
 
 def test_swe_bench_pro_private_extractor_uses_only_reviewed_aliases() -> None:
@@ -838,25 +825,30 @@ def test_swe_bench_pro_private_extractor_uses_only_reviewed_aliases() -> None:
 
 def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
     results = extract_scale_leaderboard_results(
-        SWE_ATLAS_REFACTORING_SOURCE_TEXT, SWE_ATLAS_CODE_TEST_ALIASES
+        SWE_ATLAS_REFACTORING_SOURCE_TEXT, SWE_ATLAS_REFACTORING_TEST_ALIASES
     ).results
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 44.79
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
     assert by_model["anthropic/claude-opus-4-8"].score == 46.67
+    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "high"
     assert by_model["anthropic/claude-sonnet-4-6"].score == 32.21
+    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
     assert "openai/gpt-5.4-mini" not in by_model
 
 
 def test_swe_atlas_tw_extractor_uses_only_reviewed_aliases() -> None:
     results = extract_scale_leaderboard_results(
-        SWE_ATLAS_TW_SOURCE_TEXT, SWE_ATLAS_CODE_TEST_ALIASES
+        SWE_ATLAS_TW_SOURCE_TEXT, SWE_ATLAS_TW_TEST_ALIASES
     ).results
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 42.59
-    assert by_model["anthropic/claude-opus-4-8"].score == 45.56
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
     assert by_model["anthropic/claude-sonnet-4-6"].score == 31.76
+    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
+    assert "anthropic/claude-opus-4-8" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -867,8 +859,10 @@ def test_swe_atlas_qna_extractor_uses_only_reviewed_aliases() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 45.43
-    assert by_model["anthropic/claude-opus-4-8"].score == 48.79
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
     assert by_model["anthropic/claude-sonnet-4-6"].score == 31.2
+    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
+    assert "anthropic/claude-opus-4-8" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
 
 
@@ -879,7 +873,9 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 29.1
+    assert by_model["openai/gpt-5.5"].thinking_level == "medium"
     assert by_model["anthropic/claude-opus-4-8"].score == 22.33
+    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "off"
     # Kimi K2.6 left the router catalog, so it has no reviewed alias.
     assert "baseten/moonshotai/Kimi-K2.6" not in by_model
     assert "fireworks/moonshotai/Kimi-K2.6" not in by_model
@@ -893,11 +889,15 @@ def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 75.3
-    assert by_model["openai/gpt-5.4-mini"].score == 56.7
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
+    assert by_model["anthropic/claude-fable-5"].score == 74.8
+    assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
     assert by_model["anthropic/claude-opus-4-8"].score == 82.2
-    assert by_model["anthropic/claude-sonnet-4-6"].score == 69.5
+    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "max"
+    assert "openai/gpt-5.4-mini" not in by_model
+    assert "anthropic/claude-sonnet-4-6" not in by_model
     assert "anthropic/claude-sonnet-4-5" not in by_model
-    assert by_model["anthropic/claude-haiku-4-5"].score == 40.2
+    assert "anthropic/claude-haiku-4-5" not in by_model
     assert "openai/o3" not in by_model
 
 
@@ -906,11 +906,103 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 91.1
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
     assert by_model["openai/gpt-4.1-mini"].score == 42.0
+    assert by_model["openai/gpt-4.1-mini"].thinking_level == "off"
     assert by_model["openai/o4-mini"].score == 55.0
-    assert by_model["anthropic/claude-haiku-4-5"].score == 44.5
+    assert "anthropic/claude-haiku-4-5" not in by_model
     assert "openai/gpt-5.5-pro" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
+
+
+def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> None:
+    index = load_model_mapping_index()
+    terminal_aliases = resolve_model_mapping(
+        index,
+        source_id="vals_ai",
+        eval_id=VALS_TERMINAL_BENCH_2_1_EVAL_ID,
+    )
+    terminal_source = _vals_source_text(
+        {
+            "openai/gpt-5.5": {
+                "accuracy": 76.404,
+                "reasoning_effort": "high",
+            },
+            "openai/gpt-5.5-factory": {"accuracy": 57.303},
+            "openai/gpt-5.5-codex": {"accuracy": 57.303},
+            "anthropic/claude-fable-5": {"accuracy": 80.524},
+            "anthropic/claude-opus-4-8": {
+                "accuracy": 71.91,
+                "compute_effort": "max",
+            },
+            "anthropic/claude-opus-4-8-claude-code": {"accuracy": 69.663},
+            "anthropic/claude-haiku-4-5-20251001-thinking": {
+                "accuracy": 43.82,
+                "reasoning": True,
+            },
+        }
+    )
+
+    terminal_extraction = extract_vals_ai_results(terminal_source, terminal_aliases)
+    terminal_by_key = {
+        (result.model_id, result.thinking_level): result
+        for result in terminal_extraction.results
+    }
+    assert terminal_by_key[("openai/gpt-5.5", "high")].score == 76.404
+    assert terminal_by_key[("openai/gpt-5.5", "medium")].score == 57.303
+    assert terminal_by_key[("anthropic/claude-fable-5", "max")].score == 80.524
+    assert terminal_by_key[("anthropic/claude-opus-4-8", "max")].score == 71.91
+    assert terminal_by_key[("anthropic/claude-opus-4-8", "high")].score == 69.663
+    assert "openai/gpt-5.5-codex" in terminal_extraction.unmapped_labels
+    assert (
+        "anthropic/claude-haiku-4-5-20251001-thinking"
+        in terminal_extraction.unmapped_labels
+    )
+
+    vibe_aliases = resolve_model_mapping(
+        index,
+        source_id="vals_ai",
+        eval_id=VALS_VIBE_CODE_BENCH_EVAL_ID,
+    )
+    vibe_extraction = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "anthropic/claude-sonnet-4-6": {
+                    "accuracy": 51.476,
+                    "compute_effort": "max",
+                },
+                "anthropic/claude-sonnet-4-6-claude-code": {"accuracy": 55.774},
+            }
+        ),
+        vibe_aliases,
+    )
+    assert {
+        (result.model_id, result.thinking_level, result.score)
+        for result in vibe_extraction.results
+    } == {
+        ("anthropic/claude-sonnet-4-6", "high", 55.774),
+        ("anthropic/claude-sonnet-4-6", "max", 51.476),
+    }
+
+    corp_fin_aliases = resolve_model_mapping(
+        index,
+        source_id="vals_ai",
+        eval_id=VALS_CORP_FIN_V2_EVAL_ID,
+    )
+    corp_fin_results = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "openai/gpt-4.1-mini-2025-04-14": {
+                    "accuracy": 57.926,
+                    "reasoning_effort": "high",
+                }
+            }
+        ),
+        corp_fin_aliases,
+    ).results
+    assert len(corp_fin_results) == 1
+    assert corp_fin_results[0].model_id == "openai/gpt-4.1-mini"
+    assert corp_fin_results[0].thinking_level == "off"
 
 
 def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
@@ -940,6 +1032,10 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert vals_ai_extractor._string_value("bad", "field") is None
     assert vals_ai_extractor._accuracy("bad") is None
     assert vals_ai_extractor._accuracy({"accuracy": "n/a"}) is None
+    assert vals_ai_extractor._thinking_level({"reasoning_effort": "none"}) == "off"
+    assert vals_ai_extractor._thinking_level({"compute_effort": "max"}) == "max"
+    assert vals_ai_extractor._thinking_level({"reasoning": False}) == "off"
+    assert vals_ai_extractor._thinking_level({"reasoning": True}) is None
     assert vals_ai_extractor._date(None) is None
     source_text = _vals_source_text(
         {
@@ -968,6 +1064,34 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert results[0].row_name == "Model A"
     assert results[0].date == "2026-06-09"
     assert results[0].thinking_level == "low"
+
+
+def test_vals_ai_extractor_requires_exact_level_for_source_reported_aliases() -> None:
+    source_text = _vals_source_text(
+        {
+            "Model High": {"accuracy": 12.5, "reasoning_effort": "high"},
+            "Model Compute": {"accuracy": 15.0, "compute_effort": "max"},
+            "Model Off": {"accuracy": 10.0, "reasoning": False},
+            "Model Unknown": {"accuracy": 9.0, "reasoning": True},
+        }
+    )
+    aliases = _alias_mapping(
+        {
+            "router/high": (("Model High", None),),
+            "router/compute": (("Model Compute", None),),
+            "router/off": (("Model Off", None),),
+            "router/unknown": (("Model Unknown", None),),
+        }
+    )
+
+    extraction = extract_vals_ai_results(source_text, aliases)
+
+    by_model = {result.model_id: result for result in extraction.results}
+    assert by_model["router/high"].thinking_level == "high"
+    assert by_model["router/compute"].thinking_level == "max"
+    assert by_model["router/off"].thinking_level == "off"
+    assert "router/unknown" not in by_model
+    assert "Model Unknown" in extraction.unmapped_labels
 
 
 def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
@@ -1185,19 +1309,19 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
 
     by_result = {result.eval_id: result for result in results}
     assert by_result[HIL_EVAL_ID].score_count == 2
-    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 5
+    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 3
     assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 0
-    assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 1
-    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 3
+    assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 0
+    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 2
     assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 3
-    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 3
-    assert by_result[AA_CRITPT_EVAL_ID].score_count == 4
-    assert by_result[AA_GDPVAL_EVAL_ID].score_count == 4
+    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 2
+    assert by_result[AA_CRITPT_EVAL_ID].score_count == 2
+    assert by_result[AA_GDPVAL_EVAL_ID].score_count == 3
     assert by_result[AA_INTELLIGENCE_INDEX_EVAL_ID].score_count == 2
     assert by_result[AA_ITBENCH_EVAL_ID].score_count == 1
-    assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 3
+    assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 2
     for eval_id in VALS_EVAL_IDS:
-        assert by_result[eval_id].score_count == 4
+        assert by_result[eval_id].score_count == 2
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,
@@ -1231,9 +1355,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             SWE_ATLAS_TW_EVAL_ID,
         )
     }
-    assert [score.model_id for score in by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID]] == [
-        "anthropic/claude-haiku-4-5",
-    ]
+    assert by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID] == []
     assert by_eval[SWE_BENCH_PRO_PRIVATE_EVAL_ID] == []
     assert [score.model_id for score in by_eval[SWE_ATLAS_REFACTORING_EVAL_ID]] == [
         "anthropic/claude-opus-4-8",
@@ -1241,38 +1363,25 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "openai/gpt-5.5",
     ]
     assert [score.model_id for score in by_eval[MCP_ATLAS_EVAL_ID]] == [
-        "anthropic/claude-haiku-4-5",
+        "anthropic/claude-fable-5",
         "anthropic/claude-opus-4-8",
-        "anthropic/claude-sonnet-4-6",
-        "openai/gpt-5.4-mini",
         "openai/gpt-5.5",
     ]
     assert [score.model_id for score in by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID]] == [
-        "anthropic/claude-haiku-4-5",
         "openai/gpt-4.1-mini",
         "openai/gpt-5.5",
-        "openai/o4-mini",
     ]
     assert [score.model_id for score in by_eval[AA_CRITPT_EVAL_ID]] == [
         "openai/gpt-4.1-mini",
         "openai/gpt-5.5",
-        "openai/gpt-5.5-pro",
-        "openai/o4-mini",
     ]
     assert (
-        by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].notes == "claude-4-5-haiku, 2025-09-19"
+        by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][0].metadata_json["thinking_level"]
+        == "off"
     )
     assert (
-        by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json["public_benchmark"]
-        is True
-    )
-    assert (
-        by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json["sync_status"]
-        == "active"
-    )
-    assert (
-        "benchmark_id"
-        not in by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID][0].metadata_json
+        by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][1].metadata_json["thinking_level"]
+        == "xhigh"
     )
 
 
@@ -1290,7 +1399,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
                 [
                     entry
                     for entry in MCP_ATLAS_ENTRIES
-                    if entry["model"] != "claude-haiku-4-5"
+                    if entry["model"] != "gpt-5.5 (xhigh)"
                 ]
             )
             service = PublicBenchmarkEvalService(
@@ -1312,10 +1421,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
     assert by_model["anthropic/claude-opus-4-8"].metadata_json["sync_status"] == (
         "active"
     )
-    assert (
-        by_model["anthropic/claude-haiku-4-5"].metadata_json["sync_status"]
-        == "inactive"
-    )
+    assert by_model["openai/gpt-5.5"].metadata_json["sync_status"] == "inactive"
 
 
 @pytest.mark.asyncio
@@ -1333,7 +1439,7 @@ async def test_public_benchmark_service_sync_one_and_config_validation() -> None
         await engine.dispose()
 
     assert result.skipped is False
-    assert result.score_count == 1
+    assert result.score_count == 0
     assert eval_record is not None
     assert eval_record.deleted_at is None
 
@@ -1387,7 +1493,7 @@ async def test_public_benchmark_service_skips_malformed_extraction() -> None:
         + ',\\"colorConfig\\":[]"])'
     )
     service = PublicBenchmarkEvalService(
-        FakeFetchClient(source_text), configs=PUBLIC_ONLY_CONFIGS
+        FakeFetchClient(source_text), configs=REQUIRED_PUBLIC_ONLY_CONFIGS
     )
     engine, session_factory = await _build_sqlite_engine_and_factory()
     try:
@@ -1409,7 +1515,7 @@ async def test_public_benchmark_strict_sync_fails_on_malformed_extraction() -> N
         + ',\\"colorConfig\\":[]"])'
     )
     service = PublicBenchmarkEvalService(
-        FakeFetchClient(source_text), configs=PUBLIC_ONLY_CONFIGS
+        FakeFetchClient(source_text), configs=REQUIRED_PUBLIC_ONLY_CONFIGS
     )
     engine, session_factory = await _build_sqlite_engine_and_factory()
     try:

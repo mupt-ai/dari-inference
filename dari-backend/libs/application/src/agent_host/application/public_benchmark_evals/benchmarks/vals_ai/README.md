@@ -39,12 +39,16 @@ Extraction:
 1. Fetch the Vals AI benchmark HTML.
 2. Decode the embedded Astro island `props` payload containing `benchmarkView`.
 3. Read `benchmarkView.default.tasks.overall`.
-4. Match Dari model slugs through admin-managed source-wide aliases in the
-   `public_benchmark_model_aliases` table.
-5. Use each matched row's `accuracy` field as the score.
-6. Use `metadata.updated` as the source row date when present.
-7. Skip models with no explicit alias, no matching upstream row, or no
-   numeric `accuracy`.
+4. Match Dari model slugs through the source-reported and reviewed static
+   aliases in `model-mappings.json`.
+5. For source-reported aliases, read the exact thinking level from the row's
+   `reasoning_effort`, then `compute_effort`; treat `none` or
+   `reasoning: false` as `off`. Static aliases carry the reviewed level from
+   the mapping file.
+6. Use each matched row's `accuracy` field as the score.
+7. Use `metadata.updated` as the source row date when present.
+8. Skip models with no explicit alias, no matching upstream row, no numeric
+   `accuracy`, or no exact source-reported thinking level.
 
 Score semantics:
 
@@ -55,13 +59,30 @@ Caveats:
 
 - Do not map `openai/gpt-5.5-pro` through `openai/gpt-5.5`; those are distinct
   model slugs for router coverage.
-- Dated rows such as `openai/gpt-4.1-mini-2025-04-14` are mapped to the same
-  public model slug when they are the same model family.
-- Setting or harness variants such as `high`, `thinking`, or
-  `exp-03-25` are mapped only where reviewed explicitly.
+- Dated rows are mapped to the same public model slug only when they are the
+  same model family and publish a thinking level supported by that catalog
+  model.
+- Haiku is intentionally excluded from public eval coverage. Its upstream
+  rows remain unmapped and are retired from active scorecards on sync.
+- GPT-4.1 Mini is statically mapped to `off`: the model does not perform a
+  reasoning step, so Vals' reported `high` value is not a valid thinking level
+  for that model.
+- Vals currently reports GPT-5.5 as `xhigh` across the mapped suite except
+  Terminal-Bench 2.1, where the row reports `high`. The extractor preserves
+  that per-benchmark difference rather than assigning one source-wide level.
+- The SWE-Bench Verified, Terminal-Bench 2.1, and Vibe Code rows run through
+  Factory are mapped to Factory's documented GPT-5 default of `medium`.
+- Current Claude Code Opus 4.8 and Sonnet 4.6 harness rows are mapped to the
+  documented Claude Code default of `high`. The direct Vals model rows keep
+  their source-reported levels as separate score rows.
+- Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
+  Vals model ID on every other current Vals benchmark.
+- GPT-5.5 Codex harness rows remain unmapped because an unpinned Codex run can
+  choose task-dependent reasoning settings and Vals does not publish the
+  selected effort.
 - Some Vals pages have lower strict coverage than their apparent family
   coverage because they list older or adjacent model variants. Keep those rows
   unmapped unless the upstream slug clearly identifies the same exposed router
   model.
-- Model aliases are admin-managed database state. Adding a router model to a
-  benchmark means creating an alias via the admin API and running a sync.
+- Adding a router model to a benchmark means updating `model-mappings.json`
+  through code review and running a sync.

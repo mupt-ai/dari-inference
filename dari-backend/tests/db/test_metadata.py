@@ -8,7 +8,6 @@ def test_metadata_export_matches_declarative_base() -> None:
         "agents",
         "cost_events",
         "eval_scores",
-        "public_benchmark_model_aliases",
         "evals",
         "files",
         "messages",

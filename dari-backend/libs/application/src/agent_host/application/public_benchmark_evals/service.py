@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.db import Eval, EvalScore
 from agent_host.domain import generate_prefixed_id
 
-from .aliases import load_alias_index, resolve_alias_mapping
 from .benchmarks.registry import PUBLIC_BENCHMARK_EVALS
+from .model_mappings import load_model_mapping_index, resolve_model_mapping
 from .metadata import (
     PUBLIC_BENCHMARK_METADATA_KEY,
     PUBLIC_BENCHMARK_SYNC_STATUS_ACTIVE,
@@ -109,13 +109,13 @@ class PublicBenchmarkEvalService:
         for config in configs:
             _validate_config(config)
 
-        alias_index = await load_alias_index(session)
+        mapping_index = load_model_mapping_index()
         plans: list[_BenchmarkSyncPlan] = []
         for config in configs:
             if not config.enabled:
                 continue
-            aliases = resolve_alias_mapping(
-                alias_index, source_id=config.source_id, eval_id=config.id
+            aliases = resolve_model_mapping(
+                mapping_index, source_id=config.source_id, eval_id=config.id
             )
             try:
                 plans.append(await self._build_sync_plan(config, aliases))
@@ -184,9 +184,9 @@ class PublicBenchmarkEvalService:
         config: PublicBenchmarkEvalConfig,
     ) -> PublicBenchmarkSyncResult:
         _validate_config(config)
-        alias_index = await load_alias_index(session)
-        aliases = resolve_alias_mapping(
-            alias_index, source_id=config.source_id, eval_id=config.id
+        mapping_index = load_model_mapping_index()
+        aliases = resolve_model_mapping(
+            mapping_index, source_id=config.source_id, eval_id=config.id
         )
         result = await _apply_sync_plan(
             session, await self._build_sync_plan(config, aliases)

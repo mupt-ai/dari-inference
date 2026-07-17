@@ -6,8 +6,6 @@ from datetime import datetime
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
-from .reasoning_api import ReasoningEffort
-
 
 class AdminAgentSummaryResponseBody(BaseModel):
     """One agent shown in the admin dashboard."""
@@ -118,51 +116,6 @@ class AdminCreditGrantResponseBody(BaseModel):
     expires_at: datetime | None = None
     created_at: datetime
     created_by_user_id: str
-
-
-class AdminPublicBenchmarkAliasResponseBody(BaseModel):
-    """One admin-managed public benchmark model alias."""
-
-    id: str
-    source_id: str
-    eval_id: str | None = None
-    upstream_label: str
-    dari_model_slug: str
-    thinking_level: ReasoningEffort
-    notes: str | None = None
-    created_by_user_id: str | None = None
-    updated_by_user_id: str | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
-class AdminPublicBenchmarkAliasListResponseBody(BaseModel):
-    """Admin-managed public benchmark model aliases."""
-
-    aliases: list[AdminPublicBenchmarkAliasResponseBody]
-
-
-class AdminCreatePublicBenchmarkAliasPayload(BaseModel):
-    """Create one public benchmark model alias."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source_id: str = Field(min_length=1)
-    eval_id: str | None = Field(default=None, min_length=1)
-    upstream_label: str = Field(min_length=1, max_length=500)
-    dari_model_slug: str = Field(min_length=1)
-    thinking_level: ReasoningEffort = "medium"
-    notes: str | None = Field(default=None, max_length=1000)
-
-
-class AdminUpdatePublicBenchmarkAliasPayload(BaseModel):
-    """Update one public benchmark model alias."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    dari_model_slug: str = Field(min_length=1)
-    thinking_level: ReasoningEffort
-    notes: str | None = Field(default=None, max_length=1000)
 
 
 class AdminPublicBenchmarkSyncResultResponseBody(BaseModel):

@@ -24,8 +24,8 @@ Extraction:
 
 1. Fetch the Scale Labs leaderboard HTML.
 2. Decode the embedded Next.js `entries` payload.
-3. Match Dari model slugs through admin-managed aliases in the
-   `public_benchmark_model_aliases` table (scoped to each Scale benchmark).
+3. Match Dari model slugs through the eval-scoped mappings in
+   `model-mappings.json`.
 4. Use `score` as the 0-100 score.
 5. Ignore confidence intervals for now.
 6. Use `createdAt` as the source row date.
@@ -45,8 +45,28 @@ Caveats:
 - Rows such as `Grok-4.20` are not mapped to `grok-4.3` because those are
   different versioned model names.
 - Rows with `(max)`, `(high)`, `(thinking)`, or `(xhigh)` are treated as setting
-  variants for the same model family, and the strongest reviewed setting is
-  mapped.
+  variants for the same model family, with a distinct score row for each mapped
+  reasoning level.
+- Bare rows are not assigned an effort merely from a model-family default when
+  Scale does not publish the run configuration.
+- SWE Atlas Sonnet 4.6 Claude Code rows are mapped to `high`, matching Scale's
+  published QnA settings and the current Claude Code default. The bare Opus 4.8
+  Claude Code refactoring row is also `high`; Scale labels its distinct
+  `xhigh` runs explicitly.
+- MCP Atlas uses default model configuration. Fable 5 therefore maps to its
+  documented default of `high`.
+- Haiku is intentionally excluded from public eval coverage, including its MCP
+  Atlas and SWE-Bench Pro Public rows.
+- GLM 5.2 Mini-SWE-Agent rows remain unmapped because Scale does not publish
+  whether the run used `high` or `max` thinking.
+- HiL-Bench is the exception where the published runner passes no reasoning
+  override: GPT-5.5 therefore uses its documented API default (`medium`), and
+  Opus 4.8 runs with thinking disabled (`off`) because adaptive thinking must be
+  enabled explicitly. These mappings should be revisited if HiL publishes
+  model-specific run overrides.
+- SWE-Bench Pro Public currently has no included router-catalog row with a
+  verified exact thinking setting. Its empty mapping is allowed so a sync can
+  retire the excluded Haiku score without failing the full benchmark sync.
 - Rows include harness labels such as Claude Code, Codex, Codex CLI, Gemini CLI,
   Mini-SWE, and Mini-SWE-Agent. Treat these as benchmark execution settings, not
   as separate router model IDs.

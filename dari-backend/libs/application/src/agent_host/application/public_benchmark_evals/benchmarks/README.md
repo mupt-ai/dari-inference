@@ -4,17 +4,24 @@ Each subdirectory owns one public benchmark source: source URL, extraction
 rules, and caveats. Keep fixed benchmark IDs and eval metadata in
 `registry.py`.
 
-Model slug aliases are admin-managed database state in the
-`public_benchmark_model_aliases` table, edited through the
-`/v1/admin/public-benchmarks/aliases` endpoints. An alias row with a NULL
-`eval_id` applies to every benchmark of its source (the Artificial Analysis
-and Vals AI pattern); a row with an `eval_id` applies to that benchmark only
-(the Scale pattern — the same model is labeled differently per Scale
-leaderboard, and SWE-Bench Pro Private is deliberately unmapped). Alias
-`thinking_level` records the reasoning effort used by that exact upstream row.
-Within one source/eval scope, each Dari model slug may have at most one alias
-for a given reasoning level. Eval-scoped aliases override source-wide aliases
-for the same model and reasoning level.
+Model slug mappings are deploy-versioned in one `model-mappings.json` file per
+source directory. `model_mappings.py` loads and validates the three files. A
+`source_wide` mapping applies to every benchmark of its source (the Artificial
+Analysis pattern); an `eval_scoped` mapping applies only to one fixed benchmark
+ID (the Scale pattern — the same model is labeled differently per Scale
+leaderboard). Each model maps reasoning level to the exact upstream label for
+that row. Eval-scoped values override source-wide values for the same model and
+reasoning level. Vals uses `source_reported` aliases because each benchmark row
+publishes its own `reasoning_effort` or `compute_effort`; its extractor skips a
+row when that exact setting is absent instead of emitting a setting-agnostic
+score. A Vals model may also have static mappings for reviewed harness rows or
+metadata corrections. Distinct labels are both extracted; when a static and
+source-reported alias name the same row, the static level takes precedence.
+
+Mappings must reference a built-in model in
+`dari-backend/config/router-model-catalog.json`. The loader also rejects unknown
+eval IDs, reasoning levels unsupported by the mapped catalog model, blank
+labels, and normalized label collisions within overlapping scopes.
 
 Public benchmarks are synced into the normal `evals` and `eval_scores` tables as
 global `dari_curated` eval scorecards. Router create/update only stores selected
@@ -42,15 +49,16 @@ Benchmark availability is controlled by the code config:
 - Removed from `PUBLIC_BENCHMARK_EVALS`: soft-delete any existing global
   Dari-curated public benchmark eval row.
 
-Model score availability is controlled by alias rows for enabled benchmarks:
+Model score availability is controlled by the source mapping JSON for enabled
+benchmarks:
 
 - A mapped model found upstream is inserted or updated as active.
-- Deleting an alias row (or an upstream row disappearing) marks the score
+- Removing a mapping (or an upstream row disappearing) marks the score
   inactive on the next sync, not deleted.
-- Re-adding the alias and finding the upstream row again updates the same
+- Re-adding the mapping and finding the upstream row again updates the same
   score back to active.
 
-## Mapping rules for admin alias edits
+## Mapping Rules
 
 - Treat model variants (`mini`, `nano`, `pro`) as distinct models; never fold
   them into the base model's mapping.
@@ -66,7 +74,7 @@ Model score availability is controlled by alias rows for enabled benchmarks:
 1. Create `benchmarks/<source_id>/` with extractor code and a `README.md`.
 2. Add the fixed public eval ID, display metadata, metric, unit, score range,
    `higher_is_better`, `source_id`, source URL, and extractor wiring in
-   `registry.py`. Add the source ID to `PUBLIC_BENCHMARK_SOURCE_IDS`.
+   `registry.py`. Add the source's JSON path to `PUBLIC_BENCHMARK_MAPPING_PATHS`.
 3. Extractors take the alias mapping as a parameter and return a
    `PublicBenchmarkExtraction` (mapped results plus unmapped upstream labels);
    they must not embed alias data.
@@ -77,7 +85,7 @@ Model score availability is controlled by alias rows for enabled benchmarks:
 6. Add focused tests in `tests/application/test_public_benchmark_evals.py` that
    cover representative upstream rows, alias selection, score parsing, and
    conservative non-mapping cases.
-7. Create alias rows via the admin API (per-benchmark scope if labels differ
-   across the source's leaderboards). Run the targeted public benchmark tests
-   and a sync. Confirm the synced row counts and that no stale score rows
-   remain active for removed mappings.
+7. Add reviewed mappings to the source's `model-mappings.json` (under
+   `eval_scoped` when labels differ across the source's leaderboards). Run the
+   targeted public benchmark tests and a sync. Confirm the synced row counts
+   and that no stale score rows remain active for removed mappings.

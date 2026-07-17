@@ -10,7 +10,6 @@ import {
   Lock,
   Route as RouteIcon,
   Settings as SettingsIcon,
-  Tags,
   Trophy,
 } from "lucide-react";
 
@@ -350,11 +349,6 @@ export default function AppLayout({ session }: { session: Session }) {
                     to="/admin/organizations"
                     label="Organizations"
                     icon={Building2}
-                  />
-                  <SidebarNavItem
-                    to="/admin/benchmark-mappings"
-                    label="Manage Evals"
-                    icon={Tags}
                   />
                 </SidebarMenu>
               </SidebarGroupContent>

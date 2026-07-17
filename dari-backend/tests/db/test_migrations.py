@@ -106,6 +106,7 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "LOWER(upstream_label) LIKE '% xhigh'" in sql
     assert "LOWER(upstream_label) LIKE '%-high'" in sql
     assert "LOWER(upstream_label) LIKE '%non-reasoning%'" in sql
+    assert "DROP TABLE public_benchmark_model_aliases" in sql
     assert "CREATE TABLE model_router_enabled_models" in sql
     assert "fk_router_enabled_models_model_id_catalog" in sql
     assert "jsonb_array_elements_text" in sql

@@ -36,15 +36,6 @@ from .benchmarks.registry import (
     VALS_TERMINAL_BENCH_2_1_EVAL_ID,
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
-from .aliases import (
-    PUBLIC_BENCHMARK_SOURCE_IDS,
-    PublicBenchmarkAliasConflictError,
-    PublicBenchmarkAliasNotFoundError,
-    create_public_benchmark_alias,
-    delete_public_benchmark_alias,
-    list_public_benchmark_aliases,
-    update_public_benchmark_alias,
-)
 from .metadata import is_active_public_benchmark_score
 from .service import (
     BenchmarkFetchClient,
@@ -78,10 +69,7 @@ __all__ = [
     "HIL_EVAL_ID",
     "MCP_ATLAS_EVAL_ID",
     "PUBLIC_BENCHMARK_EVALS",
-    "PUBLIC_BENCHMARK_SOURCE_IDS",
     "PublicBenchmarkAlias",
-    "PublicBenchmarkAliasConflictError",
-    "PublicBenchmarkAliasNotFoundError",
     "PublicBenchmarkEvalConfig",
     "PublicBenchmarkEvalService",
     "PublicBenchmarkResult",
@@ -105,9 +93,5 @@ __all__ = [
     "VALS_TAX_EVAL_V2_EVAL_ID",
     "VALS_TERMINAL_BENCH_2_1_EVAL_ID",
     "VALS_VIBE_CODE_BENCH_EVAL_ID",
-    "create_public_benchmark_alias",
-    "delete_public_benchmark_alias",
     "is_active_public_benchmark_score",
-    "list_public_benchmark_aliases",
-    "update_public_benchmark_alias",
 ]
