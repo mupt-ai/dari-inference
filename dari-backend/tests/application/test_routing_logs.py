@@ -33,7 +33,6 @@ from agent_host.contracts import (
     RoutingSelectorIngest,
     RoutingSelectorIngestEval,
     RoutingUsageIngest,
-    SetOrganizationApiKeyAttributionRequest,
 )
 from agent_host.db import (
     ModelRouter,
@@ -103,13 +102,6 @@ async def _bootstrap_org_and_router(
         session,
         organization_id,
         CreateOrganizationApiKeyRequest(label="Routing Logs", key_type="routing"),
-        user_id=bootstrapped.user_id,
-    )
-    await organization_service.set_api_key_attribution(
-        session,
-        organization_id,
-        api_key.metadata.id,
-        SetOrganizationApiKeyAttributionRequest(user_id=bootstrapped.user_id),
         user_id=bootstrapped.user_id,
     )
     return (

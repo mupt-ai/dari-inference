@@ -194,7 +194,11 @@ export function routerFetchMock(args: {
     expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
     expect(init?.method).toBe("POST");
     args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
-    return Response.json(args.resolveResponse);
+    return Response.json({
+      api_key_id: null,
+      attributed_user_id: null,
+      ...args.resolveResponse,
+    });
   }) as unknown as typeof fetch;
 }
 

@@ -54,6 +54,7 @@ from agent_host.contracts import (
     BootstrapUserRequest,
     CreateOrganizationApiKeyRequest,
     EnsureManagedCliApiKeyRequest,
+    IssuedOrganizationApiKey,
     SetOrganizationApiKeyAttributionRequest,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
@@ -146,6 +147,30 @@ def _services(
         managed_key_resolver=_FakeManagedKeyResolver(managed_keys),
         organization_credential_resolver=organization_credential_resolver,
     )
+
+
+async def _create_unassigned_routing_key(
+    session: AsyncSession,
+    organization_service: OrganizationService,
+    *,
+    organization_id: str,
+    user_id: str,
+    label: str = "routing",
+) -> IssuedOrganizationApiKey:
+    routing_key = await organization_service.create_api_key(
+        session,
+        organization_id,
+        CreateOrganizationApiKeyRequest(label=label, key_type="routing"),
+        user_id=user_id,
+    )
+    await organization_service.set_api_key_attribution(
+        session,
+        organization_id,
+        routing_key.metadata.id,
+        SetOrganizationApiKeyAttributionRequest(user_id=None),
+        user_id=user_id,
+    )
+    return routing_key
 
 
 class _UnexpectedOAuthRefresh:
@@ -1562,17 +1587,10 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
-                user_id=bootstrapped.user_id,
-            )
-            await organization_service.set_api_key_attribution(
-                session,
-                organization_id,
-                routing_key.metadata.id,
-                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -1848,18 +1866,12 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 enabled_models=["openai/gpt-4.1-mini"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="resolve", key_type="routing"),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
-            )
-            await organization_service.set_api_key_attribution(
-                session,
-                organization_id,
-                routing_key.metadata.id,
-                SetOrganizationApiKeyAttributionRequest(user_id=None),
-                user_id=bootstrapped.user_id,
+                label="resolve",
             )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
@@ -1920,17 +1932,10 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
-                user_id=bootstrapped.user_id,
-            )
-            await organization_service.set_api_key_attribution(
-                session,
-                organization_id,
-                routing_key.metadata.id,
-                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -2004,17 +2009,10 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
-                user_id=bootstrapped.user_id,
-            )
-            await organization_service.set_api_key_attribution(
-                session,
-                organization_id,
-                routing_key.metadata.id,
-                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(

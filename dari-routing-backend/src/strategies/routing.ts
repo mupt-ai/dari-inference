@@ -75,7 +75,22 @@ export async function resolveRouter(args: {
     }
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
-  return (await response.json()) as ResolvedRouter;
+  let resolved: unknown;
+  try {
+    resolved = await response.json();
+  } catch {
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  if (
+    !isRecord(resolved) ||
+    !("api_key_id" in resolved) ||
+    !("attributed_user_id" in resolved) ||
+    (resolved.api_key_id !== null && typeof resolved.api_key_id !== "string") ||
+    (resolved.attributed_user_id !== null && typeof resolved.attributed_user_id !== "string")
+  ) {
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  return resolved as ResolvedRouter;
 }
 
 export type SelectorRun = {

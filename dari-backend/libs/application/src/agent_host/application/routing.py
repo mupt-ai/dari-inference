@@ -185,6 +185,8 @@ class ResolvedRoutingPrefixHit:
 @dataclass(frozen=True, slots=True)
 class ResolvedModelRouter:
     organization_id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     enabled_models: tuple[str, ...]
     provider_keys: dict[str, str]
     provider_key_sources: dict[str, ProviderKeySource]
@@ -199,8 +201,6 @@ class ResolvedModelRouter:
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
-    api_key_id: str | None = None
-    attributed_user_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

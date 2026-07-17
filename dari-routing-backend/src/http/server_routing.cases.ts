@@ -891,6 +891,8 @@ test(
       if (routerId === "rtr_slow_selector") {
         return Response.json({
           organization_id: "org_1",
+          api_key_id: "oak_1",
+          attributed_user_id: "usr_attributed",
           enabled_models: ["openai/gpt-4.1-mini"],
           provider_keys: { openai: "sk-managed-openai" },
           provider_key_sources: { openai: "managed" },
@@ -899,6 +901,8 @@ test(
       }
       return Response.json({
         organization_id: "org_1",
+        api_key_id: "oak_1",
+        attributed_user_id: "usr_attributed",
         enabled_models: ["openai/gpt-5.5"],
         provider_keys: { openai: "sk-managed-openai" },
         provider_key_sources: { openai: "managed" },
