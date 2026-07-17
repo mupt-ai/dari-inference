@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
 
@@ -9,6 +11,7 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
+    RoutingRequestIngestPayload,
     RouterHeuristicConfigBody,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
@@ -184,6 +187,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
 def test_resolve_router_response_defaults_to_slm_routing() -> None:
     response = ResolveRouterResponseBody(
         organization_id="org_1",
+        api_key_id=None,
+        attributed_user_id=None,
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         provider_key_sources={"openai": "user"},
@@ -191,6 +196,8 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     )
 
     assert response.routing_strategy == "slm"
+    assert response.api_key_id is None
+    assert response.attributed_user_id is None
     assert response.heuristic_config is None
     assert response.speculative_routing is True
     assert response.model_prices == {}
@@ -205,6 +212,8 @@ def test_resolve_router_accepts_full_public_eval_catalog() -> None:
     )
     response = ResolveRouterResponseBody(
         organization_id="org_1",
+        api_key_id=None,
+        attributed_user_id=None,
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         provider_key_sources={"openai": "user"},
@@ -240,6 +249,38 @@ def test_resolve_router_accepts_full_public_eval_catalog() -> None:
     assert response.public_eval_catalog[0].description == "A routing benchmark."
     assert response.public_eval_catalog[0].updated_at is not None
     assert response.public_eval_catalog[0].scores[0].source_row_name == "GPT-5.5 High"
+
+
+def test_routing_request_attribution_requires_an_api_key() -> None:
+    required = {
+        "request_id": "request_1",
+        "organization_id": "org_1",
+        "router_id": "router_1",
+        "api_key_id": None,
+        "attributed_user_id": None,
+        "received_at": datetime.now(tz=UTC),
+        "stream": False,
+        "zdr": False,
+        "status": "completed",
+        "message_count": 1,
+        "has_tools": False,
+    }
+
+    for field in ("api_key_id", "attributed_user_id"):
+        missing = {key: value for key, value in required.items() if key != field}
+        with pytest.raises(ValidationError, match=field):
+            RoutingRequestIngestPayload(**missing)
+
+    with pytest.raises(ValidationError, match="api_key_id is required"):
+        RoutingRequestIngestPayload(
+            **(required | {"attributed_user_id": "usr_1"}),
+        )
+
+    attributed = RoutingRequestIngestPayload(
+        **(required | {"api_key_id": "key_1", "attributed_user_id": "usr_1"}),
+    )
+    assert attributed.api_key_id == "key_1"
+    assert attributed.attributed_user_id == "usr_1"
 
 
 def test_resolve_router_payload_limits_prefix_hashes() -> None:

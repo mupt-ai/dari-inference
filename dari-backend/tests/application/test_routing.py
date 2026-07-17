@@ -53,6 +53,8 @@ from agent_host.application.routing_model_catalog import (
 from agent_host.contracts import (
     BootstrapUserRequest,
     CreateOrganizationApiKeyRequest,
+    EnsureManagedCliApiKeyRequest,
+    IssuedOrganizationApiKey,
     SetOrganizationApiKeyAttributionRequest,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
@@ -147,6 +149,30 @@ def _services(
     )
 
 
+async def _create_unassigned_routing_key(
+    session: AsyncSession,
+    organization_service: OrganizationService,
+    *,
+    organization_id: str,
+    user_id: str,
+    label: str = "routing",
+) -> IssuedOrganizationApiKey:
+    routing_key = await organization_service.create_api_key(
+        session,
+        organization_id,
+        CreateOrganizationApiKeyRequest(label=label, key_type="routing"),
+        user_id=user_id,
+    )
+    await organization_service.set_api_key_attribution(
+        session,
+        organization_id,
+        routing_key.metadata.id,
+        SetOrganizationApiKeyAttributionRequest(user_id=None),
+        user_id=user_id,
+    )
+    return routing_key
+
+
 class _UnexpectedOAuthRefresh:
     async def refresh(
         self, credential: SubscriptionOAuthCredential
@@ -182,6 +208,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
+            assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
             catalog = await router_service.list_model_catalog(
                 session, organization_id, user_id=bootstrapped.user_id
             )
@@ -202,13 +229,15 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 ),
                 user_id=other_bootstrapped.user_id,
             )
-            management_key = await organization_service.create_api_key(
+            managed_cli_key = await organization_service.ensure_managed_cli_api_key(
                 session,
                 organization_id,
-                CreateOrganizationApiKeyRequest(
-                    label="management", key_type="management"
-                ),
+                EnsureManagedCliApiKeyRequest(device_name="test-cli"),
                 user_id=bootstrapped.user_id,
+            )
+            managed_cli_auth = await organization_service.authenticate_api_key(
+                session,
+                plaintext_key=managed_cli_key.api_key,
             )
             benchmark = Eval(
                 id="evl_router_benchmark",
@@ -351,8 +380,22 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 plaintext_api_key=routing_key.api_key,
                 prefix_hashes=[prefix_hash],
             )
-            management_resolved = await router_service.resolve_router(
-                session, router_id=router.id, plaintext_api_key=management_key.api_key
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
+            unassigned_resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            managed_cli_resolved = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=managed_cli_key.api_key,
             )
             other_org_resolved = await router_service.resolve_router(
                 session,
@@ -414,6 +457,11 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert resolved is not None
     assert resolved.organization_id == organization_id
+    assert resolved.api_key_id == routing_key.metadata.id
+    assert resolved.attributed_user_id == bootstrapped.user_id
+    assert unassigned_resolved is not None
+    assert unassigned_resolved.api_key_id == routing_key.metadata.id
+    assert unassigned_resolved.attributed_user_id is None
     assert resolved.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
     assert resolved.model_thinking_levels == {
         "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
@@ -432,12 +480,16 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.evals[0].scores[0].score == 96.0
     assert resolved.evals[0].scores[0].notes == "canonical high run"
     assert resolved.evals[0].scores[0].thinking_level == "high"
-    assert management_resolved is None
+    assert managed_cli_auth is not None
+    assert managed_cli_auth.credential_user_id == bootstrapped.user_id
+    assert managed_cli_resolved is None
     assert other_org_resolved is None
     assert other_key_record is not None
     assert other_key_record.last_used_at is None
     assert missing_resolved is None
     assert org_resolved is not None
+    assert org_resolved.api_key_id is None
+    assert org_resolved.attributed_user_id is None
     assert org_resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert wrong_org_resolved is None
     assert missing_org_resolved is None
@@ -1243,6 +1295,14 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 user_id=bootstrapped.user_id,
             )
 
+            assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
             unassigned = await router_service.resolve_router(
                 session,
                 router_id=router.id,
@@ -1527,10 +1587,10 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -1806,11 +1866,12 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 enabled_models=["openai/gpt-4.1-mini"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="resolve", key_type="routing"),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
+                label="resolve",
             )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
@@ -1871,10 +1932,10 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(
@@ -1948,10 +2009,10 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            routing_key = await organization_service.create_api_key(
+            routing_key = await _create_unassigned_routing_key(
                 session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                organization_service,
+                organization_id=organization_id,
                 user_id=bootstrapped.user_id,
             )
             router = await router_service.create_router(

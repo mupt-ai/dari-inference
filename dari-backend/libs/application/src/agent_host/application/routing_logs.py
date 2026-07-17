@@ -18,7 +18,12 @@ from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import clip_optional_string
-from agent_host.db import ModelRouter, RoutingPrefixEntry, RoutingRequest
+from agent_host.db import (
+    ModelRouter,
+    OrganizationApiKey,
+    RoutingPrefixEntry,
+    RoutingRequest,
+)
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 
@@ -169,6 +174,8 @@ class RoutingRequestLogService:
             id=request_pk,
             organization_id=payload.organization_id,
             router_id=payload.router_id,
+            api_key_id=payload.api_key_id,
+            attributed_user_id=payload.attributed_user_id,
             request_id=payload.request_id,
             conversation_id=clip_optional_string(
                 payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
@@ -417,6 +424,12 @@ class RoutingRequestLogService:
             raise ValueError(
                 "Router does not exist or does not belong to the organization."
             )
+        if payload.api_key_id is not None:
+            api_key = await session.get(OrganizationApiKey, payload.api_key_id)
+            if api_key is None or api_key.organization_id != payload.organization_id:
+                raise ValueError(
+                    "API key does not exist or does not belong to the organization."
+                )
         return router
 
     async def _existing_request_id(

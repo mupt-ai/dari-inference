@@ -345,6 +345,8 @@ class RouterRequestResponseBody(BaseModel):
     """Safe public metadata for one routed request."""
 
     id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     routing_strategy: RoutingStrategy
     prefix_match_depth: int | None
     prefix_warm_tokens: int | None
@@ -498,6 +500,8 @@ class ResolveRouterResponseBody(BaseModel):
     """Internal response containing router config and decrypted provider keys."""
 
     organization_id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     enabled_models: list[str]
     provider_keys: ProviderKeys
     provider_key_sources: ProviderKeySources
@@ -625,6 +629,8 @@ class RoutingRequestIngestPayload(BaseModel):
     request_id: str = Field(min_length=1, max_length=200)
     organization_id: str
     router_id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     # received_at stamps prefix-entry freshness, so an ambiguous (naive)
     # timestamp would silently skew the cache-warmth window; require offsets.
     received_at: AwareDatetime
@@ -659,6 +665,12 @@ class RoutingRequestIngestPayload(BaseModel):
     provider_call: RoutingProviderCallIngest | None = None
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
+
+    @model_validator(mode="after")
+    def validate_request_attribution(self) -> RoutingRequestIngestPayload:
+        if self.attributed_user_id is not None and self.api_key_id is None:
+            raise ValueError("api_key_id is required when attributed_user_id is set.")
+        return self
 
 
 class RoutingRequestIngestResponseBody(BaseModel):

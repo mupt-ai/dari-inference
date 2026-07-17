@@ -504,6 +504,28 @@ test("masks backend resolve errors before returning them to clients", async () =
   await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
 });
 
+test("requires explicit key attribution in resolved routers", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
+
+  for (const body of [
+    {},
+    { api_key_id: null },
+    { api_key_id: null, attributed_user_id: 123 },
+  ]) {
+    globalThis.fetch = (async () => Response.json(body)) as unknown as typeof fetch;
+    await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow(
+      "Router resolution failed.",
+    );
+  }
+
+  globalThis.fetch = (async () =>
+    Response.json({ api_key_id: null, attributed_user_id: null })) as unknown as typeof fetch;
+  const resolved = await resolveRouter({ routerId: "rtr_1", organizationId: "org_1" });
+  expect(resolved.api_key_id).toBeNull();
+  expect(resolved.attributed_user_id).toBeNull();
+});
+
 test("caps router prefix lookups to the internal contract limit", async () => {
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
@@ -514,7 +536,7 @@ test("caps router prefix lookups to the internal contract limit", async () => {
   let body: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
     body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    return Response.json({});
+    return Response.json({ api_key_id: null, attributed_user_id: null });
   }) as typeof fetch;
 
   await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1", prefixHashes: hashes });
@@ -528,7 +550,7 @@ test("requests the full public eval catalog only for experiment resolves", async
   const bodies: Record<string, unknown>[] = [];
   globalThis.fetch = (async (_input, init) => {
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json({});
+    return Response.json({ api_key_id: null, attributed_user_id: null });
   }) as typeof fetch;
 
   await resolveRouter({ routerId: "rtr_1", organizationId: "org_1" });
@@ -550,7 +572,7 @@ test("forwards scoped runtime user identity only with organization resolution", 
   const bodies: Record<string, unknown>[] = [];
   globalThis.fetch = (async (_input, init) => {
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json({});
+    return Response.json({ api_key_id: null, attributed_user_id: null });
   }) as typeof fetch;
 
   await resolveRouter({
@@ -572,6 +594,8 @@ test("requires a stored provider key for the selected model", () => {
       selectedModel: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
       credentials: {
         organization_id: "org_1",
+        api_key_id: null,
+        attributed_user_id: null,
         enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
         provider_keys: { fireworks: " sk-fireworks " },
         provider_key_sources: { fireworks: "managed" },
@@ -584,6 +608,8 @@ test("requires a stored provider key for the selected model", () => {
       selectedModel: "fireworks/zai-org/GLM-5.2",
       credentials: {
         organization_id: "org_1",
+        api_key_id: null,
+        attributed_user_id: null,
         enabled_models: ["fireworks/zai-org/GLM-5.2"],
         provider_keys: { fireworks: " sk-fireworks " },
         provider_key_sources: { fireworks: "managed" },
@@ -596,6 +622,8 @@ test("requires a stored provider key for the selected model", () => {
       selectedModel: "anthropic/claude-sonnet-4-6",
       credentials: {
         organization_id: "org_1",
+        api_key_id: null,
+        attributed_user_id: null,
         enabled_models: ["anthropic/claude-sonnet-4-6"],
         provider_keys: { openai: "sk-openai" },
       },
@@ -607,6 +635,8 @@ test("requires a stored provider key for the selected model", () => {
       selectedModel: "openai/gpt-4.1-mini",
       credentials: {
         organization_id: "org_1",
+        api_key_id: null,
+        attributed_user_id: null,
         enabled_models: ["openai/gpt-4.1-mini"],
         provider_keys: {},
         provider_key_sources: { openai: "managed" },

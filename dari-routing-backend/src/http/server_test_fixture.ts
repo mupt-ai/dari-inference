@@ -194,7 +194,11 @@ export function routerFetchMock(args: {
     expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
     expect(init?.method).toBe("POST");
     args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
-    return Response.json(args.resolveResponse);
+    return Response.json({
+      api_key_id: null,
+      attributed_user_id: null,
+      ...args.resolveResponse,
+    });
   }) as unknown as typeof fetch;
 }
 
@@ -202,6 +206,8 @@ export function routerFetchMock(args: {
 // override only the field under test.
 export const routerBase = {
   organization_id: "org_1",
+  api_key_id: "oak_1",
+  attributed_user_id: "usr_attributed",
   enabled_models: ["openai/gpt-4.1-mini"],
   provider_keys: { openai: "sk-managed-openai" },
   provider_key_sources: { openai: "managed" },

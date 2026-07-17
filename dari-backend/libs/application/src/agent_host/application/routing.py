@@ -185,6 +185,8 @@ class ResolvedRoutingPrefixHit:
 @dataclass(frozen=True, slots=True)
 class ResolvedModelRouter:
     organization_id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     enabled_models: tuple[str, ...]
     provider_keys: dict[str, str]
     provider_key_sources: dict[str, ProviderKeySource]
@@ -244,6 +246,8 @@ class RouterRequestStoredContentSummary:
 @dataclass(frozen=True, slots=True)
 class RouterRequestSummary:
     id: str
+    api_key_id: str | None
+    attributed_user_id: str | None
     routing_strategy: str
     prefix_match_depth: int | None
     prefix_warm_tokens: int | None
@@ -790,6 +794,8 @@ class ModelRouterService:
         return await self._resolved_router(
             session,
             router,
+            api_key_id=auth.api_key_id,
+            attributed_user_id=auth.credential_user_id,
             credential_user_id=auth.credential_user_id,
             prefix_hashes=prefix_hashes,
         )
@@ -821,6 +827,8 @@ class ModelRouterService:
         *,
         credential_user_id: str | None,
         prefix_hashes: list[str] | None = None,
+        api_key_id: str | None = None,
+        attributed_user_id: str | None = None,
     ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
         model_settings = await _router_model_settings_for(session, router.id)
@@ -881,6 +889,8 @@ class ModelRouterService:
         }
         resolved = ResolvedModelRouter(
             organization_id=router.organization_id,
+            api_key_id=api_key_id,
+            attributed_user_id=attributed_user_id,
             enabled_models=routable_models,
             provider_keys=self._resolved_provider_keys(active_credentials),
             provider_key_sources=_provider_key_sources(active_credentials),
@@ -1608,6 +1618,8 @@ def _router_request_summary(
     decision_details = _json_object(record.decision_details)
     return RouterRequestSummary(
         id=record.id,
+        api_key_id=record.api_key_id,
+        attributed_user_id=record.attributed_user_id,
         routing_strategy=_request_routing_strategy(decision_details),
         prefix_match_depth=record.prefix_match_depth,
         prefix_warm_tokens=record.prefix_warm_tokens,
