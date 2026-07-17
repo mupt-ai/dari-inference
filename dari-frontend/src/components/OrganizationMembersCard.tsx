@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { OrganizationMemberRoleSelect } from "@/components/OrganizationMemberRoleSelect";
+import { OrganizationMembersTable } from "@/components/OrganizationMembersTable";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -23,21 +24,41 @@ import {
   type OrganizationMember,
   type OrganizationRole,
 } from "@/lib/auth";
-import { formatOrganizationRole } from "@/lib/organizationRoles";
-import { errorMessage, formatDate } from "@/lib/utils";
+import {
+  organizationMemberListErrorMessage,
+  organizationRoleUpdateErrorMessage,
+} from "@/lib/organizationMemberErrors";
+import {
+  dismissOrganizationRoleChangeErrorToast,
+  showOrganizationRoleChangeErrorToast,
+} from "@/lib/organizationRoleChangeToast";
+import {
+  formatOrganizationRole,
+  getOrganizationMemberRole,
+} from "@/lib/organizationRoles";
 
 type OrganizationMembersCardProps = {
   organizationId: string;
   organizationName: string;
   actorUserId: string;
   actorRole: OrganizationRole;
-  onCurrentUserRoleChanged: (role: OrganizationRole) => void;
+  onCurrentUserRoleChanged: (
+    organizationId: string,
+    role: OrganizationRole
+  ) => void;
 };
 
 type PendingSelfDemotion = {
   userId: string;
   nextRole: OrganizationRole;
 };
+
+type RoleChangeError = {
+  userId: string;
+  message: string;
+};
+
+const ROLE_CHANGE_TOAST_FOCUS_DELAY_MS = 250;
 
 export function OrganizationMembersCard({
   organizationId,
@@ -51,12 +72,22 @@ export function OrganizationMembersCard({
   const [updatingUserIds, setUpdatingUserIds] = useState<Set<string>>(
     () => new Set()
   );
-  const [roleErrors, setRoleErrors] = useState<Record<string, string>>({});
+  const [roleChangeError, setRoleChangeError] =
+    useState<RoleChangeError | null>(null);
   const [pendingSelfDemotion, setPendingSelfDemotion] =
     useState<PendingSelfDemotion | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const activeOrganizationId = useRef<string | null>(organizationId);
+  const memberListRequestGeneration = useRef(0);
+  const memberListMutationGeneration = useRef(0);
+  const roleChangeToastGeneration = useRef(0);
+
+  const dismissRoleChangeError = useCallback(() => {
+    roleChangeToastGeneration.current += 1;
+    dismissOrganizationRoleChangeErrorToast();
+    setRoleChangeError(null);
+  }, []);
 
   useLayoutEffect(() => {
     activeOrganizationId.current = organizationId;
@@ -67,41 +98,58 @@ export function OrganizationMembersCard({
     };
   }, [organizationId]);
 
-  const loadMembers = useCallback(async () => {
+  const loadMembers = useCallback(async (): Promise<
+    OrganizationMember[] | null
+  > => {
     const requestedOrganizationId = organizationId;
+    const requestGeneration = ++memberListRequestGeneration.current;
+    const isLatestRequest = () =>
+      activeOrganizationId.current === requestedOrganizationId &&
+      memberListRequestGeneration.current === requestGeneration;
     setMembersError(null);
-    try {
-      const nextMembers = await listOrganizationMembers(requestedOrganizationId);
-      if (activeOrganizationId.current === requestedOrganizationId) {
+
+    while (isLatestRequest()) {
+      const mutationGeneration = memberListMutationGeneration.current;
+      try {
+        const nextMembers = await listOrganizationMembers(
+          requestedOrganizationId
+        );
+        if (!isLatestRequest()) return null;
+        if (memberListMutationGeneration.current !== mutationGeneration) {
+          continue;
+        }
         setMembers(nextMembers);
-      }
-    } catch (error) {
-      if (activeOrganizationId.current === requestedOrganizationId) {
-        setMembersError(errorMessage(error));
+        const refreshedActorRole = getOrganizationMemberRole(
+          nextMembers,
+          actorUserId
+        );
+        if (refreshedActorRole) {
+          onCurrentUserRoleChanged(
+            requestedOrganizationId,
+            refreshedActorRole
+          );
+        }
+        return nextMembers;
+      } catch (error) {
+        if (isLatestRequest()) {
+          setMembersError(organizationMemberListErrorMessage(error));
+        }
+        return null;
       }
     }
-  }, [organizationId]);
+    return null;
+  }, [actorUserId, onCurrentUserRoleChanged, organizationId]);
 
   useEffect(() => {
-    let cancelled = false;
     setMembers(null);
     setMembersError(null);
     setUpdatingUserIds(new Set());
-    setRoleErrors({});
+    dismissRoleChangeError();
     setPendingSelfDemotion(null);
     setDialogError(null);
     setStatusMessage("");
-    listOrganizationMembers(organizationId)
-      .then((nextMembers) => {
-        if (!cancelled) setMembers(nextMembers);
-      })
-      .catch((error) => {
-        if (!cancelled) setMembersError(errorMessage(error));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [organizationId]);
+    void loadMembers();
+  }, [dismissRoleChangeError, loadMembers]);
 
   const ownerCount = useMemo(
     () => members?.filter((member) => member.role === "owner").length ?? 0,
@@ -114,11 +162,7 @@ export function OrganizationMembersCard({
   ) => {
     const requestedOrganizationId = organizationId;
     setUpdatingUserIds((current) => new Set(current).add(member.user_id));
-    setRoleErrors((current) => {
-      const next = { ...current };
-      delete next[member.user_id];
-      return next;
-    });
+    dismissRoleChangeError();
     setDialogError(null);
     setStatusMessage("");
     try {
@@ -129,30 +173,71 @@ export function OrganizationMembersCard({
         member.role
       );
       if (activeOrganizationId.current !== requestedOrganizationId) return;
+      memberListMutationGeneration.current += 1;
       setMembers((current) =>
         current?.map((item) =>
           item.user_id === updatedMember.user_id ? updatedMember : item
         ) ?? null
       );
       if (member.user_id === actorUserId) {
-        onCurrentUserRoleChanged(updatedMember.role);
+        onCurrentUserRoleChanged(
+          requestedOrganizationId,
+          updatedMember.role
+        );
       }
       setPendingSelfDemotion(null);
+      dismissRoleChangeError();
       setStatusMessage(
         `${member.display_name || member.email} is now ${formatOrganizationRole(updatedMember.role)}.`
       );
     } catch (error) {
       if (activeOrganizationId.current !== requestedOrganizationId) return;
-      const message = errorMessage(error);
-      if (member.user_id === actorUserId) {
+      const message = organizationRoleUpdateErrorMessage(error);
+      const refreshedMembers = await loadMembers();
+      if (activeOrganizationId.current !== requestedOrganizationId) return;
+      const refreshedRole = refreshedMembers
+        ? getOrganizationMemberRole(refreshedMembers, member.user_id)
+        : null;
+      if (refreshedRole === nextRole) {
+        setPendingSelfDemotion(null);
+        setDialogError(null);
+        dismissRoleChangeError();
+        setStatusMessage(
+          `${member.display_name || member.email} is now ${formatOrganizationRole(nextRole)}.`
+        );
+      } else if (member.user_id === actorUserId) {
         setDialogError(message);
       } else {
-        setRoleErrors((current) => ({
-          ...current,
-          [member.user_id]: message,
-        }));
+        const toastGeneration = ++roleChangeToastGeneration.current;
+        setRoleChangeError({
+          userId: member.user_id,
+          message,
+        });
+        showOrganizationRoleChangeErrorToast({
+          memberLabel: member.display_name || member.email,
+          message,
+          onAutoClose: () => {
+            if (roleChangeToastGeneration.current !== toastGeneration) return;
+            setRoleChangeError((current) =>
+              current?.userId === member.user_id ? null : current
+            );
+          },
+          onDismiss: () => {
+            if (roleChangeToastGeneration.current !== toastGeneration) return;
+            setRoleChangeError((current) =>
+              current?.userId === member.user_id ? null : current
+            );
+            window.setTimeout(() => {
+              if (roleChangeToastGeneration.current !== toastGeneration) return;
+              const returnFocusTarget =
+                document.getElementById(
+                  `organization-member-role-${member.user_id}`
+                ) ?? document.getElementById("organization-member-search");
+              returnFocusTarget?.focus({ preventScroll: true });
+            }, ROLE_CHANGE_TOAST_FOCUS_DELAY_MS);
+          },
+        });
       }
-      await loadMembers();
     } finally {
       if (activeOrganizationId.current === requestedOrganizationId) {
         setUpdatingUserIds((current) => {
@@ -222,82 +307,43 @@ export function OrganizationMembersCard({
               No members found.
             </div>
           ) : (
-            <div className="overflow-x-auto border border-border">
-              <table className="w-full min-w-[36rem] text-sm">
-                <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-widest text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="px-3 py-2 font-normal">
-                      User
-                    </th>
-                    <th scope="col" className="px-3 py-2 font-normal">
-                      Role
-                    </th>
-                    <th
-                      scope="col"
-                      className="whitespace-nowrap px-3 py-2 font-normal"
-                    >
-                      Joined
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.map((member) => {
-                    const memberRoleError = roleErrors[member.user_id];
-                    const errorId = memberRoleError
-                      ? `member-role-error-${member.user_id}`
-                      : undefined;
-                    return (
-                      <tr
-                        key={member.user_id}
-                        className="border-b border-border last:border-b-0"
-                      >
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-foreground">
-                            {member.display_name || member.email}
-                            {member.user_id === actorUserId ? (
-                              <span className="ml-1 font-normal text-muted-foreground">
-                                (You)
-                              </span>
-                            ) : null}
-                          </div>
-                          {member.display_name ? (
-                            <div className="text-xs text-muted-foreground">
-                              {member.email}
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          <OrganizationMemberRoleSelect
-                            actorUserId={actorUserId}
-                            actorRole={actorRole}
-                            member={member}
-                            ownerCount={ownerCount}
-                            disabled={updatingUserIds.has(member.user_id)}
-                            updating={updatingUserIds.has(member.user_id)}
-                            describedBy={errorId}
-                            onRoleChange={(role) =>
-                              handleRoleChange(member, role)
-                            }
-                          />
-                          {memberRoleError ? (
-                            <p
-                              id={errorId}
-                              role="alert"
-                              className="mt-1 max-w-64 text-xs text-destructive-foreground"
-                            >
-                              {memberRoleError}
-                            </p>
-                          ) : null}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
-                          {formatDate(member.created_at)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <OrganizationMembersTable
+              key={organizationId}
+              members={members}
+              actorUserId={actorUserId}
+              renderRoleCell={(member) => {
+                const roleControlId = `organization-member-role-${member.user_id}`;
+                const memberRoleError =
+                  roleChangeError?.userId === member.user_id
+                    ? roleChangeError.message
+                    : null;
+                const errorId = memberRoleError
+                  ? `member-role-error-${member.user_id}`
+                  : undefined;
+                return (
+                  <>
+                    <OrganizationMemberRoleSelect
+                      id={roleControlId}
+                      actorUserId={actorUserId}
+                      actorRole={actorRole}
+                      member={member}
+                      ownerCount={ownerCount}
+                      disabled={updatingUserIds.has(member.user_id)}
+                      updating={updatingUserIds.has(member.user_id)}
+                      describedBy={errorId}
+                      onRoleChange={(role) =>
+                        handleRoleChange(member, role)
+                      }
+                    />
+                    {memberRoleError ? (
+                      <span id={errorId} className="sr-only">
+                        {memberRoleError}
+                      </span>
+                    ) : null}
+                  </>
+                );
+              }}
+            />
           )}
         </CardContent>
       </Card>

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import type { OrganizationMember } from "../src/lib/auth";
 import {
   getInvitableOrganizationRoles,
+  getOrganizationMemberRole,
   getOrganizationRoleChangePolicy,
 } from "../src/lib/organizationRoles";
 
@@ -107,4 +108,18 @@ test("allows admins to invite members and admins but not owners", () => {
     "owner",
   ]);
   expect(getInvitableOrganizationRoles("member")).toEqual([]);
+});
+
+test("reads authoritative roles from refreshed member snapshots", () => {
+  const refreshedMembers = [
+    { ...member, user_id: "usr_owner", role: "admin" as const },
+    member,
+  ];
+
+  expect(getOrganizationMemberRole(refreshedMembers, "usr_owner")).toBe(
+    "admin",
+  );
+  expect(
+    getOrganizationMemberRole(refreshedMembers, "usr_platform_admin"),
+  ).toBeNull();
 });

@@ -263,12 +263,15 @@ def test_last_and_personal_owners_cannot_be_demoted() -> None:
             json={"role": "admin", "expected_role": "owner"},
         )
 
+    expected_conflict_detail = (
+        "This role change is no longer allowed. Review the latest roles and try again."
+    )
     assert last_owner.status_code == 409
-    assert "Assign the Owner role" in last_owner.json()["detail"]
+    assert last_owner.json()["detail"] == expected_conflict_detail
     assert personal_members.status_code == 200
     assert personal_owner["is_personal_owner"] is True
     assert personal_demotion.status_code == 409
-    assert "personal organization owner" in personal_demotion.json()["detail"]
+    assert personal_demotion.json()["detail"] == expected_conflict_detail
 
 
 def test_admin_can_promote_members_and_demote_only_themselves() -> None:
@@ -419,9 +422,17 @@ def test_role_updates_reject_stale_roles_and_keep_platform_staff_at_admin_level(
         )
 
     assert stale_update.status_code == 409
-    assert "changed from" in stale_update.json()["detail"]
+    assert stale_update.json()["detail"] == (
+        "This role change is no longer allowed. Review the latest roles and try again."
+    )
     assert staff_no_op.status_code == 200
     assert staff_no_op.json()["role"] == "member"
     assert staff_promotion.status_code == 200
     assert staff_owner_change.status_code == 403
+    assert staff_owner_change.json()["detail"] == (
+        "You don't have permission to change this member's role."
+    )
     assert missing_member.status_code == 404
+    assert missing_member.json()["detail"] == (
+        "This organization or member is no longer available."
+    )

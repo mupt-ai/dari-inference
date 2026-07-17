@@ -16,6 +16,7 @@ import {
 } from "@/lib/organizationRoles";
 
 type OrganizationMemberRoleSelectProps = {
+  id: string;
   actorUserId: string;
   actorRole: OrganizationRole;
   member: OrganizationMember;
@@ -27,6 +28,7 @@ type OrganizationMemberRoleSelectProps = {
 };
 
 export function OrganizationMemberRoleSelect({
+  id,
   actorUserId,
   actorRole,
   member,
@@ -51,6 +53,7 @@ export function OrganizationMemberRoleSelect({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="ghost"
           size="sm"
@@ -63,7 +66,7 @@ export function OrganizationMemberRoleSelect({
           {formatOrganizationRole(member.role)}
           {updating ? (
             <LoaderCircle
-              className="size-3.5 animate-spin opacity-60 motion-reduce:animate-none"
+              className="size-3.5 animate-spin opacity-60"
               aria-hidden="true"
             />
           ) : (
