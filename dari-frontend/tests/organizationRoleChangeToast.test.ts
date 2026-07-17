@@ -16,15 +16,17 @@ mock.module("sonner", () => ({
   },
 }));
 
-test("shows a persistent, public-safe role change toast", async () => {
+test("shows a timed, public-safe role change toast", async () => {
   const { showOrganizationRoleChangeErrorToast } = await import(
     "../src/lib/organizationRoleChangeToast"
   );
+  const onAutoClose = () => {};
   const onDismiss = () => {};
 
   showOrganizationRoleChangeErrorToast({
     memberLabel: "Docker Admin",
     message: "You don't have permission to change this member's role.",
+    onAutoClose,
     onDismiss,
   });
 
@@ -34,8 +36,9 @@ test("shows a persistent, public-safe role change toast", async () => {
     id: "organization-role-change-error",
     description:
       "Couldn’t change the role for Docker Admin. You don't have permission to change this member's role.",
-    duration: Infinity,
+    duration: 5_000,
     closeButton: true,
+    onAutoClose,
     onDismiss,
   });
 });

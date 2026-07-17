@@ -200,6 +200,12 @@ export function OrganizationMembersCard({
         showOrganizationRoleChangeErrorToast({
           memberLabel: member.display_name || member.email,
           message,
+          onAutoClose: () => {
+            if (roleChangeToastGeneration.current !== toastGeneration) return;
+            setRoleChangeError((current) =>
+              current?.userId === member.user_id ? null : current
+            );
+          },
           onDismiss: () => {
             if (roleChangeToastGeneration.current !== toastGeneration) return;
             setRoleChangeError((current) =>

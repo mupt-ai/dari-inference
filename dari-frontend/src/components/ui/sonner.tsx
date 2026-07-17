@@ -22,7 +22,7 @@ export function Toaster(props: ToasterProps) {
       theme="dark"
       position="bottom-right"
       offset={{
-        right: "max(1rem, env(safe-area-inset-right))",
+        right: "calc(2rem + env(safe-area-inset-right))",
         bottom: "max(1rem, env(safe-area-inset-bottom))",
       }}
       mobileOffset={{
