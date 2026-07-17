@@ -1239,7 +1239,18 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 provider_keys={"openai": "sk-strict-fallback"},
                 personal_oauth_fallback_enabled=False,
             )
+            router_credential_only = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Router Credential Only",
+                enabled_models=["openai/gpt-5.6-terra"],
+                provider_keys={"openai": "sk-router-credential"},
+                personal_oauth_enabled=False,
+            )
+            assert router.personal_oauth_enabled is True
             assert router.personal_oauth_fallback_enabled is True
+            assert router_credential_only.personal_oauth_enabled is False
             assert strict_router.personal_oauth_fallback_enabled is False
             personal_credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
@@ -1290,6 +1301,12 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 router_id=router.id,
                 plaintext_api_key=routing_key.api_key,
             )
+            credential_only = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router_credential_only.id,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
 
             assert unassigned is not None
             assert unassigned.provider_keys == {"openai": "sk-fallback-openai"}
@@ -1315,6 +1332,32 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                     cached_input=0.25,
                     cache_write=3.125,
                 )
+
+            assert credential_only is not None
+            assert credential_only.provider_keys == {"openai": "sk-router-credential"}
+            oauth_enabled = await router_service.update_router(
+                session,
+                organization_id,
+                router_credential_only.id,
+                user_id=bootstrapped.user_id,
+                name=router_credential_only.name,
+                enabled_models=list(router_credential_only.enabled_models),
+                provider_keys={},
+                personal_oauth_enabled=True,
+            )
+            assert oauth_enabled.personal_oauth_enabled is True
+            oauth_enabled_resolved = (
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=router_credential_only.id,
+                    organization_id=organization_id,
+                    user_id=bootstrapped.user_id,
+                )
+            )
+            assert oauth_enabled_resolved is not None
+            assert oauth_enabled_resolved.provider_keys == {
+                "openai": "personal-oauth-access"
+            }
 
             await credential_service.delete_credential(
                 session,
@@ -2920,6 +2963,7 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
                 eval_ids=[benchmark.id],
                 routing_strategy="heuristic",
                 heuristic_config=dict(heuristic_config),
+                speculative_routing=True,
             )
             resolved = await router_service.resolve_router_for_organization(
                 session,
@@ -2992,6 +3036,47 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
                 provider_keys={},
                 routing_strategy="heuristic",
                 heuristic_config=dict(heuristic_config),
+                speculative_routing=True,
+            )
+            disabled_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Spec Disabled Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+                speculative_routing=False,
+            )
+            disabled_as_heuristic = await router_service.update_router(
+                session,
+                organization_id,
+                disabled_router.id,
+                user_id=bootstrapped.user_id,
+                name="Spec Disabled Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                eval_ids=[benchmark.id],
+                routing_strategy="heuristic",
+                heuristic_config=dict(heuristic_config),
+            )
+            disabled_back_to_slm = await router_service.update_router(
+                session,
+                organization_id,
+                disabled_router.id,
+                user_id=bootstrapped.user_id,
+                name="Spec Disabled Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+                routing_strategy="slm",
             )
             with pytest.raises(ValueError, match="routing_strategy is 'heuristic'"):
                 await router_service.create_router(
@@ -3028,19 +3113,31 @@ async def test_model_router_service_heuristic_strategy_lifecycle() -> None:
 
     assert default_router.routing_strategy == "slm"
     assert default_router.heuristic_config is None
+    assert default_router.speculative_routing is True
     assert heuristic_router.routing_strategy == "heuristic"
     assert heuristic_router.heuristic_config == canonical_config
+    assert heuristic_router.speculative_routing is False
     assert resolved is not None
     assert resolved.routing_strategy == "heuristic"
     assert resolved.heuristic_config == canonical_config
+    assert resolved.speculative_routing is False
     assert resolved.model_prices["openai/gpt-4.1-mini"].input == 0.4
     assert resolved.model_prices["anthropic/claude-sonnet-4-6"].output == 15
     assert renamed.routing_strategy == "heuristic"
     assert renamed.heuristic_config == canonical_config
+    assert renamed.speculative_routing is False
     assert switched_to_slm.routing_strategy == "slm"
     assert switched_to_slm.heuristic_config is None
+    assert switched_to_slm.speculative_routing is True
     assert switched_back.routing_strategy == "heuristic"
     assert switched_back.heuristic_config == canonical_config
+    assert switched_back.speculative_routing is False
+    assert disabled_router.routing_strategy == "slm"
+    assert disabled_router.speculative_routing is False
+    assert disabled_as_heuristic.routing_strategy == "heuristic"
+    assert disabled_as_heuristic.speculative_routing is False
+    assert disabled_back_to_slm.routing_strategy == "slm"
+    assert disabled_back_to_slm.speculative_routing is False
 
 
 def test_custom_router_config_validation_edges() -> None:

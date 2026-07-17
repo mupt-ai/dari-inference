@@ -23,6 +23,7 @@ export type OrganizationMember = {
   display_name: string | null;
   role: OrganizationRole;
   created_at: string;
+  is_personal_owner: boolean;
 };
 
 export type OrganizationInvitation = {
@@ -89,6 +90,21 @@ export async function listOrganizationMembers(
     `/v1/organizations/${organizationId}/members`
   );
   return resp.members;
+}
+
+export async function updateOrganizationMemberRole(
+  organizationId: string,
+  memberUserId: string,
+  role: OrganizationRole,
+  expectedRole: OrganizationRole
+): Promise<OrganizationMember> {
+  return apiFetch<OrganizationMember>(
+    `/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(memberUserId)}`,
+    {
+      method: "PATCH",
+      body: { role, expected_role: expectedRole },
+    }
+  );
 }
 
 export async function inviteOrganizationMember(
@@ -235,6 +251,7 @@ export type Router = {
   provider_credential_ids: Record<string, string>;
   zdr: boolean;
   speculative_routing: boolean;
+  personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
@@ -582,6 +599,7 @@ export async function createRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {
@@ -607,6 +625,7 @@ export async function updateRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
 ): Promise<Router> {

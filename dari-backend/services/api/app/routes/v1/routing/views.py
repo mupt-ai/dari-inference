@@ -95,6 +95,7 @@ async def create_router(
             model_thinking_levels=payload.model_thinking_levels,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
+            personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
@@ -338,6 +339,7 @@ async def update_router(
             model_thinking_levels=payload.model_thinking_levels,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
+            personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
@@ -401,6 +403,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "model_thinking_levels": item.model_thinking_levels,
             "fast_models": list(item.fast_models),
             "speculative_routing": item.speculative_routing,
+            "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,

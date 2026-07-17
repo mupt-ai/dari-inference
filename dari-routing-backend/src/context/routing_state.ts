@@ -16,7 +16,7 @@ import type {
   RouterEval,
   RoutingCandidate,
 } from "../types";
-import { buildRoutingContext, type RoutingContext } from "./routing_context";
+import { buildRoutingContext } from "./routing_context";
 import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 
 export type RoutingStateIdentity =
@@ -43,11 +43,13 @@ export type ProductionRoutingState = {
 
 export type ProductionRoutingExperiment = {
   publicEvalCatalog: PublicEvalCatalogCard[];
+  sourceRoutingStrategy: ResolvedRouter["routing_strategy"];
   buildRoutingState: (args: {
     request: ChatCompletionRequest;
     evals: RouterEval[];
     candidates?: RoutingCandidate[];
     prefixHits?: ResolvedRouterPrefixHit[];
+    previousDecision?: PreviousDecision;
   }) => Promise<ProductionRoutingState>;
 };
 
@@ -66,18 +68,30 @@ export async function loadProductionRoutingExperiment(
   if (publicEvalCatalog === undefined || publicEvalCatalog === null) {
     throw new Error("Router resolution did not return the public eval catalog");
   }
+  // Experiments train the selector policy even when the source production
+  // router currently serves custom or heuristic rules. Preserve every
+  // production-owned candidate, credential, price, and eval field while
+  // switching only the in-process strategy used to construct selector state.
+  const experimentCredentials: ResolvedRouter = {
+    ...credentials,
+    routing_strategy: "slm",
+    heuristic_config: null,
+    custom_config: null,
+  };
   return {
     publicEvalCatalog,
+    sourceRoutingStrategy: credentials.routing_strategy,
     buildRoutingState: async (stateArgs) =>
       await buildProductionRoutingState({
         routerId: args.routerId,
         request: stateArgs.request,
         credentials: {
-          ...credentialsForCandidateSubset(credentials, stateArgs.candidates),
+          ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
           evals: stateArgs.evals,
           prefix_hits: stateArgs.prefixHits ?? [],
           public_eval_catalog: undefined,
         },
+        previousDecision: stateArgs.previousDecision,
       }),
   };
 }
@@ -87,6 +101,7 @@ export async function buildProductionRoutingState(args: {
   request: ChatCompletionRequest;
   credentials: ResolvedRouter;
   evals?: RouterEval[];
+  previousDecision?: PreviousDecision;
 }): Promise<ProductionRoutingState> {
   const interaction = internalChatCompletionsToInteraction(args.request);
   const context = await buildRoutingContext({
@@ -94,38 +109,34 @@ export async function buildProductionRoutingState(args: {
     interaction,
     payload: args.request,
     credentials: args.credentials,
+    previousDecision: args.previousDecision,
   });
-  if (context.strategy !== "slm") {
+  const resolution = context.candidateResolution;
+  if (resolution.strategy !== "slm") {
     throw new Error(
-      `GRPO production routing state requires the slm strategy, got ${context.strategy}`,
+      `GRPO production routing state requires the slm strategy, got ${resolution.strategy}`,
     );
   }
   return {
-    routing: serializableRoutingContext(context),
+    routing: {
+      blockDepth: context.blockDepth,
+      candidates: resolution.candidates,
+      conversationId: context.conversationId,
+      costEstimates: resolution.costEstimates,
+      previousDecision: context.previousDecision ?? null,
+      pruning: resolution.pruning,
+      reportingCostEstimates: context.reportingCostEstimates,
+      strategy: "slm",
+      zdr: context.zdr,
+    },
     selectorInput: buildSelectorInput({
-      candidates: context.candidates,
+      candidates: resolution.candidates,
       evals: args.evals ?? args.credentials.evals ?? [],
       previousDecision: context.previousDecision ?? null,
-      costEstimates: context.costEstimates,
+      costEstimates: resolution.costEstimates,
       messages: selectorSafeMessages(args.request.messages ?? []),
     }),
     selectorSystemPrompt: SELECTOR_SYSTEM_PROMPT,
-  };
-}
-
-function serializableRoutingContext(
-  context: RoutingContext,
-): SerializableRoutingContext {
-  return {
-    blockDepth: context.blockDepth,
-    candidates: context.candidates,
-    conversationId: context.conversationId,
-    costEstimates: context.costEstimates,
-    previousDecision: context.previousDecision ?? null,
-    pruning: context.pruning,
-    reportingCostEstimates: context.reportingCostEstimates,
-    strategy: "slm",
-    zdr: context.zdr,
   };
 }
 

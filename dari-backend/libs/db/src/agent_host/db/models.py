@@ -579,6 +579,12 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
+    personal_oauth_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     personal_oauth_fallback_enabled: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

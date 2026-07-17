@@ -4,14 +4,25 @@ import "uplot/dist/uPlot.min.css";
 import { createCurveChart, renderSummary, scenarioLabels, type CurveChart } from "./chart";
 import { calculateScenario, DEFAULT_SCENARIO, formatTokens, formatUsd } from "./core/calculator";
 import {
-  clonePreset,
   defaultCacheHitProbabilityForModel,
   defaultModelIdForProvider,
+  isThinkingLevel,
   modelById,
   modelsForProvider,
-  shortModelLabel
+  pricingForModel,
+  shortModelLabel,
+  thinkingLevelLabel
 } from "./core/pricing";
-import type { ChartBasis, CostBucket, CurveResult, ModelPreset, Provider, ScenarioInput, TokenShape } from "./core/types";
+import type {
+  ChartBasis,
+  CostBucket,
+  CurveResult,
+  ModelPreset,
+  Provider,
+  ScenarioInput,
+  ThinkingLevel,
+  TokenShape
+} from "./core/types";
 
 type ControlTab = "models" | "shape" | "assumptions";
 
@@ -30,6 +41,10 @@ const PROVIDER_OPTIONS: Array<{ id: Provider; label: string }> = [
 type AppState = ScenarioInput & {
   currentPricing: ModelPreset["pricing"];
   candidatePricing: ModelPreset["pricing"];
+  currentThinkingLevel: ThinkingLevel;
+  candidateThinkingLevel: ThinkingLevel;
+  currentFastMode: boolean;
+  candidateFastMode: boolean;
   controlTab: ControlTab;
 };
 
@@ -37,12 +52,7 @@ const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error("Missing #app root.");
 const app: HTMLElement = root;
 
-let state: AppState = {
-  ...DEFAULT_SCENARIO,
-  currentPricing: clonePreset(DEFAULT_SCENARIO.currentModelId).pricing,
-  candidatePricing: clonePreset(DEFAULT_SCENARIO.candidateModelId).pricing,
-  controlTab: "models"
-};
+let state: AppState = initialState();
 
 let pendingFocusId: string | null = null;
 let globalSelectListenersBound = false;
@@ -157,7 +167,13 @@ function renderModelControls(): string {
 }
 
 function renderProviderModelSelector(side: "current" | "candidate", title: string, modelId: string): string {
-  const provider = modelById(modelId).provider;
+  const model = modelById(modelId);
+  const thinkingLevel = side === "current" ? state.currentThinkingLevel : state.candidateThinkingLevel;
+  const fastMode = side === "current" ? state.currentFastMode : state.candidateFastMode;
+  const outputTokens = model.averageOutputTokens[thinkingLevel];
+  const modeOptions: SelectOption[] = [{ value: "standard", label: "Standard" }];
+  if (model.supportsFastMode) modeOptions.push({ value: "fast", label: "Fast Mode" });
+
   return `
     <fieldset class="model-selector">
       <legend>${title}</legend>
@@ -167,7 +183,7 @@ function renderProviderModelSelector(side: "current" | "candidate", title: strin
           ${customSelect(
             `${side}Provider`,
             PROVIDER_OPTIONS.map((option) => ({ value: option.id, label: option.label })),
-            provider,
+            model.provider,
             `${title} provider`
           )}
         </label>
@@ -175,12 +191,31 @@ function renderProviderModelSelector(side: "current" | "candidate", title: strin
           <span>Model</span>
           ${customSelect(
             `${side}ModelId`,
-            modelsForProvider(provider).map((model) => ({ value: model.id, label: shortModelLabel(model) })),
-            modelId,
+            modelsForProvider(model.provider).map((option) => ({ value: option.id, label: shortModelLabel(option) })),
+            model.id,
             `${title} model`
           )}
         </label>
       </div>
+      <div class="model-config-row">
+        <label>
+          <span>Thinking Level</span>
+          ${customSelect(
+            `${side}ThinkingLevel`,
+            model.supportedThinkingLevels.map((level) => ({ value: level, label: thinkingLevelLabel(level) })),
+            thinkingLevel,
+            `${title} thinking level`
+          )}
+        </label>
+        <label>
+          <span>Serving Mode</span>
+          ${customSelect(`${side}FastMode`, modeOptions, fastMode ? "fast" : "standard", `${title} serving mode`)}
+        </label>
+      </div>
+      <p class="model-meta">
+        <span>${formatTokens(model.contextWindow)} Context</span>
+        <span>${outputTokens === undefined ? "Custom" : formatTokens(outputTokens)} Catalog Avg Output</span>
+      </p>
     </fieldset>
   `;
 }
@@ -473,12 +508,7 @@ function bindEvents(): void {
   });
 
   app.querySelector<HTMLButtonElement>('[data-action="reset"]')?.addEventListener("click", () => {
-    state = {
-      ...DEFAULT_SCENARIO,
-      currentPricing: clonePreset(DEFAULT_SCENARIO.currentModelId).pricing,
-      candidatePricing: clonePreset(DEFAULT_SCENARIO.candidateModelId).pricing,
-      controlTab: "models"
-    };
+    state = initialState();
     render();
   });
   app.querySelector<HTMLButtonElement>('[data-action="copy-embed"]')?.addEventListener("click", copyEmbed);
@@ -573,16 +603,56 @@ function updateField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaE
 }
 
 function setSelectedModel(side: "current" | "candidate", modelId: string): void {
-  const selected = clonePreset(modelId);
+  const selected = modelById(modelId);
+  const thinkingLevel = selected.defaultThinkingLevel;
+  const outputTokens = selected.averageOutputTokens[thinkingLevel];
   if (side === "current") {
     state.currentModelId = selected.id;
-    state.currentPricing = selected.pricing;
+    state.currentThinkingLevel = thinkingLevel;
+    state.currentFastMode = false;
+    state.currentPricing = pricingForModel(selected.id);
     state.currentHitRate = defaultCacheHitProbabilityForModel(selected.id);
+    if (outputTokens !== undefined) state.currentShape.billedOutputTokensPerTurn = outputTokens;
   } else {
     state.candidateModelId = selected.id;
-    state.candidatePricing = selected.pricing;
+    state.candidateThinkingLevel = thinkingLevel;
+    state.candidateFastMode = false;
+    state.candidatePricing = pricingForModel(selected.id);
     state.candidateHitRate = defaultCacheHitProbabilityForModel(selected.id);
+    if (outputTokens !== undefined) state.candidateShape.billedOutputTokensPerTurn = outputTokens;
   }
+}
+
+function setThinkingLevel(side: "current" | "candidate", value: string): boolean {
+  const modelId = side === "current" ? state.currentModelId : state.candidateModelId;
+  const model = modelById(modelId);
+  if (!isThinkingLevel(value) || !model.supportedThinkingLevels.includes(value)) return false;
+
+  const outputTokens = model.averageOutputTokens[value];
+  if (side === "current") {
+    state.currentThinkingLevel = value;
+    if (outputTokens !== undefined) state.currentShape.billedOutputTokensPerTurn = outputTokens;
+  } else {
+    state.candidateThinkingLevel = value;
+    if (outputTokens !== undefined) state.candidateShape.billedOutputTokensPerTurn = outputTokens;
+  }
+  return true;
+}
+
+function setFastMode(side: "current" | "candidate", value: string): boolean {
+  if (value !== "standard" && value !== "fast") return false;
+  const modelId = side === "current" ? state.currentModelId : state.candidateModelId;
+  const enabled = value === "fast";
+  if (enabled && !modelById(modelId).supportsFastMode) return false;
+
+  if (side === "current") {
+    state.currentFastMode = enabled;
+    state.currentPricing = pricingForModel(modelId, enabled);
+  } else {
+    state.candidateFastMode = enabled;
+    state.candidatePricing = pricingForModel(modelId, enabled);
+  }
+  return true;
 }
 
 function commitSelect(field: string, value: string): void {
@@ -591,6 +661,10 @@ function commitSelect(field: string, value: string): void {
     setSelectedModel(field === "currentProvider" ? "current" : "candidate", defaultModelIdForProvider(value));
   } else if (field === "currentModelId" || field === "candidateModelId") {
     setSelectedModel(field === "currentModelId" ? "current" : "candidate", value);
+  } else if (field === "currentThinkingLevel" || field === "candidateThinkingLevel") {
+    if (!setThinkingLevel(field === "currentThinkingLevel" ? "current" : "candidate", value)) return;
+  } else if (field === "currentFastMode" || field === "candidateFastMode") {
+    if (!setFastMode(field === "currentFastMode" ? "current" : "candidate", value)) return;
   } else if (field === "anthropicWriteMode") {
     state.anthropicWriteMode = value === "1h" ? "1h" : "5m";
   } else {
@@ -802,6 +876,10 @@ async function copyEmbed(event: Event): Promise<void> {
   const attrs: Array<[string, string | number]> = [
     ["current-model", scenario.currentModelId],
     ["candidate-model", scenario.candidateModelId],
+    ["current-thinking-level", state.currentThinkingLevel],
+    ["candidate-thinking-level", state.candidateThinkingLevel],
+    ["current-fast-mode", String(state.currentFastMode)],
+    ["candidate-fast-mode", String(state.candidateFastMode)],
     ["branch-prefix-tokens", scenario.branchPrefixTokens],
     ["current-new-input-tokens", scenario.currentShape.newInputTokensPerTurn],
     ["current-output-tokens", scenario.currentShape.billedOutputTokensPerTurn],
@@ -962,6 +1040,23 @@ function isProvider(value: string): value is Provider {
 
 function isChartBasis(value: string | undefined): value is ChartBasis {
   return value === "turns" || value === "tokens";
+}
+
+function initialState(): AppState {
+  const currentModel = modelById(DEFAULT_SCENARIO.currentModelId);
+  const candidateModel = modelById(DEFAULT_SCENARIO.candidateModelId);
+  return {
+    ...DEFAULT_SCENARIO,
+    currentShape: { ...DEFAULT_SCENARIO.currentShape },
+    candidateShape: { ...DEFAULT_SCENARIO.candidateShape },
+    currentPricing: pricingForModel(currentModel.id),
+    candidatePricing: pricingForModel(candidateModel.id),
+    currentThinkingLevel: currentModel.defaultThinkingLevel,
+    candidateThinkingLevel: candidateModel.defaultThinkingLevel,
+    currentFastMode: false,
+    candidateFastMode: false,
+    controlTab: "models"
+  };
 }
 
 function escapeHtml(value: string): string {

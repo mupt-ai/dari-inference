@@ -23,6 +23,9 @@ from agent_host.application import (
     OrganizationInvitationEmailError,
     OrganizationInvitationError,
     OrganizationMembershipLimitExceededError,
+    OrganizationMemberNotFoundError,
+    OrganizationMemberRoleConflictError,
+    OrganizationMemberService,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     OrganizationService,
@@ -35,6 +38,7 @@ from agent_host.contracts import (
     EnsureManagedCliApiKeyRequest,
     InviteOrganizationMemberRequest,
     SetOrganizationApiKeyAttributionRequest,
+    UpdateOrganizationMemberRoleRequest,
 )
 from agent_host.db import (
     Agent,
@@ -696,7 +700,7 @@ async def test_organization_service_invitation_member_and_identity_paths(
                 ),
                 user_id=owner.user_id,
             )
-            members_before = await service.list_members(
+            members_before = await OrganizationMemberService(service).list_members(
                 session,
                 organization_id,
                 user_id=owner.user_id,
@@ -736,6 +740,165 @@ async def test_organization_service_invitation_member_and_identity_paths(
         assert fetched.role is OrganizationRole.ADMIN
         assert platform_membership.role is OrganizationRole.ADMIN
         assert [kind for kind, _ in identify_calls][-2:] == ["user", "group"]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_organization_member_service_role_update_paths() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    organization_service = _organization_service()
+    member_service = OrganizationMemberService(organization_service)
+    try:
+        async with session_factory() as session:
+            owner = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_role_path_owner",
+                    email="role-path-owner@example.test",
+                    display_name="Role Path Owner",
+                ),
+            )
+            member = User(
+                id="usr_role_path_member",
+                supabase_user_id="sup_role_path_member",
+                email="role-path-member@example.test",
+                display_name="Role Path Member",
+            )
+            session.add(member)
+            session.add(
+                OrganizationMembership(
+                    organization_id=owner.organizations[0].id,
+                    user_id=member.id,
+                    role=OrganizationRole.ADMIN,
+                )
+            )
+            await session.commit()
+
+            unchanged = await member_service.update_role(
+                session,
+                owner.organizations[0].id,
+                member.id,
+                UpdateOrganizationMemberRoleRequest(
+                    role=OrganizationRole.ADMIN,
+                    expected_role=OrganizationRole.ADMIN,
+                ),
+                user_id=member.id,
+            )
+            demoted = await member_service.update_role(
+                session,
+                owner.organizations[0].id,
+                member.id,
+                UpdateOrganizationMemberRoleRequest(
+                    role=OrganizationRole.MEMBER,
+                    expected_role=OrganizationRole.ADMIN,
+                ),
+                user_id=owner.user_id,
+            )
+            with pytest.raises(OrganizationMemberRoleConflictError, match="changed"):
+                await member_service.update_role(
+                    session,
+                    owner.organizations[0].id,
+                    member.id,
+                    UpdateOrganizationMemberRoleRequest(
+                        role=OrganizationRole.ADMIN,
+                        expected_role=OrganizationRole.ADMIN,
+                    ),
+                    user_id=owner.user_id,
+                )
+            with pytest.raises(OrganizationMemberNotFoundError, match="usr_missing"):
+                await member_service.update_role(
+                    session,
+                    owner.organizations[0].id,
+                    "usr_missing",
+                    UpdateOrganizationMemberRoleRequest(
+                        role=OrganizationRole.MEMBER,
+                        expected_role=OrganizationRole.ADMIN,
+                    ),
+                    user_id=owner.user_id,
+                )
+            with pytest.raises(
+                OrganizationMemberRoleConflictError,
+                match="personal organization owner",
+            ):
+                await member_service.update_role(
+                    session,
+                    owner.organizations[0].id,
+                    owner.user_id,
+                    UpdateOrganizationMemberRoleRequest(
+                        role=OrganizationRole.ADMIN,
+                        expected_role=OrganizationRole.OWNER,
+                    ),
+                    user_id=owner.user_id,
+                )
+
+        assert unchanged.role is OrganizationRole.ADMIN
+        assert demoted.role is OrganizationRole.MEMBER
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_admin_cannot_rewrite_pending_owner_invitation() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    sender = _CapturingInvitationEmailSender()
+    service = OrganizationService(invitation_email_sender=sender)
+    try:
+        async with session_factory() as session:
+            owner = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_pending_owner_inviter",
+                    email="pending-owner-inviter@example.test",
+                    display_name="Pending Owner Inviter",
+                ),
+            )
+            admin = User(
+                id="usr_pending_owner_admin",
+                supabase_user_id="sup_pending_owner_admin",
+                email="pending-owner-admin@example.test",
+                display_name="Pending Owner Admin",
+            )
+            invitee = User(
+                id="usr_pending_owner_invitee",
+                supabase_user_id="sup_pending_owner_invitee",
+                email="pending-owner@example.test",
+                display_name="Pending Owner Invitee",
+            )
+            session.add_all([admin, invitee])
+            session.add(
+                OrganizationMembership(
+                    organization_id=owner.organizations[0].id,
+                    user_id=admin.id,
+                    role=OrganizationRole.ADMIN,
+                )
+            )
+            await session.commit()
+
+            invitation = await service.invite_member(
+                session,
+                owner.organizations[0].id,
+                InviteOrganizationMemberRequest(
+                    email="pending-owner@example.test",
+                    role=OrganizationRole.OWNER,
+                ),
+                user_id=owner.user_id,
+            )
+            with pytest.raises(OrganizationPermissionError):
+                await service.invite_member(
+                    session,
+                    owner.organizations[0].id,
+                    InviteOrganizationMemberRequest(
+                        email="pending-owner@example.test",
+                        role=OrganizationRole.MEMBER,
+                    ),
+                    user_id=admin.id,
+                )
+            persisted = await session.get(OrganizationInvitation, invitation.id)
+
+        assert persisted is not None
+        assert persisted.role is OrganizationRole.OWNER
+        assert len(sender.sent) == 1
     finally:
         await engine.dispose()
 

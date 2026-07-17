@@ -79,6 +79,14 @@ class OrganizationPermissionError(PermissionError):
     """Raised when a user lacks permission for an organization action."""
 
 
+class OrganizationMemberNotFoundError(LookupError):
+    """Raised when an active organization membership does not exist."""
+
+
+class OrganizationMemberRoleConflictError(RuntimeError):
+    """Raised when a membership role change conflicts with current state."""
+
+
 class OrganizationMembershipLimitExceededError(RuntimeError):
     """Raised when a user has reached the active organization membership cap."""
 

@@ -4,11 +4,15 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
   RouterModelsKeysSection,
+  RouterPersonalOAuthField,
+  RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
+  RouterSpeculativeRoutingField,
 } from "@/components/RouterFormSections";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
@@ -28,9 +32,9 @@ import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 const STEPS = [
-  { key: "name", label: "Name" },
   { key: "models", label: "Models & Keys" },
   { key: "routing", label: "Routing" },
+  { key: "name", label: "Settings" },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
@@ -38,13 +42,14 @@ type StepKey = (typeof STEPS)[number]["key"];
 export default function RouterNew() {
   const ctx = useOutletContext<AppContext>();
   const navigate = useNavigate();
-  const [step, setStep] = useState<StepKey>("name");
+  const [step, setStep] = useState<StepKey>("models");
   const [name, setName] = useState("Production Router");
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
@@ -112,7 +117,7 @@ export default function RouterNew() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (step !== "routing") {
+    if (step !== "name") {
       goNext();
       return;
     }
@@ -141,6 +146,7 @@ export default function RouterNew() {
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
         speculative_routing: speculativeRouting,
+        personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
       navigate(`/routers/${router.id}`);
@@ -178,7 +184,7 @@ export default function RouterNew() {
               Back
             </Button>
           ) : null}
-          {step === "routing" ? (
+          {step === "name" ? (
             <Button
               type="submit"
               form="router-create-form"
@@ -224,15 +230,66 @@ export default function RouterNew() {
       </div>
 
       {step === "name" ? (
-        <Input
-          form="router-create-form"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Router Name"
-          disabled={creating}
-          autoFocus
-          className="h-8 max-w-sm px-2 text-sm"
-        />
+        <div className="max-w-xl space-y-6">
+          <div className="space-y-2">
+            <label
+              htmlFor="router-create-name"
+              className="text-sm font-medium text-foreground"
+            >
+              Router Name
+            </label>
+            <Input
+              id="router-create-name"
+              form="router-create-form"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Router Name"
+              disabled={creating}
+              autoFocus
+              className="h-8 max-w-sm px-2 text-sm"
+            />
+          </div>
+
+          {strategy !== "heuristic" ||
+          models.some((model) => model.startsWith("openai/")) ? (
+            <>
+              <Separator />
+              <div className="space-y-4">
+                {strategy !== "heuristic" ? (
+                  <RouterSpeculativeRoutingField
+                    checked={speculativeRouting}
+                    onCheckedChange={setSpeculativeRouting}
+                    disabled={creating}
+                    id="router-create-speculative-routing"
+                  />
+                ) : null}
+                {models.some((model) => model.startsWith("openai/")) ? (
+                  <RouterPersonalOAuthField
+                    checked={personalOAuthEnabled}
+                    onCheckedChange={setPersonalOAuthEnabled}
+                    disabled={creating}
+                    id="router-create-personal-oauth"
+                  />
+                ) : null}
+                {personalOAuthEnabled &&
+                models.some((model) => model.startsWith("openai/")) ? (
+                  <RouterPersonalOAuthFallbackField
+                    checked={personalOAuthFallbackEnabled}
+                    onCheckedChange={setPersonalOAuthFallbackEnabled}
+                    disabled={creating}
+                    id="router-create-personal-oauth-fallback"
+                  />
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
+          {error && (
+            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              {error}
+            </div>
+          )}
+        </div>
       ) : null}
 
       {step === "models" ? (
@@ -266,6 +323,9 @@ export default function RouterNew() {
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             speculativeRoutingId="router-create-speculative-routing"
+            personalOAuthEnabled={personalOAuthEnabled}
+            onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
+            personalOAuthId="router-create-personal-oauth"
             personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
             onPersonalOAuthFallbackEnabledChange={
               setPersonalOAuthFallbackEnabled
@@ -284,13 +344,9 @@ export default function RouterNew() {
             onHeuristicChange={setHeuristic}
             custom={custom}
             onCustomChange={setCustom}
+            showRuntimeOptions={false}
             disabled={creating}
           />
-          {error && (
-            <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-              {error}
-            </div>
-          )}
         </div>
       ) : null}
     </div>

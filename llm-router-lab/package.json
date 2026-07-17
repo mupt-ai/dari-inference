@@ -5,27 +5,14 @@
   "type": "module",
   "packageManager": "bun@1.3.13",
   "bin": {
-    "llm-router-lab": "./dist/cli/swebench/collect-baselines.js"
+    "llm-router-grpo": "./dist/cli/swebench/run-grpo.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && mkdir -p dist/adapters/swebench && cp src/adapters/swebench/swebench_harness_bridge.py dist/adapters/swebench/swebench_harness_bridge.py",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/adapters/swebench && cp grpo/src/adapters/swebench/swebench_harness_bridge.py dist/adapters/swebench/swebench_harness_bridge.py",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest --run",
     "test:coverage": "vitest --run --coverage",
-    "collect:sandbox-baselines": "bun src/cli/collect-sandbox-baselines.ts",
-    "collect:sandbox-forks": "bun src/cli/collect-sandbox-forks.ts",
-    "run:snapshot-task": "bun src/cli/run-snapshot-task.ts",
-    "collect:swebench-baselines": "bun src/cli/swebench/collect-baselines.ts",
-    "collect:swebench-forks": "bun src/cli/swebench/collect-forks.ts",
-    "audit:swebench-run": "bun src/cli/swebench/audit-run.ts",
-    "prepare:swebench-task": "bun src/cli/swebench/prepare-task.ts",
-    "reverify:swebench-results": "bun src/cli/swebench/reverify.ts",
-    "dataset:router-sft": "bun src/cli/build-router-sft.ts",
-    "dataset:router-policy": "bun src/cli/build-router-policy.ts",
-    "dataset:router-reward": "bun src/cli/build-router-reward.ts",
-    "dataset:router-dpo": "bun src/cli/build-router-dpo.ts",
-    "grpo:snapshot-evals": "bun src/cli/snapshot-grpo-evals.ts",
-    "verify:router-decisions": "bun src/cli/verify-router-decisions.ts"
+    "grpo:run-swebench": "bun grpo/src/cli/swebench/run-grpo.ts"
   },
   "dependencies": {
     "@dari/routing-backend": "file:../dari-routing-backend",

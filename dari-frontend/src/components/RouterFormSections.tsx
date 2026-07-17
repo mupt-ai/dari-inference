@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   ArrowRight,
   BarChart3,
@@ -16,7 +17,6 @@ import { RouterEvalScoreCoverage } from "@/components/RouterEvalScoreCoverage";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
@@ -74,7 +74,87 @@ const STRATEGY_OPTIONS: {
   },
 ];
 
-function RouterSpeculativeRoutingField({
+const BOOLEAN_PICKER_OPTIONS = [
+  { value: true, label: "Enabled" },
+  { value: false, label: "Disabled" },
+] as const;
+
+function BooleanPicker({
+  value,
+  onChange,
+  disabled,
+  labelledBy,
+}: {
+  value: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  labelledBy: string;
+}) {
+  return (
+    <div
+      className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs"
+      role="group"
+      aria-labelledby={labelledBy}
+    >
+      {BOOLEAN_PICKER_OPTIONS.map((option) => (
+        <button
+          key={option.label}
+          type="button"
+          aria-pressed={value === option.value}
+          className={`h-full whitespace-nowrap border-l border-border px-2.5 transition-colors first:border-l-0 ${
+            value === option.value
+              ? "bg-foreground/10 text-foreground"
+              : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+          }`}
+          onClick={() => onChange(option.value)}
+          disabled={disabled}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BooleanPickerField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id,
+  label,
+  helpLabel,
+  helpContent,
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id: string;
+  label: string;
+  helpLabel: string;
+  helpContent: ReactNode;
+}) {
+  const labelId = `${id}-label`;
+  return (
+    <div
+      className={`grid max-w-xl gap-2 sm:grid-cols-[minmax(0,1fr)_max-content] sm:items-center ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
+      <div id={labelId} className="inline-flex items-center gap-1.5">
+        <span className="text-sm font-medium text-foreground">{label}</span>
+        <HelpTooltip label={helpLabel}>{helpContent}</HelpTooltip>
+      </div>
+      <BooleanPicker
+        value={checked}
+        onChange={onCheckedChange}
+        disabled={disabled}
+        labelledBy={labelId}
+      />
+    </div>
+  );
+}
+
+export function RouterSpeculativeRoutingField({
   checked,
   onCheckedChange,
   disabled,
@@ -86,31 +166,54 @@ function RouterSpeculativeRoutingField({
   id?: string;
 }) {
   return (
-    <div className={`flex items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-      <Checkbox
-        id={id}
-        checked={checked}
-        onChange={(event) => onCheckedChange(event.target.checked)}
-        disabled={disabled}
-      />
-      <label
-        htmlFor={id}
-        className={`text-sm font-medium text-foreground ${
-          disabled ? "cursor-not-allowed" : "cursor-pointer"
-        }`}
-      >
-        Speculative Routing
-      </label>
-      <HelpTooltip label="Speculative Routing Help">
-        Starts follow-up requests on the previous model while the router decides.
-        Streaming requests finish on the model that started them; model changes
-        apply on the next turn. Available for Finetuned SLM and Custom routers.
-      </HelpTooltip>
-    </div>
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Speculative Routing"
+      helpLabel="Speculative Routing Help"
+      helpContent={
+        <>
+          Starts follow-up requests on the previous model while the router decides.
+          Streaming requests finish on the model that started them; model changes
+          apply on the next turn. Available for Finetuned SLM and Custom routers.
+        </>
+      }
+    />
   );
 }
 
-function RouterPersonalOAuthFallbackField({
+export function RouterPersonalOAuthField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-personal-oauth",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Use Personal OpenAI Subscription"
+      helpLabel="Personal OpenAI Subscription Help"
+      helpContent={
+        <>
+          Uses an attributed user&apos;s OpenAI subscription when available.
+          Disable this to always use the router&apos;s configured OpenAI credential.
+        </>
+      }
+    />
+  );
+}
+
+export function RouterPersonalOAuthFallbackField({
   checked,
   onCheckedChange,
   disabled,
@@ -122,27 +225,21 @@ function RouterPersonalOAuthFallbackField({
   id?: string;
 }) {
   return (
-    <div className={`flex items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-      <Checkbox
-        id={id}
-        checked={checked}
-        onChange={(event) => onCheckedChange(event.target.checked)}
-        disabled={disabled}
-      />
-      <label
-        htmlFor={id}
-        className={`text-sm font-medium text-foreground ${
-          disabled ? "cursor-not-allowed" : "cursor-pointer"
-        }`}
-      >
-        Use Router Credential As Fallback
-      </label>
-      <HelpTooltip label="Personal OpenAI Subscription Fallback Help">
-        For requests linked to a user, Dari uses that user&apos;s OpenAI subscription
-        when available. Keep this on to use the router&apos;s OpenAI credential when
-        it is not available. Turn it off to reject the request instead.
-      </HelpTooltip>
-    </div>
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Use Router Credential As Fallback"
+      helpLabel="Personal OpenAI Subscription Fallback Help"
+      helpContent={
+        <>
+          When a user&apos;s OpenAI subscription is unavailable, use the
+          router&apos;s configured OpenAI credential. Disable this to reject the
+          request instead.
+        </>
+      }
+    />
   );
 }
 
@@ -249,6 +346,9 @@ export function RouterRoutingSection({
   speculativeRouting,
   onSpeculativeRoutingChange,
   speculativeRoutingId,
+  personalOAuthEnabled,
+  onPersonalOAuthEnabledChange,
+  personalOAuthId,
   personalOAuthFallbackEnabled,
   onPersonalOAuthFallbackEnabledChange,
   personalOAuthFallbackId,
@@ -265,12 +365,16 @@ export function RouterRoutingSection({
   onHeuristicChange,
   custom,
   onCustomChange,
+  showRuntimeOptions = true,
   disabled,
 }: {
   organizationId: string;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
   speculativeRoutingId?: string;
+  personalOAuthEnabled: boolean;
+  onPersonalOAuthEnabledChange: (next: boolean) => void;
+  personalOAuthId?: string;
   personalOAuthFallbackEnabled: boolean;
   onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
   personalOAuthFallbackId?: string;
@@ -287,6 +391,7 @@ export function RouterRoutingSection({
   onHeuristicChange: (next: HeuristicFormState) => void;
   custom: CustomFormState;
   onCustomChange: (next: CustomFormState) => void;
+  showRuntimeOptions?: boolean;
   disabled: boolean;
 }) {
   return (
@@ -313,7 +418,7 @@ export function RouterRoutingSection({
         ))}
       </div>
 
-      {strategy !== "heuristic" ? (
+      {showRuntimeOptions && strategy !== "heuristic" ? (
         <div className="mt-4">
           <RouterSpeculativeRoutingField
             checked={speculativeRouting}
@@ -324,7 +429,21 @@ export function RouterRoutingSection({
         </div>
       ) : null}
 
-      {models.some((model) => model.startsWith("openai/")) ? (
+      {showRuntimeOptions &&
+      models.some((model) => model.startsWith("openai/")) ? (
+        <div className="mt-4">
+          <RouterPersonalOAuthField
+            checked={personalOAuthEnabled}
+            onCheckedChange={onPersonalOAuthEnabledChange}
+            disabled={disabled}
+            id={personalOAuthId}
+          />
+        </div>
+      ) : null}
+
+      {showRuntimeOptions &&
+      personalOAuthEnabled &&
+      models.some((model) => model.startsWith("openai/")) ? (
         <div className="mt-4">
           <RouterPersonalOAuthFallbackField
             checked={personalOAuthFallbackEnabled}

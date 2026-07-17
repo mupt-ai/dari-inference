@@ -715,6 +715,11 @@ test("custom routers restrict the selector to rule models ordered most expensive
     dropped_rules: [{ when: "implementation on retired model", use: "openai/gone-model", thinking_level: "off" }],
     fallback_all_candidates: false,
   });
+  expect(details.candidate_pruning).toMatchObject({
+    skip_reason: "no_previous_decision",
+    pruned_candidates: [],
+  });
+  expect((details.custom_rules as Record<string, unknown>).pruning).toBeUndefined();
   expect(ingest.selector).not.toBeNull();
 });
 
@@ -843,6 +848,10 @@ test("custom routers fail closed when no rule model is routable", async () => {
     dropped_rules: [{ when: "planning", use: "openai/gone-from-catalog", thinking_level: "off" }],
     fallback_all_candidates: false,
     no_routable_rule_models: true,
+  });
+  expect(details.candidate_pruning).toMatchObject({
+    skip_reason: "no_previous_decision",
+    pruned_candidates: [],
   });
 });
 

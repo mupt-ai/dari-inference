@@ -4,6 +4,8 @@ export type CachePolicy = "openai-auto" | "anthropic-5m" | "anthropic-1h" | "fir
 
 export type ChartBasis = "turns" | "tokens";
 
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export type ModelPricing = {
   input: number;
   cachedInput: number;
@@ -18,6 +20,11 @@ export type ModelPreset = {
   provider: Provider;
   policy: CachePolicy;
   pricing: ModelPricing;
+  supportsFastMode: boolean;
+  fastModePricing?: ModelPricing;
+  supportedThinkingLevels: ThinkingLevel[];
+  defaultThinkingLevel: ThinkingLevel;
+  averageOutputTokens: Partial<Record<ThinkingLevel, number>>;
   minCacheTokens?: number;
   contextWindow: number;
   sourceNote: string;

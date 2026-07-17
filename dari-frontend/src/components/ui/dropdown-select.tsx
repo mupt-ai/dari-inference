@@ -55,7 +55,10 @@ export function DropdownSelect({
           <span className="min-w-0 truncate text-left">
             {selected?.label ?? placeholder}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+          <ChevronDown
+            className="h-4 w-4 shrink-0 opacity-50"
+            aria-hidden="true"
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

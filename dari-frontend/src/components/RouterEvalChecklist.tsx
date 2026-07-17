@@ -145,7 +145,7 @@ export function RouterEvalChecklist({
       {activeGroup.items.length === 0 ? (
         <EmptyGroup group={activeGroup} query={query} />
       ) : (
-        <div className="max-h-64 divide-y divide-border overflow-y-auto border border-border">
+        <div className="max-h-72 divide-y divide-border overflow-y-scroll border border-border">
           {activeGroup.items.map((item) => (
             <EvalChecklistItem
               key={item.id}

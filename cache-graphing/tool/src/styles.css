@@ -623,15 +623,32 @@ input[type="range"]::-moz-range-thumb {
   margin-bottom: 10px;
 }
 
-.model-select-row {
+.model-select-row,
+.model-config-row {
   display: grid;
   grid-template-columns: minmax(112px, 0.75fr) minmax(0, 1.45fr);
   gap: 8px;
 }
 
-.model-select-row label {
+.model-config-row {
+  margin-top: 10px;
+}
+
+.model-select-row label,
+.model-config-row label {
   min-width: 0;
   margin-bottom: 0;
+}
+
+.model-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 9px 0 0;
+  color: var(--dim);
+  font-size: var(--fs-xs);
 }
 
 .rate-grid {
@@ -1277,7 +1294,8 @@ fieldset label {
     grid-template-columns: 1fr;
   }
 
-  .model-select-row {
+  .model-select-row,
+  .model-config-row {
     grid-template-columns: 1fr;
   }
 

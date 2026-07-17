@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+
+import { parseCli } from "../args.js";
+import { resolveOptions } from "./run-options.js";
+
+function options(...argv: string[]) {
+  return resolveOptions(parseCli([
+    "run-swebench-grpo",
+    "--router-id",
+    "router-1",
+    "--organization-id",
+    "org-1",
+    "--policy-endpoint",
+    "https://policy.example.test",
+    ...argv,
+  ]).flags);
+}
+
+describe("SWE-bench GRPO options", () => {
+  it("uses grouped trajectories and training mode by default", () => {
+    expect(options()).toMatchObject({
+      mode: "train",
+      continueGrpoCheckpoint: false,
+      trajectoryCount: 6,
+      trajectoryConcurrency: 6,
+    });
+  });
+
+  it("uses one fixed-policy trajectory per task in evaluation mode", () => {
+    expect(options("--evaluation", "--tasks", "5")).toMatchObject({
+      mode: "evaluation",
+      taskCount: 5,
+      trajectoryCount: 1,
+      trajectoryConcurrency: 1,
+    });
+    expect(() => options("--tasks", "5")).toThrow(
+      "--tasks must be between 8 and 12 in train mode",
+    );
+  });
+
+  it("accepts an explicit preferred-model bonus for a later training phase", () => {
+    expect(
+      options(
+        "--preference-bonus-weight",
+        "0.15",
+        "--preferred-models",
+        "fireworks/zai-org/GLM-5.2,fireworks/deepseek-ai/DeepSeek-V4-Flash",
+      ),
+    ).toMatchObject({
+      preferenceBonusWeight: 0.15,
+      preferredModels: [
+        "fireworks/zai-org/GLM-5.2",
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+      ],
+    });
+    expect(() => options("--preference-bonus-weight", "0.15")).toThrow(
+      "requires --preferred-models",
+    );
+  });
+
+  it("marks a later training phase as a GRPO-checkpoint continuation", () => {
+    expect(options("--continue-grpo-checkpoint")).toMatchObject({
+      mode: "train",
+      continueGrpoCheckpoint: true,
+    });
+  });
+});

@@ -1,7 +1,7 @@
-// Cache-aware pruning of the SLM selector's candidate set. When the previous
+// Cache-aware pruning for selector-based routing strategies. When the previous
 // model/thinking-level pair is still warm, a nominally cheaper pair can be a
 // fake-cheap switch: the cold start erases most of the sticker-price saving.
-// Heuristic routers never prune because their scoring is already cache-aware.
+// Heuristic routers do not call this because their scoring is already cache-aware.
 
 import { decideCacheSwitch } from "./cache_switch_decision";
 import {

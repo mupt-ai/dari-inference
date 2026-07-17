@@ -2,8 +2,14 @@ import uPlotCss from "uplot/dist/uPlot.min.css?inline";
 
 import { createCurveChart, renderSummary, type CurveChart } from "./chart";
 import { calculateScenario, DEFAULT_SCENARIO } from "./core/calculator";
-import { clonePreset } from "./core/pricing";
-import type { ModelPricing, ScenarioInput, ScenarioPricingOverrides, TokenShape } from "./core/types";
+import { isThinkingLevel, modelById, pricingForModel } from "./core/pricing";
+import type {
+  ModelPricing,
+  ScenarioInput,
+  ScenarioPricingOverrides,
+  ThinkingLevel,
+  TokenShape
+} from "./core/types";
 
 type WidgetConfig = {
   scenario: ScenarioInput;
@@ -17,12 +23,20 @@ type RemoteWidgetConfig = Partial<Omit<ScenarioInput, "currentShape" | "candidat
   candidateShape?: LegacyShapeConfig;
   currentPricing?: Partial<ModelPricing>;
   candidatePricing?: Partial<ModelPricing>;
+  currentThinkingLevel?: ThinkingLevel;
+  candidateThinkingLevel?: ThinkingLevel;
+  currentFastMode?: boolean;
+  candidateFastMode?: boolean;
 };
 
 class DariCacheCostCurveElement extends HTMLElement {
   static observedAttributes = [
     "current-model",
     "candidate-model",
+    "current-thinking-level",
+    "candidate-thinking-level",
+    "current-fast-mode",
+    "candidate-fast-mode",
     "branch-prefix-tokens",
     "current-cached-prefix-tokens",
     "current-new-input-tokens",
@@ -139,13 +153,45 @@ class DariCacheCostCurveElement extends HTMLElement {
       this.getAttribute("current-model") ?? remote.currentModelId ?? DEFAULT_SCENARIO.currentModelId;
     const candidateModelId =
       this.getAttribute("candidate-model") ?? remote.candidateModelId ?? DEFAULT_SCENARIO.candidateModelId;
+    const currentThinkingLevel = thinkingLevelFromConfig(
+      this,
+      "current",
+      remote.currentThinkingLevel,
+      currentModelId
+    );
+    const candidateThinkingLevel = thinkingLevelFromConfig(
+      this,
+      "candidate",
+      remote.candidateThinkingLevel,
+      candidateModelId
+    );
+    const currentFastMode = booleanAttr(
+      this,
+      "current-fast-mode",
+      booleanValue(remote.currentFastMode, false)
+    );
+    const candidateFastMode = booleanAttr(
+      this,
+      "candidate-fast-mode",
+      booleanValue(remote.candidateFastMode, false)
+    );
+    const currentShapeFallback = shapeFallbackForModel(
+      DEFAULT_SCENARIO.currentShape,
+      currentModelId,
+      currentThinkingLevel
+    );
+    const candidateShapeFallback = shapeFallbackForModel(
+      DEFAULT_SCENARIO.candidateShape,
+      candidateModelId,
+      candidateThinkingLevel
+    );
     const scenario: ScenarioInput = {
       ...DEFAULT_SCENARIO,
       currentModelId,
       candidateModelId,
       branchPrefixTokens: branchPrefixFromConfig(this, remote),
-      currentShape: shapeFromConfig(this, "current", remote.currentShape, DEFAULT_SCENARIO.currentShape),
-      candidateShape: shapeFromConfig(this, "candidate", remote.candidateShape, DEFAULT_SCENARIO.candidateShape),
+      currentShape: shapeFromConfig(this, "current", remote.currentShape, currentShapeFallback),
+      candidateShape: shapeFromConfig(this, "candidate", remote.candidateShape, candidateShapeFallback),
       turns: numberAttr(this, "turns", numberValue(remote.turns, DEFAULT_SCENARIO.turns)),
       tokenAxisMax: numberAttr(this, "token-axis-max", numberValue(remote.tokenAxisMax, DEFAULT_SCENARIO.tokenAxisMax)),
       chartBasis: chartBasisAttr(this, "chart-basis", chartBasisValue(remote.chartBasis, DEFAULT_SCENARIO.chartBasis)),
@@ -166,12 +212,12 @@ class DariCacheCostCurveElement extends HTMLElement {
       )
     };
     const currentPricing: ModelPricing = {
-      ...clonePreset(currentModelId).pricing,
+      ...pricingForModel(currentModelId, currentFastMode),
       ...(remote.currentPricing ?? {}),
       ...pricingAttrs(this, "current")
     };
     const candidatePricing: ModelPricing = {
-      ...clonePreset(candidateModelId).pricing,
+      ...pricingForModel(candidateModelId, candidateFastMode),
       ...(remote.candidatePricing ?? {}),
       ...pricingAttrs(this, "candidate")
     };
@@ -217,6 +263,31 @@ function shapeFromConfig(
   };
 }
 
+function shapeFallbackForModel(
+  fallback: TokenShape,
+  modelId: string,
+  thinkingLevel: ThinkingLevel
+): TokenShape {
+  const model = modelById(modelId);
+  return {
+    ...fallback,
+    billedOutputTokensPerTurn: model.averageOutputTokens[thinkingLevel] ?? fallback.billedOutputTokensPerTurn
+  };
+}
+
+function thinkingLevelFromConfig(
+  element: HTMLElement,
+  side: "current" | "candidate",
+  remoteValue: ThinkingLevel | undefined,
+  modelId: string
+): ThinkingLevel {
+  const value = element.getAttribute(`${side}-thinking-level`) ?? remoteValue;
+  const model = modelById(modelId);
+  return typeof value === "string" && isThinkingLevel(value) && model.supportedThinkingLevels.includes(value)
+    ? value
+    : model.defaultThinkingLevel;
+}
+
 function branchPrefixFromConfig(element: HTMLElement, remote: RemoteWidgetConfig): number {
   const remoteLegacyCurrent = numberValue(remote.currentShape?.cachedPrefixTokens, Number.NaN);
   const remoteLegacyCandidate = numberValue(remote.candidateShape?.cachedPrefixTokens, Number.NaN);
@@ -249,6 +320,19 @@ function setPricingAttr<K extends keyof ModelPricing>(pricing: Partial<ModelPric
 
 function numberAttr(element: HTMLElement, name: string, fallback: number): number {
   return optionalNumberAttr(element, name) ?? fallback;
+}
+
+function booleanAttr(element: HTMLElement, name: string, fallback: boolean): boolean {
+  const rawValue = element.getAttribute(name);
+  if (rawValue === null) return fallback;
+  if (rawValue === "") return true;
+  return booleanValue(rawValue, fallback);
+}
+
+function booleanValue(value: unknown, fallback: boolean): boolean {
+  if (value === true || value === "true" || value === "1") return true;
+  if (value === false || value === "false" || value === "0") return false;
+  return fallback;
 }
 
 function optionalNumberAttr(element: HTMLElement, name: string): number | undefined {

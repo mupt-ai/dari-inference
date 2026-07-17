@@ -46,6 +46,7 @@ export async function prepareRoutedCompletion(args: {
     payload,
     credentials,
   });
+  const candidateResolution = routing.candidateResolution;
   const reporter = new RequestReporter({
     requestId,
     credentials,
@@ -54,13 +55,13 @@ export async function prepareRoutedCompletion(args: {
     interaction: args.interaction,
     blockDepth: routing.blockDepth,
     zdr: routing.zdr,
-    strategy: routing.strategy,
+    strategy: candidateResolution.strategy,
     receivedAt: args.receivedAt,
     startedMs: args.startedMs,
     conversationId: routing.conversationId,
     hits: routing.hits,
     costEstimates: routing.reportingCostEstimates,
-    pruning: routing.pruning,
+    pruning: candidateResolution.pruning,
     pricing: routing.pricing,
     chainByModel: routing.prefix.chainByModel,
     targetByModel: routing.prefix.targetByModel,
