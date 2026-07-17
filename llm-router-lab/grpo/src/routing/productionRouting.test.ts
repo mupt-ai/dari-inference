@@ -31,6 +31,8 @@ function request(): JsonObject {
 function credentials(strategy = "slm"): JsonObject {
   return {
     organization_id: "org_test",
+    api_key_id: null,
+    attributed_user_id: null,
     enabled_models: [CHEAP, STRONG],
     provider_keys: { openai: "must-not-leak" },
     routing_strategy: strategy,

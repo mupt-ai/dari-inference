@@ -309,6 +309,8 @@ type RouterRequestStoredContent = {
 
 export type RouterRequest = {
   id: string;
+  api_key_id: string | null;
+  attributed_user_id: string | null;
   routing_strategy: RoutingStrategy;
   prefix_match_depth: number | null;
   prefix_warm_tokens: number | null;

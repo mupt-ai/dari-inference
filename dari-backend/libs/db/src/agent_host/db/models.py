@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum as SQLEnum,
     ForeignKey,
+    ForeignKeyConstraint,
     Float,
     Index,
     Integer,
@@ -326,6 +327,19 @@ class OrganizationApiKey(Base):
             "key_type in ('management', 'routing')",
             name="ck_organization_api_keys_key_type_valid",
         ),
+        CheckConstraint(
+            "created_for_user_id IS NULL OR attributed_to_user_id IS NULL",
+            name="ck_organization_api_keys_user_identity_exclusive",
+        ),
+        ForeignKeyConstraint(
+            ["organization_id", "attributed_to_user_id"],
+            [
+                "organization_memberships.organization_id",
+                "organization_memberships.user_id",
+            ],
+            name="fk_organization_api_keys_attribution_membership",
+            ondelete="RESTRICT",
+        ),
         Index(
             "ix_organization_api_keys_organization_id_created_at",
             "organization_id",
@@ -377,11 +391,6 @@ class OrganizationApiKey(Base):
     )
     attributed_to_user_id: Mapped[str | None] = mapped_column(
         Text,
-        ForeignKey(
-            "users.id",
-            name="fk_organization_api_keys_attributed_to_user_id_users",
-            ondelete="RESTRICT",
-        ),
         nullable=True,
         index=True,
     )
@@ -2379,6 +2388,17 @@ class RoutingRequest(Base):
             "router_id",
             "created_at",
         ),
+        Index(
+            "ix_routing_requests_api_key_id_created_at",
+            "api_key_id",
+            "created_at",
+        ),
+        Index(
+            "ix_routing_requests_org_attributed_user_created_at",
+            "organization_id",
+            "attributed_user_id",
+            "created_at",
+        ),
         Index("ix_routing_requests_conversation_id", "conversation_id"),
     )
 
@@ -2397,6 +2417,24 @@ class RoutingRequest(Base):
         ForeignKey(
             "model_routers.id",
             name="fk_routing_requests_router_id_model_routers",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    api_key_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_api_keys.id",
+            name="fk_routing_requests_api_key_id_organization_api_keys",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    attributed_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_routing_requests_attributed_user_id_users",
             ondelete="SET NULL",
         ),
         nullable=True,

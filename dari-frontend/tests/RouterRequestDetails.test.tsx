@@ -21,6 +21,8 @@ mock.module("@/lib/format", () => ({
 function requestFixture(overrides: Partial<RouterRequest> = {}): RouterRequest {
   return {
     id: "rreq_1",
+    api_key_id: null,
+    attributed_user_id: null,
     routing_strategy: "slm",
     prefix_match_depth: null,
     prefix_warm_tokens: null,

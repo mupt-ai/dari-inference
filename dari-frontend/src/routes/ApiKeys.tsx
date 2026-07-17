@@ -29,10 +29,13 @@ import {
   type IssuedOrganizationApiKey,
   type OrganizationApiKey,
   type OrganizationApiKeyType,
-  type OrganizationMember,
 } from "@/lib/auth";
 import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
 import { ApiKeyAttributionDialog } from "@/routes/ApiKeyAttributionDialog";
+import {
+  formatApiKeyAttribution,
+  type MemberLoadState,
+} from "@/routes/apiKeyAttribution";
 import type { AppContext } from "@/routes/AppLayout";
 
 const API_KEY_TYPES: Array<{
@@ -51,11 +54,6 @@ const API_KEY_TYPES: Array<{
     description: "Use only for router traffic.",
   },
 ];
-
-type MemberLoadState =
-  | { status: "loading" }
-  | { status: "ready"; members: OrganizationMember[] }
-  | { status: "failed" };
 
 export default function ApiKeys() {
   const ctx = useOutletContext<AppContext>();
@@ -359,7 +357,10 @@ export default function ApiKeys() {
                 <div>
                   <span className="uppercase">Assigned To</span>{" "}
                   <span className="text-foreground">
-                    {formatAttribution(key, memberLoadState)}
+                    {formatApiKeyAttribution(
+                      key.attributed_to_user_id,
+                      memberLoadState
+                    )}
                   </span>
                 </div>
                 <div><span className="uppercase">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
@@ -470,18 +471,4 @@ function formatApiKeyType(keyType: OrganizationApiKeyType): string {
     case "routing":
       return "Routing";
   }
-}
-
-function formatAttribution(
-  key: OrganizationApiKey,
-  memberLoadState: MemberLoadState
-): string {
-  if (!key.attributed_to_user_id) return "—";
-  if (memberLoadState.status === "loading") return "Loading…";
-  if (memberLoadState.status === "failed") return "Unavailable";
-
-  const member = memberLoadState.members.find(
-    (candidate) => candidate.user_id === key.attributed_to_user_id
-  );
-  return member?.display_name?.trim() || member?.email || key.attributed_to_user_id;
 }

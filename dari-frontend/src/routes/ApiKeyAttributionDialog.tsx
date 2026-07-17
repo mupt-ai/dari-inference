@@ -10,6 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import type { OrganizationApiKey, OrganizationMember } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { formatMemberName } from "@/routes/apiKeyAttribution";
 
 type Props = {
   apiKey: OrganizationApiKey;
@@ -130,7 +131,7 @@ export function ApiKeyAttributionDialog({
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-sm text-foreground">
-                        {memberName(member)}
+                        {formatMemberName(member)}
                       </span>
                       {member.display_name && (
                         <span className="block truncate text-xs text-muted-foreground">
@@ -181,8 +182,4 @@ export function ApiKeyAttributionDialog({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
-}
-
-function memberName(member: { display_name: string | null; email: string }): string {
-  return member.display_name?.trim() || member.email;
 }

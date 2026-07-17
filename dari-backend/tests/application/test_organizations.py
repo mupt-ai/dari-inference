@@ -67,6 +67,23 @@ def _organization_service() -> OrganizationService:
     )
 
 
+def test_api_key_builder_rejects_overlapping_user_identities() -> None:
+    service = _organization_service()
+
+    with pytest.raises(ValueError, match="cannot be both created for a user"):
+        service._build_api_key_record(
+            organization_id="org_test",
+            label="Invalid",
+            key_kind=OrganizationApiKeyKind.MANUAL,
+            created_by_user_id="usr_creator",
+            created_for_user_id="usr_created_for",
+            attributed_to_user_id="usr_attributed",
+            device_name=None,
+            expires_at=None,
+            key_type="management",
+        )
+
+
 class _CapturingInvitationEmailSender:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
@@ -454,6 +471,7 @@ async def test_api_key_revoke_and_authentication_edges() -> None:
                 key_kind=OrganizationApiKeyKind.MANUAL,
                 created_by_user_id=response.user_id,
                 created_for_user_id=None,
+                attributed_to_user_id=response.user_id,
                 device_name=None,
                 expires_at=None,
                 key_type="management",
@@ -515,6 +533,16 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
                 CreateOrganizationApiKeyRequest(label="Attributed Key"),
                 user_id=owner.user_id,
             )
+            assert issued.metadata.attributed_to_user_id == owner.user_id
+
+            creator_auth = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            assert creator_auth is not None
+            assert creator_auth.effective_user_id == owner.user_id
+            assert creator_auth.credential_user_id == owner.user_id
+
             attributed = await service.set_api_key_attribution(
                 session,
                 organization_id,
@@ -559,6 +587,28 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
                     user_id=owner.user_id,
                 )
 
+            created_for = service._build_api_key_record(
+                organization_id=organization_id,
+                label="Created For User",
+                key_kind=OrganizationApiKeyKind.MANUAL,
+                created_by_user_id=owner.user_id,
+                created_for_user_id=owner.user_id,
+                attributed_to_user_id=None,
+                device_name=None,
+                expires_at=None,
+                key_type="management",
+            )
+            session.add(created_for.record)
+            await session.commit()
+            with pytest.raises(ValueError, match="cannot also be attributed"):
+                await service.set_api_key_attribution(
+                    session,
+                    organization_id,
+                    created_for.record.id,
+                    SetOrganizationApiKeyAttributionRequest(user_id=member.id),
+                    user_id=owner.user_id,
+                )
+
             cleared = await service.set_api_key_attribution(
                 session,
                 organization_id,
@@ -567,6 +617,13 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
                 user_id=owner.user_id,
             )
             assert cleared.attributed_to_user_id is None
+
+            cleared_auth = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            assert cleared_auth is not None
+            assert cleared_auth.credential_user_id is None
 
             await service.revoke_api_key(
                 session,
@@ -937,6 +994,8 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
         assert agent.deleted_at is not None
         assert first_key.metadata.device_name == "laptop"
         assert second_key.metadata.label == "Managed CLI"
+        assert second_key.metadata.created_for_user_id == owner.user_id
+        assert second_key.metadata.attributed_to_user_id is None
         assert revoked.revoked_at is not None
     finally:
         await engine.dispose()

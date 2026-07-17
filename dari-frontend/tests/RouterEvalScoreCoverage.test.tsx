@@ -16,9 +16,9 @@ mock.module("@/lib/reasoning", () => ({
   thinkingLevelLabel: (level: string) =>
     ({ low: "Low", high: "High" })[level] ?? level,
 }));
-mock.module("@/routes/routerModels", () => ({
-  shortModelName: (modelId: string) => modelId.split("/").at(-1) ?? modelId,
-}));
+
+const actualRouterModels = await import("../src/routes/routerModels");
+mock.module("@/routes/routerModels", () => actualRouterModels);
 
 const missingCoverage = [
   {

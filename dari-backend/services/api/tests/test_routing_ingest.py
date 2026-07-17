@@ -96,6 +96,8 @@ def _ingest_payload(
         "request_id": request_id,
         "organization_id": organization_id,
         "router_id": router_id,
+        "api_key_id": None,
+        "attributed_user_id": None,
         "received_at": now,
         "completed_at": now,
         "stream": False,
