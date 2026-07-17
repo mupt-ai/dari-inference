@@ -9,6 +9,7 @@ import {
 
 import { OrganizationMemberRoleSelect } from "@/components/OrganizationMemberRoleSelect";
 import { OrganizationMembersTable } from "@/components/OrganizationMembersTable";
+import { OrganizationRoleChangeErrorAlert } from "@/components/OrganizationRoleChangeErrorAlert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -49,6 +50,12 @@ type PendingSelfDemotion = {
   nextRole: OrganizationRole;
 };
 
+type RoleChangeError = {
+  userId: string;
+  memberLabel: string;
+  message: string;
+};
+
 export function OrganizationMembersCard({
   organizationId,
   organizationName,
@@ -61,7 +68,8 @@ export function OrganizationMembersCard({
   const [updatingUserIds, setUpdatingUserIds] = useState<Set<string>>(
     () => new Set()
   );
-  const [roleErrors, setRoleErrors] = useState<Record<string, string>>({});
+  const [roleChangeError, setRoleChangeError] =
+    useState<RoleChangeError | null>(null);
   const [pendingSelfDemotion, setPendingSelfDemotion] =
     useState<PendingSelfDemotion | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -110,7 +118,7 @@ export function OrganizationMembersCard({
     setMembers(null);
     setMembersError(null);
     setUpdatingUserIds(new Set());
-    setRoleErrors({});
+    setRoleChangeError(null);
     setPendingSelfDemotion(null);
     setDialogError(null);
     setStatusMessage("");
@@ -128,11 +136,7 @@ export function OrganizationMembersCard({
   ) => {
     const requestedOrganizationId = organizationId;
     setUpdatingUserIds((current) => new Set(current).add(member.user_id));
-    setRoleErrors((current) => {
-      const next = { ...current };
-      delete next[member.user_id];
-      return next;
-    });
+    setRoleChangeError(null);
     setDialogError(null);
     setStatusMessage("");
     try {
@@ -169,21 +173,18 @@ export function OrganizationMembersCard({
       if (refreshedRole === nextRole) {
         setPendingSelfDemotion(null);
         setDialogError(null);
-        setRoleErrors((current) => {
-          const next = { ...current };
-          delete next[member.user_id];
-          return next;
-        });
+        setRoleChangeError(null);
         setStatusMessage(
           `${member.display_name || member.email} is now ${formatOrganizationRole(nextRole)}.`
         );
       } else if (member.user_id === actorUserId) {
         setDialogError(message);
       } else {
-        setRoleErrors((current) => ({
-          ...current,
-          [member.user_id]: message,
-        }));
+        setRoleChangeError({
+          userId: member.user_id,
+          memberLabel: member.display_name || member.email,
+          message,
+        });
       }
     } finally {
       if (activeOrganizationId.current === requestedOrganizationId) {
@@ -215,6 +216,16 @@ export function OrganizationMembersCard({
       setPendingSelfDemotion(null);
       setDialogError(null);
     }
+  };
+
+  const handleDismissRoleChangeError = () => {
+    if (!roleChangeError) return;
+    const returnFocusTarget =
+      document.getElementById(
+        `organization-member-role-${roleChangeError.userId}`
+      ) ?? document.getElementById("organization-member-search");
+    setRoleChangeError(null);
+    returnFocusTarget?.focus();
   };
 
   const pendingMember = pendingSelfDemotion
@@ -259,13 +270,18 @@ export function OrganizationMembersCard({
               members={members}
               actorUserId={actorUserId}
               renderRoleCell={(member) => {
-                const memberRoleError = roleErrors[member.user_id];
+                const roleControlId = `organization-member-role-${member.user_id}`;
+                const memberRoleError =
+                  roleChangeError?.userId === member.user_id
+                    ? roleChangeError.message
+                    : null;
                 const errorId = memberRoleError
                   ? `member-role-error-${member.user_id}`
                   : undefined;
                 return (
                   <>
                     <OrganizationMemberRoleSelect
+                      id={roleControlId}
                       actorUserId={actorUserId}
                       actorRole={actorRole}
                       member={member}
@@ -278,13 +294,9 @@ export function OrganizationMembersCard({
                       }
                     />
                     {memberRoleError ? (
-                      <p
-                        id={errorId}
-                        role="alert"
-                        className="mt-1 max-w-64 text-xs text-destructive-foreground"
-                      >
+                      <span id={errorId} className="sr-only">
                         {memberRoleError}
-                      </p>
+                      </span>
                     ) : null}
                   </>
                 );
@@ -293,6 +305,14 @@ export function OrganizationMembersCard({
           )}
         </CardContent>
       </Card>
+
+      {roleChangeError ? (
+        <OrganizationRoleChangeErrorAlert
+          memberLabel={roleChangeError.memberLabel}
+          message={roleChangeError.message}
+          onDismiss={handleDismissRoleChangeError}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={pendingSelfDemotion !== null}
