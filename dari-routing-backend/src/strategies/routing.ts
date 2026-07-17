@@ -5,7 +5,7 @@ import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { providerForModel, requireCandidateModels } from "../models/ids";
 import { completeInteractionModel } from "../providers/pi";
-import type { CustomDefaultTarget } from "./custom_rules";
+import type { CustomDefaultTarget } from "./candidate_resolution";
 import {
   buildSelectorInput,
   CUSTOM_SELECTOR_SYSTEM_PROMPT,

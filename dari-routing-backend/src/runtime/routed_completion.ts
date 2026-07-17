@@ -10,11 +10,7 @@ import {
   type StartedCompletion,
   type StartedStream,
 } from "../providers/execution";
-import {
-  candidatesForSpeculation,
-  isSelectorStrategy,
-  routeDecision,
-} from "../strategies/route_decision";
+import { routeDecision } from "../strategies/route_decision";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import {
@@ -98,26 +94,21 @@ async function startSpeculativeExecution(
   prepared: PreparedRoutedCompletion,
 ): Promise<SpeculativeExecution | null> {
   const { credentials, interaction, routing } = prepared;
+  const resolution = routing.candidateResolution;
   if (
     credentials.speculative_routing !== true ||
     credentials.credit_exhausted ||
-    !isSelectorStrategy(routing.strategy) ||
+    resolution.strategy === "heuristic" ||
+    (resolution.strategy === "custom" && !resolution.custom) ||
     !routing.previousDecision
   ) {
     return null;
   }
-  const candidates = candidatesForSpeculation({
-    strategy: routing.strategy,
-    candidates: routing.candidates,
-    credentials,
-    previousDecision: routing.previousDecision,
-    costEstimates: routing.costEstimates,
-  });
   const previous = {
     model: routing.previousDecision.model,
     reasoningEffort: routing.previousDecision.reasoningEffort,
   };
-  if (!candidates.some((candidate) => sameRoutingCandidate(candidate, previous))) {
+  if (!resolution.candidates.some((candidate) => sameRoutingCandidate(candidate, previous))) {
     return null;
   }
 
@@ -152,12 +143,10 @@ async function selectDecision(
   const { credentials, payload, reporter, routing } = prepared;
   try {
     const routed = await routeDecision({
-      strategy: routing.strategy,
       payload,
-      candidates: routing.candidates,
+      resolution: routing.candidateResolution,
       credentials,
       previousDecision: routing.previousDecision,
-      costEstimates: routing.costEstimates,
       conversationId: routing.conversationId,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);

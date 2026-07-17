@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 
-import {
-  orderCandidatesByCostDesc,
-  resolveCustomRuleCandidates,
-} from "./custom_rules";
+import { resolveStrategyCandidates } from "./candidate_resolution";
 import type {
   CandidateCostEstimate,
   CustomRouterConfig,
+  PreviousDecision,
   ReasoningEffort,
+  RouterModelPrice,
   RoutingCandidate,
 } from "../types";
 
@@ -42,6 +41,27 @@ function estimate(
   };
 }
 
+function resolveCustom(args: {
+  config: CustomRouterConfig;
+  candidates: RoutingCandidate[];
+  costEstimates: CandidateCostEstimate[];
+  previousDecision?: PreviousDecision;
+  modelPrices: Record<string, RouterModelPrice>;
+}) {
+  const resolution = resolveStrategyCandidates({
+    strategy: "custom",
+    candidates: args.candidates,
+    costEstimates: args.costEstimates,
+    previousDecision: args.previousDecision,
+    customConfig: args.config,
+    modelPrices: args.modelPrices,
+  });
+  if (resolution.strategy !== "custom" || !resolution.custom) {
+    throw new Error("Expected configured custom candidate resolution");
+  }
+  return { ...resolution, custom: resolution.custom };
+}
+
 const CONFIG: CustomRouterConfig = {
   rules: [
     { when: "plan", use: "expensive", thinking_level: "high" },
@@ -51,28 +71,31 @@ const CONFIG: CustomRouterConfig = {
   default_thinking_level: "off",
 };
 
-test("orders candidate pairs by model output price while preserving effort order", () => {
-  expect(
-    orderCandidatesByCostDesc(
-      [
-        candidate("cheap", "off"),
-        candidate("expensive", "medium"),
-        candidate("expensive", "high"),
-      ],
-      {
-        cheap: { input: 1, output: 2 },
-        expensive: { input: 3, output: 10 },
+test("applies cache switch pruning only to SLM", () => {
+  const candidates = [candidate("warm", "high"), candidate("cold", "low")];
+  const costEstimates = [
+    estimate("warm", "high", 1, 1000, 20),
+    estimate("cold", "low", 0.95, 0, 5),
+  ];
+  const resolve = (strategy: "slm" | "heuristic") =>
+    resolveStrategyCandidates({
+      strategy,
+      candidates,
+      costEstimates,
+      previousDecision: {
+        model: "warm",
+        reasoningEffort: "high",
+        reason: "stay",
       },
-    ),
-  ).toEqual([
-    candidate("expensive", "medium"),
-    candidate("expensive", "high"),
-    candidate("cheap", "off"),
-  ]);
+      modelPrices: {},
+    });
+
+  expect(resolve("slm").candidates).toEqual([candidate("warm", "high")]);
+  expect(resolve("heuristic").candidates).toEqual(candidates);
 });
 
 test("keeps exact rule/default pairs and drops unavailable levels", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: CONFIG,
     candidates: [
       candidate("expensive", "medium"),
@@ -94,20 +117,20 @@ test("keeps exact rule/default pairs and drops unavailable levels", () => {
     candidate("expensive", "high"),
     candidate("cheap", "off"),
   ]);
-  expect(resolved.rules).toEqual([
+  expect(resolved.custom.rules).toEqual([
     { when: "plan", use: "expensive", thinking_level: "high" },
   ]);
-  expect(resolved.defaultTarget).toEqual({
+  expect(resolved.custom.defaultTarget).toEqual({
     model: "cheap",
     thinkingLevel: "off",
   });
-  expect(resolved.audit.dropped_rules).toEqual([
+  expect(resolved.custom.audit.dropped_rules).toEqual([
     { when: "implement", use: "cheap", thinking_level: "medium" },
   ]);
 });
 
 test("omitted and null rule thinking levels include every enabled pair for the model", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: {
       rules: [
         { when: "legacy auto", use: "model" },
@@ -139,17 +162,19 @@ test("omitted and null rule thinking levels include every enabled pair for the m
     candidate("model", "high"),
     candidate("other", "medium"),
   ]);
-  expect(resolved.rules).toEqual([
+  expect(resolved.custom.rules).toEqual([
     { when: "legacy auto", use: "model" },
     { when: "explicit auto", use: "other", thinking_level: null },
   ]);
-  expect(resolved.audit.dropped_rules).toEqual([]);
+  expect(resolved.custom.audit.dropped_rules).toEqual([]);
 });
 
 test("Auto fallback includes every enabled pair for its model", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: {
-      rules: [],
+      rules: [
+        { when: "fast fallback requests", use: "fallback", thinking_level: "off" },
+      ],
       default: "fallback",
       default_thinking_level: null,
     },
@@ -173,14 +198,14 @@ test("Auto fallback includes every enabled pair for its model", () => {
     candidate("fallback", "off"),
     candidate("fallback", "high"),
   ]);
-  expect(resolved.defaultTarget).toEqual({
+  expect(resolved.custom.defaultTarget).toEqual({
     model: "fallback",
     thinkingLevel: null,
   });
 });
 
 test("same model at the wrong thinking level is not routable for a rule", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: {
       rules: [{ when: "deep", use: "model", thinking_level: "high" }],
       default: null,
@@ -192,12 +217,12 @@ test("same model at the wrong thinking level is not routable for a rule", () => 
   });
 
   expect(resolved.candidates).toEqual([]);
-  expect(resolved.rules).toEqual([]);
-  expect(resolved.audit.no_routable_rule_models).toBe(true);
+  expect(resolved.custom.rules).toEqual([]);
+  expect(resolved.custom.audit.no_routable_rule_models).toBe(true);
 });
 
 test("cache pruning uses exact previous pair and removes rules for pruned pairs", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: {
       rules: [
         { when: "stay", use: "warm", thinking_level: "high" },
@@ -223,17 +248,43 @@ test("cache pruning uses exact previous pair and removes rules for pruned pairs"
   });
 
   expect(resolved.candidates).toEqual([candidate("warm", "high")]);
-  expect(resolved.rules).toEqual([
+  expect(resolved.custom.rules).toEqual([
     { when: "stay", use: "warm", thinking_level: "high" },
   ]);
-  expect(resolved.defaultTarget).toBeNull();
-  expect(resolved.audit.pruning.pruned_candidates).toMatchObject([
+  expect(resolved.custom.defaultTarget).toBeNull();
+  expect(resolved.pruning.pruned_candidates).toMatchObject([
     { model: "cold", reasoning_effort: "low" },
   ]);
 });
 
+test("an incumbent outside the custom rule scope cannot prune rule candidates", () => {
+  const resolved = resolveCustom({
+    config: {
+      rules: [{ when: "allowed", use: "allowed", thinking_level: "medium" }],
+    },
+    candidates: [candidate("unreferenced", "medium"), candidate("allowed", "medium")],
+    costEstimates: [
+      estimate("unreferenced", "medium", 1, 1000, 20),
+      estimate("allowed", "medium", 0.95, 0, 5),
+    ],
+    previousDecision: {
+      model: "unreferenced",
+      reasoningEffort: "medium",
+      reason: "prior route",
+    },
+    modelPrices: {
+      unreferenced: { input: 2, output: 20 },
+      allowed: { input: 1, output: 5 },
+    },
+  });
+
+  expect(resolved.candidates).toEqual([candidate("allowed", "medium")]);
+  expect(resolved.pruning.skip_reason).toBe("no_previous_decision");
+  expect(resolved.pruning.pruned_candidates).toEqual([]);
+});
+
 test("custom routing fails closed instead of adding unrelated candidates", () => {
-  const resolved = resolveCustomRuleCandidates({
+  const resolved = resolveCustom({
     config: CONFIG,
     candidates: [candidate("unrelated", "medium")],
     costEstimates: [estimate("unrelated", "medium", 1)],
@@ -241,6 +292,6 @@ test("custom routing fails closed instead of adding unrelated candidates", () =>
   });
 
   expect(resolved.candidates).toEqual([]);
-  expect(resolved.audit.fallback_all_candidates).toBe(false);
-  expect(resolved.audit.no_routable_rule_models).toBe(true);
+  expect(resolved.custom.audit.fallback_all_candidates).toBe(false);
+  expect(resolved.custom.audit.no_routable_rule_models).toBe(true);
 });

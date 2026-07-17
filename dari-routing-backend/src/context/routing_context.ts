@@ -5,10 +5,9 @@ import { providerIdentityFromModel } from "../interaction/provider_continuation_
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { modelMetadataLookup } from "../providers/pi";
 import {
-  MIN_SWITCH_SAVINGS_RATIO,
-  pruneSwitchCandidates,
-  type CandidatePruningAudit,
-} from "../pruning/candidate_pruning";
+  resolveStrategyCandidates,
+  type StrategyCandidateResolution,
+} from "../strategies/candidate_resolution";
 import { validateRoutingRequest } from "../strategies/routing";
 import {
   isReasoningEffort,
@@ -44,10 +43,7 @@ export type RoutingContext = {
   pricing: PricingLookup;
   conversationId: string;
   zdr: boolean;
-  strategy: RoutingStrategy;
-  candidates: RoutingCandidate[];
-  costEstimates: CandidateCostEstimate[];
-  pruning: CandidatePruningAudit | null;
+  candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
 };
 
@@ -105,23 +101,20 @@ export async function buildRoutingContext(args: {
     zdr,
     previousDecision,
   });
-  const pruning = strategy === "slm"
-    ? pruneSwitchCandidates({
-        candidates: compatible.candidates,
-        costEstimates: cost.costEstimates,
-        previousDecision: cost.previousDecision,
-        minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
-      })
-    : null;
+  const candidateResolution = resolveStrategyCandidates({
+    strategy,
+    candidates: compatible.candidates,
+    costEstimates: cost.costEstimates,
+    previousDecision: cost.previousDecision,
+    customConfig: args.credentials.custom_config,
+    modelPrices: args.credentials.model_prices ?? {},
+  });
 
   return {
     ...cost,
     zdr,
-    strategy,
-    candidates: pruning?.candidates ?? compatible.candidates,
-    costEstimates: pruning?.costEstimates ?? cost.costEstimates,
+    candidateResolution,
     reportingCostEstimates: cost.costEstimates,
-    pruning: pruning?.audit ?? null,
     prefix,
   };
 }
