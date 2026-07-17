@@ -79,6 +79,8 @@ export function OrganizationMembersCard({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const activeOrganizationId = useRef<string | null>(organizationId);
+  const memberListRequestGeneration = useRef(0);
+  const memberListMutationGeneration = useRef(0);
   const roleChangeToastGeneration = useRef(0);
 
   const dismissRoleChangeError = useCallback(() => {
@@ -100,10 +102,16 @@ export function OrganizationMembersCard({
     OrganizationMember[] | null
   > => {
     const requestedOrganizationId = organizationId;
+    const requestGeneration = ++memberListRequestGeneration.current;
+    const mutationGeneration = memberListMutationGeneration.current;
+    const isCurrentRequest = () =>
+      activeOrganizationId.current === requestedOrganizationId &&
+      memberListRequestGeneration.current === requestGeneration &&
+      memberListMutationGeneration.current === mutationGeneration;
     setMembersError(null);
     try {
       const nextMembers = await listOrganizationMembers(requestedOrganizationId);
-      if (activeOrganizationId.current === requestedOrganizationId) {
+      if (isCurrentRequest()) {
         setMembers(nextMembers);
         const refreshedActorRole = getOrganizationMemberRole(
           nextMembers,
@@ -118,7 +126,7 @@ export function OrganizationMembersCard({
         return nextMembers;
       }
     } catch (error) {
-      if (activeOrganizationId.current === requestedOrganizationId) {
+      if (isCurrentRequest()) {
         setMembersError(organizationMemberListErrorMessage(error));
       }
     }
@@ -158,6 +166,7 @@ export function OrganizationMembersCard({
         member.role
       );
       if (activeOrganizationId.current !== requestedOrganizationId) return;
+      memberListMutationGeneration.current += 1;
       setMembers((current) =>
         current?.map((item) =>
           item.user_id === updatedMember.user_id ? updatedMember : item
