@@ -90,7 +90,7 @@ function memberMatchesQuery(
   normalizedQuery: string
 ): boolean {
   return [member.display_name, member.email].some((value) =>
-    value?.toLocaleLowerCase().includes(normalizedQuery)
+    value?.toLocaleLowerCase().includes(normalizedQuery) ?? false
   );
 }
 
