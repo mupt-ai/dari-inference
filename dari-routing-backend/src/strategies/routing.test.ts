@@ -202,6 +202,86 @@ test("selects a model returned as strict JSON", async () => {
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
+test("accepts a same-provider fallback when the router allows any provider", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-4.1-mini",
+          reasoning_effort: "medium",
+          reason: "best",
+          fallback_model: "openai/gpt-5.5",
+          fallback_reasoning_effort: "medium",
+          fallback_reason: "second best",
+        }),
+      },
+    ],
+  };
+
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "openai/gpt-5.5",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: false,
+  });
+
+  expect(run.fallbackDecision).toEqual({
+    selectedModel: "openai/gpt-5.5",
+    reasoningEffort: "medium",
+    reason: "second best",
+  });
+  expect(run.selectorInput.fallback_config).toEqual({
+    enabled: true,
+    requires_different_provider: false,
+  });
+});
+
+test("rejects a same-provider fallback when a different provider is required", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-4.1-mini",
+          reasoning_effort: "medium",
+          reason: "best",
+          fallback_model: "openai/gpt-5.5",
+          fallback_reasoning_effort: "medium",
+          fallback_reason: "same provider",
+        }),
+      },
+    ],
+  };
+
+  await expect(
+    selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "openai/gpt-5.5",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      modelFallbackEnabled: true,
+      fallbackRequiresDifferentProvider: true,
+    }),
+  ).rejects.toThrow(
+    "Selector returned an ineligible fallback model/thinking-level pair.",
+  );
+});
+
 test("ignores retired routing instructions", async () => {
   await selectModel({
     request: {

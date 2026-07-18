@@ -134,6 +134,9 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_key_sources": {"openai": "user"},
         "zdr": False,
         "speculative_routing": True,
+        "primary_retries": 1,
+        "model_fallback_enabled": True,
+        "fallback_requires_different_provider": True,
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,
@@ -379,6 +382,9 @@ def test_router_heuristic_strategy_round_trip() -> None:
                 "eval_ids": [eval_id],
                 "routing_strategy": "heuristic",
                 "speculative_routing": True,
+                "primary_retries": 2,
+                "model_fallback_enabled": False,
+                "fallback_requires_different_provider": False,
                 "heuristic_config": {
                     "performance_weight": 0.6,
                     "price_weight": 0.4,
@@ -464,6 +470,9 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert created.status_code == 201
     assert created.json()["routing_strategy"] == "heuristic"
     assert created.json()["speculative_routing"] is False
+    assert created.json()["primary_retries"] == 2
+    assert created.json()["model_fallback_enabled"] is False
+    assert created.json()["fallback_requires_different_provider"] is False
     assert created.json()["heuristic_config"] == {
         **canonical_config,
         "eval_weights": {eval_id: 1.0},
@@ -473,6 +482,9 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert resolved.status_code == 200
     assert resolved.json()["routing_strategy"] == "heuristic"
     assert resolved.json()["speculative_routing"] is False
+    assert resolved.json()["primary_retries"] == 2
+    assert resolved.json()["model_fallback_enabled"] is False
+    assert resolved.json()["fallback_requires_different_provider"] is False
     assert resolved.json()["heuristic_config"] == created.json()["heuristic_config"]
     assert resolved.json()["model_prices"]["anthropic/claude-sonnet-4-6"] == {
         "input": 3,
@@ -486,6 +498,9 @@ def test_router_heuristic_strategy_round_trip() -> None:
     assert switched.json()["routing_strategy"] == "slm"
     assert switched.json()["heuristic_config"] is None
     assert switched.json()["speculative_routing"] is True
+    assert switched.json()["primary_retries"] == 2
+    assert switched.json()["model_fallback_enabled"] is False
+    assert switched.json()["fallback_requires_different_provider"] is False
     assert switched_to_disabled_heuristic.status_code == 200
     assert switched_to_disabled_heuristic.json()["routing_strategy"] == "heuristic"
     assert switched_to_disabled_heuristic.json()["speculative_routing"] is False
@@ -722,6 +737,9 @@ def test_router_can_use_managed_provider_keys() -> None:
         "provider_key_sources": {"openai": "managed"},
         "zdr": False,
         "speculative_routing": True,
+        "primary_retries": 1,
+        "model_fallback_enabled": True,
+        "fallback_requires_different_provider": True,
         "credit_exhausted": False,
         "routing_strategy": "slm",
         "heuristic_config": None,

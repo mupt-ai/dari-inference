@@ -1,4 +1,5 @@
 import { CHARS_PER_TOKEN } from "../context/cost";
+import { providerForModel } from "../models/ids";
 import {
   routingCandidateKey,
   type CandidateCostEstimate,
@@ -24,6 +25,22 @@ export function selectModelHeuristic(args: {
   modelPrices: Record<string, RouterModelPrice>;
   costEstimates?: CandidateCostEstimate[];
 }): RoutingDecision {
+  return rankModelsHeuristic(args).decision;
+}
+
+export function rankModelsHeuristic(args: {
+  request: ChatCompletionRequest;
+  candidates: RoutingCandidate[];
+  evals: RouterEval[];
+  config: HeuristicRouterConfig;
+  modelPrices: Record<string, RouterModelPrice>;
+  costEstimates?: CandidateCostEstimate[];
+  fallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
+}): {
+  decision: RoutingDecision;
+  fallbackDecision?: RoutingDecision;
+} {
   const [performanceWeight, priceWeight] = normalizedPair(
     args.config.performance_weight,
     args.config.price_weight,
@@ -43,31 +60,69 @@ export function selectModelHeuristic(args: {
     outputTokens,
   });
 
-  let selected = args.candidates[0];
-  let bestTotal = -Infinity;
-  for (const candidate of args.candidates) {
+  const ranked = args.candidates.map((candidate, index) => {
     const key = routingCandidateKey(candidate);
     const total =
       performanceWeight * (performanceScores.get(key) ?? 0) +
       priceWeight * (priceScores.get(key) ?? 0);
-    if (total > bestTotal) {
-      bestTotal = total;
-      selected = candidate;
-    }
-  }
-
-  const selectedKey = routingCandidateKey(selected);
-  const performance = performanceScores.get(selectedKey) ?? 0;
-  const price = priceScores.get(selectedKey) ?? 0;
+    return {
+      candidate,
+      index,
+      total,
+      performance: performanceScores.get(key) ?? 0,
+      price: priceScores.get(key) ?? 0,
+    };
+  }).sort((left, right) => right.total - left.total || left.index - right.index);
+  const primary = ranked[0];
+  const fallback = args.fallbackEnabled
+    ? ranked.find((item) =>
+        item.candidate.model !== primary.candidate.model &&
+        (!args.fallbackRequiresDifferentProvider ||
+          providerForModel(item.candidate.model) !==
+            providerForModel(primary.candidate.model))
+      )
+    : undefined;
   return {
-    selectedModel: selected.model,
-    reasoningEffort: selected.reasoningEffort,
+    decision: heuristicDecision(primary, "selected", {
+      inputTokens,
+      performanceWeight,
+      priceWeight,
+    }),
+    ...(fallback
+      ? {
+          fallbackDecision: heuristicDecision(fallback, "ranked as fallback", {
+            inputTokens,
+            performanceWeight,
+            priceWeight,
+          }),
+        }
+      : {}),
+  };
+}
+
+function heuristicDecision(
+  ranked: {
+    candidate: RoutingCandidate;
+    total: number;
+    performance: number;
+    price: number;
+  },
+  disposition: string,
+  weights: {
+    inputTokens: number;
+    performanceWeight: number;
+    priceWeight: number;
+  },
+): RoutingDecision {
+  return {
+    selectedModel: ranked.candidate.model,
+    reasoningEffort: ranked.candidate.reasoningEffort,
     reason: [
-      `Heuristic routing selected ${selected.model}/${selected.reasoningEffort}`,
-      ` with weighted score ${bestTotal.toFixed(3)}`,
-      ` (performance ${performance.toFixed(3)} x ${performanceWeight.toFixed(2)},`,
-      ` price ${price.toFixed(3)} x ${priceWeight.toFixed(2)};`,
-      ` request cost estimated from ${inputTokens} input tokens counted at request time).`,
+      `Heuristic routing ${disposition} ${ranked.candidate.model}/${ranked.candidate.reasoningEffort}`,
+      ` with weighted score ${ranked.total.toFixed(3)}`,
+      ` (performance ${ranked.performance.toFixed(3)} x ${weights.performanceWeight.toFixed(2)},`,
+      ` price ${ranked.price.toFixed(3)} x ${weights.priceWeight.toFixed(2)};`,
+      ` request cost estimated from ${weights.inputTokens} input tokens counted at request time).`,
     ].join(""),
   };
 }

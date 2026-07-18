@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { estimateInputTokens, selectModelHeuristic } from "./heuristic";
+import {
+  estimateInputTokens,
+  rankModelsHeuristic,
+  selectModelHeuristic,
+} from "./heuristic";
 import type {
   CandidateCostEstimate,
   ReasoningEffort,
@@ -82,6 +86,44 @@ test("selects the strongest exact model/thinking-level eval row", () => {
     selectedModel: "same",
     reasoningEffort: "high",
   });
+});
+
+test("ranks heuristic fallback models using the configured provider policy", () => {
+  const args = {
+    request: REQUEST,
+    candidates: [
+      candidate("openai/best"),
+      candidate("openai/second"),
+      candidate("anthropic/third"),
+    ],
+    evals: [
+      evalCard([
+        { model_id: "openai/best", score: 100 },
+        { model_id: "openai/second", score: 90 },
+        { model_id: "anthropic/third", score: 80 },
+      ]),
+    ],
+    config: {
+      performance_weight: 1,
+      price_weight: 0,
+      eval_weights: { "eval-1": 1 },
+    },
+    modelPrices: {},
+    fallbackEnabled: true,
+  };
+
+  expect(
+    rankModelsHeuristic({
+      ...args,
+      fallbackRequiresDifferentProvider: true,
+    }).fallbackDecision?.selectedModel,
+  ).toBe("anthropic/third");
+  expect(
+    rankModelsHeuristic({
+      ...args,
+      fallbackRequiresDifferentProvider: false,
+    }).fallbackDecision?.selectedModel,
+  ).toBe("openai/second");
 });
 
 test("falls back to a generic eval row for every level", () => {

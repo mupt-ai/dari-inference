@@ -3,7 +3,11 @@ import { HttpError } from "../http/errors";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { providerForModel } from "../models/ids";
-import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
+import {
+  isRetryableProviderFailure,
+  providerFailureFromCaught,
+  type ProviderStreamOutcome,
+} from "../runtime/provider_stream_outcome";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { providerKeyForSelectedModel } from "../strategies/routing";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
@@ -39,6 +43,14 @@ export type ProviderExecution = ProviderCallConfig & {
   headers: Record<string, string>;
 };
 
+export type ProviderChoice = {
+  decision: RoutingDecision;
+  execution: ProviderExecution;
+  role: "primary" | "fallback";
+};
+
+export type ResolveFallbackChoice = () => Promise<ProviderChoice | null>;
+
 type CompletedProviderCall = {
   message: Record<string, unknown>;
   source: ProviderIdentity;
@@ -53,6 +65,13 @@ export type StartedCompletion = {
 export type StartedStream = {
   providerStream: ProviderEventStream;
   providerStartedMs: number;
+};
+
+export type PreparedStreamExecution = {
+  choice: ProviderChoice;
+  started: StartedStream;
+  attempt: number;
+  failedSetupLatencyMs: number;
 };
 
 export function prepareProviderExecution(args: {
@@ -142,38 +161,31 @@ export async function startProviderStream(args: {
 export async function executeNonStreaming(args: {
   requestId: string;
   interaction: InteractionRequest;
-  decision: RoutingDecision;
-  execution: ProviderExecution;
+  primary: ProviderChoice;
+  primaryRetries: number;
+  resolveFallback: ResolveFallbackChoice;
   reporter: RequestReporter;
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
   reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
-  const { execution, reporter } = args;
-  let completion: CompletedProviderCall;
-  if (args.startedCompletion) {
-    try {
-      completion = await args.startedCompletion.promise;
-      if (providerFailed(completion.message)) {
-        completion = await completeProvider({ interaction: args.interaction, execution });
-      }
-    } catch {
-      completion = await completeProvider({ interaction: args.interaction, execution });
-    }
-  } else {
-    completion = await completeProvider({ interaction: args.interaction, execution });
-  }
+  const result = await completeWithRetries(args);
   if (args.reportBarrier) await args.reportBarrier;
-
-  if (providerFailed(completion.message)) {
-    reporter.reportProviderOutcome({
+  args.reporter.attachServingDecision(result.choice.decision);
+  if (!result.completion) {
+    args.reporter.reportProviderOutcome({
       status: "provider_error",
-      message: completion.message,
-      providerLatencyMs: completion.providerLatencyMs,
+      message: result.failure,
+      providerLatencyMs: result.providerLatencyMs,
     });
-    throw new HttpError(502, providerErrorMessage(completion.message), "provider_execution_failed");
+    throw new HttpError(
+      502,
+      providerErrorMessage(result.failure),
+      "provider_execution_failed",
+    );
   }
 
+  const { completion, choice } = result;
   const output = piMessageToInteractionOutput(
     completion.message,
     completion.source,
@@ -181,41 +193,258 @@ export async function executeNonStreaming(args: {
   );
   const responseBody = args.protocol.responseBody({
     id: args.requestId,
-    model: execution.model,
+    model: choice.execution.model,
     output,
     request: args.interaction,
-    routing: args.decision,
-    conversationId: execution.conversationId,
+    routing: choice.decision,
+    conversationId: choice.execution.conversationId,
   });
-  reporter.reportProviderOutcome({
+  args.reporter.reportProviderOutcome({
     status: "completed",
     message: completion.message,
     output,
     responseBody,
-    providerLatencyMs: completion.providerLatencyMs,
+    providerLatencyMs: result.providerLatencyMs,
   });
-  if (execution.usageContext) {
-    await reportRoutingUsage(
-      { ...execution.usageContext, startedAt: completion.providerStartedAt },
-      completion.message,
+  if (args.reportBarrier) await args.reporter.waitForReport();
+  return Response.json(responseBody, { headers: choice.execution.headers });
+}
+
+type CompletionRetryResult = {
+  choice: ProviderChoice;
+  providerLatencyMs: number;
+} & (
+  | { completion: CompletedProviderCall; failure?: never }
+  | { completion: null; failure: Record<string, unknown> }
+);
+
+async function completeWithRetries(args: {
+  interaction: InteractionRequest;
+  primary: ProviderChoice;
+  primaryRetries: number;
+  resolveFallback: ResolveFallbackChoice;
+  reporter: RequestReporter;
+  startedCompletion?: StartedCompletion;
+}): Promise<CompletionRetryResult> {
+  const primaryResult = await completeChoiceWithRetries({
+    interaction: args.interaction,
+    choice: args.primary,
+    retries: args.primaryRetries,
+    reporter: args.reporter,
+    startedCompletion: args.startedCompletion,
+  });
+  if (primaryResult.completion) {
+    return primaryResult;
+  }
+
+  const fallback = await args.resolveFallback();
+  if (!fallback) {
+    return primaryResult;
+  }
+
+  const fallbackResult = await completeChoiceWithRetries({
+    interaction: args.interaction,
+    choice: fallback,
+    retries: args.primaryRetries,
+    reporter: args.reporter,
+  });
+  return {
+    ...fallbackResult,
+    providerLatencyMs:
+      primaryResult.providerLatencyMs + fallbackResult.providerLatencyMs,
+  };
+}
+
+async function completeChoiceWithRetries(args: {
+  interaction: InteractionRequest;
+  choice: ProviderChoice;
+  retries: number;
+  reporter: RequestReporter;
+  startedCompletion?: StartedCompletion;
+}): Promise<CompletionRetryResult> {
+  let providerLatencyMs = 0;
+  let lastFailure = providerFailureFromCaught("Provider request failed.");
+  for (let attempt = 1; attempt <= args.retries + 1; attempt += 1) {
+    const startedAt = Date.now();
+    let completion: CompletedProviderCall | null = null;
+    try {
+      completion =
+        attempt === 1 && args.startedCompletion
+          ? await args.startedCompletion.promise
+          : await completeProvider({
+              interaction: args.interaction,
+              execution: args.choice.execution,
+            });
+      providerLatencyMs += completion.providerLatencyMs;
+      if (!providerFailed(completion.message)) {
+        if (
+          args.choice.execution.usageContext &&
+          hasUsage(completion.message)
+        ) {
+          await reportRoutingUsage(
+            {
+              ...args.choice.execution.usageContext,
+              startedAt: completion.providerStartedAt,
+            },
+            completion.message,
+          );
+        }
+        args.reporter.recordProviderAttempt({
+          model: args.choice.decision.selectedModel,
+          reasoning_effort: args.choice.decision.reasoningEffort,
+          role: args.choice.role,
+          attempt,
+          outcome: "completed",
+        });
+        return { choice: args.choice, completion, providerLatencyMs };
+      }
+      lastFailure = completion.message;
+    } catch (error) {
+      providerLatencyMs += Date.now() - startedAt;
+      lastFailure = providerFailureFromCaught(error);
+    }
+
+    const retryable = isRetryableProviderFailure(lastFailure);
+    args.reporter.recordProviderAttempt({
+      model: args.choice.decision.selectedModel,
+      reasoning_effort: args.choice.decision.reasoningEffort,
+      role: args.choice.role,
+      attempt,
+      outcome: retryable ? "retryable_error" : "terminal_error",
+    });
+    if (!retryable) {
+      break;
+    }
+  }
+  return {
+    choice: args.choice,
+    completion: null,
+    failure: lastFailure,
+    providerLatencyMs,
+  };
+}
+
+export async function prepareStreamingExecution(args: {
+  interaction: InteractionRequest;
+  primary: ProviderChoice;
+  primaryRetries: number;
+  resolveFallback: ResolveFallbackChoice;
+  reporter: RequestReporter;
+  startedStream?: StartedStream;
+  initialError?: unknown;
+}): Promise<PreparedStreamExecution> {
+  const primaryResult = await prepareChoiceStream({
+    interaction: args.interaction,
+    choice: args.primary,
+    retries: args.primaryRetries,
+    reporter: args.reporter,
+    startedStream: args.startedStream,
+    initialError: args.initialError,
+  });
+  if (primaryResult.started) {
+    return primaryResult;
+  }
+
+  const fallback = await args.resolveFallback();
+  if (!fallback) {
+    args.reporter.attachServingDecision(args.primary.decision);
+    throw new HttpError(
+      502,
+      providerErrorMessage(primaryResult.failure),
+      "provider_execution_failed",
     );
   }
-  if (args.reportBarrier) await reporter.waitForReport();
-  return Response.json(responseBody, { headers: execution.headers });
+
+  const fallbackResult = await prepareChoiceStream({
+    interaction: args.interaction,
+    choice: fallback,
+    retries: args.primaryRetries,
+    reporter: args.reporter,
+  });
+  const failedSetupLatencyMs =
+    primaryResult.failedSetupLatencyMs + fallbackResult.failedSetupLatencyMs;
+  if (fallbackResult.started) {
+    return { ...fallbackResult, failedSetupLatencyMs };
+  }
+
+  args.reporter.attachServingDecision(fallback.decision);
+  throw new HttpError(
+    502,
+    providerErrorMessage(fallbackResult.failure),
+    "provider_execution_failed",
+  );
+}
+
+type StreamSetupAttemptResult = {
+  choice: ProviderChoice;
+  failedSetupLatencyMs: number;
+} & (
+  | { started: StartedStream; attempt: number; failure?: never }
+  | { started: null; attempt?: never; failure: Record<string, unknown> }
+);
+
+async function prepareChoiceStream(args: {
+  interaction: InteractionRequest;
+  choice: ProviderChoice;
+  retries: number;
+  reporter: RequestReporter;
+  startedStream?: StartedStream;
+  initialError?: unknown;
+}): Promise<StreamSetupAttemptResult> {
+  let failedSetupLatencyMs = 0;
+  let lastFailure = providerFailureFromCaught("Provider request failed.");
+  for (let attempt = 1; attempt <= args.retries + 1; attempt += 1) {
+    const startedAt = Date.now();
+    try {
+      if (attempt === 1 && args.initialError !== undefined) {
+        throw args.initialError;
+      }
+      const started =
+        attempt === 1 && args.startedStream
+          ? args.startedStream
+          : await startProviderStream({
+              interaction: args.interaction,
+              execution: args.choice.execution,
+            });
+      return { choice: args.choice, started, attempt, failedSetupLatencyMs };
+    } catch (error) {
+      lastFailure = providerFailureFromCaught(error);
+      const retryable = isRetryableProviderFailure(lastFailure);
+      failedSetupLatencyMs += Date.now() - startedAt;
+      args.reporter.recordProviderAttempt({
+        model: args.choice.decision.selectedModel,
+        reasoning_effort: args.choice.decision.reasoningEffort,
+        role: args.choice.role,
+        attempt,
+        outcome: retryable ? "retryable_error" : "terminal_error",
+      });
+      if (!retryable) {
+        break;
+      }
+    }
+  }
+  return {
+    choice: args.choice,
+    started: null,
+    failure: lastFailure,
+    failedSetupLatencyMs,
+  };
 }
 
 export async function executeStreaming(args: {
   requestId: string;
   interaction: InteractionRequest;
-  decision: RoutingDecision;
-  execution: ProviderExecution;
+  choice: ProviderChoice;
   reporter: RequestReporter;
   protocol: RoutedProtocol;
-  startedStream?: StartedStream;
+  startedStream: StartedStream;
+  attempt: number;
+  failedSetupLatencyMs: number;
   reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
-  const { execution, reporter } = args;
-  const started = args.startedStream ?? await startProviderStream(args);
+  const { execution } = args.choice;
+  const started = args.startedStream;
+  args.reporter.attachServingDecision(args.choice.decision);
   let settled = false;
   const finalize = async (
     outcome: ProviderStreamOutcome,
@@ -228,19 +457,22 @@ export async function executeStreaming(args: {
       outcome,
       requestId: args.requestId,
       interaction: args.interaction,
-      decision: args.decision,
+      decision: args.choice.decision,
       execution,
-      reporter,
+      reporter: args.reporter,
       protocol: args.protocol,
-      providerLatencyMs: Date.now() - started.providerStartedMs,
+      providerLatencyMs:
+        args.failedSetupLatencyMs + Date.now() - started.providerStartedMs,
+      role: args.choice.role,
+      attempt: args.attempt,
     });
-    if (waitForIngest) await reporter.waitForReport();
+    if (waitForIngest) await args.reporter.waitForReport();
   };
   return new Response(
     args.protocol.streamBody({
       id: args.requestId,
       model: execution.model,
-      routing: args.decision,
+      routing: args.choice.decision,
       events: started.providerStream.events,
       source: started.providerStream.source,
       request: args.interaction,
@@ -263,8 +495,17 @@ function reportStreamOutcome(args: {
   reporter: RequestReporter;
   protocol: RoutedProtocol;
   providerLatencyMs: number;
+  role: "primary" | "fallback";
+  attempt: number;
 }): void {
   if (args.outcome.status === "completed") {
+    args.reporter.recordProviderAttempt({
+      model: args.decision.selectedModel,
+      reasoning_effort: args.decision.reasoningEffort,
+      role: args.role,
+      attempt: args.attempt,
+      outcome: "completed",
+    });
     const responseBody = args.protocol.responseBody({
       id: args.requestId,
       model: args.execution.model,
@@ -283,6 +524,15 @@ function reportStreamOutcome(args: {
     }
     return;
   }
+  if (args.outcome.status === "provider_error") {
+    args.reporter.recordProviderAttempt({
+      model: args.decision.selectedModel,
+      reasoning_effort: args.decision.reasoningEffort,
+      role: args.role,
+      attempt: args.attempt,
+      outcome: "terminal_error",
+    });
+  }
   args.reporter.reportProviderOutcome({
     ...args.outcome,
     providerLatencyMs: args.providerLatencyMs,
@@ -300,6 +550,14 @@ function streamHeaders(execution: ProviderExecution): Record<string, string> {
 
 function providerFailed(message: Record<string, unknown>): boolean {
   return message.stopReason === "error" || message.stopReason === "aborted";
+}
+
+function hasUsage(message: Record<string, unknown>): boolean {
+  return (
+    typeof message.usage === "object" &&
+    message.usage !== null &&
+    !Array.isArray(message.usage)
+  );
 }
 
 function providerErrorMessage(message: Record<string, unknown>): string {

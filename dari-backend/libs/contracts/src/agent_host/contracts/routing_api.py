@@ -24,6 +24,8 @@ ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
+ROUTER_PRIMARY_RETRIES_DEFAULT = 1
+ROUTER_PRIMARY_RETRIES_MAX = 5
 ROUTING_PREFIX_HASHES_MAX_COUNT = 200
 RoutingPrefixHash = Annotated[
     str,
@@ -134,6 +136,13 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
             "returned and resolved as false."
         ),
     )
+    primary_retries: int = Field(
+        default=ROUTER_PRIMARY_RETRIES_DEFAULT,
+        ge=0,
+        le=ROUTER_PRIMARY_RETRIES_MAX,
+    )
+    model_fallback_enabled: bool = True
+    fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
 
@@ -164,6 +173,13 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
             "returned and resolved as false."
         ),
     )
+    primary_retries: int | None = Field(
+        default=None,
+        ge=0,
+        le=ROUTER_PRIMARY_RETRIES_MAX,
+    )
+    model_fallback_enabled: bool | None = None
+    fallback_requires_different_provider: bool | None = None
     personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
 
@@ -277,6 +293,9 @@ class RouterResponseBody(BaseModel):
     provider_credential_ids: ProviderCredentialIds
     zdr: bool
     speculative_routing: bool
+    primary_retries: int
+    model_fallback_enabled: bool
+    fallback_requires_different_provider: bool
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
@@ -507,6 +526,9 @@ class ResolveRouterResponseBody(BaseModel):
     provider_key_sources: ProviderKeySources
     zdr: bool = False
     speculative_routing: bool = True
+    primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
+    model_fallback_enabled: bool = True
+    fallback_requires_different_provider: bool = True
     evals: list[ResolveRouterEvalBody]
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,

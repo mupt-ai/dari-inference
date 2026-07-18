@@ -72,6 +72,10 @@ export default function RouterDetail() {
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
+  const [primaryRetries, setPrimaryRetries] = useState(1);
+  const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
+  const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
+    useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [speculativeRoutingTouched, setSpeculativeRoutingTouched] =
     useState(false);
@@ -116,6 +120,11 @@ export default function RouterDetail() {
         setName(item.name);
         setModelThinkingLevels(item.model_thinking_levels);
         setFastModels(item.fast_models);
+        setPrimaryRetries(item.primary_retries);
+        setModelFallbackEnabled(item.model_fallback_enabled);
+        setFallbackRequiresDifferentProvider(
+          item.fallback_requires_different_provider
+        );
         setSpeculativeRouting(item.speculative_routing);
         setSpeculativeRoutingTouched(false);
         setPersonalOAuthEnabled(item.personal_oauth_enabled);
@@ -230,6 +239,10 @@ export default function RouterDetail() {
         router.model_thinking_levels,
       ) ||
       !sameIdSet(fastModels, router.fast_models) ||
+      primaryRetries !== router.primary_retries ||
+      modelFallbackEnabled !== router.model_fallback_enabled ||
+      fallbackRequiresDifferentProvider !==
+        router.fallback_requires_different_provider ||
       speculativeRouting !== router.speculative_routing ||
       personalOAuthEnabled !== router.personal_oauth_enabled ||
       personalOAuthFallbackEnabled !==
@@ -304,6 +317,10 @@ export default function RouterDetail() {
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
+        primary_retries: primaryRetries,
+        model_fallback_enabled: modelFallbackEnabled,
+        fallback_requires_different_provider:
+          fallbackRequiresDifferentProvider,
         ...(speculativeRoutingTouched || router.routing_strategy !== "heuristic"
           ? { speculative_routing: speculativeRouting }
           : {}),
@@ -314,6 +331,11 @@ export default function RouterDetail() {
       setName(updated.name);
       setModelThinkingLevels(updated.model_thinking_levels);
       setFastModels(updated.fast_models);
+      setPrimaryRetries(updated.primary_retries);
+      setModelFallbackEnabled(updated.model_fallback_enabled);
+      setFallbackRequiresDifferentProvider(
+        updated.fallback_requires_different_provider
+      );
       setSpeculativeRouting(updated.speculative_routing);
       setSpeculativeRoutingTouched(false);
       setPersonalOAuthEnabled(updated.personal_oauth_enabled);
@@ -528,6 +550,19 @@ export default function RouterDetail() {
       {tab === "routing" ? (
         <RouterRoutingSection
           organizationId={ctx.currentOrg.id}
+          primaryRetries={primaryRetries}
+          onPrimaryRetriesChange={setPrimaryRetries}
+          primaryRetriesId="router-detail-primary-retries"
+          modelFallbackEnabled={modelFallbackEnabled}
+          onModelFallbackEnabledChange={setModelFallbackEnabled}
+          modelFallbackId="router-detail-model-fallback"
+          fallbackRequiresDifferentProvider={
+            fallbackRequiresDifferentProvider
+          }
+          onFallbackRequiresDifferentProviderChange={
+            setFallbackRequiresDifferentProvider
+          }
+          fallbackProviderId="router-detail-fallback-provider"
           speculativeRouting={speculativeRouting}
           onSpeculativeRoutingChange={handleSpeculativeRoutingChange}
           speculativeRoutingId="router-detail-speculative-routing"

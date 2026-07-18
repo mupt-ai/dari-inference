@@ -184,6 +184,9 @@ export type ResolvedRouter = {
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
   speculative_routing?: boolean;
+  primary_retries?: number;
+  model_fallback_enabled?: boolean;
+  fallback_requires_different_provider?: boolean;
   evals?: RouterEval[];
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: ResolvedRouterPrefixHit[];

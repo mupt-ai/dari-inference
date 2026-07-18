@@ -17,7 +17,7 @@ import {
 
 const IMAGE_OMITTED_PLACEHOLDER = "<image omitted>";
 
-export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model/thinking-level pair for the user's request.
+export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request and, when requested, a second-best fallback on a distinct model.
 
 # Selection procedure
 
@@ -35,9 +35,10 @@ export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly
 
 # Output
 
-Return JSON matching the provided schema. selected_model and reasoning_effort must exactly match one candidate pair.`;
+Return JSON matching the provided schema. selected_model and reasoning_effort must exactly match one candidate pair.
+When fallback_config.enabled is true, choose the next-best candidate on a distinct model. When fallback_config.requires_different_provider is true, its provider prefix must also differ from selected_model. Return null fallback fields only when no eligible fallback exists. When fallback is disabled, return null fallback fields.`;
 
-export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick exactly one candidate model/thinking-level pair for the user's request.
+export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request and, when requested, a second-best fallback on a distinct model.
 This router is configured with user-authored rules. Each custom_rules entry pairs a natural-language when condition with a model and an optional thinking_level. A null thinking_level means Auto: choose the most appropriate candidate thinking level for that rule's model. A non-null thinking_level pins the exact pair.
 Decide which rule's when condition best describes the current request — judge the latest phase or intent of the conversation (for example planning versus implementation), not just the first message — and select that rule's model and either its pinned thinking_level or an appropriate enabled level when it is Auto.
 custom_rules is ordered by model price, most expensive first; the order is presentation, not priority.
@@ -47,7 +48,8 @@ Prefer previous_decision while the matched rule (or task phase) hasn't changed.
 Use cost_estimates only to break ties between rule-matched candidates or to choose among an Auto target's viable thinking levels; a rule match is never traded away for cost.
 When using cost_estimates, fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever present because it includes current cache warmth and projected loop cost. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.total_cost_usd.
 Return JSON matching the provided schema.
-selected_model and reasoning_effort must exactly match one candidate pair.`;
+selected_model and reasoning_effort must exactly match one candidate pair.
+When fallback_config.enabled is true, choose the next-best candidate from the rule-resolved candidates on a distinct model. When fallback_config.requires_different_provider is true, its provider prefix must also differ from selected_model. Return null fallback fields only when no eligible fallback exists. When fallback is disabled, return null fallback fields.`;
 
 type SelectorCandidate = {
   model: string;
@@ -61,6 +63,10 @@ export type SelectorInput = {
   imported_evals: Array<Record<string, unknown>>;
   previous_decision: SelectorPreviousDecision | null;
   cost_estimates: CandidateCostEstimate[] | null;
+  fallback_config: {
+    enabled: boolean;
+    requires_different_provider: boolean;
+  };
   messages: ChatMessage[];
 };
 
@@ -104,6 +110,8 @@ export function buildSelectorInput(args: {
     model: string;
     thinkingLevel: ReasoningEffort | null;
   } | null;
+  modelFallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
 }): SelectorInput | CustomSelectorInput {
   const input: SelectorInput = {
     candidate_pairs: args.candidates.map(({ model, reasoningEffort }) => ({
@@ -119,6 +127,11 @@ export function buildSelectorInput(args: {
         }
       : null,
     cost_estimates: args.costEstimates,
+    fallback_config: {
+      enabled: args.modelFallbackEnabled === true,
+      requires_different_provider:
+        args.fallbackRequiresDifferentProvider !== false,
+    },
     messages: args.messages,
   };
   if (args.customRules !== undefined) {

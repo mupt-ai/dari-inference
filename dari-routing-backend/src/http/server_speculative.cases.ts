@@ -296,6 +296,146 @@ test("a soft-error speculative result is retried after selection", async () => {
   expect(testState.providerCalls.filter((call) => call.model === DEFAULT_SELECTOR_MODEL)).toHaveLength(1);
 });
 
+test("speculative recovery uses the selector-ranked fallback", async () => {
+  const payload = chatTurn();
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reasoning_effort: "high",
+          reason: "best current route",
+          fallback_model: "anthropic/claude-sonnet-4-6",
+          fallback_reasoning_effort: "medium",
+          fallback_reason: "second-best cross-provider route",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [
+        "openai/gpt-4.1-mini",
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "anthropic/claude-sonnet-4-6",
+      ],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        fireworks: "sk-managed-fireworks",
+        anthropic: "sk-managed-anthropic",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        fireworks: "managed",
+        anthropic: "managed",
+      },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          {
+            when: "complex",
+            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            thinking_level: "high",
+          },
+          {
+            when: "fallback",
+            use: "anthropic/claude-sonnet-4-6",
+            thinking_level: "medium",
+          },
+        ],
+      },
+      primary_retries: 0,
+      model_fallback_enabled: true,
+      fallback_requires_different_provider: true,
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-ranked-fallback" })],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+    DEFAULT_SELECTOR_MODEL,
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("speculative recovery keeps a fallback that shares the incumbent provider", async () => {
+  const payload = chatTurn();
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reasoning_effort: "high",
+          reason: "best current route",
+          fallback_model: "openai/gpt-5.5",
+          fallback_reasoning_effort: "high",
+          fallback_reason: "second-best route on another provider",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: [
+        "openai/gpt-4.1-mini",
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "openai/gpt-5.5",
+      ],
+      provider_keys: {
+        openai: "sk-managed-openai",
+        fireworks: "sk-managed-fireworks",
+      },
+      provider_key_sources: {
+        openai: "managed",
+        fireworks: "managed",
+      },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          {
+            when: "complex",
+            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            thinking_level: "high",
+          },
+          { when: "fallback", use: "openai/gpt-5.5", thinking_level: "high" },
+        ],
+      },
+      primary_retries: 0,
+      model_fallback_enabled: true,
+      fallback_requires_different_provider: true,
+      speculative_routing: true,
+      prefix_hits: [
+        chatPrefixEntry(payload, { conversation_id: "c-same-provider-fallback" }),
+      ],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-5.5");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+    DEFAULT_SELECTOR_MODEL,
+    "openai/gpt-5.5",
+  ]);
+});
+
 test("a speculative selector failure keeps the incumbent for non-streaming", async () => {
   const payload = chatTurn();
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "";

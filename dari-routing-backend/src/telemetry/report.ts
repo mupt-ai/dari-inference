@@ -32,6 +32,14 @@ type ReportableProviderOutcome =
       providerLatencyMs: number;
     });
 
+export type ProviderAttemptReport = {
+  model: string;
+  reasoning_effort: string;
+  role: "primary" | "fallback";
+  attempt: number;
+  outcome: "completed" | "retryable_error" | "terminal_error";
+};
+
 export function scrubSecrets(text: string): string {
   // Include base64 chars so keys containing +/= are removed whole rather
   // than leaving a trailing fragment.
@@ -59,6 +67,8 @@ export class RequestReporter {
   private selectorRun: SelectorRun | null = null;
   private decision: RoutingDecision | null = null;
   private nextDecision: RoutingDecision | null = null;
+  private fallbackDecision: RoutingDecision | null = null;
+  private providerAttempts: ProviderAttemptReport[] = [];
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
   private reportPromise: Promise<void> = Promise.resolve();
@@ -93,12 +103,14 @@ export class RequestReporter {
     this.selectorRun = run;
     this.decision = run.decision;
     this.nextDecision = run.decision;
+    this.fallbackDecision = run.fallbackDecision ?? null;
   }
 
   attachSpeculativeSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void {
     this.selectorRun = run;
     this.decision = servingDecision;
     this.nextDecision = run.decision;
+    this.fallbackDecision = run.fallbackDecision ?? null;
   }
 
   // Heuristic routers decide without a selector run; the decision alone
@@ -106,6 +118,18 @@ export class RequestReporter {
   attachDecision(decision: RoutingDecision): void {
     this.decision = decision;
     this.nextDecision = decision;
+  }
+
+  attachFallbackDecision(decision: RoutingDecision | undefined): void {
+    this.fallbackDecision = decision ?? null;
+  }
+
+  attachServingDecision(decision: RoutingDecision): void {
+    this.decision = decision;
+  }
+
+  recordProviderAttempt(attempt: ProviderAttemptReport): void {
+    this.providerAttempts.push(attempt);
   }
 
   // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
@@ -308,6 +332,16 @@ export class RequestReporter {
           strategy: a.strategy,
           selected_reasoning_effort: reasoningBucket,
           next_reasoning_effort: nextReasoningEffort,
+          ...(this.fallbackDecision
+            ? {
+                fallback_model: this.fallbackDecision.selectedModel,
+                fallback_reasoning_effort:
+                  this.fallbackDecision.reasoningEffort,
+              }
+            : {}),
+          ...(this.providerAttempts.length > 0
+            ? { provider_attempts: this.providerAttempts }
+            : {}),
           ...this.decisionDetails,
           ...(a.pruning ? { candidate_pruning: a.pruning } : {}),
         },

@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import (
     REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
+    ROUTER_PRIMARY_RETRIES_DEFAULT,
+    ROUTER_PRIMARY_RETRIES_MAX,
     ReasoningEffort,
     SubscriptionOAuthProvider,
 )
@@ -140,6 +142,9 @@ class ModelRouterSummary:
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
+    primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
+    model_fallback_enabled: bool = True
+    fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
 
@@ -201,6 +206,9 @@ class ResolvedModelRouter:
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
+    primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
+    model_fallback_enabled: bool = True
+    fallback_requires_different_provider: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,6 +509,9 @@ class ModelRouterService:
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        primary_retries: int | None = None,
+        model_fallback_enabled: bool | None = None,
+        fallback_requires_different_provider: bool | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -582,6 +593,15 @@ class ModelRouterService:
                 requested=speculative_routing,
                 current=None,
             ),
+            primary_retries=_normalize_primary_retries(primary_retries),
+            model_fallback_enabled=(
+                True if model_fallback_enabled is None else model_fallback_enabled
+            ),
+            fallback_requires_different_provider=(
+                True
+                if fallback_requires_different_provider is None
+                else fallback_requires_different_provider
+            ),
             personal_oauth_enabled=(
                 True if personal_oauth_enabled is None else personal_oauth_enabled
             ),
@@ -633,6 +653,9 @@ class ModelRouterService:
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        primary_retries: int | None = None,
+        model_fallback_enabled: bool | None = None,
+        fallback_requires_different_provider: bool | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -732,6 +755,16 @@ class ModelRouterService:
             requested=speculative_routing,
             current=record.speculative_routing,
         )
+        record.primary_retries = _normalize_primary_retries(
+            primary_retries,
+            current=record.primary_retries,
+        )
+        if model_fallback_enabled is not None:
+            record.model_fallback_enabled = model_fallback_enabled
+        if fallback_requires_different_provider is not None:
+            record.fallback_requires_different_provider = (
+                fallback_requires_different_provider
+            )
         if personal_oauth_enabled is not None:
             record.personal_oauth_enabled = personal_oauth_enabled
         if personal_oauth_fallback_enabled is not None:
@@ -931,6 +964,11 @@ class ModelRouterService:
                 router.routing_strategy,
                 stored=router.speculative_routing,
             ),
+            primary_retries=router.primary_retries,
+            model_fallback_enabled=router.model_fallback_enabled,
+            fallback_requires_different_provider=(
+                router.fallback_requires_different_provider
+            ),
         )
         return resolved
 
@@ -1060,6 +1098,11 @@ class ModelRouterService:
             speculative_routing=_effective_speculative_routing(
                 record.routing_strategy,
                 stored=record.speculative_routing,
+            ),
+            primary_retries=record.primary_retries,
+            model_fallback_enabled=record.model_fallback_enabled,
+            fallback_requires_different_provider=(
+                record.fallback_requires_different_provider
             ),
             personal_oauth_enabled=record.personal_oauth_enabled,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
@@ -2076,6 +2119,23 @@ def _stored_speculative_routing(
     if current is not None:
         return current
     return True
+
+
+def _normalize_primary_retries(
+    value: int | None,
+    *,
+    current: int | None = None,
+) -> int:
+    retries = value if value is not None else current
+    if retries is None:
+        return ROUTER_PRIMARY_RETRIES_DEFAULT
+    if isinstance(retries, bool) or not isinstance(retries, int):
+        raise ValueError("primary_retries must be an integer.")
+    if retries < 0 or retries > ROUTER_PRIMARY_RETRIES_MAX:
+        raise ValueError(
+            f"primary_retries must be between 0 and {ROUTER_PRIMARY_RETRIES_MAX}."
+        )
+    return retries
 
 
 def _effective_speculative_routing(

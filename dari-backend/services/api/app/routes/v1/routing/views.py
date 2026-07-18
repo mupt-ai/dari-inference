@@ -95,6 +95,11 @@ async def create_router(
             model_thinking_levels=payload.model_thinking_levels,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
+            primary_retries=payload.primary_retries,
+            model_fallback_enabled=payload.model_fallback_enabled,
+            fallback_requires_different_provider=(
+                payload.fallback_requires_different_provider
+            ),
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
@@ -339,6 +344,11 @@ async def update_router(
             model_thinking_levels=payload.model_thinking_levels,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
+            primary_retries=payload.primary_retries,
+            model_fallback_enabled=payload.model_fallback_enabled,
+            fallback_requires_different_provider=(
+                payload.fallback_requires_different_provider
+            ),
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
         )
@@ -403,6 +413,11 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "model_thinking_levels": item.model_thinking_levels,
             "fast_models": list(item.fast_models),
             "speculative_routing": item.speculative_routing,
+            "primary_retries": item.primary_retries,
+            "model_fallback_enabled": item.model_fallback_enabled,
+            "fallback_requires_different_provider": (
+                item.fallback_requires_different_provider
+            ),
             "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "created_by_user_id": item.created_by_user_id,

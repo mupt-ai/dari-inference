@@ -251,6 +251,9 @@ export type Router = {
   provider_credential_ids: Record<string, string>;
   zdr: boolean;
   speculative_routing: boolean;
+  primary_retries: number;
+  model_fallback_enabled: boolean;
+  fallback_requires_different_provider: boolean;
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   evals: RouterEvalSummary[];
@@ -599,6 +602,9 @@ export async function createRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    primary_retries?: number;
+    model_fallback_enabled?: boolean;
+    fallback_requires_different_provider?: boolean;
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }
@@ -625,6 +631,9 @@ export async function updateRouter(
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
     speculative_routing?: boolean;
+    primary_retries?: number;
+    model_fallback_enabled?: boolean;
+    fallback_requires_different_provider?: boolean;
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
   }

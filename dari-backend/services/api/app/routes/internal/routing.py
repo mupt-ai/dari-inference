@@ -124,6 +124,11 @@ async def resolve_model_router(
         provider_key_sources=resolved.provider_key_sources,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
+        primary_retries=resolved.primary_retries,
+        model_fallback_enabled=resolved.model_fallback_enabled,
+        fallback_requires_different_provider=(
+            resolved.fallback_requires_different_provider
+        ),
         credit_exhausted=credit_exhausted,
         routing_strategy=resolved.routing_strategy,
         heuristic_config=resolved.heuristic_config,

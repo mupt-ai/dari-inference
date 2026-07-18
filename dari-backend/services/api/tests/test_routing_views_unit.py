@@ -108,6 +108,9 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         created_at=NOW,
         updated_at=NOW,
         deleted_at=NOW if deleted else None,
+        primary_retries=3,
+        model_fallback_enabled=False,
+        fallback_requires_different_provider=False,
     )
 
 
@@ -317,6 +320,9 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.routing_strategy == "slm"
     assert created.heuristic_config is None
     assert created.speculative_routing is True
+    assert created.primary_retries == 3
+    assert created.model_fallback_enabled is False
+    assert created.fallback_requires_different_provider is False
     assert created.personal_oauth_enabled is True
     assert created.personal_oauth_fallback_enabled is True
     assert listed.routers[0].id == "rtr_123"
@@ -413,6 +419,9 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
         zdr=False,
+        primary_retries=2,
+        model_fallback_enabled=False,
+        fallback_requires_different_provider=False,
         routing_strategy="heuristic",
         heuristic_config={
             "performance_weight": 0.6,
@@ -464,6 +473,9 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.api_key_id == "oak_123"
     assert response.attributed_user_id == "usr_attributed"
     assert response.speculative_routing is True
+    assert response.primary_retries == 2
+    assert response.model_fallback_enabled is False
+    assert response.fallback_requires_different_provider is False
     assert response.credit_exhausted is False
 
     exhausted = await internal_routing_views.resolve_model_router(

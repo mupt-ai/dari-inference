@@ -341,6 +341,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 eval_ids=[benchmark.id],
                 speculative_routing=False,
+                primary_retries=2,
+                model_fallback_enabled=False,
+                fallback_requires_different_provider=False,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -440,6 +443,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         "anthropic/claude-sonnet-4-6",
     )
     assert router.providers == ("anthropic", "openai")
+    assert router.primary_retries == 1
+    assert router.model_fallback_enabled is True
+    assert router.fallback_requires_different_provider is True
     assert router.model_thinking_levels == {
         "openai/gpt-4.1-mini": ["off"],
         "anthropic/claude-sonnet-4-6": ["medium", "high"],
@@ -454,7 +460,13 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert updated.providers == ("fireworks",)
     assert updated.speculative_routing is False
+    assert updated.primary_retries == 2
+    assert updated.model_fallback_enabled is False
+    assert updated.fallback_requires_different_provider is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
+    assert preserved_imports.primary_retries == 2
+    assert preserved_imports.model_fallback_enabled is False
+    assert preserved_imports.fallback_requires_different_provider is False
     assert resolved is not None
     assert resolved.organization_id == organization_id
     assert resolved.api_key_id == routing_key.metadata.id
@@ -468,6 +480,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.speculative_routing is False
+    assert resolved.primary_retries == 2
+    assert resolved.model_fallback_enabled is False
+    assert resolved.fallback_requires_different_provider is False
     assert len(resolved.prefix_hits) == 1
     assert resolved.prefix_hits[0].reasoning_bucket == "high"
     assert resolved.prefix_hits[0].next_reasoning_effort == "high"

@@ -1,5 +1,5 @@
 import { HttpError } from "../http/errors";
-import { selectModelHeuristic } from "./heuristic";
+import { rankModelsHeuristic } from "./heuristic";
 import { selectModel, type SelectorRun } from "./routing";
 import type { StrategyCandidateResolution } from "./candidate_resolution";
 import type {
@@ -9,8 +9,9 @@ import type {
   RoutingDecision,
 } from "../types";
 
-type RoutedDecision = {
+export type RoutedDecision = {
   decision: RoutingDecision;
+  fallbackDecision?: RoutingDecision;
   run?: SelectorRun;
   details?: Record<string, unknown>;
 };
@@ -35,16 +36,17 @@ export async function routeDecision(
         "heuristic_config_missing",
       );
     }
-    return {
-      decision: selectModelHeuristic({
-        request: args.payload,
-        candidates: resolution.candidates,
-        evals: credentials.evals ?? [],
-        config: credentials.heuristic_config,
-        modelPrices: credentials.model_prices ?? {},
-        costEstimates: resolution.costEstimates,
-      }),
-    };
+    return rankModelsHeuristic({
+      request: args.payload,
+      candidates: resolution.candidates,
+      evals: credentials.evals ?? [],
+      config: credentials.heuristic_config,
+      modelPrices: credentials.model_prices ?? {},
+      costEstimates: resolution.costEstimates,
+      fallbackEnabled: credentials.model_fallback_enabled !== false,
+      fallbackRequiresDifferentProvider:
+        credentials.fallback_requires_different_provider !== false,
+    });
   }
 
   const custom = resolution.strategy === "custom"
@@ -77,9 +79,13 @@ export async function routeDecision(
     ...(custom
       ? { customRules: custom.rules, defaultTarget: custom.defaultTarget }
       : {}),
+    modelFallbackEnabled: credentials.model_fallback_enabled !== false,
+    fallbackRequiresDifferentProvider:
+      credentials.fallback_requires_different_provider !== false,
   });
   return {
     decision: run.decision,
+    fallbackDecision: run.fallbackDecision,
     run,
     ...(custom ? { details: { custom_rules: custom.audit } } : {}),
   };

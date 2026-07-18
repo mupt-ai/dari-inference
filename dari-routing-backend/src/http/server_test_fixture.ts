@@ -22,6 +22,7 @@ export const testState: {
   streamGapMsByModel: Record<string, number>;
   providerThrowOnceByModel: Record<string, Error>;
   providerSoftErrorOnceByModel: Set<string>;
+  providerSoftErrorCountByModel: Record<string, number>;
   providerUsageOverride: Record<string, unknown> | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
   streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
@@ -40,6 +41,7 @@ export const testState: {
   streamGapMsByModel: {},
   providerThrowOnceByModel: {},
   providerSoftErrorOnceByModel: new Set(),
+  providerSoftErrorCountByModel: {},
   providerUsageOverride: null,
   usageCalls: [],
   streamEvents: null,
@@ -92,6 +94,18 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
       throw providerError;
     }
     if (testState.providerSoftErrorOnceByModel.delete(args.model)) {
+      return {
+        message: {
+          stopReason: "error",
+          errorMessage: "transient soft provider failure",
+          content: [],
+        },
+        source: mockProviderSource(args.model),
+      };
+    }
+    const softErrorCount = testState.providerSoftErrorCountByModel[args.model] ?? 0;
+    if (softErrorCount > 0) {
+      testState.providerSoftErrorCountByModel[args.model] = softErrorCount - 1;
       return {
         message: {
           stopReason: "error",
@@ -197,6 +211,7 @@ export function routerFetchMock(args: {
     return Response.json({
       api_key_id: null,
       attributed_user_id: null,
+      model_fallback_enabled: false,
       ...args.resolveResponse,
     });
   }) as unknown as typeof fetch;
@@ -351,6 +366,7 @@ beforeEach(() => {
   testState.streamGapMsByModel = {};
   testState.providerThrowOnceByModel = {};
   testState.providerSoftErrorOnceByModel = new Set();
+  testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];
   testState.usageCalls = [];

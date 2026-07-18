@@ -148,6 +148,9 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.routing_strategy == "slm"
     assert default_strategy.heuristic_config is None
     assert default_strategy.speculative_routing is True
+    assert default_strategy.primary_retries == 1
+    assert default_strategy.model_fallback_enabled is True
+    assert default_strategy.fallback_requires_different_provider is True
     assert default_strategy.personal_oauth_enabled is True
     assert default_strategy.personal_oauth_fallback_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
@@ -157,6 +160,9 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
+    assert update_default.primary_retries is None
+    assert update_default.model_fallback_enabled is None
+    assert update_default.fallback_requires_different_provider is None
     assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
 
@@ -169,6 +175,13 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         )
     with pytest.raises(ValidationError):
         RouterHeuristicConfigBody(performance_weight=1.5, price_weight=-0.5)
+    with pytest.raises(ValidationError):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            primary_retries=6,
+        )
     with pytest.raises(ValidationError, match="extra_forbidden"):
         RouterHeuristicConfigBody(
             performance_weight=0.5,
@@ -200,6 +213,9 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.attributed_user_id is None
     assert response.heuristic_config is None
     assert response.speculative_routing is True
+    assert response.primary_retries == 1
+    assert response.model_fallback_enabled is True
+    assert response.fallback_requires_different_provider is True
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()

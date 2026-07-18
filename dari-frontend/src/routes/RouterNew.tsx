@@ -3,9 +3,12 @@ import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
+  RouterFallbackProviderField,
+  RouterModelFallbackField,
   RouterModelsKeysSection,
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
+  RouterPrimaryRetriesField,
   RouterRoutingSection,
   RouterSpeculativeRoutingField,
 } from "@/components/RouterFormSections";
@@ -48,6 +51,10 @@ export default function RouterNew() {
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
+  const [primaryRetries, setPrimaryRetries] = useState(1);
+  const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
+  const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
+    useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
@@ -145,6 +152,10 @@ export default function RouterNew() {
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
+        primary_retries: primaryRetries,
+        model_fallback_enabled: modelFallbackEnabled,
+        fallback_requires_different_provider:
+          fallbackRequiresDifferentProvider,
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
@@ -250,39 +261,56 @@ export default function RouterNew() {
             />
           </div>
 
-          {strategy !== "heuristic" ||
-          models.some((model) => model.startsWith("openai/")) ? (
-            <>
-              <Separator />
-              <div className="space-y-4">
-                {strategy !== "heuristic" ? (
-                  <RouterSpeculativeRoutingField
-                    checked={speculativeRouting}
-                    onCheckedChange={setSpeculativeRouting}
-                    disabled={creating}
-                    id="router-create-speculative-routing"
-                  />
-                ) : null}
-                {models.some((model) => model.startsWith("openai/")) ? (
-                  <RouterPersonalOAuthField
-                    checked={personalOAuthEnabled}
-                    onCheckedChange={setPersonalOAuthEnabled}
-                    disabled={creating}
-                    id="router-create-personal-oauth"
-                  />
-                ) : null}
-                {personalOAuthEnabled &&
-                models.some((model) => model.startsWith("openai/")) ? (
-                  <RouterPersonalOAuthFallbackField
-                    checked={personalOAuthFallbackEnabled}
-                    onCheckedChange={setPersonalOAuthFallbackEnabled}
-                    disabled={creating}
-                    id="router-create-personal-oauth-fallback"
-                  />
-                ) : null}
-              </div>
-            </>
-          ) : null}
+          <Separator />
+          <div className="space-y-4">
+            <RouterPrimaryRetriesField
+              value={primaryRetries}
+              onValueChange={setPrimaryRetries}
+              disabled={creating}
+              id="router-create-primary-retries"
+            />
+            <RouterModelFallbackField
+              checked={modelFallbackEnabled}
+              onCheckedChange={setModelFallbackEnabled}
+              disabled={creating}
+              id="router-create-model-fallback"
+            />
+            {modelFallbackEnabled ? (
+              <RouterFallbackProviderField
+                requiresDifferentProvider={fallbackRequiresDifferentProvider}
+                onRequiresDifferentProviderChange={
+                  setFallbackRequiresDifferentProvider
+                }
+                disabled={creating}
+                id="router-create-fallback-provider"
+              />
+            ) : null}
+            {strategy !== "heuristic" ? (
+              <RouterSpeculativeRoutingField
+                checked={speculativeRouting}
+                onCheckedChange={setSpeculativeRouting}
+                disabled={creating}
+                id="router-create-speculative-routing"
+              />
+            ) : null}
+            {models.some((model) => model.startsWith("openai/")) ? (
+              <RouterPersonalOAuthField
+                checked={personalOAuthEnabled}
+                onCheckedChange={setPersonalOAuthEnabled}
+                disabled={creating}
+                id="router-create-personal-oauth"
+              />
+            ) : null}
+            {personalOAuthEnabled &&
+            models.some((model) => model.startsWith("openai/")) ? (
+              <RouterPersonalOAuthFallbackField
+                checked={personalOAuthFallbackEnabled}
+                onCheckedChange={setPersonalOAuthFallbackEnabled}
+                disabled={creating}
+                id="router-create-personal-oauth-fallback"
+              />
+            ) : null}
+          </div>
 
           {error && (
             <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -320,6 +348,19 @@ export default function RouterNew() {
         <div>
           <RouterRoutingSection
             organizationId={ctx.currentOrg.id}
+            primaryRetries={primaryRetries}
+            onPrimaryRetriesChange={setPrimaryRetries}
+            primaryRetriesId="router-create-primary-retries"
+            modelFallbackEnabled={modelFallbackEnabled}
+            onModelFallbackEnabledChange={setModelFallbackEnabled}
+            modelFallbackId="router-create-model-fallback"
+            fallbackRequiresDifferentProvider={
+              fallbackRequiresDifferentProvider
+            }
+            onFallbackRequiresDifferentProviderChange={
+              setFallbackRequiresDifferentProvider
+            }
+            fallbackProviderId="router-create-fallback-provider"
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             speculativeRoutingId="router-create-speculative-routing"

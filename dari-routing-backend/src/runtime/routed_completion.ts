@@ -1,16 +1,22 @@
 import { errorResponse, HttpError } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
+import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import {
   executeNonStreaming,
   executeStreaming,
+  prepareStreamingExecution,
   prepareProviderExecution,
   startProviderCompletion,
   startProviderStream,
+  type ProviderChoice,
   type ProviderExecution,
   type StartedCompletion,
   type StartedStream,
 } from "../providers/execution";
-import { routeDecision } from "../strategies/route_decision";
+import {
+  routeDecision,
+  type RoutedDecision,
+} from "../strategies/route_decision";
 import { RequestReporter, scrubSecrets } from "../telemetry/report";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import {
@@ -26,7 +32,11 @@ type SpeculativeExecution = {
   execution: ProviderExecution;
 } & (
   | { transport: "completion"; started: StartedCompletion }
-  | { transport: "stream"; started: StartedStream }
+  | {
+      transport: "stream";
+      started?: StartedStream;
+      initialError?: unknown;
+    }
 );
 
 export async function handleRoutedCompletion(args: {
@@ -54,36 +64,75 @@ export async function handleRoutedCompletion(args: {
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
 
     const speculative = await startSpeculativeExecution(prepared);
-    let decision: RoutingDecision;
-    let reportBarrier: Promise<RoutingDecision> | undefined;
+    let primary: ProviderChoice;
+    let selectionPromise: Promise<RoutedDecision>;
+    let reportBarrier: Promise<RoutedDecision> | undefined;
     if (speculative) {
-      decision = speculative.decision;
-      reporter.attachDecision(decision);
-      reportBarrier = selectDecision(prepared, decision);
+      reporter.attachDecision(speculative.decision);
+      primary = {
+        decision: speculative.decision,
+        execution: speculative.execution,
+        role: "primary",
+      };
+      selectionPromise = selectDecision(prepared, speculative.decision);
+      reportBarrier = selectionPromise;
     } else {
-      decision = await selectDecision(prepared, null);
+      const selected = await selectDecision(prepared, null);
+      selectionPromise = Promise.resolve(selected);
+      primary = providerChoice(prepared, selected.decision, "primary");
     }
-    const execution = speculative?.execution ?? providerExecution(prepared, decision);
+    let fallbackPromise: Promise<ProviderChoice | null> | null = null;
+    const resolveFallback = (): Promise<ProviderChoice | null> => {
+      fallbackPromise ??= selectionPromise.then((selected) => {
+        const decision = fallbackForPrimary(prepared, primary.decision, selected);
+        if (decision) prepared.reporter.attachFallbackDecision(decision);
+        return decision ? providerChoice(prepared, decision, "fallback") : null;
+      });
+      return fallbackPromise;
+    };
+    const primaryRetries = configuredPrimaryRetries(prepared.credentials.primary_retries);
     const common = {
       requestId: prepared.requestId,
       interaction: prepared.interaction,
-      decision,
-      execution,
+      primary,
+      primaryRetries,
+      resolveFallback,
       reporter,
       protocol: prepared.protocol,
       reportBarrier,
     };
 
-    return prepared.interaction.stream
-      ? await executeStreaming({
-          ...common,
-          startedStream: speculative?.transport === "stream" ? speculative.started : undefined,
-        })
-      : await executeNonStreaming({
-          ...common,
-          startedCompletion:
-            speculative?.transport === "completion" ? speculative.started : undefined,
-        });
+    if (!prepared.interaction.stream) {
+      return await executeNonStreaming({
+        ...common,
+        startedCompletion:
+          speculative?.transport === "completion" ? speculative.started : undefined,
+      });
+    }
+    const streaming = await prepareStreamingExecution({
+      interaction: prepared.interaction,
+      primary,
+      primaryRetries,
+      resolveFallback,
+      reporter,
+      startedStream:
+        speculative?.transport === "stream" ? speculative.started : undefined,
+      initialError:
+        speculative?.transport === "stream"
+          ? speculative.initialError
+          : undefined,
+    });
+    return await executeStreaming({
+      requestId: prepared.requestId,
+      interaction: prepared.interaction,
+      choice: streaming.choice,
+      reporter,
+      protocol: prepared.protocol,
+      startedStream: streaming.started,
+      attempt: streaming.attempt,
+      failedSetupLatencyMs: streaming.failedSetupLatencyMs,
+      reportBarrier,
+    });
   } catch (error) {
     reporter?.reportFailure(error);
     return errorResponse(error);
@@ -122,8 +171,13 @@ async function startSpeculativeExecution(
   try {
     const execution = providerExecution(prepared, decision);
     if (interaction.stream) {
-      const started = await startProviderStream({ interaction, execution });
-      return { transport: "stream", decision, execution, started };
+      try {
+        const started = await startProviderStream({ interaction, execution });
+        return { transport: "stream", decision, execution, started };
+      } catch (initialError) {
+        if (!isRetryableProviderFailure(initialError)) return null;
+        return { transport: "stream", decision, execution, initialError };
+      }
     }
     const started = startProviderCompletion({ interaction, execution });
     return { transport: "completion", decision, execution, started };
@@ -139,7 +193,7 @@ async function startSpeculativeExecution(
 async function selectDecision(
   prepared: PreparedRoutedCompletion,
   servingDecision: RoutingDecision | null,
-): Promise<RoutingDecision> {
+): Promise<RoutedDecision> {
   const { credentials, payload, reporter, routing } = prepared;
   try {
     const routed = await routeDecision({
@@ -167,8 +221,9 @@ async function selectDecision(
       reporter.attachSelectorRun(routed.run);
     } else {
       reporter.attachDecision(routed.decision);
+      reporter.attachFallbackDecision(routed.fallbackDecision);
     }
-    return routed.decision;
+    return routed;
   } catch (error) {
     const details = isRecord(error) && isRecord(error.decisionDetails)
       ? error.decisionDetails
@@ -197,8 +252,38 @@ async function selectDecision(
         selector_error_code: code,
       },
     });
-    return servingDecision;
+    return { decision: servingDecision };
   }
+}
+
+function configuredPrimaryRetries(value: number | undefined): number {
+  const retries = value ?? 1;
+  return Number.isInteger(retries) && retries >= 0 && retries <= 5 ? retries : 1;
+}
+
+function fallbackForPrimary(
+  prepared: PreparedRoutedCompletion,
+  primary: RoutingDecision,
+  selected: RoutedDecision,
+): RoutingDecision | undefined {
+  if (prepared.credentials.model_fallback_enabled === false) return undefined;
+  return [selected.fallbackDecision, selected.decision].find(
+    (candidate): candidate is RoutingDecision =>
+      candidate !== undefined &&
+      candidate.selectedModel !== primary.selectedModel,
+  );
+}
+
+function providerChoice(
+  prepared: PreparedRoutedCompletion,
+  decision: RoutingDecision,
+  role: ProviderChoice["role"],
+): ProviderChoice {
+  return {
+    decision,
+    execution: providerExecution(prepared, decision),
+    role,
+  };
 }
 
 function providerExecution(

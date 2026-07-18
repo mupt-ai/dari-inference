@@ -538,6 +538,10 @@ class ModelRouter(Base):
             "routing_strategy in ('slm', 'heuristic', 'custom')",
             name="ck_model_routers_routing_strategy_values",
         ),
+        CheckConstraint(
+            "primary_retries between 0 and 5",
+            name="ck_model_routers_primary_retries_range",
+        ),
         Index(
             "ix_model_routers_organization_id_created_at",
             "organization_id",
@@ -574,6 +578,24 @@ class ModelRouter(Base):
         nullable=True,
     )
     speculative_routing: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    primary_retries: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    model_fallback_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    fallback_requires_different_provider: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=True,

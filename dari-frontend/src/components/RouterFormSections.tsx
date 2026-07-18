@@ -184,6 +184,122 @@ export function RouterSpeculativeRoutingField({
   );
 }
 
+export function RouterPrimaryRetriesField({
+  value,
+  onValueChange,
+  disabled,
+  id = "router-primary-retries",
+}: {
+  value: number;
+  onValueChange: (next: number) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  const labelId = `${id}-label`;
+  return (
+    <div
+      className={`grid max-w-xl gap-2 sm:grid-cols-[minmax(0,1fr)_max-content] sm:items-center ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
+      <div id={labelId} className="inline-flex items-center gap-1.5">
+        <span className="text-sm font-medium text-foreground">
+          Primary Retries
+        </span>
+        <HelpTooltip label="Primary Retries Help">
+          The number of additional attempts after a transient provider failure.
+          A fallback model receives the same retry budget.
+        </HelpTooltip>
+      </div>
+      <DropdownSelect
+        value={String(value)}
+        onValueChange={(next) => onValueChange(Number(next))}
+        options={Array.from({ length: 6 }, (_, retries) => ({
+          value: String(retries),
+          label: retries === 0 ? "No Retries" : String(retries),
+        }))}
+        ariaLabel="Primary Retries"
+        disabled={disabled}
+        className="h-8 w-36 px-2 text-xs font-normal"
+      />
+    </div>
+  );
+}
+
+export function RouterModelFallbackField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-model-fallback",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Fallback Model"
+      helpLabel="Fallback Model Help"
+      helpContent={
+        <>
+          After the primary model exhausts its attempts, use the router&apos;s
+          second-best eligible model with the same retry budget.
+        </>
+      }
+    />
+  );
+}
+
+export function RouterFallbackProviderField({
+  requiresDifferentProvider,
+  onRequiresDifferentProviderChange,
+  disabled,
+  id = "router-fallback-provider",
+}: {
+  requiresDifferentProvider: boolean;
+  onRequiresDifferentProviderChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  const labelId = `${id}-label`;
+  return (
+    <div
+      className={`grid max-w-xl gap-2 sm:grid-cols-[minmax(0,1fr)_max-content] sm:items-center ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
+      <div id={labelId} className="inline-flex items-center gap-1.5">
+        <span className="text-sm font-medium text-foreground">
+          Fallback Provider
+        </span>
+        <HelpTooltip label="Fallback Provider Help">
+          Require the fallback model to use a different provider, or allow the
+          router&apos;s second-best model from any provider. If no eligible model
+          exists, the request fails after the primary attempts.
+        </HelpTooltip>
+      </div>
+      <DropdownSelect
+        value={requiresDifferentProvider ? "different" : "any"}
+        onValueChange={(next) =>
+          onRequiresDifferentProviderChange(next === "different")
+        }
+        options={[
+          { value: "different", label: "Different Provider" },
+          { value: "any", label: "Any Provider" },
+        ]}
+        ariaLabel="Fallback Provider"
+        disabled={disabled}
+        className="h-8 w-52 px-2 text-xs font-normal"
+      />
+    </div>
+  );
+}
+
 export function RouterPersonalOAuthField({
   checked,
   onCheckedChange,
@@ -343,6 +459,15 @@ export function RouterModelsKeysSection({
 
 export function RouterRoutingSection({
   organizationId,
+  primaryRetries,
+  onPrimaryRetriesChange,
+  primaryRetriesId,
+  modelFallbackEnabled,
+  onModelFallbackEnabledChange,
+  modelFallbackId,
+  fallbackRequiresDifferentProvider,
+  onFallbackRequiresDifferentProviderChange,
+  fallbackProviderId,
   speculativeRouting,
   onSpeculativeRoutingChange,
   speculativeRoutingId,
@@ -369,6 +494,15 @@ export function RouterRoutingSection({
   disabled,
 }: {
   organizationId: string;
+  primaryRetries: number;
+  onPrimaryRetriesChange: (next: number) => void;
+  primaryRetriesId?: string;
+  modelFallbackEnabled: boolean;
+  onModelFallbackEnabledChange: (next: boolean) => void;
+  modelFallbackId?: string;
+  fallbackRequiresDifferentProvider: boolean;
+  onFallbackRequiresDifferentProviderChange: (next: boolean) => void;
+  fallbackProviderId?: string;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
   speculativeRoutingId?: string;
@@ -417,6 +551,33 @@ export function RouterRoutingSection({
           </button>
         ))}
       </div>
+
+      {showRuntimeOptions ? (
+        <div className="mt-4 space-y-4">
+          <RouterPrimaryRetriesField
+            value={primaryRetries}
+            onValueChange={onPrimaryRetriesChange}
+            disabled={disabled}
+            id={primaryRetriesId}
+          />
+          <RouterModelFallbackField
+            checked={modelFallbackEnabled}
+            onCheckedChange={onModelFallbackEnabledChange}
+            disabled={disabled}
+            id={modelFallbackId}
+          />
+          {modelFallbackEnabled ? (
+            <RouterFallbackProviderField
+              requiresDifferentProvider={fallbackRequiresDifferentProvider}
+              onRequiresDifferentProviderChange={
+                onFallbackRequiresDifferentProviderChange
+              }
+              disabled={disabled}
+              id={fallbackProviderId}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {showRuntimeOptions && strategy !== "heuristic" ? (
         <div className="mt-4">

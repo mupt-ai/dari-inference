@@ -95,6 +95,7 @@ export async function resolveRouter(args: {
 
 export type SelectorRun = {
   decision: RoutingDecision;
+  fallbackDecision?: RoutingDecision;
   selectorModel: string;
   candidates: RoutingCandidate[];
   selectorInput: SelectorInput | CustomSelectorInput;
@@ -113,6 +114,8 @@ export async function selectModel(args: {
   customRules?: CustomRouterRule[];
   defaultTarget?: CustomDefaultTarget | null;
   sessionId?: string;
+  modelFallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
 }): Promise<SelectorRun> {
   const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
   const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
@@ -146,8 +149,8 @@ export async function selectModel(args: {
   const text = assistantText(message);
   const parsed = parseDecision(text);
   const selected = {
-    model: parsed.selectedModel,
-    reasoningEffort: parsed.reasoningEffort,
+    model: parsed.decision.selectedModel,
+    reasoningEffort: parsed.decision.reasoningEffort,
   };
   if (!args.candidates.some((candidate) => sameRoutingCandidate(candidate, selected))) {
     throw new HttpError(
@@ -156,8 +159,39 @@ export async function selectModel(args: {
       "selector_invalid_candidate",
     );
   }
+  const eligibleFallbacks = args.candidates.filter(
+    (candidate) =>
+      candidate.model !== selected.model &&
+      (!args.fallbackRequiresDifferentProvider ||
+        providerForModel(candidate.model) !== providerForModel(selected.model)),
+  );
+  let fallbackDecision: RoutingDecision | undefined;
+  if (args.modelFallbackEnabled) {
+    fallbackDecision = parsed.fallbackDecision;
+    if (!fallbackDecision && eligibleFallbacks.length > 0) {
+      throw new HttpError(
+        502,
+        "Selector response missing an eligible fallback model.",
+        "selector_invalid_response",
+      );
+    }
+    if (fallbackDecision) {
+      const fallback = {
+        model: fallbackDecision.selectedModel,
+        reasoningEffort: fallbackDecision.reasoningEffort,
+      };
+      if (!eligibleFallbacks.some((candidate) => sameRoutingCandidate(candidate, fallback))) {
+        throw new HttpError(
+          502,
+          "Selector returned an ineligible fallback model/thinking-level pair.",
+          "selector_invalid_candidate",
+        );
+      }
+    }
+  }
   return {
-    decision: parsed,
+    decision: parsed.decision,
+    ...(fallbackDecision ? { fallbackDecision } : {}),
     selectorModel,
     candidates: args.candidates,
     selectorInput,
@@ -178,6 +212,8 @@ async function buildSizedSelectorRequest(args: {
   defaultTarget?: CustomDefaultTarget | null;
   selectorModel: string;
   messages: ChatMessage[];
+  modelFallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
 }): Promise<{ selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest }> {
   const contextWindowChars = await selectorContextWindowChars(args.selectorModel);
   let messages = args.messages;
@@ -214,6 +250,8 @@ function buildSelectorRequest(args: {
   defaultTarget?: CustomDefaultTarget | null;
   selectorModel: string;
   messages: ChatMessage[];
+  modelFallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
 }): { selectorInput: SelectorInput | CustomSelectorInput; selectorRequest: ChatCompletionRequest } {
   const isCustom = args.customRules !== undefined;
   const selectorInput = buildSelectorInput({
@@ -224,6 +262,9 @@ function buildSelectorRequest(args: {
     messages: args.messages,
     customRules: args.customRules,
     defaultTarget: args.defaultTarget,
+    modelFallbackEnabled: args.modelFallbackEnabled,
+    fallbackRequiresDifferentProvider:
+      args.fallbackRequiresDifferentProvider,
   });
   return {
     selectorInput,
@@ -255,8 +296,30 @@ function buildSelectorRequest(args: {
                 enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
               },
               reason: { type: "string" },
+              fallback_model: {
+                anyOf: [{ type: "string" }, { type: "null" }],
+              },
+              fallback_reasoning_effort: {
+                anyOf: [
+                  {
+                    type: "string",
+                    enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+                  },
+                  { type: "null" },
+                ],
+              },
+              fallback_reason: {
+                anyOf: [{ type: "string" }, { type: "null" }],
+              },
             },
-            required: ["selected_model", "reasoning_effort", "reason"],
+            required: [
+              "selected_model",
+              "reasoning_effort",
+              "reason",
+              "fallback_model",
+              "fallback_reasoning_effort",
+              "fallback_reason",
+            ],
           },
         },
       },
@@ -288,7 +351,10 @@ function assistantText(message: Record<string, unknown>): string {
     .join("");
 }
 
-function parseDecision(text: string): RoutingDecision {
+function parseDecision(text: string): {
+  decision: RoutingDecision;
+  fallbackDecision?: RoutingDecision;
+} {
   const trimmed = text.trim().replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
   let parsed: unknown;
   try {
@@ -311,12 +377,45 @@ function parseDecision(text: string): RoutingDecision {
     );
   }
   const reason = typeof record.reason === "string" ? record.reason.trim() : "";
-  return {
+  const decision = {
     selectedModel: record.selected_model,
     reasoningEffort: record.reasoning_effort,
     reason:
       reason ||
       `Selector selected ${record.selected_model}/${record.reasoning_effort}; no reason was provided.`,
+  };
+  const fallbackModel = record.fallback_model;
+  const fallbackEffort = record.fallback_reasoning_effort;
+  const fallbackReason = record.fallback_reason;
+  const noFallback =
+    (fallbackModel === null || fallbackModel === undefined) &&
+    (fallbackEffort === null || fallbackEffort === undefined) &&
+    (fallbackReason === null || fallbackReason === undefined);
+  if (noFallback) return { decision };
+  if (
+    typeof fallbackModel !== "string" ||
+    !fallbackModel ||
+    !isReasoningEffort(fallbackEffort) ||
+    (fallbackReason !== undefined &&
+      fallbackReason !== null &&
+      typeof fallbackReason !== "string")
+  ) {
+    throw new HttpError(
+      502,
+      "Selector response contains an incomplete fallback decision.",
+      "selector_invalid_response",
+    );
+  }
+  const normalizedFallbackReason = fallbackReason?.trim() ?? "";
+  return {
+    decision,
+    fallbackDecision: {
+      selectedModel: fallbackModel,
+      reasoningEffort: fallbackEffort,
+      reason:
+        normalizedFallbackReason ||
+        `Selector ranked ${fallbackModel}/${fallbackEffort} as the fallback; no reason was provided.`,
+    },
   };
 }
 
