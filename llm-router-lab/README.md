@@ -47,6 +47,8 @@ production. Production code must not import from this lab.
 - `grpo/src/routing/` — the narrow production-routing boundary.
 - `grpo/training/` — the GRPO objective, base policy, live policy server, Modal
   deployment, tests, and multi-stage dashboard/server.
+- [`grpo/deploy/`](grpo/deploy/README.md) — configurable private Hugging Face
+  upload and inference-only OpenAI-compatible Modal deployment.
 - [`grpo/README.md`](grpo/README.md) — the active run and GPU-policy happy paths,
   with ownership for each module.
 - `legacy/` — archived experiments. It is not included in TypeScript builds,

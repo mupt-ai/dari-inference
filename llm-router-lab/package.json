@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest --run",
     "test:coverage": "vitest --run --coverage",
-    "grpo:run-swebench": "bun grpo/src/cli/swebench/run-grpo.ts"
+    "grpo:run-swebench": "bun grpo/src/cli/swebench/run-grpo.ts",
+    "grpo:deploy-openai": "uv run grpo/deploy/deploy_openai.py"
   },
   "dependencies": {
     "@dari/routing-backend": "file:../dari-routing-backend",

@@ -1,0 +1,161 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from deployment_config import (
+    UPLOAD_FILES,
+    load_deployment_config,
+    validate_checkpoint,
+)
+
+
+class DeploymentConfigTest(unittest.TestCase):
+    def test_loads_config_and_builds_runtime_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, _ = write_fixture(root)
+            config = load_deployment_config(config_path)
+            payload = config.runtime_payload(root / "resolved", "abc123")
+
+        self.assertEqual(config.hugging_face.repo_id, "private-org/router-grpo-v10")
+        self.assertEqual(config.modal.gpu_min_containers, 0)
+        self.assertEqual(config.modal.gpu_max_containers, 1)
+        self.assertEqual(payload["resolved"]["hf_revision"], "abc123")
+        self.assertEqual(payload["artifact"]["base_model"], "Qwen/Qwen3.6-35B-A3B")
+
+    def test_rejects_unknown_config_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["modal"]["typo"] = True
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "unknown=\\['typo'\\]"):
+                load_deployment_config(config_path)
+
+    def test_validates_exact_checkpoint_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, _ = write_fixture(root)
+            config = load_deployment_config(config_path)
+            identity = validate_checkpoint(root / "checkpoint", config)
+
+        self.assertEqual(
+            identity.adapter_sha256,
+            hashlib.sha256(b"frozen-adapter").hexdigest(),
+        )
+        self.assertEqual(identity.target_modules, ("q_proj", "v_proj"))
+        self.assertEqual(
+            UPLOAD_FILES,
+            ("adapter_config.json", "adapter_model.safetensors"),
+        )
+
+    def test_training_state_is_not_an_upload_file(self) -> None:
+        self.assertNotIn("training_state.pt", UPLOAD_FILES)
+
+    def test_rejects_adapter_hash_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["artifact"]["expectedAdapterSha256"] = "0" * 64
+            config_path.write_text(json.dumps(raw))
+            config = load_deployment_config(config_path)
+            with self.assertRaisesRegex(ValueError, "adapter SHA-256 mismatch"):
+                validate_checkpoint(root / "checkpoint", config)
+
+    def test_rejects_public_privacy_switch_and_unsafe_disk_default(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["huggingFace"]["private"] = False
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "unknown=\\['private'\\]"):
+                load_deployment_config(config_path)
+
+            raw["huggingFace"].pop("private")
+            raw["modal"]["gpuEphemeralDiskMiB"] = 65536
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "at least 524288"):
+                load_deployment_config(config_path)
+
+    def test_gateway_timeout_covers_gpu_cold_start_and_inference(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["modal"]["gatewayTimeoutSeconds"] = 779
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "must cover"):
+                load_deployment_config(config_path)
+
+
+def write_fixture(root: Path) -> tuple[Path, dict]:
+    checkpoint = root / "checkpoint"
+    checkpoint.mkdir()
+    adapter_bytes = b"frozen-adapter"
+    (checkpoint / "adapter_model.safetensors").write_bytes(adapter_bytes)
+    (checkpoint / "adapter_config.json").write_text(
+        json.dumps(
+            {
+                "base_model_name_or_path": "Qwen/Qwen3.6-35B-A3B",
+                "r": 32,
+                "lora_alpha": 64,
+                "inference_mode": True,
+                "target_modules": ["q_proj", "v_proj"],
+            }
+        )
+    )
+    config = {
+        "schemaVersion": 1,
+        "artifact": {
+            "expectedAdapterSha256": hashlib.sha256(adapter_bytes).hexdigest(),
+            "baseModel": "Qwen/Qwen3.6-35B-A3B",
+            "baseRevision": "995ad96eacd98c81ed38be0c5b274b04031597b0",
+            "loraRank": 32,
+            "loraAlpha": 64,
+        },
+        "huggingFace": {
+            "repoId": "private-org/router-grpo-v10",
+            "allowOverwrite": False,
+            "commitMessage": "Upload frozen adapter",
+        },
+        "service": {
+            "servedModel": "router-grpo-v10-nf4",
+            "maxPromptTokens": 65536,
+            "maxActions": 26,
+        },
+        "modal": {
+            "appName": "router-grpo-v10-nf4",
+            "environment": "main",
+            "apiSecretName": "router-grpo-v10-nf4",
+            "modelCacheVolume": "router-grpo-huggingface-cache",
+            "gpu": "H100",
+            "gpuMinContainers": 0,
+            "gpuMaxContainers": 1,
+            "gpuScaledownWindowSeconds": 60,
+            "gpuStartupTimeoutSeconds": 420,
+            "gpuTimeoutSeconds": 180,
+            "gpuEphemeralDiskMiB": 524288,
+            "gatewayMinContainers": 0,
+            "gatewayMaxContainers": 2,
+            "gatewayScaledownWindowSeconds": 30,
+            "gatewayTimeoutSeconds": 840,
+        },
+        "runtime": {
+            "python": "3.10",
+            "cudaImage": "nvidia/cuda:13.0.2-cudnn-devel-ubuntu22.04",
+            "torch": "2.12.1",
+            "transformers": "5.13.0",
+            "peft": "0.18.1",
+            "bitsandbytes": "0.49.2",
+            "accelerate": ">=1.10,<2",
+            "fastapi": ">=0.116,<1",
+        },
+    }
+    config_path = root / "deployment.json"
+    config_path.write_text(json.dumps(config))
+    return config_path, config
+
+
+if __name__ == "__main__":
+    unittest.main()

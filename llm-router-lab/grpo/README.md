@@ -52,6 +52,8 @@ HTTP or Modal request
 
 ### GPU policy
 
+- `deploy/` — configurable private HF artifact upload and inference-only,
+  OpenAI-compatible Modal serving; see [`deploy/README.md`](deploy/README.md).
 - `training/router_model.py` — quantized Qwen loading and LoRA attachment.
 - `training/router_grpo.py` — constrained generation, action log-probabilities, and clipped GRPO loss.
 - `training/policy_requests.py` — typed HTTP request parsing.
