@@ -324,6 +324,8 @@ class RouterRequestStoredContentSummary:
 @dataclass(frozen=True, slots=True)
 class RouterRequestSummary:
     id: str
+    request_id: str
+    client_request_id: str | None
     api_key_id: str | None
     attributed_user_id: str | None
     routing_strategy: str
@@ -1709,6 +1711,8 @@ def _router_request_summary(
     decision_details = _json_object(record.decision_details)
     return RouterRequestSummary(
         id=record.id,
+        request_id=record.request_id,
+        client_request_id=record.client_request_id,
         api_key_id=record.api_key_id,
         attributed_user_id=record.attributed_user_id,
         routing_strategy=_request_routing_strategy(decision_details),

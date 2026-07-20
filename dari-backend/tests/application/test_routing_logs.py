@@ -156,8 +156,11 @@ def _payload(
     organization_id: str,
     router_id: str,
     request_id: str = "chatcmpl-test-1",
+    client_request_id: str | None = None,
     api_key_id: str | None = None,
     attributed_user_id: str | None = None,
+    source_protocol: str | None = None,
+    request_kind: str | None = None,
     zdr: bool = False,
     prefix_hash: str = PREFIX_HASH,
     touched_prefix_hash: str | None = None,
@@ -177,10 +180,13 @@ def _payload(
     )
     return RoutingRequestIngestPayload(
         request_id=request_id,
+        client_request_id=client_request_id,
         organization_id=organization_id,
         router_id=router_id,
         api_key_id=api_key_id,
         attributed_user_id=attributed_user_id,
+        source_protocol=source_protocol,
+        request_kind=request_kind,
         received_at=datetime.now(tz=UTC),
         completed_at=datetime.now(tz=UTC),
         stream=False,
@@ -276,11 +282,13 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.status == "completed"
     assert row.zdr is False
     assert row.legacy_routing_instructions_present is False
+    assert row.client_request_id is None
+    assert row.source_protocol is None
+    assert row.request_kind is None
     assert row.conversation_id == "c-123"
     assert row.blob_bucket == BUCKET
     assert row.api_key_id == log_env.api_key_id
     assert row.attributed_user_id == log_env.user_id
-
     assert row.selector_model == "openai/gpt-5.4-nano"
     assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
     assert row.selector_previous_model == "anthropic/claude-sonnet-4-6"
@@ -318,6 +326,28 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
     assert entry.reasoning_bucket == "high"
+
+
+async def test_record_request_persists_client_correlation_and_activity_shape(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session,
+        _env_payload(
+            log_env,
+            request_id="dari-attempt-id",
+            client_request_id="caller-correlation-id",
+            source_protocol="openai_chat",
+            request_kind="tool_continuation",
+        ),
+    )
+
+    request = await log_env.session.get(RoutingRequest, result.id)
+    assert request is not None
+    assert request.request_id == "dari-attempt-id"
+    assert request.client_request_id == "caller-correlation-id"
+    assert request.source_protocol == "openai_chat"
+    assert request.request_kind == "tool_continuation"
 
 
 async def test_record_request_rejects_api_key_from_another_organization(

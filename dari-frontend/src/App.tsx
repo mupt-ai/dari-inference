@@ -11,6 +11,7 @@ import AuthCallback from "@/routes/AuthCallback";
 import Credentials from "@/routes/Credentials";
 import ModelNew, { ModelEdit, ModelView } from "@/routes/ModelNew";
 import Models from "@/routes/Models";
+import Observability from "@/routes/observability/Observability";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
@@ -89,6 +90,7 @@ export default function App() {
           <Route path="/models/new" element={<ModelNew />} />
           <Route path="/models/edit" element={<ModelEdit />} />
           <Route path="/models/view" element={<ModelView />} />
+          <Route path="/activity" element={<Observability />} />
           <Route path="/evals" element={<Evals />} />
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />

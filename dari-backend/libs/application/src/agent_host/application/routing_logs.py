@@ -177,6 +177,9 @@ class RoutingRequestLogService:
             api_key_id=payload.api_key_id,
             attributed_user_id=payload.attributed_user_id,
             request_id=payload.request_id,
+            client_request_id=payload.client_request_id,
+            source_protocol=payload.source_protocol,
+            request_kind=payload.request_kind,
             conversation_id=clip_optional_string(
                 payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
             ),

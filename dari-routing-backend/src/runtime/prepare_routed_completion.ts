@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { buildRoutingContext, derivePrefixLookupHashes, type RoutingContext } from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
 import { interactionToChatCompletions } from "../interaction/chat_completions";
@@ -23,16 +21,16 @@ export type PreparedRoutedCompletion = {
 };
 
 export async function prepareRoutedCompletion(args: {
-  request: Request;
   routerId: string;
   apiKey: string;
   interaction: InteractionRequest;
   protocol: RoutedProtocol;
   receivedAt: Date;
   startedMs: number;
+  requestId: string;
+  clientRequestId: string | null;
 }): Promise<PreparedRoutedCompletion> {
   const payload = interactionToChatCompletions(args.interaction);
-  const requestId = args.request.headers.get("x-request-id") ?? randomUUID();
   const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
   const credentials = await resolveRouter({
     ...resolveRequest,
@@ -49,7 +47,8 @@ export async function prepareRoutedCompletion(args: {
   });
   const candidateResolution = routing.candidateResolution;
   const reporter = new RequestReporter({
-    requestId,
+    requestId: args.requestId,
+    clientRequestId: args.clientRequestId,
     credentials,
     routerId: args.routerId,
     payload,
@@ -70,7 +69,7 @@ export async function prepareRoutedCompletion(args: {
   });
 
   return {
-    requestId,
+    requestId: args.requestId,
     routerId: args.routerId,
     interaction: args.interaction,
     payload,

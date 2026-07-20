@@ -6,6 +6,7 @@ import {
   BookOpen,
   Building2,
   ChartNoAxesColumn,
+  ChartSpline,
   Cpu,
   Key,
   Lock,
@@ -44,6 +45,7 @@ import {
 } from "@/lib/auth";
 import { CREDIT_REQUIRED_EVENT, type CreditRequiredEventDetail } from "@/lib/api";
 import { identifyPostHogUser } from "@/lib/posthog";
+import { canViewOrganizationActivity } from "@/lib/organizationRoles";
 import { signOut } from "@/lib/supabase";
 import { errorMessage } from "@/lib/utils";
 
@@ -359,6 +361,13 @@ export default function AppLayout({ session }: { session: Session }) {
                   icon={Cpu}
                 />
                 <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
+                {canViewOrganizationActivity(currentOrg.role) ? (
+                  <SidebarNavItem
+                    to="/activity"
+                    label="Activity"
+                    icon={ChartSpline}
+                  />
+                ) : null}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

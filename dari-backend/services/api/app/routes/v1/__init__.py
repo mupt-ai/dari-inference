@@ -14,6 +14,7 @@ from app.routes.v1.credentials.views import router as credentials_router
 from app.routes.v1.evals.views import router as evals_router
 from app.routes.v1.organizations.views import router as organizations_router
 from app.routes.v1.routing.views import router as model_router
+from app.routes.v1.routing.activity import router as routing_activity_router
 
 router = APIRouter(prefix=PUBLIC_API_PREFIX)
 
@@ -27,6 +28,7 @@ router.include_router(admin_router)
 
 # Router product surfaces.
 router.include_router(model_router)
+router.include_router(routing_activity_router)
 router.include_router(evals_router)
 
 # Hosted-agent/Flue compatibility surfaces. Keep this grouped so new router or

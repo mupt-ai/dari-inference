@@ -76,6 +76,7 @@ export class RequestReporter {
   constructor(
     private readonly args: {
       requestId: string;
+      clientRequestId: string | null;
       credentials: ResolvedRouter;
       routerId: string;
       payload: ChatCompletionRequest;
@@ -301,10 +302,13 @@ export class RequestReporter {
 
       this.reportPromise = reportRoutingRequest({
         request_id: this.args.requestId,
+        client_request_id: a.clientRequestId,
         organization_id: a.credentials.organization_id,
         router_id: a.routerId,
         api_key_id: a.credentials.api_key_id,
         attributed_user_id: a.credentials.attributed_user_id,
+        source_protocol: a.interaction.sourceProtocol,
+        request_kind: requestKind(a.interaction),
         received_at: a.receivedAt.toISOString(),
         completed_at: new Date().toISOString(),
         stream: a.payload.stream === true,
@@ -364,6 +368,17 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
+}
+
+function requestKind(interaction: InteractionRequest): "user_message" | "tool_continuation" | "other" {
+  for (let index = interaction.items.length - 1; index >= 0; index -= 1) {
+    const item = interaction.items[index];
+    if (item.type === "tool_result") return "tool_continuation";
+    if (item.type === "message") {
+      return item.role === "user" ? "user_message" : "other";
+    }
+  }
+  return "other";
 }
 
 function extendOutputPrefix(args: {

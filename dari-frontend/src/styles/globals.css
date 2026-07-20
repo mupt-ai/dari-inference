@@ -40,6 +40,15 @@
 
   --destructive: 0 72% 45%;
   --destructive-foreground: 0 0% 98%;
+
+  /* Restrained data-viz roles for Activity dashboards. */
+  --chart-amber: hsl(38 95% 55%);
+  --chart-orange: hsl(22 86% 58%);
+  --chart-green: hsl(153 54% 52%);
+  --chart-cyan: hsl(190 72% 55%);
+  --chart-blue: hsl(215 76% 62%);
+  --chart-violet: hsl(267 58% 67%);
+  --chart-red: hsl(0 72% 60%);
 }
 
 * {

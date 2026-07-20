@@ -2376,6 +2376,12 @@ class RoutingRequest(Base):
             "attributed_user_id",
             "created_at",
         ),
+        Index(
+            "ix_routing_requests_organization_protocol_received_at",
+            "organization_id",
+            "source_protocol",
+            "received_at",
+        ),
         Index("ix_routing_requests_conversation_id", "conversation_id"),
     )
 
@@ -2417,6 +2423,9 @@ class RoutingRequest(Base):
         nullable=True,
     )
     request_id: Mapped[str] = mapped_column(Text, nullable=False)
+    client_request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_protocol: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     prefix_match_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prefix_warm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

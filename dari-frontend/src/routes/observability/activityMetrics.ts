@@ -1,0 +1,97 @@
+import type { DashboardFilters, TimeRange } from "@/routes/observability/types";
+
+const RANGE_DURATION_MS = {
+  "15m": 15 * 60 * 1000,
+  "30m": 30 * 60 * 1000,
+  "1h": 60 * 60 * 1000,
+  "3h": 3 * 60 * 60 * 1000,
+  "1d": 24 * 60 * 60 * 1000,
+  "2d": 2 * 24 * 60 * 60 * 1000,
+  "1w": 7 * 24 * 60 * 60 * 1000,
+  "1mo": 30 * 24 * 60 * 60 * 1000,
+  "1y": 365 * 24 * 60 * 60 * 1000,
+} as const;
+
+export function resolveTimeRange(
+  filters: Pick<DashboardFilters, "range" | "rangeStart" | "rangeEnd">,
+  nowMs: number = Date.now()
+): TimeRange {
+  const endMs =
+    filters.range === "custom" && filters.rangeEnd
+      ? Date.parse(filters.rangeEnd)
+      : nowMs;
+  const calendarDayCount = calendarDaysForRange(filters.range);
+  if (calendarDayCount !== null) {
+    return {
+      startMs: calendarRangeStart(endMs, calendarDayCount),
+      endMs,
+    };
+  }
+  const startMs =
+    filters.range === "custom" && filters.rangeStart
+      ? Date.parse(filters.rangeStart)
+      : endMs -
+        RANGE_DURATION_MS[filters.range === "custom" ? "1w" : filters.range];
+
+  return { startMs, endMs };
+}
+
+function calendarRangeStart(endMs: number, dayCount: number): number {
+  const start = new Date(endMs);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (dayCount - 1));
+  return start.getTime();
+}
+
+function calendarDaysForRange(
+  range: DashboardFilters["range"]
+): number | null {
+  switch (range) {
+    case "1w":
+      return 7;
+    case "1mo":
+      return 30;
+    case "1y":
+      return 365;
+    default:
+      return null;
+  }
+}
+
+export const sum = (values: number[]): number =>
+  values.reduce((total, value) => total + value, 0);
+
+export const unique = <T,>(values: T[]): T[] => Array.from(new Set(values));
+
+export function formatUsd(value: number, compact = false): string {
+  if (compact && value < 0.01) return `$${value.toFixed(4)}`;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: value < 1 ? 3 : 2,
+    maximumFractionDigits: value < 1 ? 3 : 2,
+  }).format(value);
+}
+
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    notation: value >= 10_000 ? "compact" : "standard",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+export function formatPercent(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "percent",
+    maximumFractionDigits: 1,
+  }).format(value);
+}
+
+export function formatShortDate(value: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+}

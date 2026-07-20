@@ -1,0 +1,273 @@
+import { useId, useMemo, useState, type FormEvent } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Search, SlidersHorizontal, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+export type MultiSelectOption = {
+  value: string;
+  label: string;
+  detail?: string;
+};
+
+export function SearchableMultiSelect({
+  value,
+  options,
+  onChange,
+  title,
+  description,
+  allLabel,
+  countLabel,
+  ariaLabel,
+  className,
+  allWhenEmpty = false,
+}: {
+  value: string[];
+  options: MultiSelectOption[];
+  onChange: (value: string[]) => void;
+  title: string;
+  description: string;
+  allLabel: string;
+  countLabel: string;
+  ariaLabel: string;
+  className?: string;
+  allWhenEmpty?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [draft, setDraft] = useState(value);
+  const searchId = useId();
+  const isAllSelected = allWhenEmpty
+    ? value.length === 0 || value.length === options.length
+    : value.length === options.length;
+  const triggerLabel = isAllSelected
+    ? allLabel
+    : value.length === 0
+      ? `No ${countLabel}`
+      : value.length === 1
+        ? options.find((option) => option.value === value[0])?.label ?? `1 ${countLabel}`
+        : `${value.length} ${countLabel}`;
+
+  const visibleOptions = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    if (!normalizedQuery) return options;
+    return options.filter((option) =>
+      `${option.label} ${option.detail ?? ""}`.toLowerCase().includes(normalizedQuery)
+    );
+  }, [options, query]);
+  const selectedOptions = useMemo(
+    () => options.filter((option) => draft.includes(option.value)),
+    [draft, options]
+  );
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setDraft(
+        allWhenEmpty && value.length === 0
+          ? options.map((option) => option.value)
+          : value
+      );
+      setQuery("");
+    }
+    setOpen(nextOpen);
+  };
+
+  const toggle = (optionValue: string) => {
+    setDraft((current) =>
+      current.includes(optionValue)
+        ? current.filter((candidate) => candidate !== optionValue)
+        : [...current, optionValue]
+    );
+  };
+
+  const apply = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const normalized = options
+      .filter((option) => draft.includes(option.value))
+      .map((option) => option.value);
+    onChange(
+      allWhenEmpty && normalized.length === options.length ? [] : normalized
+    );
+    setOpen(false);
+  };
+
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+      <DialogPrimitive.Trigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={ariaLabel}
+          className={cn(
+            "h-8 justify-between gap-3 px-2 text-xs",
+            !isAllSelected && "text-brand",
+            className
+          )}
+        >
+          <span className="min-w-0 truncate text-left">{triggerLabel}</span>
+          <SlidersHorizontal className="size-3.5 shrink-0 opacity-60" />
+        </Button>
+      </DialogPrimitive.Trigger>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Content
+          className={cn(
+            DIALOG_CONTENT_CLASS,
+            "max-h-[min(42rem,calc(100vh-2rem))] max-w-4xl overflow-hidden border border-border"
+          )}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="text-base font-medium text-foreground">
+                {title}
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-1 text-sm leading-5 text-muted-foreground">
+                {description}
+              </DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <button
+                type="button"
+                aria-label="Close"
+                className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <X className="size-4" />
+              </button>
+            </DialogPrimitive.Close>
+          </div>
+
+          <form onSubmit={apply}>
+            <div className="mt-5 grid min-h-0 border-y border-border md:grid-cols-2">
+              <section className="min-w-0 py-4 md:pr-5">
+                <label htmlFor={searchId} className="sr-only">
+                  Search {countLabel}
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id={searchId}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={`Search ${countLabel}`}
+                    className="pl-9"
+                    autoFocus
+                  />
+                </div>
+
+                <div className="mt-3 flex items-center justify-between gap-3 text-xs">
+                  <span className="text-muted-foreground">
+                    {visibleOptions.length} Available
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDraft(options.map((option) => option.value))}
+                    className="text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  >
+                    Select All
+                  </button>
+                </div>
+
+                <fieldset className="mt-3 max-h-72 space-y-1 overflow-y-auto py-1">
+                  <legend className="sr-only">Available {countLabel}</legend>
+                  {visibleOptions.length ? (
+                    visibleOptions.map((option) => {
+                      const checked = draft.includes(option.value);
+                      return (
+                        <label
+                          key={option.value}
+                          className={cn(
+                            "grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-3 px-3 py-2 hover:bg-accent/60",
+                            checked && "bg-accent"
+                          )}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onChange={() => toggle(option.value)}
+                          />
+                          <OptionText option={option} />
+                        </label>
+                      );
+                    })
+                  ) : (
+                    <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                      No {countLabel} Found.
+                    </p>
+                  )}
+                </fieldset>
+              </section>
+
+              <section className="min-w-0 border-t border-border py-4 md:border-l md:border-t-0 md:pl-5">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <h3 className="font-medium text-foreground">
+                    Selected ({selectedOptions.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setDraft([])}
+                    disabled={selectedOptions.length === 0}
+                    className="text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="mt-3 max-h-80 space-y-1 overflow-y-auto py-1">
+                  {selectedOptions.length ? (
+                    selectedOptions.map((option) => (
+                      <div
+                        key={option.value}
+                        className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-3 px-3 py-2"
+                      >
+                        <OptionText option={option} />
+                        <button
+                          type="button"
+                          onClick={() => toggle(option.value)}
+                          aria-label={`Remove ${option.label}`}
+                          className="inline-flex size-8 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="px-3 py-8 text-center text-sm text-muted-foreground text-pretty">
+                      Select items from the list to add them here.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Apply</Button>
+            </div>
+          </form>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function OptionText({ option }: { option: MultiSelectOption }) {
+  return (
+    <span className="min-w-0">
+      <span className="block truncate text-sm text-foreground">
+        {option.label}
+      </span>
+      {option.detail ? (
+        <span className="block truncate text-xs text-muted-foreground">
+          {option.detail}
+        </span>
+      ) : null}
+    </span>
+  );
+}

@@ -32,6 +32,8 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(ingest.router_id).toBe("rtr_managed");
   expect(ingest.api_key_id).toBe("oak_1");
   expect(ingest.attributed_user_id).toBe("usr_attributed");
+  expect(ingest.source_protocol).toBe("openai_chat");
+  expect(ingest.request_kind).toBe("user_message");
   expect(ingest.conversation_id).toBe(conversationId);
   expect(ingest.zdr).toBe(false);
   expect(typeof ingest.client_request_json).toBe("string");
@@ -44,6 +46,70 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(typeof selector.prompt_json).toBe("string");
   const providerCall = ingest.provider_call as Record<string, unknown>;
   expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
+});
+
+test("generates a unique durable request id and retains caller ids only for correlation", async () => {
+  const callerId = "caller-reused-id";
+  const first = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "first" }] },
+    { "X-Request-Id": callerId },
+  );
+  const second = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "second" }] },
+    { "X-Request-Id": callerId },
+  );
+  await Bun.sleep(0);
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  const firstId = first.headers.get("x-request-id");
+  const secondId = second.headers.get("x-request-id");
+  expect(firstId).toBeTruthy();
+  expect(secondId).toBeTruthy();
+  expect(firstId).not.toBe(callerId);
+  expect(secondId).not.toBe(callerId);
+  expect(firstId).not.toBe(secondId);
+  expect(testState.ingestPayloads).toHaveLength(2);
+  expect(testState.ingestPayloads.map((payload) => payload.request_id)).toEqual([
+    firstId,
+    secondId,
+  ]);
+  expect(testState.ingestPayloads.map((payload) => payload.client_request_id)).toEqual([
+    callerId,
+    callerId,
+  ]);
+});
+
+test("bounds caller correlation ids and classifies tool-result continuations", async () => {
+  const response = await postChat(
+    {
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "run it" },
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "call_1",
+              type: "function",
+              function: { name: "shell", arguments: "{}" },
+            },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_1", content: "done" },
+      ],
+    },
+    { "X-Request-Id": `  ${"x".repeat(250)}  ` },
+  );
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    client_request_id: "x".repeat(200),
+    source_protocol: "openai_chat",
+    request_kind: "tool_continuation",
+  });
 });
 
 test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {
