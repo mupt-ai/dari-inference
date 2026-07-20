@@ -23,6 +23,7 @@ describe("SWE-bench GRPO options", () => {
       continueGrpoCheckpoint: false,
       trajectoryCount: 6,
       trajectoryConcurrency: 6,
+      groupSeeds: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
     });
   });
 
@@ -34,7 +35,46 @@ describe("SWE-bench GRPO options", () => {
       trajectoryConcurrency: 1,
     });
     expect(() => options("--tasks", "5")).toThrow(
-      "--tasks must be between 8 and 12 in train mode",
+      "--tasks must be between 8 and 40 in train mode",
+    );
+  });
+
+  it("accepts up to forty sequential training task groups", () => {
+    expect(options("--tasks", "40")).toMatchObject({
+      mode: "train",
+      taskCount: 40,
+    });
+    expect(() => options("--tasks", "41")).toThrow(
+      "--tasks must be between 8 and 40 in train mode",
+    );
+    expect(() => options("--evaluation", "--tasks", "13")).toThrow(
+      "--tasks must be between 1 and 12 in evaluation mode",
+    );
+  });
+
+  it("accepts exact per-task group seeds", () => {
+    expect(
+      options(
+        "--tasks",
+        "8",
+        "--group-seeds",
+        "42,43,20260724,20260725,20260734,20260735,20260744,20260745",
+      ),
+    ).toMatchObject({
+      seed: 42,
+      groupSeeds: [
+        42,
+        43,
+        20260724,
+        20260725,
+        20260734,
+        20260735,
+        20260744,
+        20260745,
+      ],
+    });
+    expect(() => options("--tasks", "8", "--group-seeds", "42,43")).toThrow(
+      "--group-seeds must contain exactly 8 comma-separated seeds",
     );
   });
 

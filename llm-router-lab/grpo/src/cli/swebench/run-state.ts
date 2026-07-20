@@ -41,7 +41,7 @@ export interface GrpoRunState {
 }
 
 interface GrpoRunManifest {
-  schemaVersion: 1;
+  schemaVersion: 2;
   kind: "swebench_grpo_run";
   mode: "train" | "evaluation";
   continueGrpoCheckpoint: boolean;
@@ -58,6 +58,7 @@ interface GrpoRunManifest {
   budgetUsd: number;
   budgetScope: "model_provider_cost";
   seed: number;
+  groupSeeds: number[];
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | null;
@@ -91,9 +92,13 @@ export async function loadOrCreateRunState(
     capturedAt: nowIso(),
     catalog: experiment.publicEvalCatalog,
   });
-  const evalPermutations = rows.map((_, index) =>
-    createEvalPermutation({ snapshot: evalSnapshot, seed: options.seed + index }),
-  );
+  const evalPermutations = rows.map((_, index) => {
+    const groupSeed = options.groupSeeds[index];
+    if (groupSeed === undefined) {
+      throw new Error(`Missing group seed for task index ${index}`);
+    }
+    return createEvalPermutation({ snapshot: evalSnapshot, seed: groupSeed });
+  });
   const manifest = createRunManifest(options, experiment, policyAtLaunch);
   await writeNewRunArtifacts(paths, rows, evalSnapshot, evalPermutations, manifest);
   return { rows, evalPermutations, policyAtLaunch };
@@ -111,6 +116,15 @@ async function loadRunState(
   const evalPermutations = await readJsonl<GrpoEvalPermutation>(paths.evalGroups);
   if (rows.length !== options.taskCount || evalPermutations.length !== rows.length) {
     throw new Error("Frozen GRPO task/eval artifacts do not match the run manifest");
+  }
+  const mismatchedSeedIndex = evalPermutations.findIndex(
+    (permutation, index) => permutation.seed !== manifest.groupSeeds[index],
+  );
+  if (mismatchedSeedIndex !== -1) {
+    throw new Error(
+      `Frozen GRPO eval permutation seed at task index ${mismatchedSeedIndex} ` +
+        "does not match the run manifest",
+    );
   }
   return { rows, evalPermutations, policyAtLaunch: manifest.policyAtLaunch };
 }
@@ -146,7 +160,7 @@ function createRunManifest(
   policyAtLaunch: GrpoPolicyHealth,
 ): GrpoRunManifest {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "swebench_grpo_run",
     mode: options.mode,
     continueGrpoCheckpoint: options.continueGrpoCheckpoint,
@@ -163,6 +177,7 @@ function createRunManifest(
     budgetUsd: options.budgetUsd,
     budgetScope: "model_provider_cost",
     seed: options.seed,
+    groupSeeds: options.groupSeeds,
     preferenceBonusWeight: options.preferenceBonusWeight,
     preferredModels: options.preferredModels,
     routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,

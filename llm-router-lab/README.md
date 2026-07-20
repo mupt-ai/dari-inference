@@ -101,8 +101,8 @@ python serve_router_grpo.py \
 
 The runner needs Modal credentials, credentials for the production candidate
 models, a Dari router identity, and the same bearer token as the policy server.
-Training accepts 8–12 tasks. Defaults are 10 tasks, 6 trajectories per group,
-seed 42, and a $200 provider-cost budget.
+Training accepts 8–40 tasks; fixed-policy evaluation accepts 1–12. Defaults are
+10 tasks, 6 trajectories per group, seed 42, and a $200 provider-cost budget.
 
 ```bash
 export DARI_ROUTER_API_KEY="..."
@@ -120,6 +120,10 @@ bun run grpo:run-swebench -- \
   --seed 42 \
   --out-dir runs/grpo-first
 ```
+
+By default, each task group's permutation seed is `--seed` plus its zero-based
+index. Use `--group-seeds` with exactly one comma-separated seed per task to pin
+non-sequential groups; the resolved seeds are frozen in the run manifest.
 
 Use `--budget-usd 500` for the larger authorized burn. Re-running the exact
 command with the same output directory resumes frozen tasks, eval permutations,

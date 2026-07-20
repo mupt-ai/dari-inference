@@ -14,6 +14,8 @@ import {
 } from "../args.js";
 
 const DEFAULT_TASK_COUNT = 10;
+const MAX_TRAINING_TASK_COUNT = 40;
+const MAX_EVALUATION_TASK_COUNT = 12;
 const DEFAULT_TRAJECTORY_COUNT = 6;
 const DEFAULT_BUDGET_USD = 200;
 const DEFAULT_SEED = 42;
@@ -40,6 +42,7 @@ export const GRPO_RUN_FLAGS = [
   "max-turns",
   "budget-usd",
   "seed",
+  "group-seeds",
   "evaluation",
   "continue-grpo-checkpoint",
   "preference-bonus-weight",
@@ -66,6 +69,7 @@ export interface RunGrpoOptions {
   maxTurns: number;
   budgetUsd: number;
   seed: number;
+  groupSeeds: number[];
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | undefined;
@@ -82,8 +86,13 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
 
   const taskCount = positiveInteger(numberFlag(flags, "tasks") ?? DEFAULT_TASK_COUNT, "tasks");
   const minimumTaskCount = mode === "evaluation" ? 1 : 8;
-  if (taskCount < minimumTaskCount || taskCount > 12) {
-    throw new Error(`--tasks must be between ${minimumTaskCount} and 12 in ${mode} mode`);
+  const maximumTaskCount = mode === "evaluation"
+    ? MAX_EVALUATION_TASK_COUNT
+    : MAX_TRAINING_TASK_COUNT;
+  if (taskCount < minimumTaskCount || taskCount > maximumTaskCount) {
+    throw new Error(
+      `--tasks must be between ${minimumTaskCount} and ${maximumTaskCount} in ${mode} mode`,
+    );
   }
 
   const trajectoryCount = positiveInteger(
@@ -107,6 +116,7 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     throw new Error("--budget-usd must be positive");
   }
   const seed = positiveInteger(numberFlag(flags, "seed") ?? DEFAULT_SEED, "seed");
+  const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), taskCount, seed);
   const preferenceBonusWeight = numberFlag(flags, "preference-bonus-weight") ?? 0;
   if (!Number.isFinite(preferenceBonusWeight) || preferenceBonusWeight < 0) {
     throw new Error("--preference-bonus-weight must be finite and non-negative");
@@ -166,11 +176,27 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     maxTurns,
     budgetUsd,
     seed,
+    groupSeeds,
     preferenceBonusWeight,
     preferredModels,
     routerHistoryCharBudget,
     verbose: booleanFlag(flags, "verbose"),
   };
+}
+
+function resolveGroupSeeds(value: string | undefined, taskCount: number, seed: number): number[] {
+  if (value === undefined) {
+    return Array.from({ length: taskCount }, (_, index) =>
+      positiveInteger(seed + index, "group-seeds"),
+    );
+  }
+  const seeds = value
+    .split(",")
+    .map((entry) => positiveInteger(Number(entry.trim()), "group-seeds"));
+  if (seeds.length !== taskCount) {
+    throw new Error(`--group-seeds must contain exactly ${taskCount} comma-separated seeds`);
+  }
+  return seeds;
 }
 
 function positiveInteger(value: number, flag: string): number {
