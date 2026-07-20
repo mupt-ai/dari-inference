@@ -4,9 +4,9 @@ description: "Route OpenAI-compatible chat completion requests across configured
 icon: "route"
 ---
 
-Dari Router gives your application one OpenAI-compatible endpoint that can choose the best configured model for each request. You create a router, enable the models it may use, choose managed or user-supplied provider keys for those models, and send requests with `model: "dari/routing"`.
+Dari Router gives your application one OpenAI-compatible endpoint that chooses a configured model for each request. You create a router, enable the models it may use, choose managed or user-supplied provider keys for those models, and send requests with `model: "dari/routing"`.
 
-The response uses the standard chat completions shape and includes a `dari_routing` object that shows which model was selected and why.
+The response uses the standard chat completions shape and includes a `dari_routing` object that shows which model was selected and why:
 
 ```bash
 curl https://routing.dari.dev/rtr_123/chat/completions \
@@ -20,15 +20,41 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   }'
 ```
 
+```json
+{
+  "model": "openai/gpt-5.5",
+  "choices": [
+    {
+      "message": {
+        "role": "assistant",
+        "content": "Here is a concise incident summary..."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "dari_routing": {
+    "requested_model": "dari/routing",
+    "selected_model": "openai/gpt-5.5",
+    "reason": "The request needs strong synthesis and concise writing."
+  }
+}
+```
+
+See the complete [response example](/router/send-chat-completions#response).
+
 ## How It Works
 
 1. **Create A Router** and choose the models it can serve.
 2. **Import Evals** when you want benchmark scorecards to inform model selection.
 3. **Choose Provider Key Sources** for the providers represented by those models. Use Dari-managed keys or bring your own provider keys.
-4. **Pick A Routing Strategy**: the default Finetuned SLM Router, where a custom coding model picks per request, or the Heuristic Router, a deterministic weighted score over imported eval results and model prices. See [Create A Router](/router/create-a-router#routing-strategy).
-5. **Create A Routing API Key** for router traffic.
+4. **Pick A Routing Strategy**: use the default Finetuned SLM Router, where a finetuned routing model picks per request, or Describe Your Router with your own natural-language rules. See [Create A Router](/router/create-a-router#routing-strategy).
+5. **[Create A Routing API Key](/api-keys#create-a-routing-key)** for router traffic with `dari api-keys create --name router-client --type routing` or from **API Keys** in the dashboard. Copy the returned key and export it as `DARI_ROUTING_API_KEY`.
 6. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
 7. **Read The Routing Result** from `dari_routing.selected_model` in the response.
+
+```bash
+export DARI_ROUTING_API_KEY="dari_..."
+```
 
 ## Core Concepts
 
@@ -40,7 +66,7 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
     The candidate models the router is allowed to choose from.
   </Card>
   <Card title="Provider Keys" href="/router/configure-provider-keys">
-    Managed or encrypted BYOK OpenAI, Anthropic, and Fireworks keys used after a model is selected.
+    Managed or encrypted BYOK provider keys used after a model is selected.
   </Card>
   <Card title="Imported Evals" href="/evals/overview">
     Structured benchmark scorecards the router can use as model-selection evidence.

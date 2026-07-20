@@ -1,5 +1,4 @@
 import { HttpError } from "../http/errors";
-import { rankModelsHeuristic } from "./heuristic";
 import { selectModel, type SelectorAdapter, type SelectorRun } from "./routing";
 import type { StrategyCandidateResolution } from "./candidate_resolution";
 import type {
@@ -29,27 +28,6 @@ export async function routeDecision(
   args: RouteDecisionArgs,
 ): Promise<RoutedDecision> {
   const { credentials, resolution } = args;
-  if (resolution.strategy === "heuristic") {
-    if (!credentials.heuristic_config) {
-      throw new HttpError(
-        502,
-        "Router heuristic configuration is missing.",
-        "heuristic_config_missing",
-      );
-    }
-    return rankModelsHeuristic({
-      request: args.payload,
-      candidates: resolution.candidates,
-      evals: credentials.evals ?? [],
-      config: credentials.heuristic_config,
-      modelPrices: credentials.model_prices ?? {},
-      costEstimates: resolution.costEstimates,
-      fallbackEnabled: credentials.model_fallback_enabled !== false,
-      fallbackRequiresDifferentProvider:
-        credentials.fallback_requires_different_provider !== false,
-    });
-  }
-
   const custom = resolution.strategy === "custom"
     ? resolution.custom
     : undefined;

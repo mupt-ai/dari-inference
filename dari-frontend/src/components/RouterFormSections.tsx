@@ -1,15 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  ArrowRight,
-  BarChart3,
-  DollarSign,
-  ListOrdered,
-  Plus,
-  Scale,
-  SlidersHorizontal,
-  Trophy,
-  X,
-} from "lucide-react";
+import { ListOrdered, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
@@ -37,12 +27,6 @@ import {
   type CustomFormRule,
   type CustomThinkingLevel,
 } from "@/lib/routerCustomRules";
-import {
-  normalizedEvalWeights,
-  rawEvalWeight,
-  validateHeuristicForm,
-  type HeuristicFormState,
-} from "@/lib/routerHeuristics";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   providerCredentialId,
@@ -66,11 +50,6 @@ const STRATEGY_OPTIONS: {
     label: "Finetuned SLM Router",
     description:
       "A selector model finetuned on coding environments chooses a model and thinking level for each request.",
-  },
-  {
-    value: "heuristic",
-    label: "Heuristic Router",
-    description: "Eval scores and request cost choose a model and thinking level.",
   },
 ];
 
@@ -177,7 +156,8 @@ export function RouterSpeculativeRoutingField({
         <>
           Starts follow-up requests on the previous model while the router decides.
           Streaming requests finish on the model that started them; model changes
-          apply on the next turn. Available for Finetuned SLM and Custom routers.
+          apply on the next turn. Available for Finetuned SLM and Describe Your
+          Router configurations.
         </>
       }
     />
@@ -486,8 +466,6 @@ export function RouterRoutingSection({
   strategy,
   onStrategyChange,
   modelThinkingLevels,
-  heuristic,
-  onHeuristicChange,
   custom,
   onCustomChange,
   showRuntimeOptions = true,
@@ -521,8 +499,6 @@ export function RouterRoutingSection({
   strategy: RoutingStrategy;
   onStrategyChange: (next: RoutingStrategy) => void;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
-  heuristic: HeuristicFormState;
-  onHeuristicChange: (next: HeuristicFormState) => void;
   custom: CustomFormState;
   onCustomChange: (next: CustomFormState) => void;
   showRuntimeOptions?: boolean;
@@ -530,7 +506,7 @@ export function RouterRoutingSection({
 }) {
   return (
     <div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         {STRATEGY_OPTIONS.map((option) => (
           <button
             key={option.value}
@@ -579,7 +555,7 @@ export function RouterRoutingSection({
         </div>
       ) : null}
 
-      {showRuntimeOptions && strategy !== "heuristic" ? (
+      {showRuntimeOptions ? (
         <div className="mt-4">
           <RouterSpeculativeRoutingField
             checked={speculativeRouting}
@@ -641,21 +617,6 @@ export function RouterRoutingSection({
           />
         </>
       )}
-
-      {strategy === "heuristic" ? (
-        <>
-          <Separator className="my-6" />
-          <RouterHeuristicConfigFields
-            evals={evals}
-            evalIds={evalIds}
-            models={models}
-            modelGroups={modelGroups}
-            heuristic={heuristic}
-            onHeuristicChange={onHeuristicChange}
-            disabled={disabled}
-          />
-        </>
-      ) : null}
 
       {strategy === "custom" ? (
         <>
@@ -895,205 +856,6 @@ function RouterCustomConfigFields({
           ) : null}
         </>
       )}
-    </div>
-  );
-}
-
-function RouterHeuristicConfigFields({
-  evals,
-  evalIds,
-  models,
-  modelGroups,
-  heuristic,
-  onHeuristicChange,
-  disabled,
-}: {
-  evals: EvalSummary[] | null;
-  evalIds: string[];
-  models: string[];
-  modelGroups: RouterModelGroup[] | null;
-  heuristic: HeuristicFormState;
-  onHeuristicChange: (next: HeuristicFormState) => void;
-  disabled: boolean;
-}) {
-  const selectedEvals = evalIds.map((evalId) => ({
-    id: evalId,
-    name: evals?.find((item) => item.id === evalId)?.name ?? evalId,
-  }));
-  const validationError = validateHeuristicForm(heuristic, evalIds);
-  const normalizedWeights = normalizedEvalWeights(heuristic, evalIds);
-  const performanceWeight = Number(heuristic.performanceWeight);
-  const performanceWeightValid =
-    heuristic.performanceWeight.trim() !== "" &&
-    Number.isFinite(performanceWeight) &&
-    performanceWeight >= 0 &&
-    performanceWeight <= 1;
-  const performancePercent = performanceWeightValid
-    ? String(Math.round(performanceWeight * 1000) / 10)
-    : heuristic.performanceWeight;
-  const pricePercentLabel = performanceWeightValid
-    ? String(Math.round((1 - performanceWeight) * 1000) / 10)
-    : "–";
-  const handlePerformancePercentChange = (raw: string) => {
-    const parsed = Number(raw.trim());
-    const clamped = Math.min(100, Math.max(0, parsed));
-    onHeuristicChange({
-      ...heuristic,
-      performanceWeight:
-        raw.trim() !== "" && Number.isFinite(parsed)
-          ? String(clamped / 100)
-          : raw,
-    });
-  };
-  const unpricedModels = models.filter(
-    (model) =>
-      !(modelGroups ?? []).some((group) =>
-        group.models.some((item) => item.id === model)
-      )
-  );
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <SlidersHorizontal className="h-4 w-4 text-brand" />
-        Heuristic Flow
-      </div>
-
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:gap-0">
-        <div className="flex w-fit min-w-0 max-w-full flex-col gap-3">
-          <div className="flex items-center">
-            <div className="min-w-0 flex-1 border border-border bg-card p-3">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
-                Evals
-              </div>
-              {selectedEvals.length === 0 ? (
-                <p className="mt-2 max-w-xs text-xs text-muted-foreground">
-                  No evals imported. Import one above, or set Evals to 0% to
-                  route on price alone.
-                </p>
-              ) : (
-                <div className="mt-3 space-y-2.5">
-                  {selectedEvals.map((selectedEval) => (
-                    <div
-                      key={selectedEval.id}
-                      className="flex items-center gap-3"
-                    >
-                      <span className="min-w-0 max-w-md flex-1 truncate pr-3 text-sm text-foreground">
-                        {selectedEval.name}
-                      </span>
-                      <Input
-                        type="number"
-                        min={0}
-                        step={0.1}
-                        value={rawEvalWeight(heuristic, selectedEval.id)}
-                        onChange={(event) =>
-                          onHeuristicChange({
-                            ...heuristic,
-                            evalWeights: {
-                              ...heuristic.evalWeights,
-                              [selectedEval.id]: event.target.value,
-                            },
-                          })
-                        }
-                        aria-label={`${selectedEval.name} Weight`}
-                        disabled={disabled}
-                        className="h-7 w-16 border-brand/60 px-1 text-center text-sm [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                      />
-                      <span className="w-9 shrink-0 text-right text-xs text-muted-foreground">
-                        {normalizedWeights
-                          ? `${Math.round(
-                              normalizedWeights[selectedEval.id] * 100
-                            )}%`
-                          : "–"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="ml-3 flex h-9 w-20 shrink-0 items-center border border-brand/70">
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step={5}
-                value={performancePercent}
-                onChange={(event) =>
-                  handlePerformancePercentChange(event.target.value)
-                }
-                aria-label="Evals Share (%)"
-                disabled={disabled}
-                className="h-7 w-12 shrink-0 border-0 px-0 text-center text-sm focus-visible:ring-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-              />
-              <span className="w-8 shrink-0 text-center text-xs text-muted-foreground">
-                %
-              </span>
-            </div>
-            <div className="hidden w-12 shrink-0 justify-center xl:flex">
-              <ArrowRight className="h-4 w-4 text-muted-foreground" />
-            </div>
-          </div>
-
-          <div className="flex items-center">
-            <div className="min-w-0 flex-1 border border-border bg-card p-3">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                <DollarSign className="h-3.5 w-3.5 text-muted-foreground" />
-                Input Tokens
-              </div>
-            </div>
-            <div
-              className="ml-3 flex h-9 w-20 shrink-0 items-center border border-brand/70"
-              aria-label="Input Tokens Share (%)"
-            >
-              <span className="w-12 shrink-0 text-center text-sm text-foreground">
-                {pricePercentLabel}
-              </span>
-              <span className="w-8 shrink-0 text-center text-xs text-muted-foreground">
-                %
-              </span>
-            </div>
-            <div className="hidden w-12 shrink-0 justify-center xl:flex">
-              <ArrowRight className="h-4 w-4 text-muted-foreground" />
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center">
-          <div className="w-44 shrink-0 border border-border bg-card p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Scale className="h-3.5 w-3.5 text-muted-foreground" />
-              Final Score
-            </div>
-            <div className="mt-2 flex h-8 items-center justify-center border border-border text-xs text-muted-foreground">
-              Weighted Sum
-            </div>
-          </div>
-          <div className="flex w-12 shrink-0 justify-center">
-            <ArrowRight className="h-4 w-4 text-muted-foreground" />
-          </div>
-          <div className="w-44 shrink-0 border border-border bg-card p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Trophy className="h-3.5 w-3.5 text-muted-foreground" />
-              Winner
-            </div>
-            <div className="mt-2 flex h-8 items-center justify-center border border-brand bg-brand/15 text-xs text-brand">
-              Max Score
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {validationError ? (
-        <p className="text-xs text-destructive">{validationError}</p>
-      ) : null}
-
-      {unpricedModels.length > 0 ? (
-        <div className="border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-          No catalog price for {unpricedModels.map(shortModelName).join(", ")}.
-          Models without a price rank last on price.
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -318,7 +318,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert "visibility" not in created.evals[0].model_dump()
     assert "source_kind" not in created.evals[0].model_dump()
     assert created.routing_strategy == "slm"
-    assert created.heuristic_config is None
     assert created.speculative_routing is True
     assert created.primary_retries == 3
     assert created.model_fallback_enabled is False
@@ -422,12 +421,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         primary_retries=2,
         model_fallback_enabled=False,
         fallback_requires_different_provider=False,
-        routing_strategy="heuristic",
-        heuristic_config={
-            "performance_weight": 0.6,
-            "price_weight": 0.4,
-            "eval_weights": {"evl_123": 1.0},
-        },
+        routing_strategy="slm",
         model_prices={"openai/gpt-4.1-mini": RouterModelCost(input=0.4, output=1.6)},
         model_configs={
             "openai/gpt-4.1-mini": RouterModelExecutionConfig(
@@ -554,9 +548,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert "source_kind" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert response.evals[0].scores[0].score == 87.0
-    assert response.routing_strategy == "heuristic"
-    assert response.heuristic_config is not None
-    assert response.heuristic_config.eval_weights == {"evl_123": 1.0}
+    assert response.routing_strategy == "slm"
     assert response.model_prices["openai/gpt-4.1-mini"].input == 0.4
     assert response.model_prices["openai/gpt-4.1-mini"].output == 1.6
     assert response.model_configs["openai/gpt-4.1-mini"].average_output_tokens == {

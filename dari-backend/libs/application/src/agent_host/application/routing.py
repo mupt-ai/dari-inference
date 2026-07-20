@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import json
-import math
 from typing import Any, Literal, Protocol
 
 from sqlalchemy import delete, or_, select
@@ -71,21 +70,11 @@ ProviderKeySource = Literal["user", "managed"]
 ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
 
 ROUTING_STRATEGY_SLM = "slm"
-ROUTING_STRATEGY_HEURISTIC = "heuristic"
 ROUTING_STRATEGY_CUSTOM = "custom"
 SUPPORTED_ROUTING_STRATEGIES = {
     ROUTING_STRATEGY_SLM,
-    ROUTING_STRATEGY_HEURISTIC,
     ROUTING_STRATEGY_CUSTOM,
 }
-HEURISTIC_WEIGHT_SUM_TOLERANCE = 1e-3
-_HEURISTIC_CONFIG_FIELDS = frozenset(
-    {
-        "performance_weight",
-        "price_weight",
-        "eval_weights",
-    }
-)
 ROUTER_REQUESTS_DEFAULT_LIMIT = 20
 ROUTER_REQUESTS_MAX_LIMIT = 100
 
@@ -137,7 +126,6 @@ class ModelRouterSummary:
     updated_at: datetime
     deleted_at: datetime | None
     routing_strategy: str = ROUTING_STRATEGY_SLM
-    heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
@@ -199,7 +187,6 @@ class ResolvedModelRouter:
     evals: tuple[ResolvedRouterEval, ...]
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_SLM
-    heuristic_config: dict[str, object] | None = None
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
@@ -504,7 +491,6 @@ class ModelRouterService:
         provider_key_sources: dict[str, object] | None = None,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
-        heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
@@ -542,17 +528,12 @@ class ModelRouterService:
             models=normalized_models,
             model_configs=model_configs,
         )
-        strategy, heuristic_config_json, custom_config = (
-            _resolve_routing_strategy_config(
-                routing_strategy=routing_strategy,
-                heuristic_config=heuristic_config,
-                custom_config=custom_config,
-                current_strategy=None,
-                current_config=None,
-                current_custom_config=None,
-                eval_ids=normalized_eval_ids,
-                model_thinking_levels=normalized_model_thinking_levels,
-            )
+        strategy, custom_config = _resolve_routing_strategy_config(
+            routing_strategy=routing_strategy,
+            custom_config=custom_config,
+            current_strategy=None,
+            current_custom_config=None,
+            model_thinking_levels=normalized_model_thinking_levels,
         )
         custom_key_providers = set(_custom_provider_credential_ids(model_configs))
         (
@@ -584,7 +565,6 @@ class ModelRouterService:
             ),
             provider_keys_kms_key_name=self._cipher.key_name,
             routing_strategy=strategy,
-            heuristic_config_json=heuristic_config_json,
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
             ),
@@ -648,7 +628,6 @@ class ModelRouterService:
         provider_key_sources: dict[str, object] | None = None,
         eval_ids: list[str] | None = None,
         routing_strategy: str | None = None,
-        heuristic_config: dict[str, object] | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         fast_models: list[str] | None = None,
@@ -699,20 +678,15 @@ class ModelRouterService:
             model_configs=model_configs,
             current=current_fast_models,
         )
-        strategy, heuristic_config_json, custom_config = (
-            _resolve_routing_strategy_config(
-                routing_strategy=routing_strategy,
-                heuristic_config=heuristic_config,
-                custom_config=custom_config,
-                current_strategy=record.routing_strategy,
-                current_config=_stored_heuristic_config(record.heuristic_config_json),
-                current_custom_config=_stored_custom_router_config(
-                    record.custom_config_json,
-                    model_configs=model_configs,
-                ),
-                eval_ids=normalized_eval_ids,
-                model_thinking_levels=normalized_model_thinking_levels,
-            )
+        strategy, custom_config = _resolve_routing_strategy_config(
+            routing_strategy=routing_strategy,
+            custom_config=custom_config,
+            current_strategy=record.routing_strategy,
+            current_custom_config=_stored_custom_router_config(
+                record.custom_config_json,
+                model_configs=model_configs,
+            ),
+            model_thinking_levels=normalized_model_thinking_levels,
         )
         custom_key_providers = set(_custom_provider_credential_ids(model_configs))
         (
@@ -746,7 +720,6 @@ class ModelRouterService:
         )
         record.provider_keys_kms_key_name = self._cipher.key_name
         record.routing_strategy = strategy
-        record.heuristic_config_json = heuristic_config_json
         record.custom_config_json = (
             custom_config.to_json() if custom_config is not None else None
         )
@@ -944,7 +917,6 @@ class ModelRouterService:
                 model_configs=model_configs,
             ),
             routing_strategy=router.routing_strategy,
-            heuristic_config=_stored_heuristic_config(router.heuristic_config_json),
             custom_config=_stored_custom_router_config(
                 router.custom_config_json,
                 model_configs=model_configs,
@@ -960,10 +932,7 @@ class ModelRouterService:
                 for model_id, config in model_configs.items()
             },
             model_configs=resolved_model_configs,
-            speculative_routing=_effective_speculative_routing(
-                router.routing_strategy,
-                stored=router.speculative_routing,
-            ),
+            speculative_routing=router.speculative_routing,
             primary_retries=router.primary_retries,
             model_fallback_enabled=router.model_fallback_enabled,
             fallback_requires_different_provider=(
@@ -1088,17 +1057,13 @@ class ModelRouterService:
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
             routing_strategy=record.routing_strategy,
-            heuristic_config=_stored_heuristic_config(record.heuristic_config_json),
             custom_config=_stored_custom_router_config(
                 record.custom_config_json,
                 model_configs=model_configs,
             ),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
-            speculative_routing=_effective_speculative_routing(
-                record.routing_strategy,
-                stored=record.speculative_routing,
-            ),
+            speculative_routing=record.speculative_routing,
             primary_retries=record.primary_retries,
             model_fallback_enabled=record.model_fallback_enabled,
             fallback_requires_different_provider=(
@@ -2064,49 +2029,31 @@ async def _replace_router_enabled_models(
 def _resolve_routing_strategy_config(
     *,
     routing_strategy: str | None,
-    heuristic_config: dict[str, object] | None,
     custom_config: dict[str, object] | None,
     current_strategy: str | None,
-    current_config: dict[str, object] | None,
     current_custom_config: CustomRouterConfig | None,
-    eval_ids: tuple[str, ...],
     model_thinking_levels: dict[str, list[str]],
-) -> tuple[str, dict[str, object] | None, CustomRouterConfig | None]:
+) -> tuple[str, CustomRouterConfig | None]:
     strategy = (
         _normalize_routing_strategy(routing_strategy)
         if routing_strategy is not None
         else (current_strategy or ROUTING_STRATEGY_SLM)
     )
-    if strategy != ROUTING_STRATEGY_HEURISTIC and heuristic_config is not None:
-        raise ValueError(
-            "heuristic_config is only supported when routing_strategy is 'heuristic'."
-        )
     if strategy != ROUTING_STRATEGY_CUSTOM and custom_config is not None:
         raise ValueError(
             "custom_config is only supported when routing_strategy is 'custom'."
         )
     if strategy == ROUTING_STRATEGY_SLM:
-        return strategy, None, None
-    if strategy == ROUTING_STRATEGY_CUSTOM:
-        if custom_config is not None:
-            return (
-                strategy,
-                None,
-                CustomRouterConfig.normalize(custom_config, model_thinking_levels),
-            )
-        if current_custom_config is None:
-            raise ValueError("Custom routing requires a custom_config.")
-        return (
-            strategy,
-            None,
-            current_custom_config.require_enabled_model_thinking_levels(
-                model_thinking_levels
-            ),
+        return strategy, None
+    if custom_config is not None:
+        return strategy, CustomRouterConfig.normalize(
+            custom_config, model_thinking_levels
         )
-    config = heuristic_config if heuristic_config is not None else current_config
-    if config is None:
-        raise ValueError("Heuristic routing requires a heuristic_config.")
-    return strategy, normalize_heuristic_config(config, eval_ids), None
+    if current_custom_config is None:
+        raise ValueError("Custom routing requires a custom_config.")
+    return strategy, current_custom_config.require_enabled_model_thinking_levels(
+        model_thinking_levels
+    )
 
 
 def _stored_speculative_routing(
@@ -2138,127 +2085,13 @@ def _normalize_primary_retries(
     return retries
 
 
-def _effective_speculative_routing(
-    strategy: str,
-    *,
-    stored: bool | None,
-) -> bool:
-    if strategy == ROUTING_STRATEGY_HEURISTIC:
-        return False
-    if stored is not None:
-        return stored
-    return True
-
-
-def _stored_heuristic_config(
-    config: dict[str, Any] | None,
-) -> dict[str, object] | None:
-    """Drop legacy fields (price input/output weights) from stored configs."""
-    if config is None:
-        return None
-    return {
-        key: value for key, value in config.items() if key in _HEURISTIC_CONFIG_FIELDS
-    }
-
-
 def _normalize_routing_strategy(value: object) -> str:
     if not isinstance(value, str):
-        raise ValueError("Routing strategy must be 'slm', 'heuristic', or 'custom'.")
+        raise ValueError("Routing strategy must be 'slm' or 'custom'.")
     normalized = value.strip().lower()
     if normalized not in SUPPORTED_ROUTING_STRATEGIES:
-        raise ValueError("Routing strategy must be 'slm', 'heuristic', or 'custom'.")
+        raise ValueError("Routing strategy must be 'slm' or 'custom'.")
     return normalized
-
-
-def normalize_heuristic_config(
-    config: dict[str, object], eval_ids: tuple[str, ...]
-) -> dict[str, object]:
-    """Validate a heuristic routing config against the router's imported evals."""
-    if not isinstance(config, dict):
-        raise ValueError("heuristic_config must be an object.")
-    unknown = set(config) - _HEURISTIC_CONFIG_FIELDS
-    if unknown:
-        raise ValueError(
-            f"Unknown heuristic_config fields: {', '.join(sorted(unknown))}."
-        )
-    performance_weight = _heuristic_weight(config, "performance_weight")
-    price_weight = _heuristic_weight(config, "price_weight")
-    _require_weight_sum(
-        performance_weight + price_weight,
-        "performance_weight and price_weight",
-    )
-    eval_weights = _normalize_heuristic_eval_weights(
-        config.get("eval_weights"),
-        eval_ids,
-        performance_weight=performance_weight,
-    )
-    return {
-        "performance_weight": performance_weight,
-        "price_weight": price_weight,
-        "eval_weights": eval_weights,
-    }
-
-
-def _normalize_heuristic_eval_weights(
-    value: object,
-    eval_ids: tuple[str, ...],
-    *,
-    performance_weight: float,
-) -> dict[str, float]:
-    if value is None:
-        value = {}
-    if not isinstance(value, dict):
-        raise ValueError("heuristic_config.eval_weights must be an object.")
-    if not value:
-        if performance_weight > 0 and not eval_ids:
-            raise ValueError(
-                "Heuristic routing with a non-zero performance weight requires "
-                "at least one imported eval."
-            )
-        if performance_weight > 0:
-            raise ValueError(
-                "Heuristic routing with a non-zero performance weight requires "
-                "a weight for every imported eval."
-            )
-        return {}
-    expected = set(eval_ids)
-    provided = {str(key) for key in value}
-    if provided != expected:
-        raise ValueError(
-            "heuristic_config.eval_weights must contain exactly the router's "
-            "imported eval ids."
-        )
-    weights: dict[str, float] = {}
-    total = 0.0
-    for eval_id in eval_ids:
-        weight = _heuristic_weight_value(value[eval_id], f"eval_weights[{eval_id!r}]")
-        weights[eval_id] = weight
-        total += weight
-    _require_weight_sum(total, "eval_weights")
-    return weights
-
-
-def _heuristic_weight(
-    config: dict[str, object], key: str, *, default: float | None = None
-) -> float:
-    value = config.get(key, default)
-    if value is None:
-        raise ValueError(f"heuristic_config.{key} is required.")
-    return _heuristic_weight_value(value, key)
-
-
-def _heuristic_weight_value(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"heuristic_config.{label} must be a number.")
-    weight = float(value)
-    if not math.isfinite(weight) or weight < 0 or weight > 1:
-        raise ValueError(f"heuristic_config.{label} must be between 0 and 1.")
-    return weight
-
-
-def _require_weight_sum(total: float, label: str) -> None:
-    if abs(total - 1.0) > HEURISTIC_WEIGHT_SUM_TOLERANCE:
-        raise ValueError(f"heuristic_config {label} must sum to 1.")
 
 
 def _normalize_models(

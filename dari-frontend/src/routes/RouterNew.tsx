@@ -26,11 +26,6 @@ import {
   defaultCustomFormState,
   validateCustomForm,
 } from "@/lib/routerCustomRules";
-import {
-  buildHeuristicConfig,
-  defaultHeuristicFormState,
-  validateHeuristicForm,
-} from "@/lib/routerHeuristics";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -61,7 +56,6 @@ export default function RouterNew() {
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
-  const [heuristic, setHeuristic] = useState(defaultHeuristicFormState());
   const [custom, setCustom] = useState(defaultCustomFormState());
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
@@ -100,9 +94,7 @@ export default function RouterNew() {
       missingUserKeyProviders.length === 0,
     routing:
       strategy === "slm" ||
-      (strategy === "heuristic"
-        ? validateHeuristicForm(heuristic, evalIds) === null
-        : validateCustomForm(custom, modelThinkingLevels) === null),
+      validateCustomForm(custom, modelThinkingLevels) === null,
   };
   const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
@@ -132,10 +124,6 @@ export default function RouterNew() {
     setCreating(true);
     setError(null);
     try {
-      const heuristicConfig =
-        strategy === "heuristic"
-          ? buildHeuristicConfig(heuristic, evalIds)
-          : null;
       const customConfig =
         strategy === "custom"
           ? buildCustomConfig(custom, modelThinkingLevels)
@@ -148,7 +136,6 @@ export default function RouterNew() {
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
-        heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
@@ -285,14 +272,12 @@ export default function RouterNew() {
                 id="router-create-fallback-provider"
               />
             ) : null}
-            {strategy !== "heuristic" ? (
-              <RouterSpeculativeRoutingField
-                checked={speculativeRouting}
-                onCheckedChange={setSpeculativeRouting}
-                disabled={creating}
-                id="router-create-speculative-routing"
-              />
-            ) : null}
+            <RouterSpeculativeRoutingField
+              checked={speculativeRouting}
+              onCheckedChange={setSpeculativeRouting}
+              disabled={creating}
+              id="router-create-speculative-routing"
+            />
             {models.some((model) => model.startsWith("openai/")) ? (
               <RouterPersonalOAuthField
                 checked={personalOAuthEnabled}
@@ -381,8 +366,6 @@ export default function RouterNew() {
             strategy={strategy}
             onStrategyChange={setStrategy}
             modelThinkingLevels={modelThinkingLevels}
-            heuristic={heuristic}
-            onHeuristicChange={setHeuristic}
             custom={custom}
             onCustomChange={setCustom}
             showRuntimeOptions={false}

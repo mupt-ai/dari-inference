@@ -37,19 +37,9 @@ RoutingRequestStatus = Literal[
     "selector_error",
     "aborted",
 ]
-RoutingStrategy = Literal["slm", "heuristic", "custom"]
+RoutingStrategy = Literal["slm", "custom"]
 ROUTER_CUSTOM_RULES_MAX_COUNT = 20
 ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH = 500
-
-
-class RouterHeuristicConfigBody(BaseModel):
-    """Weighted scoring config for heuristic routing."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    performance_weight: float = Field(ge=0, le=1)
-    price_weight: float = Field(ge=0, le=1)
-    eval_weights: dict[str, float] = Field(default_factory=dict)
 
 
 class RouterCustomRuleBody(BaseModel):
@@ -125,17 +115,10 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
     routing_strategy: RoutingStrategy = "slm"
-    heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     fast_models: list[str] = Field(default_factory=list)
-    speculative_routing: bool = Field(
-        default=True,
-        description=(
-            "Stored as the non-heuristic preference; heuristic routers are "
-            "returned and resolved as false."
-        ),
-    )
+    speculative_routing: bool = True
     primary_retries: int = Field(
         default=ROUTER_PRIMARY_RETRIES_DEFAULT,
         ge=0,
@@ -162,17 +145,10 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
     routing_strategy: RoutingStrategy | None = None
-    heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     fast_models: list[str] | None = None
-    speculative_routing: bool | None = Field(
-        default=None,
-        description=(
-            "Stored as the non-heuristic preference; heuristic routers are "
-            "returned and resolved as false."
-        ),
-    )
+    speculative_routing: bool | None = None
     primary_retries: int | None = Field(
         default=None,
         ge=0,
@@ -300,7 +276,6 @@ class RouterResponseBody(BaseModel):
     personal_oauth_fallback_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
-    heuristic_config: RouterHeuristicConfigBody | None
     custom_config: RouterCustomConfigBody | None
     model_thinking_levels: dict[str, list[ReasoningEffort]]
     fast_models: list[str]
@@ -536,7 +511,6 @@ class ResolveRouterResponseBody(BaseModel):
     )
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "slm"
-    heuristic_config: RouterHeuristicConfigBody | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict

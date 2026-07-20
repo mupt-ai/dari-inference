@@ -12,7 +12,6 @@ from agent_host.contracts import (
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     RoutingRequestIngestPayload,
-    RouterHeuristicConfigBody,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
@@ -119,16 +118,18 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
     )
-    heuristic = CreateRouterPayload(
+    described = CreateRouterPayload(
         name="Router",
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
-        eval_ids=["evl_swe_bench"],
-        routing_strategy="heuristic",
-        heuristic_config={
-            "performance_weight": 0.7,
-            "price_weight": 0.3,
-            "eval_weights": {"evl_swe_bench": 1.0},
+        routing_strategy="custom",
+        custom_config={
+            "rules": [
+                {
+                    "when": "planning and architecture",
+                    "use": "openai/gpt-5.5",
+                }
+            ]
         },
     )
     update_default = UpdateRouterPayload(
@@ -146,7 +147,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     )
 
     assert default_strategy.routing_strategy == "slm"
-    assert default_strategy.heuristic_config is None
     assert default_strategy.speculative_routing is True
     assert default_strategy.primary_retries == 1
     assert default_strategy.model_fallback_enabled is True
@@ -156,8 +156,9 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
-    assert heuristic.heuristic_config is not None
-    assert heuristic.heuristic_config.eval_weights == {"evl_swe_bench": 1.0}
+    assert described.routing_strategy == "custom"
+    assert described.custom_config is not None
+    assert described.custom_config.rules[0].when == "planning and architecture"
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
     assert update_default.primary_retries is None
@@ -174,8 +175,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
             routing_strategy="random",
         )
     with pytest.raises(ValidationError):
-        RouterHeuristicConfigBody(performance_weight=1.5, price_weight=-0.5)
-    with pytest.raises(ValidationError):
         CreateRouterPayload(
             name="Router",
             enabled_models=["openai/gpt-5.5"],
@@ -183,17 +182,11 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
             primary_retries=6,
         )
     with pytest.raises(ValidationError, match="extra_forbidden"):
-        RouterHeuristicConfigBody(
-            performance_weight=0.5,
-            price_weight=0.5,
-            unknown_weight=1,
-        )
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        RouterHeuristicConfigBody(
-            performance_weight=0.5,
-            price_weight=0.5,
-            price_input_weight=0.5,
-            price_output_weight=0.5,
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            retired_config={},
         )
 
 
@@ -211,7 +204,6 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.routing_strategy == "slm"
     assert response.api_key_id is None
     assert response.attributed_user_id is None
-    assert response.heuristic_config is None
     assert response.speculative_routing is True
     assert response.primary_retries == 1
     assert response.model_fallback_enabled is True

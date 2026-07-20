@@ -71,27 +71,24 @@ const CONFIG: CustomRouterConfig = {
   default_thinking_level: "off",
 };
 
-test("applies cache switch pruning only to SLM", () => {
+test("applies cache switch pruning to SLM candidates", () => {
   const candidates = [candidate("warm", "high"), candidate("cold", "low")];
-  const costEstimates = [
-    estimate("warm", "high", 1, 1000, 20),
-    estimate("cold", "low", 0.95, 0, 5),
-  ];
-  const resolve = (strategy: "slm" | "heuristic") =>
-    resolveStrategyCandidates({
-      strategy,
-      candidates,
-      costEstimates,
-      previousDecision: {
-        model: "warm",
-        reasoningEffort: "high",
-        reason: "stay",
-      },
-      modelPrices: {},
-    });
+  const resolution = resolveStrategyCandidates({
+    strategy: "slm",
+    candidates,
+    costEstimates: [
+      estimate("warm", "high", 1, 1000, 20),
+      estimate("cold", "low", 0.95, 0, 5),
+    ],
+    previousDecision: {
+      model: "warm",
+      reasoningEffort: "high",
+      reason: "stay",
+    },
+    modelPrices: {},
+  });
 
-  expect(resolve("slm").candidates).toEqual([candidate("warm", "high")]);
-  expect(resolve("heuristic").candidates).toEqual(candidates);
+  expect(resolution.candidates).toEqual([candidate("warm", "high")]);
 });
 
 test("keeps exact rule/default pairs and drops unavailable levels", () => {

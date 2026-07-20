@@ -82,11 +82,6 @@ async def create_router(
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
-            heuristic_config=(
-                payload.heuristic_config.model_dump()
-                if payload.heuristic_config is not None
-                else None
-            ),
             custom_config=(
                 payload.custom_config.model_dump()
                 if payload.custom_config is not None
@@ -331,11 +326,6 @@ async def update_router(
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             routing_strategy=payload.routing_strategy,
-            heuristic_config=(
-                payload.heuristic_config.model_dump()
-                if payload.heuristic_config is not None
-                else None
-            ),
             custom_config=(
                 payload.custom_config.model_dump()
                 if payload.custom_config is not None
@@ -406,7 +396,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                 for eval_summary in item.evals
             ],
             "routing_strategy": item.routing_strategy,
-            "heuristic_config": item.heuristic_config,
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),

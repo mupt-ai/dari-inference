@@ -222,13 +222,7 @@ type RouterEvalSummary = {
   row_count: number;
 };
 
-export type RoutingStrategy = "slm" | "heuristic" | "custom";
-
-export type RouterHeuristicConfig = {
-  performance_weight: number;
-  price_weight: number;
-  eval_weights: Record<string, number>;
-};
+export type RoutingStrategy = "slm" | "custom";
 
 export type RouterCustomRule = {
   when: string;
@@ -258,7 +252,6 @@ export type Router = {
   personal_oauth_fallback_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
-  heuristic_config: RouterHeuristicConfig | null;
   custom_config: RouterCustomConfig | null;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
   fast_models: string[];
@@ -597,7 +590,6 @@ export async function createRouter(
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
-    heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];
@@ -626,7 +618,6 @@ export async function updateRouter(
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
-    heuristic_config?: RouterHeuristicConfig;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     fast_models?: string[];

@@ -89,8 +89,8 @@ export class RequestReporter {
       conversationId: string;
       hits: ChainHits;
       costEstimates: CandidateCostEstimate[];
-      // Cache-aware selector-candidate pruning outcome; null for strategies
-      // that never prune (heuristic).
+      // Cache-aware selector-candidate pruning outcome. Null when custom
+      // routing configuration cannot produce candidates.
       pruning: CandidatePruningAudit | null;
       pricing: PricingLookup | null;
       chainByModel: ReadonlyMap<string, string[]>;
@@ -113,8 +113,8 @@ export class RequestReporter {
     this.fallbackDecision = run.fallbackDecision ?? null;
   }
 
-  // Heuristic routers decide without a selector run; the decision alone
-  // drives selected-model attribution, prefix entries, and error statuses.
+  // Speculative execution can begin before a selector run; its serving
+  // decision drives selected-model attribution, prefix entries, and errors.
   attachDecision(decision: RoutingDecision): void {
     this.decision = decision;
     this.nextDecision = decision;

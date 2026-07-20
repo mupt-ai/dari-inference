@@ -102,7 +102,11 @@ describe("SWE-bench GRPO run state", () => {
     const experiment: ProductionRoutingExperiment = {
       publicEvalCatalog: Array.from({ length: 12 }, (_, index) => catalogCard(index)),
       sourceRoutingStrategy: "slm",
+      speculativeRouting: false,
       buildRoutingState: async () => {
+        throw new Error("not used by run-state creation");
+      },
+      runRoutedChatCompletion: async () => {
         throw new Error("not used by run-state creation");
       },
     };

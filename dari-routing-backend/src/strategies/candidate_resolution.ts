@@ -37,7 +37,6 @@ type CustomDetails = {
 
 export type StrategyCandidateResolution = CandidateSet & (
   | { strategy: "slm"; pruning: CandidatePruningAudit }
-  | { strategy: "heuristic"; pruning: null }
   | { strategy: "custom"; pruning: null; custom: null }
   | {
       strategy: "custom";
@@ -63,15 +62,6 @@ type CandidateResolutionArgs = {
 export function resolveStrategyCandidates(
   args: CandidateResolutionArgs,
 ): StrategyCandidateResolution {
-  if (args.strategy === "heuristic") {
-    return {
-      strategy: "heuristic",
-      candidates: args.candidates,
-      costEstimates: args.costEstimates,
-      pruning: null,
-    };
-  }
-
   if (args.strategy === "slm") {
     const pruned = pruneSwitchCandidates({
       candidates: args.candidates,

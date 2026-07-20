@@ -33,11 +33,9 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
           <MetadataItem
             label="Strategy"
             value={
-              request.routing_strategy === "heuristic"
-                ? "Heuristic"
-                : request.routing_strategy === "custom"
-                  ? "Custom"
-                  : "Finetuned SLM Router"
+              request.routing_strategy === "custom"
+                ? "Describe Your Router"
+                : "Finetuned SLM Router"
             }
           />
           <MetadataItem

@@ -586,137 +586,6 @@ test("rejects before selector when no enabled model supports requested reasoning
   });
 });
 
-test("heuristic routers select deterministically without calling the selector", async () => {
-  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["openai/gpt-5.5", "openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
-      routing_strategy: "heuristic",
-      heuristic_config: {
-        performance_weight: 0.2,
-        price_weight: 0.8,
-        eval_weights: { evl_swe: 1 },
-      },
-      model_prices: {
-        "openai/gpt-5.5": { input: 5, output: 30 },
-        "openai/gpt-4.1-mini": { input: 0.4, output: 1.6 },
-      },
-      evals: [
-        {
-          id: "evl_swe",
-          name: "SWE-bench Verified",
-          min_score: 0,
-          max_score: 100,
-          scores: [
-            { model_id: "openai/gpt-5.5", score: 80, notes: null },
-            { model_id: "openai/gpt-4.1-mini", score: 60, notes: null },
-          ],
-        },
-      ],
-    },
-  });
-
-  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
-  await Bun.sleep(0);
-
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
-  const body = await response.json();
-  expect(body.dari_routing.selected_model).toBe("openai/gpt-4.1-mini");
-  expect(body.dari_routing.reason).toContain("Heuristic routing");
-  expect(testState.providerCalls).toHaveLength(1);
-  expect(testState.providerCalls[0]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
-  // The conversation id still rides along as pi-ai sessionId.
-  expect(testState.providerCalls[0].sessionId).toBe(body.dari_routing.conversation_id);
-
-  // Heuristic requests are logged like SLM ones: completed status, the
-  // strategy in decision_details, no selector run, and a prefix entry.
-  expect(testState.ingestPayloads).toHaveLength(1);
-  const ingest = testState.ingestPayloads[0];
-  expect(ingest.status).toBe("completed");
-  expect(ingest.selected_model).toBe("openai/gpt-4.1-mini");
-  expect(ingest.decision_details).toEqual({
-    strategy: "heuristic",
-    selected_reasoning_effort: "off",
-    next_reasoning_effort: "off",
-    provider_attempts: [
-      {
-        model: "openai/gpt-4.1-mini",
-        reasoning_effort: "off",
-        role: "primary",
-        attempt: 1,
-        outcome: "completed",
-      },
-    ],
-  });
-  expect(ingest.selector).toBeNull();
-  expect(ingest.prefix_entry).not.toBeNull();
-});
-
-test("heuristic price scoring uses cache-aware catalog estimates", async () => {
-  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
-  const warmModel = "openai/high-input-cache-discount";
-  const coldModel = "openai/low-input-no-cache";
-  const turn2 = {
-    model: "dari/routing",
-    messages: [
-      { role: "user", content: "hello" },
-      { role: "assistant", content: "hi" },
-      { role: "user", content: "next question" },
-    ],
-  };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: [warmModel, coldModel],
-      provider_keys: { openai: "sk-managed-openai" },
-      provider_key_sources: { openai: "managed" },
-      routing_strategy: "heuristic",
-      heuristic_config: { performance_weight: 0, price_weight: 1, eval_weights: {} },
-      model_prices: {
-        [warmModel]: { input: 10, output: 1, cached_input: 0.1, cache_write: 0 },
-        [coldModel]: { input: 1, output: 1 },
-      },
-      prefix_hits: [
-        {
-          hash: chain[1],
-          conversation_id: "c-cache-aware-heuristic",
-          model: warmModel,
-          message_depth: 2,
-          block_depth: 2,
-          prompt_tokens: 2000,
-          input_tokens: 0,
-          cache_read_tokens: 2000,
-          cache_write_tokens: 0,
-          tool_choice_fp: fps.tool_choice_fp,
-          response_format_fp: fps.response_format_fp,
-          reason: "prior warm model turn",
-          updated_at: new Date().toISOString(),
-        },
-      ],
-      evals: [],
-    },
-  });
-
-  const response = await postChat(turn2);
-  await Bun.sleep(0);
-
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(warmModel);
-  expect(testState.providerCalls).toHaveLength(1);
-  expect(testState.providerCalls[0]).toMatchObject({
-    model: warmModel,
-    pricing: { input: 10, output: 1, cacheRead: 0.1, cacheWrite: 0 },
-  });
-});
-
 test("catalog prices without cached rates bill cache buckets at input rate", async () => {
   const { optionsFingerprints, prefixChain } = await import("../context/fingerprint");
   const model = "fireworks/acme/custom-model";
@@ -859,27 +728,6 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
     model,
     pricing: { input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 },
   });
-});
-
-test("heuristic routers without a config fail explicitly", async () => {
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: {
-      ...routerBase,
-      routing_strategy: "heuristic",
-      evals: [],
-    },
-  });
-
-  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
-  await Bun.sleep(0);
-
-  expect(response.status).toBe(502);
-  const body = await response.json();
-  expect(body.error.code).toBe("heuristic_config_missing");
-  expect(testState.providerCalls).toHaveLength(0);
-  expect(testState.ingestPayloads).toHaveLength(1);
-  expect(testState.ingestPayloads[0].status).toBe("selector_error");
-  expect(testState.ingestPayloads[0].error_code).toBe("heuristic_config_missing");
 });
 
 test("custom routers restrict the selector to rule models ordered most expensive first", async () => {
@@ -1115,9 +963,10 @@ test(
     // Regression: Bun.serve defaults idleTimeout to 10s. The SLM selector
     // blocks before the first response byte, and routed models can stay
     // silent mid-stream; both previously got the socket killed mid-request.
-    // Each window is exercised by its own request, run concurrently.
+    // The two paths run concurrently, and the stream-gap path crosses both
+    // the slow-selector and silent-provider windows.
     testState.selectorDelayMs = 13_000;
-    testState.streamGapMsByModel = { "openai/gpt-5.5": 13_000 };
+    testState.streamGapMsByModel = { "openai/gpt-4.1-mini": 13_000 };
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const routerId = String(input).match(/\/internal\/routing\/routers\/([^/]+)\/resolve/)?.[1];
       if (!routerId) return originalFetch(input, init);
@@ -1136,11 +985,9 @@ test(
         organization_id: "org_1",
         api_key_id: "oak_1",
         attributed_user_id: "usr_attributed",
-        enabled_models: ["openai/gpt-5.5"],
+        enabled_models: ["openai/gpt-4.1-mini"],
         provider_keys: { openai: "sk-managed-openai" },
         provider_key_sources: { openai: "managed" },
-        routing_strategy: "heuristic",
-        heuristic_config: { performance_weight: 1, price_weight: 0, eval_weights: {} },
         evals: [],
       });
     }) as unknown as typeof fetch;
@@ -1164,7 +1011,7 @@ test(
       ]);
       const elapsedMs = Date.now() - startedAt;
       expect(elapsedMs).toBeGreaterThan(12_000);
-      expect(elapsedMs).toBeLessThan(24_000);
+      expect(elapsedMs).toBeLessThan(32_000);
       for (const body of [slowSelectorBody, streamGapBody]) {
         expect(body).toContain('"delta":{"content":"hel"}');
         expect(body).toContain('"delta":{"content":"lo"}');

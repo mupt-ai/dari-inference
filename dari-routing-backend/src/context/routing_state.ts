@@ -69,13 +69,12 @@ export async function loadProductionRoutingExperiment(
     throw new Error("Router resolution did not return the public eval catalog");
   }
   // Experiments train the selector policy even when the source production
-  // router currently serves custom or heuristic rules. Preserve every
-  // production-owned candidate, credential, price, and eval field while
-  // switching only the in-process strategy used to construct selector state.
+  // router currently serves custom rules. Preserve every production-owned
+  // candidate, credential, price, and eval field while switching only the
+  // in-process strategy used to construct selector state.
   const experimentCredentials: ResolvedRouter = {
     ...credentials,
     routing_strategy: "slm",
-    heuristic_config: null,
     custom_config: null,
   };
   return {

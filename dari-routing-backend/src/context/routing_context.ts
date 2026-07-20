@@ -142,10 +142,7 @@ function derivePrefixContext(args: {
 }
 
 function routingStrategy(credentials: ResolvedRouter): RoutingStrategy {
-  return credentials.routing_strategy === "heuristic" ||
-      credentials.routing_strategy === "custom"
-    ? credentials.routing_strategy
-    : "slm";
+  return credentials.routing_strategy === "custom" ? "custom" : "slm";
 }
 
 function buildRoutingCostContext(args: {

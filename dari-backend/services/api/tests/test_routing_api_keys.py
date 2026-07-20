@@ -139,7 +139,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "fallback_requires_different_provider": True,
         "credit_exhausted": False,
         "routing_strategy": "slm",
-        "heuristic_config": None,
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "fast_models": [],
@@ -342,173 +341,6 @@ def test_router_create_reuses_existing_organization_credential() -> None:
     )
 
 
-def test_router_heuristic_strategy_round_trip() -> None:
-    canonical_config = {
-        "performance_weight": 0.6,
-        "price_weight": 0.4,
-    }
-    with build_test_client() as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.heuristic_user",
-            subject="sup_routing_heuristic_user",
-            email="routing-heuristic@example.test",
-        )
-        eval_card = client.post(
-            f"/v1/organizations/{organization_id}/evals",
-            headers=_auth_headers(token),
-            json={
-                "name": "Heuristic Benchmark",
-                "scores": [
-                    {"model_id": "openai/gpt-4.1-mini", "score": 62},
-                    {"model_id": "anthropic/claude-sonnet-4-6", "score": 81},
-                ],
-            },
-        )
-        eval_id = eval_card.json()["id"]
-        created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Heuristic router",
-                "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
-                ],
-                "provider_keys": {
-                    "openai": "sk-openai",
-                    "anthropic": "sk-anthropic",
-                },
-                "eval_ids": [eval_id],
-                "routing_strategy": "heuristic",
-                "speculative_routing": True,
-                "primary_retries": 2,
-                "model_fallback_enabled": False,
-                "fallback_requires_different_provider": False,
-                "heuristic_config": {
-                    "performance_weight": 0.6,
-                    "price_weight": 0.4,
-                    "eval_weights": {eval_id: 1.0},
-                },
-            },
-        )
-        router_id = created.json()["id"]
-        fetched = client.get(
-            f"/v1/organizations/{organization_id}/routers/{router_id}",
-            headers=_auth_headers(token),
-        )
-        resolved = client.post(
-            f"/internal/routing/routers/{router_id}/resolve",
-            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
-        )
-        invalid_weights = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Broken heuristic router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {"openai": "sk-openai"},
-                "eval_ids": [eval_id],
-                "routing_strategy": "heuristic",
-                "heuristic_config": {
-                    "performance_weight": 0.6,
-                    "price_weight": 0.6,
-                    "eval_weights": {eval_id: 1.0},
-                },
-            },
-        )
-        switched = client.put(
-            f"/v1/organizations/{organization_id}/routers/{router_id}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Heuristic router",
-                "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
-                ],
-                "provider_keys": {},
-                "eval_ids": [eval_id],
-                "routing_strategy": "slm",
-            },
-        )
-        switched_to_disabled_heuristic = client.put(
-            f"/v1/organizations/{organization_id}/routers/{router_id}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Heuristic router",
-                "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
-                ],
-                "provider_keys": {},
-                "eval_ids": [eval_id],
-                "routing_strategy": "heuristic",
-                "speculative_routing": False,
-                "heuristic_config": {
-                    "performance_weight": 0.6,
-                    "price_weight": 0.4,
-                    "eval_weights": {eval_id: 1.0},
-                },
-            },
-        )
-        disabled_switch_back = client.put(
-            f"/v1/organizations/{organization_id}/routers/{router_id}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Heuristic router",
-                "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
-                ],
-                "provider_keys": {},
-                "eval_ids": [eval_id],
-                "routing_strategy": "slm",
-            },
-        )
-
-    assert created.status_code == 201
-    assert created.json()["routing_strategy"] == "heuristic"
-    assert created.json()["speculative_routing"] is False
-    assert created.json()["primary_retries"] == 2
-    assert created.json()["model_fallback_enabled"] is False
-    assert created.json()["fallback_requires_different_provider"] is False
-    assert created.json()["heuristic_config"] == {
-        **canonical_config,
-        "eval_weights": {eval_id: 1.0},
-    }
-    assert fetched.status_code == 200
-    assert fetched.json()["heuristic_config"] == created.json()["heuristic_config"]
-    assert resolved.status_code == 200
-    assert resolved.json()["routing_strategy"] == "heuristic"
-    assert resolved.json()["speculative_routing"] is False
-    assert resolved.json()["primary_retries"] == 2
-    assert resolved.json()["model_fallback_enabled"] is False
-    assert resolved.json()["fallback_requires_different_provider"] is False
-    assert resolved.json()["heuristic_config"] == created.json()["heuristic_config"]
-    assert resolved.json()["model_prices"]["anthropic/claude-sonnet-4-6"] == {
-        "input": 3,
-        "output": 15,
-        "cached_input": 0.3,
-        "cache_write": 3.75,
-    }
-    assert invalid_weights.status_code == 400
-    assert "must sum to 1" in invalid_weights.json()["detail"]
-    assert switched.status_code == 200
-    assert switched.json()["routing_strategy"] == "slm"
-    assert switched.json()["heuristic_config"] is None
-    assert switched.json()["speculative_routing"] is True
-    assert switched.json()["primary_retries"] == 2
-    assert switched.json()["model_fallback_enabled"] is False
-    assert switched.json()["fallback_requires_different_provider"] is False
-    assert switched_to_disabled_heuristic.status_code == 200
-    assert switched_to_disabled_heuristic.json()["routing_strategy"] == "heuristic"
-    assert switched_to_disabled_heuristic.json()["speculative_routing"] is False
-    assert disabled_switch_back.status_code == 200
-    assert disabled_switch_back.json()["routing_strategy"] == "slm"
-    assert disabled_switch_back.json()["speculative_routing"] is False
-
-
 def test_router_custom_strategy_round_trip() -> None:
     input_config = {
         "rules": [
@@ -610,7 +442,6 @@ def test_router_custom_strategy_round_trip() -> None:
     assert created.status_code == 201
     assert created.json()["routing_strategy"] == "custom"
     assert created.json()["custom_config"] == canonical_config
-    assert created.json()["heuristic_config"] is None
     assert fetched.status_code == 200
     assert fetched.json()["custom_config"] == canonical_config
     assert resolved.status_code == 200
@@ -621,42 +452,6 @@ def test_router_custom_strategy_round_trip() -> None:
     assert switched.status_code == 200
     assert switched.json()["routing_strategy"] == "slm"
     assert switched.json()["custom_config"] is None
-
-
-def test_router_create_rejects_legacy_heuristic_price_weight_fields() -> None:
-    with build_test_client() as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.legacy_heuristic_user",
-            subject="sup_routing_legacy_heuristic_user",
-            email="routing-legacy-heuristic@example.test",
-        )
-        created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Legacy heuristic router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {"openai": "sk-openai"},
-                "routing_strategy": "heuristic",
-                "heuristic_config": {
-                    "performance_weight": 0.6,
-                    "price_weight": 0.4,
-                    "price_input_weight": 0.5,
-                    "price_output_weight": 0.5,
-                    "eval_weights": {},
-                },
-            },
-        )
-
-    assert created.status_code == 422
-    assert created.json()["detail"] == "Request validation failed"
-    errors = created.json()["errors"]
-    assert {tuple(error["loc"]) for error in errors} == {
-        ("body", "heuristic_config", "price_input_weight"),
-        ("body", "heuristic_config", "price_output_weight"),
-    }
-    assert all(error["type"] == "extra_forbidden" for error in errors)
 
 
 def test_router_create_rejects_misspelled_eval_import_field() -> None:
@@ -742,7 +537,6 @@ def test_router_can_use_managed_provider_keys() -> None:
         "fallback_requires_different_provider": True,
         "credit_exhausted": False,
         "routing_strategy": "slm",
-        "heuristic_config": None,
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
         "fast_models": [],

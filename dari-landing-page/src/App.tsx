@@ -171,10 +171,10 @@ const faqItems: { question: string; answer: ReactNode }[] = [
     question: "Do I get a custom router model?",
     answer: (
       <p>
-        Three options: deterministic weights over benchmarks and price, your
-        own routing rules, or Dari's SLM router trained on coding agent traces.
-        Enterprises can also train their own SLM for their traffic and use
-        case. <FaqLink href={demoHref}>Book a call</FaqLink> for custom models.
+        Use your own routing rules or Dari's SLM router trained on coding agent
+        traces. Enterprises can also train their own SLM for their traffic and
+        use case. <FaqLink href={demoHref}>Book a call</FaqLink> for custom
+        models.
       </p>
     ),
   },
@@ -440,12 +440,6 @@ const routerTypes = [
     title: "Finetuned SLM Router",
     body: "A selector model finetuned on coding environments chooses an enabled model for each request.",
   },
-  {
-    id: "rules",
-    index: "03",
-    title: "Heuristic Router",
-    body: "Eval scores and request cost choose the model.",
-  },
 ] as const;
 
 const slmExamples = [
@@ -464,12 +458,6 @@ const slmExamples = [
     model: "gpt-5.5",
     reason: "long context, mid-tier is enough",
   },
-];
-
-const heuristicEvals = [
-  { name: "SWE-Bench", weight: "50%" },
-  { name: "GPQA Diamond", weight: "25%" },
-  { name: "Dari Bench", weight: "25%" },
 ];
 
 const yamlLines: CodeToken[][] = [
@@ -574,106 +562,6 @@ function SlmPanel() {
   );
 }
 
-function FlowCard({
-  title,
-  children,
-  className = "",
-}: {
-  title: string;
-  children?: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={[
-        "min-w-0 border border-border bg-background p-3",
-        className,
-      ].join(" ")}
-    >
-      <p className="text-xs font-medium text-foreground">{title}</p>
-      {children}
-    </div>
-  );
-}
-
-function FlowShare({ value }: { value: string }) {
-  return (
-    <span className="flex h-8 w-14 shrink-0 items-center justify-center gap-0.5 border border-brand/70 text-[11px] leading-none text-foreground">
-      {value}
-      <span className="text-muted-foreground">%</span>
-    </span>
-  );
-}
-
-function FlowArrow() {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex w-full justify-center text-muted-foreground xl:w-10 xl:shrink-0"
-    >
-      <span className="xl:hidden">↓</span>
-      <span className="hidden xl:block">→</span>
-    </span>
-  );
-}
-
-function RulesPanel() {
-  return (
-    <div className="flex w-full justify-center">
-      <div className="flex w-full min-w-0 max-w-xl flex-col items-stretch gap-3 xl:max-w-none xl:flex-row xl:items-center xl:justify-center">
-        <div className="flex w-full min-w-0 flex-col gap-3 xl:w-auto">
-          <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_3.5rem] items-stretch gap-3 xl:flex xl:w-auto xl:items-center">
-            <FlowCard title="Evals" className="w-full xl:w-56">
-              <div className="mt-2.5 space-y-1.5">
-                {heuristicEvals.map((entry) => (
-                  <div
-                    key={entry.name}
-                    className="flex items-baseline justify-between gap-3 text-[11px]"
-                  >
-                    <span className="min-w-0 truncate text-muted-foreground">
-                      {entry.name}
-                    </span>
-                    <span className="shrink-0 text-foreground">
-                      {entry.weight}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </FlowCard>
-            <FlowShare value="70" />
-          </div>
-          <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_3.5rem] items-stretch gap-3 xl:flex xl:w-auto xl:items-center">
-            <FlowCard title="Input Token Price" className="w-full xl:w-56">
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                cheaper ranks higher
-              </p>
-            </FlowCard>
-            <FlowShare value="30" />
-          </div>
-        </div>
-        <FlowArrow />
-        <FlowCard
-          title="Final Score"
-          className="flex min-h-24 w-full flex-col justify-center xl:w-40"
-        >
-          <div className="mt-3 flex min-h-12 items-center justify-center border border-border px-3 py-2 text-center text-[11px] leading-none text-muted-foreground">
-            Weighted Sum
-          </div>
-        </FlowCard>
-        <FlowArrow />
-        <FlowCard
-          title="Winner"
-          className="flex min-h-24 w-full flex-col justify-center xl:w-40"
-        >
-          <div className="mt-3 flex min-h-12 items-center justify-center border border-brand bg-brand/15 px-3 py-2 text-center text-[11px] leading-none text-brand">
-            Max Score
-          </div>
-        </FlowCard>
-      </div>
-    </div>
-  );
-}
-
 function YamlPanel() {
   return (
     <div className="flex justify-center">
@@ -712,13 +600,12 @@ function RouterShowcase() {
         <SectionHeading>
           Your Router. Fully Customizable.
           <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
-            Describe Your Router, Use the Finetuned SLM Router, or Use the
-            Heuristic Router.
+            Describe Your Router or Use the Finetuned SLM Router.
           </span>
         </SectionHeading>
       </Reveal>
       <Reveal delay={90}>
-        <div className="mt-5 grid grid-cols-1 divide-y divide-border border border-border sm:mt-6 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="mt-5 grid grid-cols-1 divide-y divide-border border border-border sm:mt-6 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           {routerTypes.map((type, index) => (
             <button
               key={type.id}
@@ -755,7 +642,6 @@ function RouterShowcase() {
         <div className="mt-4 flex min-h-[16rem] items-center overflow-visible border border-border bg-card p-5 sm:mt-5 sm:min-h-[19rem] sm:p-6">
           <div key={activeType.id} className="landing-fade-in w-full">
             {activeType.id === "slm" ? <SlmPanel /> : null}
-            {activeType.id === "rules" ? <RulesPanel /> : null}
             {activeType.id === "yaml" ? <YamlPanel /> : null}
           </div>
         </div>

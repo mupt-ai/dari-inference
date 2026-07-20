@@ -535,7 +535,7 @@ class ModelRouter(Base):
     __tablename__ = "model_routers"
     __table_args__ = (
         CheckConstraint(
-            "routing_strategy in ('slm', 'heuristic', 'custom')",
+            "routing_strategy in ('slm', 'custom')",
             name="ck_model_routers_routing_strategy_values",
         ),
         CheckConstraint(
@@ -566,9 +566,6 @@ class ModelRouter(Base):
     provider_keys_kms_key_name: Mapped[str] = mapped_column(Text, nullable=False)
     routing_strategy: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="slm"
-    )
-    heuristic_config_json: Mapped[dict[str, Any] | None] = mapped_column(
-        JSON_TYPE, nullable=True
     )
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
@@ -2471,10 +2468,9 @@ class RoutingRequest(Base):
         COST_DECIMAL, nullable=True
     )
     selector_pricing_known: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    # Strategy-tagged decision metadata, currently {"strategy": "slm"|
-    # "heuristic"}; free-form JSON so richer breakdowns (e.g. heuristic
-    # per-candidate score tables) can be added without a migration. Selector
-    # decision facts live in the selector_* columns.
+    # Strategy-tagged decision metadata; free-form JSON so richer routing
+    # audit data can be added without a migration. Selector decision facts
+    # live in the selector_* columns.
     decision_details: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE,
         nullable=True,

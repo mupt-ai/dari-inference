@@ -131,7 +131,6 @@ async def resolve_model_router(
         ),
         credit_exhausted=credit_exhausted,
         routing_strategy=resolved.routing_strategy,
-        heuristic_config=resolved.heuristic_config,
         custom_config=(
             resolved.custom_config.to_json()
             if resolved.custom_config is not None

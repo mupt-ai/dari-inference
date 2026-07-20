@@ -38,12 +38,6 @@ import {
   customFormStateFromConfig,
   validateCustomForm,
 } from "@/lib/routerCustomRules";
-import {
-  buildHeuristicConfig,
-  heuristicConfigsEqual,
-  heuristicFormStateFromConfig,
-  validateHeuristicForm,
-} from "@/lib/routerHeuristics";
 import { ROUTING_URL } from "@/lib/env";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
@@ -77,14 +71,11 @@ export default function RouterDetail() {
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
     useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
-  const [speculativeRoutingTouched, setSpeculativeRoutingTouched] =
-    useState(false);
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
-  const [heuristic, setHeuristic] = useState(heuristicFormStateFromConfig(null));
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
@@ -126,14 +117,12 @@ export default function RouterDetail() {
           item.fallback_requires_different_provider
         );
         setSpeculativeRouting(item.speculative_routing);
-        setSpeculativeRoutingTouched(false);
         setPersonalOAuthEnabled(item.personal_oauth_enabled);
         setPersonalOAuthFallbackEnabled(
           item.personal_oauth_fallback_enabled
         );
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
-        setHeuristic(heuristicFormStateFromConfig(item.heuristic_config));
         setCustom(customFormStateFromConfig(item.custom_config));
       })
       .catch((e) => {
@@ -214,10 +203,6 @@ export default function RouterDetail() {
     ]
   }'`
     : "";
-  const heuristicError =
-    strategy === "heuristic" ? validateHeuristicForm(heuristic, evalIds) : null;
-  const heuristicConfig =
-    strategy === "heuristic" ? buildHeuristicConfig(heuristic, evalIds) : null;
   const customError =
     strategy === "custom"
       ? validateCustomForm(custom, modelThinkingLevels)
@@ -226,12 +211,7 @@ export default function RouterDetail() {
     strategy === "custom"
       ? buildCustomConfig(custom, modelThinkingLevels)
       : null;
-  const routingValid =
-    strategy === "slm"
-      ? true
-      : strategy === "heuristic"
-        ? heuristicError === null
-        : customError === null;
+  const routingValid = strategy === "slm" || customError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !thinkingLevelMapsEqual(
@@ -249,8 +229,6 @@ export default function RouterDetail() {
         router.personal_oauth_fallback_enabled ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
-      (strategy === "heuristic" &&
-        !heuristicConfigsEqual(heuristicConfig, router.heuristic_config)) ||
       (strategy === "custom" &&
         !customConfigsEqual(customConfig, router.custom_config)) ||
       providerCredentialsHaveChanges
@@ -286,11 +264,6 @@ export default function RouterDetail() {
     await handleCopy("endpoint", endpoint);
   }
 
-  function handleSpeculativeRoutingChange(next: boolean) {
-    setSpeculativeRouting(next);
-    setSpeculativeRoutingTouched(true);
-  }
-
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -313,7 +286,6 @@ export default function RouterDetail() {
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
-        heuristic_config: heuristicConfig ?? undefined,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
         fast_models: fastModels,
@@ -321,9 +293,7 @@ export default function RouterDetail() {
         model_fallback_enabled: modelFallbackEnabled,
         fallback_requires_different_provider:
           fallbackRequiresDifferentProvider,
-        ...(speculativeRoutingTouched || router.routing_strategy !== "heuristic"
-          ? { speculative_routing: speculativeRouting }
-          : {}),
+        speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
       });
@@ -337,14 +307,12 @@ export default function RouterDetail() {
         updated.fallback_requires_different_provider
       );
       setSpeculativeRouting(updated.speculative_routing);
-      setSpeculativeRoutingTouched(false);
       setPersonalOAuthEnabled(updated.personal_oauth_enabled);
       setPersonalOAuthFallbackEnabled(
         updated.personal_oauth_fallback_enabled
       );
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
-      setHeuristic(heuristicFormStateFromConfig(updated.heuristic_config));
       setCustom(customFormStateFromConfig(updated.custom_config));
     } catch (e) {
       setSaveError(errorMessage(e));
@@ -564,7 +532,7 @@ export default function RouterDetail() {
           }
           fallbackProviderId="router-detail-fallback-provider"
           speculativeRouting={speculativeRouting}
-          onSpeculativeRoutingChange={handleSpeculativeRoutingChange}
+          onSpeculativeRoutingChange={setSpeculativeRouting}
           speculativeRoutingId="router-detail-speculative-routing"
           personalOAuthEnabled={personalOAuthEnabled}
           onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
@@ -583,8 +551,6 @@ export default function RouterDetail() {
           strategy={strategy}
           onStrategyChange={setStrategy}
           modelThinkingLevels={modelThinkingLevels}
-          heuristic={heuristic}
-          onHeuristicChange={setHeuristic}
           custom={custom}
           onCustomChange={setCustom}
           disabled={saving}
@@ -708,11 +674,9 @@ function RouterRequestsPanel({
                       </span>
                       <StatusPill status={request.status} />
                       <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        {request.routing_strategy === "heuristic"
-                          ? "Heuristic"
-                          : request.routing_strategy === "custom"
-                            ? "Custom"
-                            : "Finetuned SLM Router"}
+                        {request.routing_strategy === "custom"
+                          ? "Describe Your Router"
+                          : "Finetuned SLM Router"}
                       </span>
                       {request.zdr ? (
                         <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">

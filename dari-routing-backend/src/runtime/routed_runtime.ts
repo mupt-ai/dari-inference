@@ -220,7 +220,6 @@ export async function loadProductionRoutedRuntimeExperiment(
   const experimentCredentials: ResolvedRouter = {
     ...credentials,
     routing_strategy: "slm",
-    heuristic_config: null,
     custom_config: null,
   };
   const buildCredentials = (stateArgs: {
@@ -352,7 +351,6 @@ async function startSpeculativeExecution(
   if (
     credentials.speculative_routing !== true ||
     credentials.credit_exhausted ||
-    resolution.strategy === "heuristic" ||
     (resolution.strategy === "custom" && !resolution.custom) ||
     !routing.previousDecision
   ) {

@@ -142,7 +142,6 @@ export function RouterEvalScoreCoverageDetails({
       <p className="text-muted-foreground">
         These enabled model and thinking-level combinations do not have a score
         in the affected eval. A generic “Any” score covers every thinking level.
-        Heuristic routing treats missing scores as the lowest score.
       </p>
       {missingCoverage.map((item) => {
         const unscoredModels = item.models.filter(

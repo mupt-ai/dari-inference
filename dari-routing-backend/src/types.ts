@@ -129,13 +129,7 @@ export type ResolvedRouterPrefixHit = {
   updated_at: string;
 };
 
-export type RoutingStrategy = "slm" | "heuristic" | "custom";
-
-export type HeuristicRouterConfig = {
-  performance_weight: number;
-  price_weight: number;
-  eval_weights?: Record<string, number>;
-};
+export type RoutingStrategy = "slm" | "custom";
 
 export type CustomRouterRule = {
   // Natural-language condition describing when this rule applies, e.g.
@@ -191,7 +185,6 @@ export type ResolvedRouter = {
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: ResolvedRouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
-  heuristic_config?: HeuristicRouterConfig | null;
   custom_config?: CustomRouterConfig | null;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
   fast_models?: string[];
