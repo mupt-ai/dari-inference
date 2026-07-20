@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -162,6 +163,88 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
     assert updated.row_count == 1
     assert deleted.deleted_at is not None
     assert listed_after_delete == []
+
+
+@pytest.mark.asyncio
+async def test_eval_service_batches_score_counts_when_listing() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_batched_counts",
+                    email="eval-batched-counts@example.test",
+                    display_name="Eval Batched Counts",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            first = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="First Eval",
+                description=None,
+                scores=[
+                    {"model_id": "openai/gpt-5.5", "score": 87},
+                    {
+                        "model_id": "openai/o3",
+                        "score": 74,
+                        "metadata_json": {
+                            "public_benchmark": True,
+                            "sync_status": "inactive",
+                        },
+                    },
+                ],
+            )
+            second = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Second Eval",
+                description=None,
+                scores=[{"model_id": "anthropic/claude-sonnet-4-6", "score": 81.5}],
+            )
+            statements: list[str] = []
+
+            def capture_statements(
+                _connection: object,
+                _cursor: object,
+                statement: str,
+                _parameters: object,
+                _context: object,
+                _executemany: bool,
+            ) -> None:
+                statements.append(statement)
+
+            event.listen(
+                engine.sync_engine, "before_cursor_execute", capture_statements
+            )
+            try:
+                listed = await eval_service.list_evals(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                )
+            finally:
+                event.remove(
+                    engine.sync_engine, "before_cursor_execute", capture_statements
+                )
+    finally:
+        await engine.dispose()
+
+    assert {item.id: item.row_count for item in listed} == {
+        first.id: 1,
+        second.id: 1,
+    }
+    score_selects = [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith("SELECT")
+        and "eval_scores" in statement
+    ]
+    assert len(score_selects) == 1
 
 
 @pytest.mark.asyncio

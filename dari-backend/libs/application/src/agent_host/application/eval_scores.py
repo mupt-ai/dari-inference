@@ -37,3 +37,20 @@ async def visible_eval_scores(
 
 async def visible_eval_score_count(session: AsyncSession, eval_id: str) -> int:
     return len(await visible_eval_scores(session, eval_id))
+
+
+async def visible_eval_score_counts(
+    session: AsyncSession, eval_ids: Sequence[str]
+) -> dict[str, int]:
+    if not eval_ids:
+        return {}
+    counts = dict.fromkeys(eval_ids, 0)
+    result = await session.execute(
+        select(EvalScore.eval_id, EvalScore.metadata_json).where(
+            EvalScore.eval_id.in_(eval_ids)
+        )
+    )
+    for eval_id, metadata_json in result:
+        if is_active_public_benchmark_score(metadata_json):
+            counts[eval_id] += 1
+    return counts

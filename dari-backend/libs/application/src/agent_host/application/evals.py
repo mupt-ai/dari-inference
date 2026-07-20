@@ -27,7 +27,11 @@ from agent_host.contracts.helpers.strings import (
 from agent_host.db import Eval, EvalScore
 from agent_host.domain import generate_prefixed_id
 
-from .eval_scores import visible_eval_score_count, visible_eval_scores
+from .eval_scores import (
+    visible_eval_score_count,
+    visible_eval_score_counts,
+    visible_eval_scores,
+)
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
 from .public_benchmark_evals.benchmarks.registry import PUBLIC_BENCHMARK_EVALS
@@ -124,7 +128,14 @@ class EvalService:
             )
             .order_by(Eval.created_at.desc(), Eval.id.asc())
         )
-        return [await self._summary(session, record) for record in result.scalars()]
+        records = list(result.scalars())
+        score_counts = await visible_eval_score_counts(
+            session, tuple(record.id for record in records)
+        )
+        return [
+            self._summary(record, row_count=score_counts[record.id])
+            for record in records
+        ]
 
     async def get_eval(
         self,
@@ -422,7 +433,7 @@ class EvalService:
             raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
         return record
 
-    async def _summary(self, session: AsyncSession, record: Eval) -> EvalSummary:
+    def _summary(self, record: Eval, *, row_count: int) -> EvalSummary:
         return EvalSummary(
             id=record.id,
             name=record.name,
@@ -432,17 +443,18 @@ class EvalService:
             source_url=_public_benchmark_source_url(record.id),
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
-            row_count=await self._score_count(session, record.id),
+            row_count=row_count,
             created_at=record.created_at,
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
         )
 
     async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
-        summary = await self._summary(session, record)
+        scores = tuple(await self._scores(session, record.id))
+        summary = self._summary(record, row_count=len(scores))
         return EvalDetail(
             **asdict(summary),
-            scores=tuple(await self._scores(session, record.id)),
+            scores=scores,
         )
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
