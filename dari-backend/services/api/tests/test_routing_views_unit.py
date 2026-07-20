@@ -310,6 +310,11 @@ async def test_router_views_translate_successes_and_errors() -> None:
             )
         ),
     )
+    templates = await routing_views.list_published_router_templates(
+        session=object(),
+        org=_org_context(),
+        service=FakeRouterService(result=[]),
+    )
 
     assert response.status_code == 201
     assert created.provider_key_sources == {"openai": "managed"}
@@ -329,6 +334,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert updated.id == "rtr_123"
     assert deleted.deleted_at is not None
     assert catalog.groups[0].models[0].display_name == "gpt-5.5"
+    assert templates.templates == []
 
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (
@@ -354,6 +360,15 @@ async def test_router_views_translate_successes_and_errors() -> None:
         ),
         (
             "list_router_model_catalog",
+            (),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+        (
+            "list_published_router_templates",
             (),
             [
                 (OrganizationNotFoundError("missing"), 404),

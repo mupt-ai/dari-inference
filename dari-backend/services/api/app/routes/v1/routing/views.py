@@ -19,6 +19,7 @@ from agent_host.application import (
     ModelRouterSummary,
     OrganizationCredentialNotFoundError,
     RouterRequestSummary,
+    RouterTemplateService,
 )
 from agent_host.contracts import (
     CreateCustomRouterModelPayload,
@@ -28,6 +29,8 @@ from agent_host.contracts import (
     RouterRequestResponseBody,
     RouterRequestsResponseBody,
     RouterResponseBody,
+    RouterTemplateResponseBody,
+    RouterTemplatesResponseBody,
     RoutersResponseBody,
     UpdateRouterPayload,
 )
@@ -36,6 +39,7 @@ from app.dependencies import (
     get_db_session,
     get_model_router_service,
     get_organization_route_auth_context,
+    get_router_template_service,
 )
 
 router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["routing"])
@@ -127,6 +131,27 @@ async def list_router_model_catalog(
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return RouterModelCatalogResponseBody.from_groups(groups)
+
+
+@router.get("/templates", response_model=RouterTemplatesResponseBody)
+async def list_published_router_templates(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: RouterTemplateService = Depends(get_router_template_service),
+) -> RouterTemplatesResponseBody:
+    try:
+        templates = await service.list_published_templates(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return RouterTemplatesResponseBody(
+        templates=[RouterTemplateResponseBody.from_summary(item) for item in templates]
+    )
 
 
 @router.post("/model-catalog/custom", response_model=RouterModelResponseBody)

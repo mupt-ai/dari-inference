@@ -26,6 +26,7 @@ from .errors import (
     OrganizationNotFoundError,
     OrganizationOutstandingMessageLimitExceededError,
     OrganizationPermissionError,
+    RouterTemplateNotFoundError,
     SessionAccessError,
     SessionBatchAccessError,
     SessionBatchNotFoundError,
@@ -112,6 +113,7 @@ from .routing_logs import (
     RoutingRequestLogResult,
     RoutingRequestLogService,
 )
+from .router_templates import RouterTemplateService, RouterTemplateSummary
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -197,6 +199,7 @@ __all__ = [
     "OrganizationNotFoundError",
     "OrganizationOutstandingMessageLimitExceededError",
     "OrganizationPermissionError",
+    "RouterTemplateNotFoundError",
     "OrganizationService",
     "PublicBenchmarkEvalService",
     "ResolvedModelRouter",
@@ -215,6 +218,8 @@ __all__ = [
     "RouterModelCatalogEntry",
     "RouterModelCatalogGroup",
     "RouterModelCost",
+    "RouterTemplateService",
+    "RouterTemplateSummary",
     "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",

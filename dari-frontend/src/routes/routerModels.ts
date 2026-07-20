@@ -2,6 +2,7 @@ import type {
   ProviderKeySource,
   RouterModel,
   RouterModelGroup,
+  RoutingStrategy,
 } from "@/lib/auth";
 import {
   THINKING_LEVEL_OPTIONS,
@@ -13,6 +14,11 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks",
+};
+
+const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {
+  slm: "Finetuned SLM",
+  custom: "Custom",
 };
 
 const DEFAULT_ROUTER_CONTEXT_WINDOW = 128_000;
@@ -56,6 +62,10 @@ export function providerLabel(
     (group) => group.provider === provider,
   )?.provider_label;
   return fromCatalog ?? PROVIDER_LABELS[provider] ?? provider;
+}
+
+export function routerStrategyLabel(strategy: RoutingStrategy): string {
+  return ROUTER_STRATEGY_LABELS[strategy];
 }
 
 export function providerSupportsManagedKey(

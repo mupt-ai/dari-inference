@@ -24,6 +24,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "routing_model_catalog_entries",
         "routing_prefix_entries",
         "routing_requests",
+        "router_templates",
         "sessions",
         "session_batches",
         "session_batch_items",

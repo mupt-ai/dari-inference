@@ -190,6 +190,14 @@ from .routing_api import (
     RoutingUsageIngest,
     UpdateRouterPayload,
 )
+from .router_templates_api import (
+    ROUTER_TEMPLATE_DESCRIPTION_MAX_CHARS,
+    RouterTemplateConfigBody,
+    RouterTemplateMutationPayload,
+    RouterTemplateResponseBody,
+    RouterTemplateStoredConfigBody,
+    RouterTemplatesResponseBody,
+)
 from .runtime_defaults import (
     DEFAULT_SANDBOX_TIMEOUT_SECONDS,
     DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
@@ -561,6 +569,12 @@ __all__ = [
     "SetEvalScoresPayload",
     "UpdateEvalPayload",
     "RouterResponseBody",
+    "ROUTER_TEMPLATE_DESCRIPTION_MAX_CHARS",
+    "RouterTemplateConfigBody",
+    "RouterTemplateMutationPayload",
+    "RouterTemplateResponseBody",
+    "RouterTemplateStoredConfigBody",
+    "RouterTemplatesResponseBody",
     "RoutersResponseBody",
     "CreateRouterPayload",
     "UpdateRouterPayload",

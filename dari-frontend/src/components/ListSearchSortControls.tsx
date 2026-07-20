@@ -28,6 +28,34 @@ type ListSearchSortControlsProps<SortValue extends string> = {
   sortLabel?: string;
 };
 
+type ListSearchControlProps = {
+  searchValue: string;
+  onSearchChange: (value: string) => void;
+  searchPlaceholder: string;
+  searchAriaLabel: string;
+};
+
+export function ListSearchControl({
+  searchValue,
+  onSearchChange,
+  searchPlaceholder,
+  searchAriaLabel,
+}: ListSearchControlProps) {
+  return (
+    <div className="relative sm:max-w-sm sm:flex-1">
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        type="search"
+        value={searchValue}
+        onChange={(event) => onSearchChange(event.target.value)}
+        placeholder={searchPlaceholder}
+        aria-label={searchAriaLabel}
+        className="pl-9"
+      />
+    </div>
+  );
+}
+
 export function ListSearchSortControls<SortValue extends string>({
   searchValue,
   onSearchChange,
@@ -46,17 +74,12 @@ export function ListSearchSortControls<SortValue extends string>({
 
   return (
     <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="relative sm:max-w-sm sm:flex-1">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={searchValue}
-          onChange={(event) => onSearchChange(event.target.value)}
-          placeholder={searchPlaceholder}
-          aria-label={searchAriaLabel}
-          className="pl-9"
-        />
-      </div>
+      <ListSearchControl
+        searchValue={searchValue}
+        onSearchChange={onSearchChange}
+        searchPlaceholder={searchPlaceholder}
+        searchAriaLabel={searchAriaLabel}
+      />
       <div className="flex items-center gap-2">
         <span className="text-sm text-muted-foreground">{sortLabel}</span>
         <DropdownSelect

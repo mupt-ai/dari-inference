@@ -1,5 +1,10 @@
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useOutletContext } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  Link,
+  useNavigate,
+  useOutletContext,
+  useSearchParams,
+} from "react-router-dom";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
@@ -19,10 +24,16 @@ import { Separator } from "@/components/ui/separator";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
-import { createRouter, type RoutingStrategy } from "@/lib/auth";
+import {
+  createRouter,
+  listPublishedRouterTemplates,
+  type RouterTemplate,
+  type RoutingStrategy,
+} from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
+  customFormStateFromConfig,
   defaultCustomFormState,
   validateCustomForm,
 } from "@/lib/routerCustomRules";
@@ -40,6 +51,10 @@ type StepKey = (typeof STEPS)[number]["key"];
 export default function RouterNew() {
   const ctx = useOutletContext<AppContext>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const templateId = searchParams.get("template");
+  const [template, setTemplate] = useState<RouterTemplate | null>(null);
+  const [templateError, setTemplateError] = useState<string | null>(null);
   const [step, setStep] = useState<StepKey>("models");
   const [name, setName] = useState("Production Router");
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
@@ -64,6 +79,10 @@ export default function RouterNew() {
   } = useRouterModelCatalog(ctx.currentOrg.id);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const templateLoading = Boolean(
+    templateId && template === null && templateError === null,
+  );
+  const formDisabled = creating || templateLoading;
   const models = Object.keys(modelThinkingLevels);
   const {
     credentials,
@@ -85,6 +104,67 @@ export default function RouterNew() {
     modelGroups,
   });
 
+  useEffect(() => {
+    function resetForm() {
+      setStep("models");
+      setName("Production Router");
+      setModelThinkingLevels({});
+      setFastModels([]);
+      setPrimaryRetries(1);
+      setModelFallbackEnabled(true);
+      setFallbackRequiresDifferentProvider(true);
+      setSpeculativeRouting(true);
+      setPersonalOAuthEnabled(true);
+      setPersonalOAuthFallbackEnabled(true);
+      setEvalIds([]);
+      setStrategy("slm");
+      setCustom(defaultCustomFormState());
+    }
+
+    if (!templateId) {
+      setTemplate(null);
+      setTemplateError(null);
+      resetForm();
+      return;
+    }
+    let cancelled = false;
+    setTemplate(null);
+    setTemplateError(null);
+    resetForm();
+    listPublishedRouterTemplates(ctx.currentOrg.id)
+      .then((items) => {
+        if (cancelled) return;
+        const found = items.find((item) => item.id === templateId);
+        if (!found) {
+          setTemplateError("This router template is unavailable or unpublished.");
+          return;
+        }
+        setTemplate(found);
+        setName(found.name);
+        setModelThinkingLevels(found.model_thinking_levels);
+        setFastModels(found.fast_models);
+        setSpeculativeRouting(found.speculative_routing);
+        setPrimaryRetries(found.primary_retries);
+        setModelFallbackEnabled(found.model_fallback_enabled);
+        setFallbackRequiresDifferentProvider(
+          found.fallback_requires_different_provider,
+        );
+        setPersonalOAuthEnabled(found.personal_oauth_enabled);
+        setPersonalOAuthFallbackEnabled(
+          found.personal_oauth_fallback_enabled,
+        );
+        setEvalIds(found.eval_ids);
+        setStrategy(found.routing_strategy);
+        setCustom(customFormStateFromConfig(found.custom_config));
+      })
+      .catch((e) => {
+        if (!cancelled) setTemplateError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id, templateId]);
+
   const stepIndex = STEPS.findIndex((item) => item.key === step);
   const stepValid: Record<StepKey, boolean> = {
     name: name.trim().length > 0,
@@ -96,7 +176,11 @@ export default function RouterNew() {
       strategy === "slm" ||
       validateCustomForm(custom, modelThinkingLevels) === null,
   };
-  const canCreate = stepValid.name && stepValid.models && stepValid.routing;
+  const canCreate =
+    (!templateId || template !== null) &&
+    stepValid.name &&
+    stepValid.models &&
+    stepValid.routing;
 
   function handleModelThinkingLevelsChange(
     next: Record<string, ReasoningEffort[]>,
@@ -165,7 +249,9 @@ export default function RouterNew() {
 
       <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h1 className="text-xl font-medium">Create Router</h1>
+          <h1 className="text-xl font-medium">
+            {template ? `Create From ${template.name}` : "Create Router"}
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Step {stepIndex + 1} of {STEPS.length}: {STEPS[stepIndex].label}
           </p>
@@ -177,7 +263,7 @@ export default function RouterNew() {
               variant="outline"
               size="sm"
               onClick={goBack}
-              disabled={creating}
+              disabled={formDisabled}
             >
               Back
             </Button>
@@ -187,7 +273,7 @@ export default function RouterNew() {
               type="submit"
               form="router-create-form"
               size="sm"
-              disabled={creating || !canCreate}
+              disabled={formDisabled || !canCreate}
             >
               {creating ? (
                 "Creating…"
@@ -203,7 +289,7 @@ export default function RouterNew() {
               type="submit"
               form="router-create-form"
               size="sm"
-              disabled={!stepValid[step]}
+              disabled={formDisabled || !stepValid[step]}
             >
               Next
               <ArrowRight className="ml-1 h-4 w-4" />
@@ -217,7 +303,7 @@ export default function RouterNew() {
           <TabButton
             key={item.key}
             active={item.key === step}
-            disabled={index > stepIndex}
+            disabled={formDisabled || index > stepIndex}
             onClick={() => {
               if (index < stepIndex) setStep(item.key);
             }}
@@ -226,6 +312,36 @@ export default function RouterNew() {
           </TabButton>
         ))}
       </div>
+
+      {templateId && template === null && !templateError ? (
+        <div className="mb-6 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
+          Loading Router Template…
+        </div>
+      ) : null}
+      {templateError ? (
+        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          <p>{templateError}</p>
+          <Button
+            asChild
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-3"
+          >
+            <Link to="/routers/new">Continue Without Template</Link>
+          </Button>
+        </div>
+      ) : null}
+      {template ? (
+        <div className="mb-6 border border-brand/40 bg-brand/10 p-3 text-sm">
+          <span className="font-medium">Template Copy</span>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {template.description ??
+              "Review this configuration and add any required provider credentials."}
+            {" "}Your router will be independent after creation.
+          </p>
+        </div>
+      ) : null}
 
       {step === "name" ? (
         <div className="max-w-xl space-y-6">
@@ -242,7 +358,7 @@ export default function RouterNew() {
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="Router Name"
-              disabled={creating}
+              disabled={formDisabled}
               autoFocus
               className="h-8 max-w-sm px-2 text-sm"
             />
@@ -253,13 +369,13 @@ export default function RouterNew() {
             <RouterPrimaryRetriesField
               value={primaryRetries}
               onValueChange={setPrimaryRetries}
-              disabled={creating}
+              disabled={formDisabled}
               id="router-create-primary-retries"
             />
             <RouterModelFallbackField
               checked={modelFallbackEnabled}
               onCheckedChange={setModelFallbackEnabled}
-              disabled={creating}
+              disabled={formDisabled}
               id="router-create-model-fallback"
             />
             {modelFallbackEnabled ? (
@@ -268,32 +384,32 @@ export default function RouterNew() {
                 onRequiresDifferentProviderChange={
                   setFallbackRequiresDifferentProvider
                 }
-                disabled={creating}
+                disabled={formDisabled}
                 id="router-create-fallback-provider"
               />
             ) : null}
             <RouterSpeculativeRoutingField
               checked={speculativeRouting}
               onCheckedChange={setSpeculativeRouting}
-              disabled={creating}
+              disabled={formDisabled}
               id="router-create-speculative-routing"
             />
             {models.some((model) => model.startsWith("openai/")) ? (
-              <RouterPersonalOAuthField
-                checked={personalOAuthEnabled}
-                onCheckedChange={setPersonalOAuthEnabled}
-                disabled={creating}
-                id="router-create-personal-oauth"
-              />
+                <RouterPersonalOAuthField
+                  checked={personalOAuthEnabled}
+                  onCheckedChange={setPersonalOAuthEnabled}
+                  disabled={formDisabled}
+                  id="router-create-personal-oauth"
+                />
             ) : null}
             {personalOAuthEnabled &&
             models.some((model) => model.startsWith("openai/")) ? (
-              <RouterPersonalOAuthFallbackField
-                checked={personalOAuthFallbackEnabled}
-                onCheckedChange={setPersonalOAuthFallbackEnabled}
-                disabled={creating}
-                id="router-create-personal-oauth-fallback"
-              />
+                <RouterPersonalOAuthFallbackField
+                  checked={personalOAuthFallbackEnabled}
+                  onCheckedChange={setPersonalOAuthFallbackEnabled}
+                  disabled={formDisabled}
+                  id="router-create-personal-oauth-fallback"
+                />
             ) : null}
           </div>
 
@@ -324,7 +440,7 @@ export default function RouterNew() {
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="continue"
-          disabled={creating}
+          disabled={formDisabled}
           formId="router-create-form"
         />
       ) : null}
@@ -369,7 +485,7 @@ export default function RouterNew() {
             custom={custom}
             onCustomChange={setCustom}
             showRuntimeOptions={false}
-            disabled={creating}
+            disabled={formDisabled}
           />
         </div>
       ) : null}

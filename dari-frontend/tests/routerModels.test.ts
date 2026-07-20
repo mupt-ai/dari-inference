@@ -2,9 +2,15 @@ import { expect, test } from "bun:test";
 
 import type { RouterModel } from "../src/lib/auth";
 import {
+  routerStrategyLabel,
   supportedThinkingLevelsForModel,
   thinkingLevelForModel,
 } from "../src/routes/routerModels";
+
+test("uses one display label for each router strategy", () => {
+  expect(routerStrategyLabel("slm")).toBe("Finetuned SLM");
+  expect(routerStrategyLabel("custom")).toBe("Custom");
+});
 
 test("returns only the selected model's supported thinking levels", () => {
   const model = modelWithLevels(["medium", "high", "xhigh"]);

@@ -18,6 +18,7 @@ import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
 import RouterNew from "@/routes/RouterNew";
+import RouterTemplateEditor from "@/routes/RouterTemplateEditor";
 import Settings from "@/routes/Settings";
 import Usage from "@/routes/Usage";
 
@@ -81,6 +82,7 @@ export default function App() {
           <Route path="/router/new" element={<Navigate to="/routers/new" replace />} />
           <Route path="/router/:routerId" element={<RouterDetail />} />
           <Route path="/routers" element={<Router />} />
+          <Route path="/routers/templates" element={<Router section="templates" />} />
           <Route path="/routers/new" element={<RouterNew />} />
           <Route path="/routers/:routerId" element={<RouterDetail />} />
           <Route path="/models" element={<Models />} />
@@ -91,6 +93,10 @@ export default function App() {
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />
           <Route path="/admin" element={<Navigate to="/admin/organizations" replace />} />
+          <Route
+            path="/admin/router-templates/:templatePath"
+            element={<RouterTemplateEditor />}
+          />
           <Route path="/admin/:section" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />
           <Route path="/credentials" element={<Credentials />} />

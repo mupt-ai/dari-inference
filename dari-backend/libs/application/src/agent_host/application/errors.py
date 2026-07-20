@@ -71,6 +71,10 @@ class EvalNotFoundError(LookupError, ExpectedUserError):
     """Raised when an eval scorecard does not exist."""
 
 
+class RouterTemplateNotFoundError(LookupError, ExpectedUserError):
+    """Raised when a router template does not exist or is not published."""
+
+
 class OrganizationAccessError(PermissionError):
     """Raised when a user cannot access an organization."""
 

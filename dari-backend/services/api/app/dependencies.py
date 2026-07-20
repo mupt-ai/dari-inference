@@ -27,6 +27,7 @@ from agent_host.application import (
     OrganizationService,
     ModelRouterService,
     RoutingRequestLogService,
+    RouterTemplateService,
     SessionBatchService,
     SessionService,
     StorageBindingService,
@@ -179,6 +180,11 @@ def get_model_router_service(request: Request) -> ModelRouterService:
     if service is None:
         raise RuntimeError("Model router service is not configured.")
     return service
+
+
+def get_router_template_service() -> RouterTemplateService:
+    """Build the stateless platform router-template service."""
+    return RouterTemplateService()
 
 
 def get_routing_request_log_service(

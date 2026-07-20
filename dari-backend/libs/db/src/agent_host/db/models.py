@@ -529,6 +529,44 @@ class RoutingModelCatalogEntry(Base):
     )
 
 
+class RouterTemplate(Base):
+    """One platform-admin-authored router configuration template."""
+
+    __tablename__ = "router_templates"
+    __table_args__ = (Index("ix_router_templates_published_at", "published_at"),)
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON_TYPE, nullable=False)
+    created_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_router_templates_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    created_by_user: Mapped[User] = relationship(foreign_keys=[created_by_user_id])
+
+
 class ModelRouter(Base):
     """One org-scoped model router configuration."""
 
