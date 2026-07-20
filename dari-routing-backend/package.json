@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
+    "./routed-runtime": "./src/runtime/routed_runtime.ts",
     "./routing-state": "./src/context/routing_state.ts"
   },
   "scripts": {

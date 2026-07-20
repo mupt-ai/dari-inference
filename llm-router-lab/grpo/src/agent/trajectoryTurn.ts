@@ -25,7 +25,7 @@ import { emitProgress } from "./progress.js";
 import { terminateQuietly } from "../sandbox/sandboxOps.js";
 import { sandboxCleanupTimeoutMs } from "../sandbox/timeouts.js";
 import type { SandboxModelCallStatus, SandboxNodeState, SandboxOneTurnResult, SandboxPolicy, SandboxRunOptions } from "./types.js";
-import type { SnapshotRef, TrajectorySandboxManager, TrajectoryStep } from "./trajectoryTypes.js";
+import type { ModelTurnSelection, SnapshotRef, TrajectorySandboxManager, TrajectoryStep } from "./trajectoryTypes.js";
 import { DEFAULT_MODEL_CALL_RETRY_ATTEMPTS } from "./defaults.js";
 import { DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS } from "../sandbox/defaults.js";
 import {
@@ -57,7 +57,7 @@ export interface RunTrajectoryTurnOptions {
   modelForTurn: (
     turnIndex: number,
     state: SandboxNodeState,
-  ) => ModelRef | Promise<ModelRef>;
+  ) => ModelRef | ModelTurnSelection | Promise<ModelRef | ModelTurnSelection>;
   artifactsRoot: string;
   /**
    * Live sandbox whose filesystem already matches `current.snapshotId`. Ownership
@@ -83,6 +83,14 @@ export interface RunTrajectoryTurnResult {
 
 type RetryableTurnPhase = "createSandboxFromSnapshot" | "readState" | "writeState" | "snapshot";
 type TurnPhase = RetryableTurnPhase | "modelSelection" | "agentTurn";
+
+// Routed streams ignore the agent-core model argument; this only has to pass
+// pi-agent-core setup before the shared runtime selects the real provider.
+const ROUTED_AGENT_LOOP_MODEL_REF: ModelRef = {
+  provider: "openai",
+  model: "gpt-5.6-sol",
+  thinkingLevel: "off",
+};
 
 class TrajectoryTurnAttemptError extends Error {
   constructor(
@@ -154,7 +162,7 @@ export async function runTrajectoryTurn(options: RunTrajectoryTurnOptions): Prom
         message: `retrying ${options.trajectoryId} turn ${options.current.depth + 1} after sandbox infrastructure failure (attempt ${attempt + 1}/${DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS})`,
         trajectoryId: options.trajectoryId,
         policy: options.policy,
-        ...(runtime.model === undefined ? {} : { model: runtime.model }),
+        ...(runtime.selection === undefined ? {} : { model: requiredTurnModel(runtime) }),
         turnIndex: options.current.depth,
         artifactDir,
       });
@@ -350,8 +358,11 @@ async function runModelTurnWithRetries(
       );
       attemptPhase = "modelSelection";
       setPhase(attemptPhase);
-      const model = runtime.model ?? (await options.modelForTurn(options.current.depth, state));
-      runtime.model = model;
+      const selection = runtime.selection ?? normalizeModelTurnSelection(
+        await options.modelForTurn(options.current.depth, state),
+      );
+      runtime.selection = selection;
+      const model = agentLoopModelRef(selection);
       attemptPhase = "agentTurn";
       setPhase(attemptPhase);
       const oneTurn = await runPiCoreSandboxTurn({
@@ -371,13 +382,15 @@ async function runModelTurnWithRetries(
           task: options.run.task,
           trajectoryId: options.trajectoryId,
         },
+        streamFn: selection.streamFn,
+        resolvedModelRef: selection.resolvedModelRef,
       });
 
       const classification = classifyModelTurnError(oneTurn);
       if (classification === undefined) {
         return {
           kind: "completed",
-          model,
+          model: oneTurn.trace.model,
           sandbox,
           state,
           oneTurn,
@@ -409,7 +422,7 @@ async function runModelTurnWithRetries(
             attempt,
             maxAttempts: DEFAULT_MODEL_CALL_RETRY_ATTEMPTS,
             retrying: true,
-            model,
+            model: oneTurn.trace.model,
             classification,
             delayMs,
             eventsPath: attemptPaths.eventsPath,
@@ -417,7 +430,7 @@ async function runModelTurnWithRetries(
           }),
         );
         await writeJson(retryEventsPath, retryEvents);
-        await emitModelRetryProgress(options, model, paths.artifactDir, attempt + 1, `retrying after model-provider error: ${shortModelCallErrorMessage(classification)}`);
+        await emitModelRetryProgress(options, oneTurn.trace.model, paths.artifactDir, attempt + 1, `retrying after model-provider error: ${shortModelCallErrorMessage(classification)}`);
         await terminateQuietly(sandbox, sandboxCleanupTimeoutMs(options.run.sandboxOperationTimeoutMs));
         sandbox = undefined;
         await sleepModelCallRetry(delayMs);
@@ -431,7 +444,7 @@ async function runModelTurnWithRetries(
           attempt,
           maxAttempts: DEFAULT_MODEL_CALL_RETRY_ATTEMPTS,
           retrying: false,
-          model,
+          model: oneTurn.trace.model,
           classification,
           eventsPath: paths.eventsPath,
           tracePath: paths.tracePath,
@@ -439,11 +452,11 @@ async function runModelTurnWithRetries(
       );
       await writeJson(retryEventsPath, retryEvents);
       if (classification.retryable) {
-        await emitModelRetryProgress(options, model, paths.artifactDir, attempt, `giving up after exhausted model-provider retries: ${shortModelCallErrorMessage(classification)}`);
+        await emitModelRetryProgress(options, oneTurn.trace.model, paths.artifactDir, attempt, `giving up after exhausted model-provider retries: ${shortModelCallErrorMessage(classification)}`);
       }
       return {
         kind: "completed",
-        model,
+        model: oneTurn.trace.model,
         sandbox,
         state,
         oneTurn,
@@ -548,14 +561,26 @@ async function emitModelRetryProgress(
 }
 
 interface TurnRuntime {
-  model?: ModelRef | undefined;
+  selection?: ModelTurnSelection | undefined;
 }
 
 function requiredTurnModel(runtime: TurnRuntime): ModelRef {
-  if (runtime.model === undefined) {
+  if (runtime.selection === undefined) {
     throw new Error("Trajectory model call failed before selecting a model");
   }
-  return runtime.model;
+  return runtime.selection.resolvedModelRef?.() ?? runtime.selection.modelRef;
+}
+
+function normalizeModelTurnSelection(
+  selection: ModelRef | ModelTurnSelection,
+): ModelTurnSelection {
+  return "modelRef" in selection ? selection : { modelRef: selection };
+}
+
+function agentLoopModelRef(selection: ModelTurnSelection): ModelRef {
+  return selection.streamFn === undefined
+    ? selection.modelRef
+    : ROUTED_AGENT_LOOP_MODEL_REF;
 }
 
 function testSkipReasonForModelCallStatus(status: SandboxModelCallStatus | undefined): string {

@@ -105,7 +105,7 @@ export type SelectorRun = {
   latencyMs: number;
 };
 
-export async function selectModel(args: {
+export type SelectModelArgs = {
   request: ChatCompletionRequest;
   candidates: RoutingCandidate[];
   evals?: RouterEval[];
@@ -116,25 +116,50 @@ export async function selectModel(args: {
   sessionId?: string;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
-}): Promise<SelectorRun> {
-  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
-  const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  if (!selectorApiKey) {
-    throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
-  }
+};
 
+export type SelectorAdapterArgs = SelectModelArgs & {
+  selectorModel: string;
+  selectorInput: SelectorInput | CustomSelectorInput;
+  selectorRequest: ChatCompletionRequest;
+  startedAt: number;
+};
+
+export type SelectorAdapter = (args: SelectorAdapterArgs) => Promise<SelectorRun>;
+
+export async function selectModel(
+  args: SelectModelArgs & { selectorAdapter?: SelectorAdapter },
+): Promise<SelectorRun> {
+  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
   const startedAt = Date.now();
   const { selectorInput, selectorRequest } = await buildSizedSelectorRequest({
     ...args,
     selectorModel,
     messages: selectorSafeMessages(args.request.messages ?? []),
   });
+  const runArgs: SelectorAdapterArgs = {
+    ...args,
+    selectorModel,
+    selectorInput,
+    selectorRequest,
+    startedAt,
+  };
+  const run = args.selectorAdapter
+    ? await args.selectorAdapter(runArgs)
+    : await callProductionSelector(runArgs);
+  return validateSelectorRun(run, args);
+}
 
+async function callProductionSelector(args: SelectorAdapterArgs): Promise<SelectorRun> {
+  const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  if (!selectorApiKey) {
+    throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
+  }
   let message: Record<string, unknown>;
   try {
     const completion = await completeInteractionModel({
-      model: selectorModel,
-      request: internalChatCompletionsToInteraction(selectorRequest),
+      model: args.selectorModel,
+      request: internalChatCompletionsToInteraction(args.selectorRequest),
       apiKey: selectorApiKey,
       sessionId: args.sessionId,
     });
@@ -148,9 +173,23 @@ export async function selectModel(args: {
 
   const text = assistantText(message);
   const parsed = parseDecision(text);
+  return {
+    decision: parsed.decision,
+    ...(parsed.fallbackDecision ? { fallbackDecision: parsed.fallbackDecision } : {}),
+    selectorModel: args.selectorModel,
+    candidates: args.candidates,
+    selectorInput: args.selectorInput,
+    selectorRequest: args.selectorRequest,
+    outputText: text,
+    usage: isRecord(message.usage) ? message.usage : null,
+    latencyMs: Date.now() - args.startedAt,
+  };
+}
+
+function validateSelectorRun(run: SelectorRun, args: SelectModelArgs): SelectorRun {
   const selected = {
-    model: parsed.decision.selectedModel,
-    reasoningEffort: parsed.decision.reasoningEffort,
+    model: run.decision.selectedModel,
+    reasoningEffort: run.decision.reasoningEffort,
   };
   if (!args.candidates.some((candidate) => sameRoutingCandidate(candidate, selected))) {
     throw new HttpError(
@@ -165,20 +204,18 @@ export async function selectModel(args: {
       (!args.fallbackRequiresDifferentProvider ||
         providerForModel(candidate.model) !== providerForModel(selected.model)),
   );
-  let fallbackDecision: RoutingDecision | undefined;
   if (args.modelFallbackEnabled) {
-    fallbackDecision = parsed.fallbackDecision;
-    if (!fallbackDecision && eligibleFallbacks.length > 0) {
+    if (!run.fallbackDecision && eligibleFallbacks.length > 0) {
       throw new HttpError(
         502,
         "Selector response missing an eligible fallback model.",
         "selector_invalid_response",
       );
     }
-    if (fallbackDecision) {
+    if (run.fallbackDecision) {
       const fallback = {
-        model: fallbackDecision.selectedModel,
-        reasoningEffort: fallbackDecision.reasoningEffort,
+        model: run.fallbackDecision.selectedModel,
+        reasoningEffort: run.fallbackDecision.reasoningEffort,
       };
       if (!eligibleFallbacks.some((candidate) => sameRoutingCandidate(candidate, fallback))) {
         throw new HttpError(
@@ -189,17 +226,7 @@ export async function selectModel(args: {
       }
     }
   }
-  return {
-    decision: parsed.decision,
-    ...(fallbackDecision ? { fallbackDecision } : {}),
-    selectorModel,
-    candidates: args.candidates,
-    selectorInput,
-    selectorRequest,
-    outputText: text,
-    usage: isRecord(message.usage) ? message.usage : null,
-    latencyMs: Date.now() - startedAt,
-  };
+  return run;
 }
 
 async function buildSizedSelectorRequest(args: {

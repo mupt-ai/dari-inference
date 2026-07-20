@@ -140,7 +140,7 @@ export async function buildProductionRoutingState(args: {
   };
 }
 
-function credentialsForCandidateSubset(
+export function credentialsForCandidateSubset(
   credentials: ResolvedRouter,
   candidates: RoutingCandidate[] | undefined,
 ): ResolvedRouter {

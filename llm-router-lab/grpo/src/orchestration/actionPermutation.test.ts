@@ -68,7 +68,6 @@ function productionState(): ProductionRoutingState {
       ],
       messages: [{ role: "user", content: "Fix the failing test." }],
     },
-    selectorSystemPrompt: "production prompt",
   };
 }
 

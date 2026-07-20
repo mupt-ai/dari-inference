@@ -3,6 +3,7 @@ import "./server_test_fixture";
 // Load case modules only after the fixture has installed the provider mock.
 // The .cases.ts suffix keeps Bun from running them as independent test files.
 await import("./server_routing.cases");
+await import("./server_runtime.cases");
 await import("./server_codex.cases");
 await import("./server_cache_telemetry.cases");
 await import("./server_stream_billing.cases");

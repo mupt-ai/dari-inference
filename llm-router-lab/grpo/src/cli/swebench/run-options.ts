@@ -1,7 +1,6 @@
 import { basename, join, resolve } from "node:path";
 
 import { DEFAULT_SWEBENCH_MAX_TURNS } from "../../adapters/swebench/defaults.js";
-import type { ProductionRouterIdentity } from "../../routing/productionRouting.js";
 import { defaultRunId } from "../../utils/ids.js";
 import {
   booleanFlag,
@@ -24,7 +23,6 @@ const DEFAULT_POLICY_TIMEOUT_MS = 60 * 60 * 1_000;
 export const GRPO_RUN_FLAGS = [
   "router-id",
   "organization-id",
-  "api-key-env",
   "policy-endpoint",
   "policy-token-env",
   "policy-timeout-ms",
@@ -56,8 +54,7 @@ export interface RunGrpoOptions {
   mode: "train" | "evaluation";
   continueGrpoCheckpoint: boolean;
   routerId: string;
-  identity: ProductionRouterIdentity;
-  identityKind: "api_key" | "organization_id";
+  organizationId: string;
   policyEndpoint: string;
   policyBearerToken: string | undefined;
   policyTimeoutMs: number;
@@ -142,29 +139,14 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     numberFlag(flags, "policy-timeout-ms") ?? DEFAULT_POLICY_TIMEOUT_MS,
     "policy-timeout-ms",
   );
-  const organizationId = stringFlag(flags, "organization-id");
-  const apiKeyEnv = stringFlag(flags, "api-key-env") ?? "DARI_ROUTER_API_KEY";
+  const organizationId = requiredStringFlag(flags, "organization-id");
   const policyTokenEnv = stringFlag(flags, "policy-token-env") ?? "GRPO_POLICY_TOKEN";
-  const apiKey = process.env[apiKeyEnv];
-  let identity: ProductionRouterIdentity;
-  let identityKind: RunGrpoOptions["identityKind"];
-  if (organizationId !== undefined) {
-    identity = { organizationId };
-    identityKind = "organization_id";
-  } else {
-    if (apiKey === undefined) {
-      throw new Error(`Missing --organization-id and ${apiKeyEnv} is not set`);
-    }
-    identity = { apiKey };
-    identityKind = "api_key";
-  }
 
   return {
     mode,
     continueGrpoCheckpoint,
     routerId: requiredStringFlag(flags, "router-id"),
-    identity,
-    identityKind,
+    organizationId,
     policyEndpoint: requiredStringFlag(flags, "policy-endpoint").replace(/\/$/, ""),
     policyBearerToken: process.env[policyTokenEnv],
     policyTimeoutMs,

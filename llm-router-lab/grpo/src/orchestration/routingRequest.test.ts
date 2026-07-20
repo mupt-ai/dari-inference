@@ -102,7 +102,14 @@ describe("GRPO production routing request", () => {
       { role: "system", content: "You are a coding agent." },
       { role: "user", content: "plain prompt" },
       { role: "assistant", content: null },
-      { role: "tool", tool_call_id: "call-2", content: [{ type: "text", text: "visible" }] },
+      {
+        role: "tool",
+        tool_call_id: "call-2",
+        content: [
+          { type: "text", text: "visible" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,hidden" } },
+        ],
+      },
     ]);
   });
 
@@ -141,9 +148,10 @@ describe("GRPO production routing request", () => {
     expect(messages[2]?.["content"]).toContain("Router-only compaction");
     expect(JSON.stringify(messages)).not.toContain("old-aaa");
     expect(JSON.stringify(messages)).not.toContain("middle-bbb");
-    expect(messages.at(-1)?.["content"]).toContain("latest-start");
-    expect(messages.at(-1)?.["content"]).toContain("latest-end");
-    expect(messages.at(-1)?.["content"]).toContain("router history truncated");
+    const latestContent = JSON.stringify(messages.at(-1)?.["content"]);
+    expect(latestContent).toContain("latest-start");
+    expect(latestContent).toContain("latest-end");
+    expect(latestContent).toContain("router history truncated");
   });
 
   it("retains complete recent messages before compacting the boundary message", () => {
@@ -171,6 +179,81 @@ describe("GRPO production routing request", () => {
     expect(messages.at(-1)?.["content"]).toEqual([{ type: "text", text: "complete recent result" }]);
     expect(messages.at(-2)?.["content"]).toContain("boundary-");
     expect(messages.at(-2)?.["content"]).toContain("boundary-end");
+  });
+
+  it("preserves image parts when compacting a multimodal boundary message", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "toolResult",
+        toolCallId: "call-new",
+        toolName: "read",
+        content: [
+          { type: "image", mimeType: "image/png", data: "visible-image" },
+          { type: "text", text: `boundary-${"a".repeat(900)}-boundary-end` },
+        ],
+        isError: false,
+        timestamp: 2,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 700 });
+    const messages = request["messages"] as Array<Record<string, unknown>>;
+    const compacted = JSON.stringify(messages.at(-1));
+
+    expect(compacted).toContain("data:image/png;base64,visible-image");
+    expect(compacted).toContain("boundary-");
+    expect(compacted).toContain("boundary-end");
+    expect(compacted).toContain("router history truncated");
+  });
+
+  it("keeps image parts when no compacted text can fit in the remaining budget", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "toolResult",
+        toolCallId: "call-new",
+        toolName: "read",
+        content: [
+          { type: "image", mimeType: "image/png", data: "i".repeat(180) },
+          { type: "text", text: `too-tight-${"a".repeat(900)}` },
+        ],
+        isError: false,
+        timestamp: 2,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 512 });
+    const compacted = JSON.stringify((request["messages"] as Array<Record<string, unknown>>).at(-1));
+
+    expect(compacted).toContain(`data:image/png;base64,${"i".repeat(180)}`);
+    expect(compacted).not.toContain("too-tight");
+  });
+
+  it("drops escaped compacted text instead of dropping preserved image parts", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "toolResult",
+        toolCallId: "call-new",
+        toolName: "read",
+        content: [
+          { type: "image", mimeType: "image/png", data: "visible-image" },
+          { type: "text", text: "\u0000".repeat(900) },
+        ],
+        isError: false,
+        timestamp: 2,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 512 });
+    const compacted = JSON.stringify((request["messages"] as Array<Record<string, unknown>>).at(-1));
+
+    expect(compacted).toContain("data:image/png;base64,visible-image");
+    expect(compacted).not.toContain("\\u0000");
   });
 
   it("leaves already bounded history unchanged", () => {

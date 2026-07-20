@@ -42,7 +42,7 @@ export async function main(argv: string[]): Promise<void> {
     });
     const experiment = await loadProductionRoutingExperiment({
       routerId: options.routerId,
-      ...options.identity,
+      organizationId: options.organizationId,
     });
     const state = await loadOrCreateRunState(options, flags, experiment, policyClient);
     await assertPolicyContinuity(options, state.rows, state.policyAtLaunch, policyClient);

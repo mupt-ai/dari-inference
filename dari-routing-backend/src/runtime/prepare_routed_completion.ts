@@ -7,6 +7,7 @@ import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter } from "../telemetry/report";
 import type { ChatCompletionRequest, ResolvedRouter } from "../types";
+import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
 
 export type PreparedRoutedCompletion = {
@@ -18,7 +19,7 @@ export type PreparedRoutedCompletion = {
   credentials: ResolvedRouter;
   billable: boolean;
   routing: RoutingContext;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
 };
 
 export async function prepareRoutedCompletion(args: {

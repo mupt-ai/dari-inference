@@ -1,15 +1,10 @@
 import type { JsonObject, JsonValue } from "../types.js";
 
-const ROUTING_STATE_MODULE: string = "@dari/routing-backend/routing-state";
-
-export type ProductionRouterIdentity =
-  | { apiKey: string; organizationId?: never }
-  | { organizationId: string; apiKey?: never };
+const ROUTED_RUNTIME_MODULE = "@dari/routing-backend/routed-runtime";
 
 export interface ProductionRoutingState {
   routing: JsonObject;
   selectorInput: JsonObject;
-  selectorSystemPrompt: string;
 }
 
 export interface ProductionRoutingCandidate extends JsonObject {
@@ -21,9 +16,60 @@ export interface ProductionRoutingPreviousDecision extends ProductionRoutingCand
   reason: string;
 }
 
+export interface ProductionSelectorRun extends JsonObject {
+  decision: {
+    selectedModel: string;
+    reasoningEffort: string;
+    reason: string;
+  };
+  fallbackDecision?: {
+    selectedModel: string;
+    reasoningEffort: string;
+    reason: string;
+  };
+  selectorModel: string;
+  candidates: ProductionRoutingCandidate[];
+  selectorInput: JsonObject;
+  selectorRequest: JsonObject;
+  outputText: string;
+  usage: JsonObject | null;
+  latencyMs: number;
+}
+
+export interface ProductionSelectorAdapterArgs {
+  request: JsonObject;
+  candidates: ProductionRoutingCandidate[];
+  evals?: JsonObject[];
+  previousDecision?: ProductionRoutingPreviousDecision;
+  costEstimates?: JsonObject[];
+  customRules?: JsonObject[];
+  defaultTarget?: JsonObject | null;
+  sessionId?: string;
+  modelFallbackEnabled?: boolean;
+  fallbackRequiresDifferentProvider?: boolean;
+  selectorModel: string;
+  selectorInput: JsonObject;
+  selectorRequest: JsonObject;
+  startedAt: number;
+}
+
+export type ProductionSelectorAdapter = (
+  args: ProductionSelectorAdapterArgs,
+) => Promise<ProductionSelectorRun>;
+
+export interface ProductionRoutedInteractionResult {
+  routing: {
+    selectedModel: string;
+    reasoningEffort: string;
+    reason: string;
+  };
+  output: JsonObject;
+}
+
 export interface ProductionRoutingExperiment {
   publicEvalCatalog: JsonObject[];
   sourceRoutingStrategy: string | null;
+  speculativeRouting: boolean;
   buildRoutingState(args: {
     request: JsonObject;
     evals: JsonObject[];
@@ -31,20 +77,27 @@ export interface ProductionRoutingExperiment {
     prefixHits?: JsonObject[];
     previousDecision?: ProductionRoutingPreviousDecision;
   }): Promise<ProductionRoutingState>;
+  runRoutedChatCompletion(args: {
+    request: JsonObject;
+    evals: JsonObject[];
+    selectorAdapter: ProductionSelectorAdapter;
+    candidates?: ProductionRoutingCandidate[];
+    prefixHits?: JsonObject[];
+    previousDecision?: ProductionRoutingPreviousDecision;
+  }): Promise<ProductionRoutedInteractionResult>;
 }
 
-type RoutingStateRuntime = {
-  loadProductionRoutingExperiment: (args: unknown) => Promise<unknown>;
-  buildProductionRoutingState: (args: unknown) => Promise<unknown>;
+type RoutedRuntime = {
+  loadProductionRoutedRuntimeExperiment: (args: unknown) => Promise<unknown>;
 };
 
 export async function loadProductionRoutingExperiment(
-  args: { routerId: string } & ProductionRouterIdentity,
+  args: { routerId: string; organizationId: string },
 ): Promise<ProductionRoutingExperiment> {
-  const runtime = await productionRuntime();
+  const runtime = await routedRuntime();
   const loaded = record(
-    await runtime.loadProductionRoutingExperiment(args),
-    "production routing experiment",
+    await runtime.loadProductionRoutedRuntimeExperiment(args),
+    "production routed runtime experiment",
   );
   const publicEvalCatalog = jsonObjectArray(
     loaded["publicEvalCatalog"],
@@ -58,32 +111,32 @@ export async function loadProductionRoutingExperiment(
   if (typeof buildRoutingState !== "function") {
     throw new Error("Production routing experiment does not expose buildRoutingState");
   }
+  const runRoutedChatCompletion = loaded["runRoutedChatCompletion"];
+  if (typeof runRoutedChatCompletion !== "function") {
+    throw new Error("Production routing experiment does not expose runRoutedChatCompletion");
+  }
+  const speculativeRouting = loaded["speculativeRouting"];
+  if (typeof speculativeRouting !== "boolean") {
+    throw new Error("Production routing experiment speculativeRouting must be a boolean");
+  }
   return {
     publicEvalCatalog,
     sourceRoutingStrategy: sourceRoutingStrategy ?? null,
+    speculativeRouting,
     buildRoutingState: async (stateArgs) =>
       productionRoutingState(await buildRoutingState(stateArgs)),
+    runRoutedChatCompletion: async (runtimeArgs) =>
+      productionRoutedInteractionResult(await runRoutedChatCompletion(runtimeArgs)),
   };
 }
 
-export async function buildProductionRoutingState(args: {
-  routerId: string;
-  request: JsonObject;
-  credentials: JsonObject;
-  evals?: JsonObject[];
-}): Promise<ProductionRoutingState> {
-  const runtime = await productionRuntime();
-  return productionRoutingState(await runtime.buildProductionRoutingState(args));
-}
-
-async function productionRuntime(): Promise<RoutingStateRuntime> {
-  const loaded = record(await import(ROUTING_STATE_MODULE), "production routing module");
+async function routedRuntime(): Promise<RoutedRuntime> {
+  const loaded = record(await import(ROUTED_RUNTIME_MODULE), "production routed runtime module");
   return {
-    loadProductionRoutingExperiment: requiredFunction(
+    loadProductionRoutedRuntimeExperiment: requiredFunction(
       loaded,
-      "loadProductionRoutingExperiment",
+      "loadProductionRoutedRuntimeExperiment",
     ),
-    buildProductionRoutingState: requiredFunction(loaded, "buildProductionRoutingState"),
   };
 }
 
@@ -96,17 +149,32 @@ function productionRoutingState(value: unknown): ProductionRoutingState {
     JSON.parse(serialized) as JsonValue,
     "production routing state",
   );
-  const selectorSystemPrompt = parsed["selectorSystemPrompt"];
-  if (typeof selectorSystemPrompt !== "string") {
-    throw new Error("Production routing state selectorSystemPrompt must be a string");
-  }
   return {
     routing: jsonObject(parsed["routing"], "production routing state routing"),
     selectorInput: jsonObject(
       parsed["selectorInput"],
       "production routing state selectorInput",
     ),
-    selectorSystemPrompt,
+  };
+}
+
+function productionRoutedInteractionResult(value: unknown): ProductionRoutedInteractionResult {
+  const parsed = jsonObject(
+    JSON.parse(JSON.stringify(value)) as JsonValue,
+    "production routed interaction result",
+  );
+  return {
+    routing: routingDecision(parsed["routing"], "production routed interaction result routing"),
+    output: jsonObject(parsed["output"], "production routed interaction result output"),
+  };
+}
+
+function routingDecision(value: unknown, label: string): ProductionRoutedInteractionResult["routing"] {
+  const record = jsonObject(value, label);
+  return {
+    selectedModel: requiredString(record["selectedModel"], `${label}.selectedModel`),
+    reasoningEffort: requiredString(record["reasoningEffort"], `${label}.reasoningEffort`),
+    reason: requiredString(record["reason"], `${label}.reason`),
   };
 }
 
@@ -125,6 +193,13 @@ function jsonObjectArray(value: unknown, label: string): JsonObject[] {
 
 function jsonObject(value: unknown, label: string): JsonObject {
   return record(value, label) as JsonObject;
+}
+
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`${label} must be a non-empty string`);
+  }
+  return value;
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {

@@ -1,4 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { SnapshotSandboxManager } from "../sandbox/runtime.js";
 import type { SandboxRoutingInput } from "./types.js";
 import type { SandboxModelCallStatus, SandboxNodeState, SandboxPolicy, SandboxTrajectoryRecord, SandboxTurnRecord, SandboxRunOptions } from "./types.js";
@@ -11,6 +12,12 @@ export interface SnapshotRef {
 
 export type TrajectorySandboxManager = SnapshotSandboxManager;
 
+export interface ModelTurnSelection {
+  modelRef: ModelRef;
+  streamFn?: StreamFn | undefined;
+  resolvedModelRef?: (() => ModelRef | undefined) | undefined;
+}
+
 export interface RunTrajectoryOptions {
   manager: TrajectorySandboxManager;
   runId: string;
@@ -21,7 +28,7 @@ export interface RunTrajectoryOptions {
   modelForTurn: (
     turnIndex: number,
     state: SandboxNodeState,
-  ) => ModelRef | Promise<ModelRef>;
+  ) => ModelRef | ModelTurnSelection | Promise<ModelRef | ModelTurnSelection>;
   artifactsRoot: string;
 }
 

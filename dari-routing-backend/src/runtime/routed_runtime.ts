@@ -1,0 +1,546 @@
+import { randomUUID } from "node:crypto";
+
+import { buildRoutingContext } from "../context/routing_context";
+import {
+  buildProductionRoutingState,
+  credentialsForCandidateSubset,
+  type ProductionRoutingExperiment,
+} from "../context/routing_state";
+import { interactionToChatCompletions, internalChatCompletionsToInteraction } from "../interaction/chat_completions";
+import type { InteractionRequest } from "../interaction/types";
+import {
+  completeNonStreaming,
+  executeNonStreaming,
+  executeStreaming,
+  prepareProviderExecution,
+  prepareStreamingExecution,
+  startProviderCompletion,
+  startProviderStream,
+  type CompletedNonStreamingExecution,
+  type ProviderChoice,
+  type ProviderExecution,
+  type StartedCompletion,
+  type StartedStream,
+} from "../providers/execution";
+import { resolveRouter } from "../strategies/routing";
+import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
+import type { SelectorAdapter } from "../strategies/routing";
+import { scrubSecrets } from "../telemetry/report";
+import {
+  isRecord,
+  sameRoutingCandidate,
+  type ChatCompletionRequest,
+  type PreviousDecision,
+  type ResolvedRouter,
+  type ResolvedRouterPrefixHit,
+  type RouterEval,
+  type RoutingCandidate,
+  type RoutingDecision,
+} from "../types";
+import { isRetryableProviderFailure } from "./provider_stream_outcome";
+import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
+import type { RoutedProtocol } from "./routed_protocol";
+import {
+  createExperimentRoutedRuntimeReporter,
+  type RoutedRuntimeReporter,
+} from "./runtime_reporter";
+import { HttpError } from "../http/errors";
+
+type SpeculativeExecution = {
+  decision: RoutingDecision;
+  execution: ProviderExecution;
+} & (
+  | { transport: "completion"; started: StartedCompletion }
+  | {
+      transport: "stream";
+      started?: StartedStream;
+      initialError?: unknown;
+    }
+);
+
+type RuntimeExecutionPlan = {
+  primary: ProviderChoice;
+  primaryRetries: number;
+  resolveFallback: () => Promise<ProviderChoice | null>;
+  reportBarrier?: Promise<RoutedDecision>;
+  startedCompletion?: StartedCompletion;
+  startedStream?: StartedStream;
+  initialStreamError?: unknown;
+};
+
+export type RoutedRuntimeResult = {
+  routing: RoutingDecision;
+  output: CompletedNonStreamingExecution["output"];
+};
+
+export class RoutedRuntimeProviderSettledError extends Error {
+  readonly name = "RoutedRuntimeProviderSettledError";
+
+  constructor(
+    message: string,
+    readonly runtimeResult: RoutedRuntimeResult,
+    readonly cause: unknown,
+  ) {
+    super(message);
+  }
+}
+
+export type ExplicitRoutedInteractionArgs = {
+  routerId: string;
+  interaction: InteractionRequest;
+  credentials: ResolvedRouter;
+  selectorAdapter: SelectorAdapter;
+  previousDecision?: PreviousDecision;
+  billable?: boolean;
+  reporter?: RoutedRuntimeReporter;
+};
+
+export type ProductionRoutedRuntimeExperiment = ProductionRoutingExperiment & {
+  speculativeRouting: boolean;
+  runRoutedChatCompletion(args: {
+    request: ChatCompletionRequest;
+    evals: RouterEval[];
+    selectorAdapter: SelectorAdapter;
+    candidates?: RoutingCandidate[];
+    prefixHits?: ResolvedRouterPrefixHit[];
+    previousDecision?: PreviousDecision;
+  }): Promise<RoutedRuntimeResult>;
+};
+
+export type {
+  SelectorAdapter,
+  SelectorAdapterArgs,
+  SelectorRun,
+} from "../strategies/routing";
+export type {
+  ExperimentRoutedRuntimeReporter,
+  RoutedRuntimeReporter,
+} from "./runtime_reporter";
+export { createExperimentRoutedRuntimeReporter } from "./runtime_reporter";
+
+export async function runPreparedRoutedCompletion(args: {
+  prepared: PreparedRoutedCompletion;
+  selectorAdapter?: SelectorAdapter;
+}): Promise<Response> {
+  const plan = await prepareRuntimeExecution(args);
+  const { prepared } = args;
+  if (!prepared.interaction.stream) {
+    return executeNonStreaming({
+      requestId: prepared.requestId,
+      interaction: prepared.interaction,
+      primary: plan.primary,
+      primaryRetries: plan.primaryRetries,
+      resolveFallback: plan.resolveFallback,
+      reporter: prepared.reporter,
+      protocol: prepared.protocol,
+      startedCompletion: plan.startedCompletion,
+      reportBarrier: plan.reportBarrier,
+    });
+  }
+  const streaming = await prepareStreamingExecution({
+    interaction: prepared.interaction,
+    primary: plan.primary,
+    primaryRetries: plan.primaryRetries,
+    resolveFallback: plan.resolveFallback,
+    reporter: prepared.reporter,
+    startedStream: plan.startedStream,
+    initialError: plan.initialStreamError,
+  });
+  return executeStreaming({
+    requestId: prepared.requestId,
+    interaction: prepared.interaction,
+    choice: streaming.choice,
+    reporter: prepared.reporter,
+    protocol: prepared.protocol,
+    startedStream: streaming.started,
+    attempt: streaming.attempt,
+    failedSetupLatencyMs: streaming.failedSetupLatencyMs,
+    reportBarrier: plan.reportBarrier,
+  });
+}
+
+export async function runPreparedRoutedInteraction(args: {
+  prepared: PreparedRoutedCompletion;
+  selectorAdapter: SelectorAdapter;
+}): Promise<RoutedRuntimeResult> {
+  if (args.prepared.interaction.stream) {
+    throw new HttpError(
+      400,
+      "In-process routed runtime results only support non-streaming interactions.",
+      "streaming_not_supported",
+    );
+  }
+  const plan = await prepareRuntimeExecution({
+    ...args,
+    requireSelectorDecision: true,
+  });
+  const result = await completeNonStreaming({
+    requestId: args.prepared.requestId,
+    interaction: args.prepared.interaction,
+    primary: plan.primary,
+    primaryRetries: plan.primaryRetries,
+    resolveFallback: plan.resolveFallback,
+    reporter: args.prepared.reporter,
+    protocol: args.prepared.protocol,
+    startedCompletion: plan.startedCompletion,
+    reportBarrier: plan.reportBarrier,
+  });
+  const routedResult = runtimeResult(result);
+  if (result.reportBarrierError !== undefined) {
+    throw new RoutedRuntimeProviderSettledError(
+      errorMessage(result.reportBarrierError),
+      routedResult,
+      result.reportBarrierError,
+    );
+  }
+  return routedResult;
+}
+
+export async function runExplicitRoutedInteraction(
+  args: ExplicitRoutedInteractionArgs,
+): Promise<RoutedRuntimeResult> {
+  const prepared = await prepareExplicitRoutedCompletion(args);
+  return runPreparedRoutedInteraction({
+    prepared,
+    selectorAdapter: args.selectorAdapter,
+  });
+}
+
+export async function loadProductionRoutedRuntimeExperiment(
+  args: { routerId: string; organizationId: string },
+): Promise<ProductionRoutedRuntimeExperiment> {
+  const credentials = await resolveRouter({
+    ...args,
+    includePublicEvalCatalog: true,
+  });
+  const publicEvalCatalog = credentials.public_eval_catalog;
+  if (publicEvalCatalog === undefined || publicEvalCatalog === null) {
+    throw new Error("Router resolution did not return the public eval catalog");
+  }
+  const experimentCredentials: ResolvedRouter = {
+    ...credentials,
+    routing_strategy: "slm",
+    heuristic_config: null,
+    custom_config: null,
+  };
+  const buildCredentials = (stateArgs: {
+    evals: RouterEval[];
+    candidates?: RoutingCandidate[];
+    prefixHits?: ResolvedRouterPrefixHit[];
+  }): ResolvedRouter => ({
+    ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
+    evals: stateArgs.evals,
+    prefix_hits: stateArgs.prefixHits ?? [],
+    public_eval_catalog: undefined,
+  });
+
+  return {
+    publicEvalCatalog,
+    sourceRoutingStrategy: credentials.routing_strategy,
+    speculativeRouting: credentials.speculative_routing === true,
+    buildRoutingState: async (stateArgs) =>
+      buildProductionRoutingState({
+        routerId: args.routerId,
+        request: stateArgs.request,
+        credentials: buildCredentials({
+          evals: stateArgs.evals,
+          candidates: stateArgs.candidates,
+          prefixHits: stateArgs.prefixHits,
+        }),
+        previousDecision: stateArgs.previousDecision,
+      }),
+    runRoutedChatCompletion: async (stateArgs) =>
+      runExplicitRoutedInteraction({
+        routerId: args.routerId,
+        interaction: internalChatCompletionsToInteraction(stateArgs.request),
+        credentials: buildCredentials({
+          evals: stateArgs.evals,
+          candidates: stateArgs.candidates,
+          prefixHits: stateArgs.prefixHits,
+        }),
+        selectorAdapter: stateArgs.selectorAdapter,
+        previousDecision: stateArgs.previousDecision,
+        billable: false,
+        reporter: createExperimentRoutedRuntimeReporter(),
+      }),
+  };
+}
+
+async function prepareExplicitRoutedCompletion(
+  args: ExplicitRoutedInteractionArgs,
+): Promise<PreparedRoutedCompletion> {
+  const payload = interactionToChatCompletions(args.interaction);
+  const routing = await buildRoutingContext({
+    routerId: args.routerId,
+    interaction: args.interaction,
+    payload,
+    credentials: args.credentials,
+    previousDecision: args.previousDecision,
+  });
+  return {
+    requestId: randomUUID(),
+    routerId: args.routerId,
+    interaction: args.interaction,
+    payload,
+    protocol: inProcessProtocol,
+    credentials: args.credentials,
+    billable: args.billable ?? false,
+    routing,
+    reporter: args.reporter ?? createExperimentRoutedRuntimeReporter(),
+  };
+}
+
+async function prepareRuntimeExecution(args: {
+  prepared: PreparedRoutedCompletion;
+  selectorAdapter?: SelectorAdapter;
+  requireSelectorDecision?: boolean;
+}): Promise<RuntimeExecutionPlan> {
+  const { prepared } = args;
+  const speculative = await startSpeculativeExecution(prepared);
+  let primary: ProviderChoice;
+  let selectionPromise: Promise<RoutedDecision>;
+  let reportBarrier: Promise<RoutedDecision> | undefined;
+  if (speculative) {
+    prepared.reporter.attachDecision(speculative.decision);
+    primary = {
+      decision: speculative.decision,
+      execution: speculative.execution,
+      role: "primary",
+    };
+    selectionPromise = selectDecision(
+      prepared,
+      speculative.decision,
+      args.selectorAdapter,
+      args.requireSelectorDecision === true,
+    );
+    reportBarrier = selectionPromise;
+  } else {
+    const selected = await selectDecision(prepared, null, args.selectorAdapter);
+    selectionPromise = Promise.resolve(selected);
+    primary = providerChoice(prepared, selected.decision, "primary");
+  }
+  let fallbackPromise: Promise<ProviderChoice | null> | null = null;
+  const resolveFallback = (): Promise<ProviderChoice | null> => {
+    fallbackPromise ??= selectionPromise.then((selected) => {
+      const decision = fallbackForPrimary(prepared, primary.decision, selected);
+      if (decision) prepared.reporter.attachFallbackDecision(decision);
+      return decision ? providerChoice(prepared, decision, "fallback") : null;
+    });
+    return fallbackPromise;
+  };
+  const primaryRetries = configuredPrimaryRetries(prepared.credentials.primary_retries);
+  return {
+    primary,
+    primaryRetries,
+    resolveFallback,
+    reportBarrier,
+    startedCompletion:
+      speculative?.transport === "completion" ? speculative.started : undefined,
+    startedStream: speculative?.transport === "stream" ? speculative.started : undefined,
+    initialStreamError:
+      speculative?.transport === "stream"
+        ? speculative.initialError
+        : undefined,
+  };
+}
+
+async function startSpeculativeExecution(
+  prepared: PreparedRoutedCompletion,
+): Promise<SpeculativeExecution | null> {
+  const { credentials, interaction, routing } = prepared;
+  const resolution = routing.candidateResolution;
+  if (
+    credentials.speculative_routing !== true ||
+    credentials.credit_exhausted ||
+    resolution.strategy === "heuristic" ||
+    (resolution.strategy === "custom" && !resolution.custom) ||
+    !routing.previousDecision
+  ) {
+    return null;
+  }
+  const previous = {
+    model: routing.previousDecision.model,
+    reasoningEffort: routing.previousDecision.reasoningEffort,
+  };
+  if (!resolution.candidates.some((candidate) => sameRoutingCandidate(candidate, previous))) {
+    return null;
+  }
+
+  const decision: RoutingDecision = {
+    selectedModel: previous.model,
+    reasoningEffort: previous.reasoningEffort,
+    reason:
+      routing.previousDecision.reason ||
+      "Continuing the previous model while selecting the next route.",
+  };
+  try {
+    const execution = providerExecution(prepared, decision);
+    if (interaction.stream) {
+      try {
+        const started = await startProviderStream({ interaction, execution });
+        return { transport: "stream", decision, execution, started };
+      } catch (initialError) {
+        if (!isRetryableProviderFailure(initialError)) return null;
+        return { transport: "stream", decision, execution, initialError };
+      }
+    }
+    const started = startProviderCompletion({ interaction, execution });
+    return { transport: "completion", decision, execution, started };
+  } catch (error) {
+    console.error(
+      "speculative provider setup failed",
+      scrubSecrets(error instanceof Error ? error.message : String(error)),
+    );
+    return null;
+  }
+}
+
+async function selectDecision(
+  prepared: PreparedRoutedCompletion,
+  servingDecision: RoutingDecision | null,
+  selectorAdapter?: SelectorAdapter,
+  requireSelectorDecision = false,
+): Promise<RoutedDecision> {
+  const { credentials, payload, reporter, routing } = prepared;
+  try {
+    const routed = await routeDecision({
+      payload,
+      resolution: routing.candidateResolution,
+      credentials,
+      previousDecision: routing.previousDecision,
+      conversationId: routing.conversationId,
+      ...(selectorAdapter ? { selectorAdapter } : {}),
+    });
+    if (routed.details) reporter.attachDecisionDetails(routed.details);
+    if (servingDecision) {
+      if (!routed.run) {
+        throw new Error("Speculative routing completed without a selector run.");
+      }
+      reporter.attachSpeculativeSelectorRun(routed.run, servingDecision);
+      reporter.attachDecisionDetails({
+        speculative_routing: {
+          serving_model: servingDecision.selectedModel,
+          serving_reasoning_effort: servingDecision.reasoningEffort,
+          next_model: routed.decision.selectedModel,
+          next_reasoning_effort: routed.decision.reasoningEffort,
+        },
+      });
+    } else if (routed.run) {
+      reporter.attachSelectorRun(routed.run);
+    } else {
+      reporter.attachDecision(routed.decision);
+      reporter.attachFallbackDecision(routed.fallbackDecision);
+    }
+    return routed;
+  } catch (error) {
+    const details = isRecord(error) && isRecord(error.decisionDetails)
+      ? error.decisionDetails
+      : null;
+    if (details) reporter.attachDecisionDetails(details);
+    if (!servingDecision) {
+      reporter.reportSelectorFailure(error);
+      throw error;
+    }
+    if (requireSelectorDecision) {
+      throw error;
+    }
+
+    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
+    console.error(
+      "speculative routing selector failed",
+      JSON.stringify({
+        code,
+        message: scrubSecrets(error instanceof Error ? error.message : String(error)),
+      }),
+    );
+    reporter.attachDecision(servingDecision);
+    reporter.attachDecisionDetails({
+      speculative_routing: {
+        serving_model: servingDecision.selectedModel,
+        serving_reasoning_effort: servingDecision.reasoningEffort,
+        next_model: servingDecision.selectedModel,
+        next_reasoning_effort: servingDecision.reasoningEffort,
+        selector_error_code: code,
+      },
+    });
+    return { decision: servingDecision };
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function configuredPrimaryRetries(value: number | undefined): number {
+  const retries = value ?? 1;
+  return Number.isInteger(retries) && retries >= 0 && retries <= 5 ? retries : 1;
+}
+
+function fallbackForPrimary(
+  prepared: PreparedRoutedCompletion,
+  primary: RoutingDecision,
+  selected: RoutedDecision,
+): RoutingDecision | undefined {
+  if (prepared.credentials.model_fallback_enabled === false) return undefined;
+  return [selected.fallbackDecision, selected.decision].find(
+    (candidate): candidate is RoutingDecision =>
+      candidate !== undefined &&
+      candidate.selectedModel !== primary.selectedModel,
+  );
+}
+
+function providerChoice(
+  prepared: PreparedRoutedCompletion,
+  decision: RoutingDecision,
+  role: ProviderChoice["role"],
+): ProviderChoice {
+  return {
+    decision,
+    execution: providerExecution(prepared, decision),
+    role,
+  };
+}
+
+function providerExecution(
+  prepared: PreparedRoutedCompletion,
+  decision: RoutingDecision,
+): ProviderExecution {
+  return prepareProviderExecution({
+    decision,
+    credentials: prepared.credentials,
+    billable: prepared.billable,
+    routerId: prepared.routerId,
+    pricing: prepared.routing.pricing,
+    conversationId: prepared.routing.conversationId,
+    promptCacheKey: prepared.interaction.promptCacheKey,
+  });
+}
+
+function runtimeResult(result: CompletedNonStreamingExecution): RoutedRuntimeResult {
+  return {
+    routing: result.choice.decision,
+    output: result.output,
+  };
+}
+
+const inProcessProtocol: RoutedProtocol = {
+  responseBody: (args) => ({
+    id: args.id,
+    model: args.model,
+    output: args.output,
+    usage: args.output.usage,
+    dari_routing: {
+      selected_model: args.routing.selectedModel,
+      reasoning_effort: args.routing.reasoningEffort,
+      reason: args.routing.reason,
+      ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
+    },
+  }),
+  streamBody: () => {
+    throw new HttpError(
+      400,
+      "In-process routed runtime results only support non-streaming interactions.",
+      "streaming_not_supported",
+    );
+  },
+};

@@ -34,7 +34,7 @@ import {
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
 import { trajectoryCostUsd, type GrpoTrajectoryOutcome } from "./reward.js";
 import { routingRequestForNodeState } from "./routingRequest.js";
-import { GrpoTrajectoryTurnSelector } from "./turnSelector.js";
+import { GrpoTrajectoryTurnSelector, type GrpoTurnDecision } from "./turnSelector.js";
 
 interface GroupContext {
   run: SandboxRunOptions;
@@ -218,7 +218,8 @@ async function runTrajectories(
               snapshotId: resumable.record.finalSnapshotId,
               depth: resumable.record.turns,
             },
-        modelForTurn: async (turnIndex, state) => await selector.modelForTurn(turnIndex, state),
+        modelForTurn: async (turnIndex, state) =>
+          await selector.runtimeSelectionForTurn(turnIndex, state),
         artifactsRoot: context.artifacts.artifactsRoot,
       });
       const result = resumable === undefined
@@ -264,12 +265,21 @@ function trajectoryOutcomes(
       ...(preferenceBonusWeight === 0
         ? {}
         : {
-            preferredActionShare:
-              decisions.filter((decision) => preferredModels.has(decision.candidate.model)).length /
-              decisions.length,
+            preferredActionShare: preferredActionShare(decisions, preferredModels),
           }),
     };
   });
+}
+
+export function preferredActionShare(
+  decisions: readonly GrpoTurnDecision[],
+  preferredModels: ReadonlySet<string>,
+): number {
+  if (decisions.length === 0) return 0;
+  return decisions.filter((decision) =>
+    preferredModels.has((decision.servedCandidate ?? decision.candidate).model)
+  ).length /
+    decisions.length;
 }
 
 function routingCandidates(

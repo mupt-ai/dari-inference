@@ -23,6 +23,8 @@ export interface RunPiCoreSandboxTurnOptions {
   thinkingLevel?: SandboxThinkingLevel | undefined;
   turnTimeoutMs?: number | undefined;
   promptCacheScope?: PromptCacheScope | undefined;
+  streamFn?: StreamFn | undefined;
+  resolvedModelRef?: (() => ModelRef | undefined) | undefined;
 }
 
 export interface PromptCacheScope {
@@ -55,6 +57,7 @@ export async function runPiCoreSandboxTurn(options: RunPiCoreSandboxTurnOptions)
       operationTimeoutMs: options.operationTimeoutMs,
     }),
   };
+  const streamFn = modelStreamFn(options.modelTimeoutMs, options.streamFn);
   const config: AgentLoopConfig = {
     model: options.model,
     convertToLlm: (agentMessages) => agentMessages as Message[],
@@ -74,7 +77,7 @@ export async function runPiCoreSandboxTurn(options: RunPiCoreSandboxTurnOptions)
       events.push(structuredClone(event) as AgentEvent);
     },
     timeoutSignal(options.turnTimeoutMs),
-    modelTimeoutStreamFn(options.modelTimeoutMs),
+    streamFn,
   );
 
   const lastTurn = [...events].reverse().find((event): event is Extract<AgentEvent, { type: "turn_end" }> => event.type === "turn_end");
@@ -89,11 +92,12 @@ export async function runPiCoreSandboxTurn(options: RunPiCoreSandboxTurnOptions)
   const hadToolError = toolErrorCount > 0;
   const terminal = !hadModelError && toolCallCount === 0;
   const durationMs = elapsedMs(started);
+  const resolvedModelRef = options.resolvedModelRef?.() ?? options.modelRef;
   const trace: PiAgentTurnTrace = {
     schemaVersion: 1,
     kind: "pi_agent_core_turn_trace",
-    model: options.modelRef,
-    thinkingLevel,
+    model: resolvedModelRef,
+    thinkingLevel: resolvedModelRef.thinkingLevel ?? thinkingLevel,
     startedAt,
     durationMs,
     input,
@@ -145,12 +149,16 @@ function timeoutSignal(timeoutMs: number | undefined): AbortSignal | undefined {
   return AbortSignal.timeout(timeoutMs);
 }
 
-function modelTimeoutStreamFn(timeoutMs: number | undefined): StreamFn | undefined {
-  if (timeoutMs === undefined) return undefined;
+function modelStreamFn(
+  timeoutMs: number | undefined,
+  streamFn: StreamFn | undefined,
+): StreamFn | undefined {
+  if (timeoutMs === undefined) return streamFn;
+  const baseStreamFn = streamFn ?? streamSimple;
   return (model, context, options = {}) => {
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signals = [options.signal, timeoutSignal].filter((signal): signal is AbortSignal => signal !== undefined);
-    return streamSimple(model, context, { ...options, signal: AbortSignal.any(signals) });
+    return baseStreamFn(model, context, { ...options, signal: AbortSignal.any(signals) });
   };
 }
 

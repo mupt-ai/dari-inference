@@ -10,8 +10,9 @@ import {
   readReusableGrpoTrajectoryResult,
 } from "./groupArtifacts.js";
 import { recoverGrpoPolicyUpdate } from "./groupPolicyUpdate.js";
-import { runGrpoTaskGroup } from "./groupRunner.js";
+import { preferredActionShare, runGrpoTaskGroup } from "./groupRunner.js";
 import type { GrpoGroupResult } from "./groupTypes.js";
+import type { GrpoTurnDecision } from "./turnSelector.js";
 
 const roots: string[] = [];
 
@@ -236,6 +237,22 @@ describe("GRPO task groups", () => {
         trajectoryConcurrency: 1,
       }),
     ).rejects.toThrow("at least 2");
+  });
+
+  it("treats missing routing decisions as zero preferred-action share", () => {
+    const preferredModels = new Set(["fireworks/deepseek-v4-pro"]);
+
+    expect(preferredActionShare([], preferredModels)).toBe(0);
+    expect(preferredActionShare([
+      { candidate: { model: "fireworks/deepseek-v4-pro", reasoningEffort: "high" } },
+      { candidate: { model: "fireworks/deepseek-v4-flash", reasoningEffort: "high" } },
+    ] as GrpoTurnDecision[], preferredModels)).toBe(0.5);
+    expect(preferredActionShare([
+      {
+        candidate: { model: "fireworks/deepseek-v4-flash", reasoningEffort: "high" },
+        servedCandidate: { model: "fireworks/deepseek-v4-pro", reasoningEffort: "high" },
+      },
+    ] as GrpoTurnDecision[], preferredModels)).toBe(1);
   });
 
   it("refuses to reuse a completed result for a different group id", async () => {

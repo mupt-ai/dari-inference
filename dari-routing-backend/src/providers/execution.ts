@@ -8,9 +8,10 @@ import {
   providerFailureFromCaught,
   type ProviderStreamOutcome,
 } from "../runtime/provider_stream_outcome";
+import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { providerKeyForSelectedModel } from "../strategies/routing";
-import { RequestReporter, scrubSecrets } from "../telemetry/report";
+import { scrubSecrets } from "../telemetry/report";
 import {
   reportRoutingUsage,
   usageContextFor,
@@ -72,6 +73,13 @@ export type PreparedStreamExecution = {
   started: StartedStream;
   attempt: number;
   failedSetupLatencyMs: number;
+};
+
+export type CompletedNonStreamingExecution = {
+  choice: ProviderChoice;
+  output: ReturnType<typeof piMessageToInteractionOutput>;
+  responseBody: Record<string, unknown>;
+  reportBarrierError?: unknown;
 };
 
 export function prepareProviderExecution(args: {
@@ -164,13 +172,27 @@ export async function executeNonStreaming(args: {
   primary: ProviderChoice;
   primaryRetries: number;
   resolveFallback: ResolveFallbackChoice;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
   reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
+  const result = await completeNonStreaming(args);
+  return Response.json(result.responseBody, { headers: result.choice.execution.headers });
+}
+
+export async function completeNonStreaming(args: {
+  requestId: string;
+  interaction: InteractionRequest;
+  primary: ProviderChoice;
+  primaryRetries: number;
+  resolveFallback: ResolveFallbackChoice;
+  reporter: RoutedRuntimeReporter;
+  protocol: RoutedProtocol;
+  startedCompletion?: StartedCompletion;
+  reportBarrier?: Promise<unknown>;
+}): Promise<CompletedNonStreamingExecution> {
   const result = await completeWithRetries(args);
-  if (args.reportBarrier) await args.reportBarrier;
   args.reporter.attachServingDecision(result.choice.decision);
   if (!result.completion) {
     args.reporter.reportProviderOutcome({
@@ -206,8 +228,21 @@ export async function executeNonStreaming(args: {
     responseBody,
     providerLatencyMs: result.providerLatencyMs,
   });
+  let reportBarrierError: unknown;
+  if (args.reportBarrier) {
+    try {
+      await args.reportBarrier;
+    } catch (error) {
+      reportBarrierError = error;
+    }
+  }
   if (args.reportBarrier) await args.reporter.waitForReport();
-  return Response.json(responseBody, { headers: choice.execution.headers });
+  return {
+    choice,
+    output,
+    responseBody,
+    ...(reportBarrierError === undefined ? {} : { reportBarrierError }),
+  };
 }
 
 type CompletionRetryResult = {
@@ -223,7 +258,7 @@ async function completeWithRetries(args: {
   primary: ProviderChoice;
   primaryRetries: number;
   resolveFallback: ResolveFallbackChoice;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   startedCompletion?: StartedCompletion;
 }): Promise<CompletionRetryResult> {
   const primaryResult = await completeChoiceWithRetries({
@@ -259,7 +294,7 @@ async function completeChoiceWithRetries(args: {
   interaction: InteractionRequest;
   choice: ProviderChoice;
   retries: number;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   startedCompletion?: StartedCompletion;
 }): Promise<CompletionRetryResult> {
   let providerLatencyMs = 0;
@@ -329,7 +364,7 @@ export async function prepareStreamingExecution(args: {
   primary: ProviderChoice;
   primaryRetries: number;
   resolveFallback: ResolveFallbackChoice;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   startedStream?: StartedStream;
   initialError?: unknown;
 }): Promise<PreparedStreamExecution> {
@@ -387,7 +422,7 @@ async function prepareChoiceStream(args: {
   interaction: InteractionRequest;
   choice: ProviderChoice;
   retries: number;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   startedStream?: StartedStream;
   initialError?: unknown;
 }): Promise<StreamSetupAttemptResult> {
@@ -435,7 +470,7 @@ export async function executeStreaming(args: {
   requestId: string;
   interaction: InteractionRequest;
   choice: ProviderChoice;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   startedStream: StartedStream;
   attempt: number;
@@ -492,7 +527,7 @@ function reportStreamOutcome(args: {
   interaction: InteractionRequest;
   decision: RoutingDecision;
   execution: ProviderExecution;
-  reporter: RequestReporter;
+  reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   providerLatencyMs: number;
   role: "primary" | "fallback";

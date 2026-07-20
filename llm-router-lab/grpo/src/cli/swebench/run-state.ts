@@ -49,7 +49,7 @@ interface GrpoRunManifest {
   routerId: string;
   sourceRoutingStrategy: string | null;
   experimentRoutingStrategy: "slm";
-  identityKind: "api_key" | "organization_id";
+  identityKind: "organization_id";
   policyEndpoint: string;
   taskCount: number;
   trajectoryCount: number;
@@ -168,7 +168,7 @@ function createRunManifest(
     routerId: options.routerId,
     sourceRoutingStrategy: experiment.sourceRoutingStrategy,
     experimentRoutingStrategy: "slm",
-    identityKind: options.identityKind,
+    identityKind: "organization_id",
     policyEndpoint: options.policyEndpoint,
     taskCount: options.taskCount,
     trajectoryCount: options.trajectoryCount,

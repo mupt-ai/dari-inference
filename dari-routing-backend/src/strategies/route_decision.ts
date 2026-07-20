@@ -1,6 +1,6 @@
 import { HttpError } from "../http/errors";
 import { rankModelsHeuristic } from "./heuristic";
-import { selectModel, type SelectorRun } from "./routing";
+import { selectModel, type SelectorAdapter, type SelectorRun } from "./routing";
 import type { StrategyCandidateResolution } from "./candidate_resolution";
 import type {
   ChatCompletionRequest,
@@ -22,6 +22,7 @@ type RouteDecisionArgs = {
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   conversationId: string;
+  selectorAdapter?: SelectorAdapter;
 };
 
 export async function routeDecision(
@@ -79,6 +80,7 @@ export async function routeDecision(
     ...(custom
       ? { customRules: custom.rules, defaultTarget: custom.defaultTarget }
       : {}),
+    ...(args.selectorAdapter ? { selectorAdapter: args.selectorAdapter } : {}),
     modelFallbackEnabled: credentials.model_fallback_enabled !== false,
     fallbackRequiresDifferentProvider:
       credentials.fallback_requires_different_provider !== false,

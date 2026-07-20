@@ -59,13 +59,62 @@ function compactRoutingHistory(messages: JsonObject[], historyCharBudget: number
 }
 
 function compactRoutingMessage(message: JsonObject, maxChars: number): JsonObject | undefined {
-  const text = contentText(message["content"]);
+  const content = message["content"];
+  if (Array.isArray(content)) return compactRoutingMessageParts(message, content, maxChars);
+  const text = contentText(content);
   const shell = { ...message, content: "" };
   // Leave room for JSON escaping introduced by the truncation marker.
   const availableChars = maxChars - JSON.stringify(shell).length - 32;
   if (availableChars < 128 || text.length === 0) return undefined;
   const compacted = { ...message, content: elideMiddle(text, availableChars) };
   return JSON.stringify(compacted).length <= maxChars ? compacted : undefined;
+}
+
+function compactRoutingMessageParts(
+  message: JsonObject,
+  content: JsonValue[],
+  maxChars: number,
+): JsonObject | undefined {
+  const text = contentText(content);
+  const nonTextContent = content.filter((part) => !isTextPart(part));
+  const shell = { ...message, content: nonTextContent };
+  const shellChars = JSON.stringify(shell).length;
+  if (shellChars > maxChars) return undefined;
+  if (text.length === 0) return shell;
+
+  const availableChars = maxChars - shellChars - 32;
+  if (availableChars < 128) {
+    return nonTextContent.length > 0 ? shell : undefined;
+  }
+  const textPart: JsonObject = { type: "text", text: elideMiddle(text, availableChars) };
+  const compacted = { ...message, content: compactContentParts(content, textPart) };
+  if (JSON.stringify(compacted).length <= maxChars) return compacted;
+  return nonTextContent.length > 0 ? shell : undefined;
+}
+
+function compactContentParts(content: JsonValue[], textPart: JsonObject): JsonValue[] {
+  let insertedText = false;
+  const compacted: JsonValue[] = [];
+  for (const part of content) {
+    if (isTextPart(part)) {
+      if (!insertedText) compacted.push(textPart);
+      insertedText = true;
+      continue;
+    }
+    compacted.push(part);
+  }
+  if (!insertedText) compacted.push(textPart);
+  return compacted;
+}
+
+function isTextPart(value: JsonValue): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    value["type"] === "text" &&
+    typeof value["text"] === "string"
+  );
 }
 
 function contentText(content: unknown): string {
@@ -131,12 +180,26 @@ function routingMessage(message: AgentMessage, index: number): JsonObject {
 function contentValue(value: unknown): JsonValue {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return String(value ?? "");
-  return value.flatMap((block) => {
-    if (typeof block !== "object" || block === null || Array.isArray(block)) return [];
+  const parts: JsonValue[] = [];
+  for (const block of value) {
+    if (typeof block !== "object" || block === null || Array.isArray(block)) continue;
     const record = block as Record<string, unknown>;
-    if (record["type"] !== "text" || typeof record["text"] !== "string") return [];
-    return [{ type: "text", text: record["text"] }];
-  });
+    if (record["type"] === "text" && typeof record["text"] === "string") {
+      parts.push({ type: "text", text: record["text"] });
+      continue;
+    }
+    if (
+      record["type"] === "image" &&
+      typeof record["mimeType"] === "string" &&
+      typeof record["data"] === "string"
+    ) {
+      parts.push({
+        type: "image_url",
+        image_url: { url: `data:${record["mimeType"]};base64,${record["data"]}` },
+      });
+    }
+  }
+  return parts;
 }
 
 function jsonValue(value: unknown): JsonValue {
