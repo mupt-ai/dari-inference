@@ -668,6 +668,61 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
 
 
 @pytest.mark.asyncio
+async def test_truncated_conversation_detail_summarizes_the_complete_thread(
+    conversation_env: ConversationEnv,
+) -> None:
+    records = [
+        _request(
+            conversation_env,
+            suffix=f"long-{index:03d}",
+            at=START + timedelta(milliseconds=index),
+            conversation_id="long-conversation",
+            api_key_id=conversation_env.primary_key_id,
+        )
+        for index in range(500)
+    ]
+    records.append(
+        _request(
+            conversation_env,
+            suffix="long-final",
+            at=START + timedelta(milliseconds=500),
+            conversation_id="long-conversation",
+            api_key_id=conversation_env.primary_key_id,
+            model="anthropic/claude-sonnet-4-6",
+            provider="anthropic",
+            status="aborted",
+            cost="0.002",
+            tokens=200,
+        )
+    )
+    conversation_env.session.add_all(records)
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_long-000",
+        user_id=conversation_env.user_id,
+    )
+
+    assert detail.truncated is True
+    assert len(detail.steps) == 500
+    assert detail.steps[-1].id == "rreq_long-499"
+    assert detail.conversation.messages_sent == 501
+    assert detail.conversation.model_steps == 501
+    assert detail.conversation.model_switches == 1
+    assert detail.conversation.model_path == (
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+    )
+    assert detail.conversation.provider_total_tokens == 55_210
+    assert detail.conversation.provider_spend_usd == "0.502"
+    assert detail.conversation.has_aborted is True
+    assert detail.conversation.terminal_status == "aborted"
+    assert detail.conversation.last_at == START + timedelta(milliseconds=500)
+
+
+@pytest.mark.asyncio
 async def test_conversation_filters_allow_org_scope_and_reject_two_identities(
     conversation_env: ConversationEnv,
 ) -> None:

@@ -128,7 +128,6 @@ class RoutingConversationService:
                 group_condition(key),
             )
             .order_by(RoutingRequest.received_at, RoutingRequest.id)
-            .limit(CONVERSATION_DETAIL_MAX_STEPS + 1)
         )
         all_records = list(result.scalars())
         records = all_records[:CONVERSATION_DETAIL_MAX_STEPS]
@@ -140,7 +139,7 @@ class RoutingConversationService:
         router = entities.routers.get(reference.router_id)
         current_router_zdr = bool(router and router.zdr)
         return RoutingConversationDetail(
-            conversation=conversation_summary(records, entities=entities),
+            conversation=conversation_summary(all_records, entities=entities),
             steps=tuple(
                 conversation_step(record, current_router_zdr=current_router_zdr)
                 for record in records

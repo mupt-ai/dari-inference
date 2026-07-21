@@ -272,6 +272,51 @@ async def test_people_keys_groups_multiple_keys_under_the_assigned_person(
 
 
 @pytest.mark.asyncio
+async def test_people_keys_conversation_count_uses_request_row_fallback(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="explicit-conversation",
+                received_at=start,
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+                conversation_id="request-marker-collision",
+            ),
+            make_request(
+                activity_env,
+                suffix="marker-collision",
+                received_at=start + timedelta(seconds=1),
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+                has_conversation=False,
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.people_keys(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start - timedelta(minutes=1),
+            end=start + timedelta(minutes=1),
+        ),
+    )
+
+    person = next(
+        identity
+        for identity in activity.identities
+        if identity.user_id == activity_env.user_id
+    )
+    assert person.conversations == 2
+
+
+@pytest.mark.asyncio
 async def test_people_keys_pages_searches_and_sorts_more_than_twenty_identities(
     activity_env: ActivityEnv,
 ) -> None:

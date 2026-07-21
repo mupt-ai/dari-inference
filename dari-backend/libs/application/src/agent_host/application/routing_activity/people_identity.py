@@ -23,6 +23,7 @@ from .query import (
     sum_expression,
 )
 from .sql import (
+    activity_conversation_key,
     activity_identity_api_key,
     activity_identity_key,
     nullable_columns_equal,
@@ -223,10 +224,7 @@ def _identity_summary(criteria: ActivityCriteria) -> CTE:
 
 def _conversation_counts(criteria: ActivityCriteria) -> CTE:
     identity_api_key = activity_identity_api_key()
-    conversation_marker = func.coalesce(
-        func.nullif(RoutingRequest.conversation_id, ""),
-        RoutingRequest.request_id,
-    )
+    conversation_marker = activity_conversation_key()
     distinct_conversations = (
         select(
             RoutingRequest.attributed_user_id.label("attributed_user_id"),
