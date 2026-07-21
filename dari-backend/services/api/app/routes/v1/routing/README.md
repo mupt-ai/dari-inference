@@ -1,14 +1,24 @@
 # Routing Activity Data
 
-This directory exposes organization-scoped read APIs over routing telemetry. The
-initial Activity Overview is intentionally limited to new OpenAI Chat
-Completions traffic (`source_protocol = openai_chat`). It reads durable
-`routing_requests` rows and never reads request or response blobs.
+This directory exposes organization-scoped read APIs over routing telemetry.
+Overview, series, models, people, and conversation reads are intentionally
+limited to OpenAI Chat Completions traffic (`source_protocol = openai_chat`).
+Tool and skill reads aggregate structured child events across every supported
+source protocol. Aggregate endpoints read durable metadata and never read
+request or response blobs.
 
-The read endpoint is:
+The read endpoints are:
 
 ```text
 GET /v1/organizations/{organization_id}/routing/activity/overview
+GET /v1/organizations/{organization_id}/routing/activity/series
+GET /v1/organizations/{organization_id}/routing/activity/models
+GET /v1/organizations/{organization_id}/routing/activity/people-keys
+GET /v1/organizations/{organization_id}/routing/activity/people-series
+GET /v1/organizations/{organization_id}/routing/activity/conversations
+GET /v1/organizations/{organization_id}/routing/activity/conversations/{conversation_ref}
+GET /v1/organizations/{organization_id}/routing/activity/tools-skills
+GET /v1/organizations/{organization_id}/routing/activity/tools-skills/detail
 ```
 
 ## Sources Of Truth
@@ -94,8 +104,126 @@ provider, and status filters are applied in SQL before aggregation.
   while selecting a person always follows the persisted request attribution.
 
 The API uses `[from, to)` boundaries. Filter options are derived from the same
-organization, protocol, and time window, but not from the current dimension
-filters, so a selected subset does not erase the other available choices.
+organization and time window, but not from the current dimension filters, so a
+selected subset does not erase the other available choices. The filter-options
+endpoint defaults to Chat Completions. Tools and Skills request its explicit
+`source_scope=all` scope so models, providers, people, and keys that appear
+only in structured Responses or Anthropic events remain selectable.
+
+## Models And Routing Metrics
+
+The Models & Routing endpoint uses the same organization, protocol, time, and
+optional dimension filters as Overview. It returns model/provider aggregates
+plus observed route changes. It does not read request or response bodies.
+
+- **Model Steps** counts persisted routing request rows for a selected route.
+  Tool-result continuations are separate model steps because each continuation
+  causes another model inference.
+- **Observed Conversations** counts distinct `(router_id, api_key_id,
+  conversation_id)` identities with a protocol-visible selected model and
+  provider. Rows without a `conversation_id` remain in model totals but cannot
+  contribute to conversation or transition metrics.
+- **Observed Model Switches** counts adjacent requests in one observed
+  conversation whose selected model or provider changed. Repeated use of the
+  same route is not a switch.
+- **Conversations With Switches** counts observed conversations containing at
+  least one such adjacent route change.
+- **Cross-Provider Switches** is the subset whose selected provider changed.
+- **Tool Continuations** on a transition count switches whose destination
+  request has `request_kind = tool_continuation`.
+- **Provider Latency P95** is the discrete 95th percentile of positive,
+  persisted `provider_latency_ms` values for the selected model/provider route.
+- **Non-Completion** counts route rows whose persisted status is not
+  `completed`. It is an execution outcome, not an output-quality score.
+
+Transition detection first orders protocol-visible selected routes by
+`(received_at, id)` within each observed conversation, then compares adjacent
+rows. Router, API-key, and person filters constrain the conversation stream
+before adjacency is computed. Model, provider, and status filters apply to the
+destination request after adjacency is computed; this preserves the actual
+previous route instead of inventing transitions across filtered-out steps.
+
+The response returns at most the 200 highest-volume exact transition pairs for
+display, while summary switch counts cover every matching transition. The
+frontend may group low-volume models into an explicitly labeled `Other Models`
+node for a readable flow chart; the exact transition table remains ungrouped.
+
+## People And Keys Metrics
+
+The People & Keys endpoint groups the same Chat Completions request rows into
+two mutually exclusive identity types:
+
+- A row with `attributed_user_id` contributes to that person's aggregate. This
+  is the request-time attribution snapshot, so later API-key reassignment does
+  not rewrite historical activity.
+- A row without `attributed_user_id` contributes to its API key's aggregate.
+  Shared and unassigned keys therefore remain visible without being credited to
+  the user who originally created the key.
+- A row with neither field contributes to one `Unattributed` aggregate.
+
+Each person includes the distinct API keys observed for that person during the
+selected range. Key labels, prefixes, and active/revoked/expired status are
+joined from current key metadata; each key's `model_steps` still reflects only
+request rows in the selected range. This lets the drawer show which assigned
+keys produced the displayed person total without storing duplicate key labels
+on every request.
+
+**Conversations** counts distinct `(router_id, api_key_id, conversation_marker)`
+tuples per identity. `conversation_marker` is the persisted `conversation_id`
+when present and falls back to the request's Dari-generated `request_id` when a
+conversation could not be inferred. The fallback keeps ungrouped requests
+visible as separate conversations rather than merging unrelated traffic.
+
+The bounded identity table and chart series are separate resources. The
+`people-keys` endpoint owns search, sort, and pagination and does not compute
+chart data. The `people-series` endpoint owns bucket selection and up to ten
+comparison users. Changing a table page therefore does not reload charts, and
+changing a chart selection does not rerun identity search queries.
+
+The time series contains one row per active person and bucket. Active-people
+charts count distinct `user_id` values per bucket; comparison charts sum the
+same persisted messages, tokens, conversations, and provider spend shown in
+the table. API-key-only traffic does not inflate active-person counts.
+
+The People & Keys endpoint does not report tool invocations.
+`routing_requests.has_tools`
+only proves that tools were declared to the model; it does not prove that the
+model selected or the harness executed one.
+
+## Tools And Skills Metrics
+
+Tools and Skills use structured `routing_tool_skill_events` child rows rather
+than request/response JSON or `routing_requests.has_tools`. The routing runtime
+extracts each model-emitted `tool_call` from the normalized provider output
+before telemetry delivery and records its exact namespace-qualified name. It
+does not store arguments, results, request bodies, or response bodies in the
+child row.
+
+The list endpoint returns:
+
+- exact tool or skill identities ranked by use count;
+- request-time person/shared-key attribution inherited through the parent
+  `routing_requests` row;
+- nonzero time-series buckets for the five highest-volume items by default, or
+  up to ten explicitly selected `series_id` values;
+- the same organization/time/dimension filter options used by Activity.
+
+The detail endpoint returns one item's focused series, complete person/key
+breakdown, and evidence sources. Skill detail also includes explicitly supplied
+versions. Both endpoints aggregate all source protocols that have emitted a
+structured child event; unlike Overview, they are not limited to Chat
+Completions.
+
+Skill use is intentionally empty until an integration supplies explicit,
+verifiable evidence. A declared skill, prompt-text mention, or matching display
+name is not counted. Accepted evidence sources are a configured Chat skill
+loader, Codex explicit injection, or Anthropic skill activation. Future
+extractors must preserve this evidence distinction and deduplicate replayed
+full-context history before ingest.
+
+Under effective ZDR, the runtime sends no named tool/skill child events because
+names can reveal workflow intent. The parent request and its content-free
+usage/cost metadata are still recorded under the existing ZDR policy.
 
 ## Persistence And Failure Semantics
 
@@ -125,9 +253,12 @@ based on either header or field.
   in `dari-routing-backend/src/telemetry/report.ts`.
 - Control-plane persistence is owned by
   `dari-backend/libs/application/src/agent_host/application/routing_logs.py`.
+- Tool/skill aggregation and identity drilldown are in
+  `dari-backend/libs/application/src/agent_host/application/routing_tool_skill_activity.py`.
 - Overview aggregation and its metric definitions are in
-  `dari-backend/libs/application/src/agent_host/application/routing_activity.py`.
+  `dari-backend/libs/application/src/agent_host/application/routing_activity_overview.py`.
 - The HTTP contract is exposed by
-  `dari-backend/services/api/app/routes/v1/routing/activity.py`.
+  `dari-backend/services/api/app/routes/v1/routing/activity_core.py`,
+  `activity_conversations.py`, and `activity_tools.py`.
 - Managed-credit billing is a separate path through
   `dari-routing-backend/src/telemetry/usage.ts` and `cost_events`.

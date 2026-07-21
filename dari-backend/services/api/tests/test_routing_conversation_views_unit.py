@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from agent_host.application import (
+    OrganizationPermissionError,
+    RoutingConversationDetail,
+    RoutingConversationPage,
+    RoutingConversationStep,
+    RoutingConversationSummary,
+)
+from app.dependencies import OrganizationRouteAuthContext
+from app.routes.v1.routing import activity_conversations as activity_views
+from app.routes.v1.routing.activity_common import ActivityQuery
+from tests.helpers import build_test_client
+
+NOW = datetime(2026, 7, 20, tzinfo=UTC)
+
+
+class FakeConversationService:
+    def __init__(self, result: Any = None, exc: Exception | None = None) -> None:
+        self.result = result
+        self.exc = exc
+        self.calls: list[dict[str, Any]] = []
+
+    async def list_conversations(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def get_conversation(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+
+def _org_context() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="usr_123")
+
+
+def _activity_query(*, filtered: bool = True) -> ActivityQuery:
+    return ActivityQuery(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        router_id="rtr_123" if filtered else None,
+        api_key_ids=("oak_123",) if filtered else (),
+        user_ids=("usr_123",) if filtered else (),
+        models=("openai/gpt-4.1-mini",) if filtered else (),
+        provider="openai" if filtered else None,
+        status="completed" if filtered else None,
+    )
+
+
+def _summary() -> RoutingConversationSummary:
+    return RoutingConversationSummary(
+        conversation_ref="rreq_1",
+        conversation_id="conversation_1",
+        router_id="rtr_1",
+        router_name="Primary Router",
+        api_key_id="oak_1",
+        api_key_label="Ada Key",
+        api_key_prefix="dari_example",
+        attributed_user_id="usr_123",
+        attributed_user_name="Ada",
+        attributed_user_email="ada@example.test",
+        first_at=NOW,
+        last_at=NOW + timedelta(seconds=10),
+        messages_sent=1,
+        model_steps=2,
+        model_switches=1,
+        model_path=("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+        provider_path=("openai", "anthropic"),
+        provider_total_tokens=500,
+        provider_spend_usd="0.004",
+        priced_model_steps=2,
+        unpriced_model_steps=0,
+        has_error=False,
+        has_aborted=False,
+        terminal_status="completed",
+        retention="retained",
+    )
+
+
+def _step() -> RoutingConversationStep:
+    return RoutingConversationStep(
+        id="rreq_1",
+        request_kind="user_message",
+        status="completed",
+        error_code=None,
+        error_message=None,
+        selected_model="openai/gpt-4.1-mini",
+        selected_provider="openai",
+        provider_input_tokens=100,
+        provider_cache_read_tokens=300,
+        provider_cache_write_tokens=0,
+        provider_output_tokens=100,
+        provider_total_tokens=500,
+        provider_spend_usd="0.004",
+        provider_pricing_known=True,
+        selector_latency_ms=10,
+        provider_latency_ms=100,
+        total_latency_ms=110,
+        message_count=1,
+        has_declared_tools=True,
+        received_at=NOW,
+        completed_at=NOW + timedelta(milliseconds=110),
+        zdr=False,
+        client_request_available=True,
+        client_response_available=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_maps_filters_and_search() -> None:
+    service = FakeConversationService(
+        result=RoutingConversationPage(
+            conversations=(_summary(),),
+            conversation_count=1,
+            model_switches=1,
+            conversations_with_model_switches=1,
+            limit=20,
+            offset=0,
+            next_offset=None,
+        )
+    )
+    response = await activity_views.list_routing_conversations(
+        search="Ada",
+        query=_activity_query(),
+        sort_by="model_switches",
+        sort_direction="desc",
+        limit=20,
+        offset=0,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.router_id == "rtr_123"
+    assert filters.user_ids == ("usr_123",)
+    assert filters.api_key_ids == ("oak_123",)
+    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.provider == "openai"
+    assert filters.status == "completed"
+    assert filters.search == "Ada"
+    assert filters.sort_by == "model_switches"
+    assert response.conversations[0].model_switches == 1
+    assert response.model_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_maps_lazy_content_urls() -> None:
+    service = FakeConversationService(
+        result=RoutingConversationDetail(
+            conversation=_summary(),
+            steps=(_step(),),
+            truncated=False,
+        )
+    )
+    response = await activity_views.get_routing_conversation(
+        conversation_ref="rreq_1",
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert response.steps[0].client_request_url.endswith("/client-request")
+    assert response.steps[0].client_response_url.endswith("/client-response")
+    assert response.steps[0].has_declared_tools is True
+
+
+@pytest.mark.asyncio
+async def test_conversation_views_translate_permission_errors() -> None:
+    with pytest.raises(Exception) as exc_info:
+        await activity_views.list_routing_conversations(
+            search="",
+            query=_activity_query(filtered=False),
+            sort_by="last_active",
+            sort_direction="desc",
+            limit=20,
+            offset=0,
+            session=object(),
+            org=_org_context(),
+            service=FakeConversationService(
+                exc=OrganizationPermissionError("admin required")
+            ),
+        )
+    assert getattr(exc_info.value, "status_code", None) == 403
+
+
+def test_conversation_list_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/conversations",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "user_id": "usr_missing",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["conversations"] == []

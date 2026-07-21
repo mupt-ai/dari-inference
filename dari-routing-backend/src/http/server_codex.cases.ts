@@ -584,6 +584,17 @@ test("codex responses serialize declared custom tool calls back to Responses cus
       input: "*** Begin Patch\n*** End Patch\n",
     },
   ]);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
+    {
+      event_type: "tool_call",
+      capability_id: "apply_patch",
+      observed_name: "apply_patch",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 0,
+    },
+  ]);
 });
 
 test("codex responses streaming emits Responses SSE frames", async () => {

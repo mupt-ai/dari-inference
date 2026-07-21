@@ -1,0 +1,135 @@
+import { apiFetch } from "@/lib/api";
+import {
+  routingActivityParams,
+  type RoutingActivityOverviewFilters,
+} from "@/lib/routingActivity";
+
+export type RoutingToolSkillMode = "tools" | "skills";
+
+export type RoutingToolSkillTopIdentity = {
+  id: string;
+  identity_type: "person" | "api_key";
+  name: string;
+  detail: string;
+  uses: number;
+};
+
+export type RoutingToolSkillItem = {
+  capability_id: string;
+  observed_name: string;
+  uses: number;
+  identity_count: number;
+  top_identity: RoutingToolSkillTopIdentity | null;
+  latest_at: string;
+};
+
+export type RoutingToolSkillSeriesPoint = {
+  bucket_start: string;
+  capability_id: string;
+  observed_name: string;
+  uses: number;
+};
+
+export type RoutingToolSkillActivity = {
+  from_at: string;
+  to_at: string;
+  bucket_seconds: number;
+  mode: RoutingToolSkillMode;
+  total_uses: number;
+  total_items: number;
+  items_truncated: boolean;
+  items: RoutingToolSkillItem[];
+  series: RoutingToolSkillSeriesPoint[];
+  selected_series_ids: string[];
+};
+
+export type RoutingToolSkillIdentityApiKey = {
+  id: string;
+  label: string;
+  key_prefix: string;
+  uses: number;
+};
+
+export type RoutingToolSkillIdentity = {
+  id: string;
+  identity_type: "person" | "api_key";
+  name: string;
+  detail: string;
+  uses: number;
+  latest_at: string;
+  api_keys: RoutingToolSkillIdentityApiKey[];
+};
+
+export type RoutingToolSkillVersion = {
+  version: string | null;
+  uses: number;
+  latest_at: string;
+};
+
+export type RoutingToolSkillEvidenceSource =
+  | "model_tool_call"
+  | "chat_skill_loader_tool"
+  | "codex_explicit_injection"
+  | "anthropic_skill_activation";
+
+export type RoutingToolSkillDetail = {
+  from_at: string;
+  to_at: string;
+  bucket_seconds: number;
+  mode: RoutingToolSkillMode;
+  item: RoutingToolSkillItem;
+  series: RoutingToolSkillSeriesPoint[];
+  identities: RoutingToolSkillIdentity[];
+  versions: RoutingToolSkillVersion[];
+  sources: Array<{
+    source: RoutingToolSkillEvidenceSource;
+    uses: number;
+  }>;
+};
+
+export type RoutingToolSkillActivityFilters = RoutingActivityOverviewFilters & {
+  mode: RoutingToolSkillMode;
+  seriesIds?: string[];
+};
+
+export type RoutingToolSkillDetailFilters = RoutingActivityOverviewFilters & {
+  mode: RoutingToolSkillMode;
+  capabilityId: string;
+};
+
+export function getRoutingToolSkillActivity(
+  organizationId: string,
+  filters: RoutingToolSkillActivityFilters,
+  signal?: AbortSignal
+): Promise<RoutingToolSkillActivity> {
+  const params = routingToolSkillParams(filters);
+  for (const seriesId of filters.seriesIds ?? []) {
+    params.append("series_id", seriesId);
+  }
+  return apiFetch<RoutingToolSkillActivity>(
+    `/v1/organizations/${organizationId}/routing/activity/tools-skills?${params}`,
+    { signal }
+  );
+}
+
+export function getRoutingToolSkillDetail(
+  organizationId: string,
+  filters: RoutingToolSkillDetailFilters,
+  signal?: AbortSignal
+): Promise<RoutingToolSkillDetail> {
+  const params = routingToolSkillParams(filters);
+  params.set("capability_id", filters.capabilityId);
+  return apiFetch<RoutingToolSkillDetail>(
+    `/v1/organizations/${organizationId}/routing/activity/tools-skills/detail?${params}`,
+    { signal }
+  );
+}
+
+function routingToolSkillParams(
+  filters: RoutingToolSkillActivityFilters | RoutingToolSkillDetailFilters
+): URLSearchParams {
+  const params = routingActivityParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
+  params.set("mode", filters.mode);
+  return params;
+}

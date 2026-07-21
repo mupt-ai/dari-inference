@@ -1,0 +1,89 @@
+"""Wire contracts for inferred routed conversations."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .routing_api import RoutingRequestStatus
+
+
+class RoutingConversationSummaryResponseBody(BaseModel):
+    """Metadata-only summary of one inferred Chat Completions conversation."""
+
+    conversation_ref: str
+    conversation_id: str | None
+    router_id: str | None
+    router_name: str | None
+    api_key_id: str | None
+    api_key_label: str | None
+    api_key_prefix: str | None
+    attributed_user_id: str | None
+    attributed_user_name: str | None
+    attributed_user_email: str | None
+    first_at: datetime
+    last_at: datetime
+    messages_sent: int
+    model_steps: int
+    model_switches: int
+    model_path: list[str]
+    provider_path: list[str]
+    provider_total_tokens: int
+    provider_spend_usd: str | None
+    priced_model_steps: int
+    unpriced_model_steps: int
+    has_error: bool
+    has_aborted: bool
+    terminal_status: RoutingRequestStatus
+    retention: Literal["retained", "mixed", "zdr"]
+
+
+class RoutingConversationsResponseBody(BaseModel):
+    """One page of conversations for an attributed person or API key."""
+
+    conversations: list[RoutingConversationSummaryResponseBody]
+    conversation_count: int
+    model_switches: int
+    conversations_with_model_switches: int
+    limit: int
+    offset: int
+    next_offset: int | None
+
+
+class RoutingConversationStepResponseBody(BaseModel):
+    """One persisted model step within a routed conversation."""
+
+    id: str
+    request_kind: str | None
+    status: RoutingRequestStatus
+    error_code: str | None
+    error_message: str | None
+    selected_model: str | None
+    selected_provider: str | None
+    provider_input_tokens: int | None
+    provider_cache_read_tokens: int | None
+    provider_cache_write_tokens: int | None
+    provider_output_tokens: int | None
+    provider_total_tokens: int | None
+    provider_spend_usd: str | None
+    provider_pricing_known: bool | None
+    selector_latency_ms: int | None
+    provider_latency_ms: int | None
+    total_latency_ms: int | None
+    message_count: int
+    has_declared_tools: bool
+    received_at: datetime
+    completed_at: datetime | None
+    zdr: bool
+    client_request_url: str | None = None
+    client_response_url: str | None = None
+
+
+class RoutingConversationResponseBody(BaseModel):
+    """A conversation summary and its ordered persisted model steps."""
+
+    conversation: RoutingConversationSummaryResponseBody
+    steps: list[RoutingConversationStepResponseBody]
+    truncated: bool

@@ -40,6 +40,15 @@ export type ProviderAttemptReport = {
   outcome: "completed" | "retryable_error" | "terminal_error";
 };
 
+type ToolSkillEventReport = {
+  event_type: "tool_call";
+  capability_id: string;
+  observed_name: string;
+  skill_version: null;
+  evidence_source: "model_tool_call";
+  ordinal: number;
+};
+
 export function scrubSecrets(text: string): string {
   // Include base64 chars so keys containing +/= are removed whole rather
   // than leaving a trailing fragment.
@@ -361,6 +370,7 @@ export class RequestReporter {
                 usage: usageIngest(usage, this.pricingKnown(selectedModel)),
               }
             : null,
+        tool_skill_events: toolSkillEvents(outcome.interactionOutput, a.zdr),
         prefix_entry: prefixEntry,
         touched_prefix_hash: touchedHash,
       });
@@ -368,6 +378,30 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
+}
+
+function toolSkillEvents(
+  output: InteractionOutput | undefined,
+  zdr: boolean,
+): ToolSkillEventReport[] {
+  if (!output || zdr) return [];
+  return output.items
+    .flatMap((item, ordinal) => {
+      if (item.type !== "tool_call") return [];
+      const observedName = item.namespace
+        ? `${item.namespace}.${item.name}`
+        : item.name;
+      const event: ToolSkillEventReport = {
+        event_type: "tool_call",
+        capability_id: observedName,
+        observed_name: observedName,
+        skill_version: null,
+        evidence_source: "model_tool_call",
+        ordinal,
+      };
+      return [event];
+    })
+    .slice(0, 1000);
 }
 
 function requestKind(interaction: InteractionRequest): "user_message" | "tool_continuation" | "other" {

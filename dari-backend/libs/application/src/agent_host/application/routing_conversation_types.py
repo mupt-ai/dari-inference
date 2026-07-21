@@ -1,0 +1,132 @@
+"""Application models for organization routing conversations."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+CONVERSATIONS_DEFAULT_LIMIT = 20
+CONVERSATIONS_MAX_LIMIT = 100
+CONVERSATION_DETAIL_MAX_STEPS = 500
+
+ConversationSortColumn = Literal[
+    "last_active",
+    "messages",
+    "model_steps",
+    "model_switches",
+    "spend",
+    "tokens",
+]
+SortDirection = Literal["asc", "desc"]
+PayloadKind = Literal["client_request", "client_response"]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationFilters:
+    start: datetime
+    end: datetime
+    router_id: str | None = None
+    api_key_ids: tuple[str, ...] = ()
+    user_ids: tuple[str, ...] = ()
+    models: tuple[str, ...] = ()
+    provider: str | None = None
+    status: str | None = None
+    search: str = ""
+    # Singular fields remain for existing internal callers.
+    user_id: str | None = None
+    api_key_id: str | None = None
+    sort_by: ConversationSortColumn = "last_active"
+    sort_direction: SortDirection = "desc"
+    limit: int = CONVERSATIONS_DEFAULT_LIMIT
+    offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationSummary:
+    conversation_ref: str
+    conversation_id: str | None
+    router_id: str | None
+    router_name: str | None
+    api_key_id: str | None
+    api_key_label: str | None
+    api_key_prefix: str | None
+    attributed_user_id: str | None
+    attributed_user_name: str | None
+    attributed_user_email: str | None
+    first_at: datetime
+    last_at: datetime
+    messages_sent: int
+    model_steps: int
+    model_switches: int
+    model_path: tuple[str, ...]
+    provider_path: tuple[str, ...]
+    provider_total_tokens: int
+    provider_spend_usd: str | None
+    priced_model_steps: int
+    unpriced_model_steps: int
+    has_error: bool
+    has_aborted: bool
+    terminal_status: str
+    retention: Literal["retained", "mixed", "zdr"]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationPage:
+    conversations: tuple[RoutingConversationSummary, ...]
+    conversation_count: int
+    model_switches: int
+    conversations_with_model_switches: int
+    limit: int
+    offset: int
+    next_offset: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationStep:
+    id: str
+    request_kind: str | None
+    status: str
+    error_code: str | None
+    error_message: str | None
+    selected_model: str | None
+    selected_provider: str | None
+    provider_input_tokens: int | None
+    provider_cache_read_tokens: int | None
+    provider_cache_write_tokens: int | None
+    provider_output_tokens: int | None
+    provider_total_tokens: int | None
+    provider_spend_usd: str | None
+    provider_pricing_known: bool | None
+    selector_latency_ms: int | None
+    provider_latency_ms: int | None
+    total_latency_ms: int | None
+    message_count: int
+    has_declared_tools: bool
+    received_at: datetime
+    completed_at: datetime | None
+    zdr: bool
+    client_request_available: bool
+    client_response_available: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationDetail:
+    conversation: RoutingConversationSummary
+    steps: tuple[RoutingConversationStep, ...]
+    truncated: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationPayload:
+    content_type: str
+    chunks: AsyncIterator[bytes]
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationGroupKey:
+    conversation_key: str
+    router_id: str | None
+    api_key_id: str | None
+    attributed_user_id: str | None

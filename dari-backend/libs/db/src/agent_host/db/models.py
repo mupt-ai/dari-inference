@@ -2579,3 +2579,53 @@ class RoutingRequest(Base):
         JSON_TYPE,
         nullable=True,
     )
+
+
+class RoutingToolSkillEvent(Base):
+    """One named tool call or explicitly proven skill use within a request."""
+
+    __tablename__ = "routing_tool_skill_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type in ('tool_call', 'skill_use')",
+            name="ck_routing_tool_skill_events_type_valid",
+        ),
+        CheckConstraint(
+            "evidence_source in "
+            "('model_tool_call', 'chat_skill_loader_tool', "
+            "'codex_explicit_injection', 'anthropic_skill_activation')",
+            name="ck_routing_tool_skill_events_source_valid",
+        ),
+        CheckConstraint(
+            "ordinal >= 0",
+            name="ck_routing_tool_skill_events_ordinal_nonnegative",
+        ),
+        UniqueConstraint(
+            "routing_request_id",
+            "ordinal",
+            name="uq_routing_tool_skill_events_request_ordinal",
+        ),
+        Index(
+            "ix_routing_tool_skill_events_type_capability",
+            "event_type",
+            "capability_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    routing_request_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_requests.id",
+            name="fk_routing_tool_skill_events_request_id_routing_requests",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    capability_id: Mapped[str] = mapped_column(Text, nullable=False)
+    observed_name: Mapped[str] = mapped_column(Text, nullable=False)
+    skill_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_source: Mapped[str] = mapped_column(Text, nullable=False)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)

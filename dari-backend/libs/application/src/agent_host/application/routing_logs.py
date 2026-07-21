@@ -23,6 +23,7 @@ from agent_host.db import (
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
+    RoutingToolSkillEvent,
 )
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
@@ -103,6 +104,20 @@ class RoutingRequestLogService:
                 payload, zdr=zdr, request_pk=request_pk, blob_keys=blob_keys
             )
         )
+        if not zdr:
+            session.add_all(
+                RoutingToolSkillEvent(
+                    id=generate_prefixed_id("rtse"),
+                    routing_request_id=request_pk,
+                    event_type=event.event_type,
+                    capability_id=event.capability_id,
+                    observed_name=event.observed_name,
+                    skill_version=event.skill_version,
+                    evidence_source=event.evidence_source,
+                    ordinal=event.ordinal,
+                )
+                for event in payload.tool_skill_events
+            )
         # Everything from here to commit can raise IntegrityError: the
         # prefix-state queries autoflush the pending row, so a violation may
         # surface before commit() does. The expected case is a concurrent

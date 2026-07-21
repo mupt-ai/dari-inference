@@ -24,6 +24,11 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 - Use Title Case for all frontend UI labels: headings, section titles, buttons, tabs, badges, field/metadata labels, and short enum-like values (e.g. `Zero Data Retention`, `Selector Error`, `Load More`). Full-sentence helper text and descriptions stay in sentence case.
 - Capitalize eval group labels as `Your Evals` and `Public Evals` anywhere they appear in frontend UI.
 
+## Frontend tables and segmented controls
+
+- When a table column has a meaningful sort order, make its header a keyboard-accessible sort button with dual up/down chevrons. Set `aria-sort`, describe the next direction in the button label, and highlight only the active chevron direction with the brand color. Leave non-sortable columns as plain headers.
+- Metric and mode segmented controls use a subtle outer border and one-pixel dividers between adjacent options. Keep the selected segment visually distinct using the existing foreground/background treatment rather than introducing another control style.
+
 ## Public benchmark evals
 
 - Model-label-to-Dari-slug mappings are deploy-versioned JSON in each source's `model-mappings.json` file (see `dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/README.md`). Update mappings through code review, not database or admin UI state.

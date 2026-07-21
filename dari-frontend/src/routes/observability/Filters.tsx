@@ -1,10 +1,17 @@
+import { RotateCcw } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
+import type { RoutingActivityFilterOptions } from "@/lib/routingActivity";
 import { DateRangeFilter } from "@/routes/observability/DateRangeFilter";
 import {
   SearchableMultiSelect,
   type MultiSelectOption,
 } from "@/routes/observability/SearchableMultiSelect";
+import { formatProviderName } from "@/routes/observability/activityMetrics";
+import { DEFAULT_FILTERS } from "@/routes/observability/activityFilterParams";
 import type { DashboardFilters } from "@/routes/observability/types";
+import { cn } from "@/lib/utils";
 
 const statusOptions = [
   { value: "all", label: "All Statuses" },
@@ -16,50 +23,148 @@ const statusOptions = [
 
 export type ObservabilityFilterOptions = {
   routers: Array<{ value: string; label: string }>;
+  people: MultiSelectOption[];
   identities: MultiSelectOption[];
   models: MultiSelectOption[];
   providers: Array<{ value: string; label: string }>;
 };
 
-export const DEFAULT_FILTERS: DashboardFilters = {
-  range: "1w",
-  rangeStart: null,
-  rangeEnd: null,
-  routerId: "all",
-  peopleOrKeys: [],
-  models: [],
-  provider: "all",
-  status: "all",
-};
+export function activityFilterOptions(
+  options: RoutingActivityFilterOptions | null | undefined,
+  selected: DashboardFilters,
+): ObservabilityFilterOptions {
+  const routers = (options?.routers ?? []).map((router) => ({
+    value: router.id,
+    label: router.name,
+  }));
+  if (
+    selected.routerId !== "all" &&
+    !routers.some((option) => option.value === selected.routerId)
+  ) {
+    routers.push({ value: selected.routerId, label: selected.routerId });
+  }
+
+  const people = (options?.users ?? []).map((user) => ({
+    value: user.id,
+    label: user.name,
+    detail: user.email,
+  }));
+  const identities = [
+    ...people.map((person) => ({
+      ...person,
+      value: `person:${person.value}`,
+    })),
+    ...(options?.api_keys ?? []).map((apiKey) => ({
+      value: `key:${apiKey.id}`,
+      label: apiKey.label,
+      detail: `${apiKey.assigned_user_name ?? "Shared / Unassigned"} · ${apiKey.key_prefix}…`,
+    })),
+  ];
+  for (const identity of selected.peopleOrKeys) {
+    if (identities.some((option) => option.value === identity)) continue;
+    const [kind, id] = identity.split(":", 2);
+    identities.push({
+      value: identity,
+      label: kind === "person" ? "Selected Person" : "Selected API Key",
+      detail: id || identity,
+    });
+  }
+
+  const models = (options?.models ?? []).map((model) => ({
+    value: model.id,
+    label: model.id,
+    detail: model.providers.join(", "),
+  }));
+  for (const model of selected.models) {
+    if (models.some((option) => option.value === model)) continue;
+    models.push({ value: model, label: model, detail: "" });
+  }
+
+  const providers = (options?.providers ?? []).map((provider) => ({
+    value: provider,
+    label: formatProviderName(provider),
+  }));
+  if (
+    selected.provider !== "all" &&
+    !providers.some((option) => option.value === selected.provider)
+  ) {
+    providers.push({
+      value: selected.provider,
+      label: formatProviderName(selected.provider),
+    });
+  }
+
+  return {
+    routers,
+    people,
+    identities,
+    models,
+    providers,
+  };
+}
 
 export function Filters({
   value,
   onChange,
   options,
+  placement = "bar",
 }: {
   value: DashboardFilters;
   onChange: (value: DashboardFilters) => void;
   options: ObservabilityFilterOptions;
+  placement?: "bar" | "tab-line";
 }) {
   const update = <K extends keyof DashboardFilters>(
     key: K,
-    next: DashboardFilters[K]
+    next: DashboardFilters[K],
   ) => onChange({ ...value, [key]: next });
+  const canReset = !activityFiltersAreDefault(value);
 
   return (
-    <div className="flex flex-col gap-3 border-y border-border bg-card/40 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-      <div className="flex min-w-0 flex-wrap gap-2">
-        <DropdownSelect
-          value={value.routerId}
-          onValueChange={(next) => update("routerId", next)}
-          options={[
-            { value: "all", label: "All Routers" },
-            ...options.routers,
-          ]}
-          ariaLabel="Filter by router"
-          className="h-8 w-48 px-2 text-xs"
-          selectedOptionStyle="accent"
-        />
+    <div
+      className={cn(
+        "flex gap-2",
+        placement === "bar"
+          ? "flex-col border-y border-border bg-card/40 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
+          : "min-w-max items-center py-2",
+      )}
+    >
+      <div
+        className={cn(
+          "flex min-w-0 gap-2",
+          placement === "bar" ? "flex-wrap" : "flex-nowrap",
+        )}
+      >
+        <div className="flex shrink-0 items-center">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!canReset}
+            onClick={() =>
+              onChange({ ...DEFAULT_FILTERS, peopleOrKeys: [], models: [] })
+            }
+            aria-label="Reset Activity Filters"
+            title="Reset Activity Filters"
+            className="size-8 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+          </Button>
+          <DropdownSelect
+            value={value.routerId}
+            onValueChange={(next) => update("routerId", next)}
+            options={[
+              { value: "all", label: "All Routers" },
+              ...options.routers,
+            ]}
+            ariaLabel="Filter by router"
+            className={cn(
+              "h-8 px-2 text-xs",
+              placement === "bar" ? "w-48" : "w-40",
+            )}
+            selectedOptionStyle="accent"
+          />
+        </div>
         <SearchableMultiSelect
           value={value.peopleOrKeys}
           onChange={(next) => update("peopleOrKeys", next)}
@@ -81,7 +186,7 @@ export function Filters({
           allLabel="All Models"
           countLabel="Models"
           ariaLabel="Filter by model"
-          className="w-44"
+          className={placement === "bar" ? "w-44" : "w-40"}
           allWhenEmpty
         />
         <DropdownSelect
@@ -92,7 +197,10 @@ export function Filters({
             ...options.providers,
           ]}
           ariaLabel="Filter by provider"
-          className="h-8 w-40 px-2 text-xs"
+          className={cn(
+            "h-8 px-2 text-xs",
+            placement === "bar" ? "w-40" : "w-44",
+          )}
           selectedOptionStyle="accent"
         />
         <DropdownSelect
@@ -100,7 +208,10 @@ export function Filters({
           onValueChange={(next) => update("status", next)}
           options={statusOptions}
           ariaLabel="Filter by request status"
-          className="h-8 w-40 px-2 text-xs"
+          className={cn(
+            "h-8 px-2 text-xs",
+            "w-40",
+          )}
           selectedOptionStyle="accent"
         />
       </div>
@@ -116,5 +227,18 @@ export function Filters({
         />
       </div>
     </div>
+  );
+}
+
+function activityFiltersAreDefault(filters: DashboardFilters): boolean {
+  return (
+    filters.range === DEFAULT_FILTERS.range &&
+    filters.rangeStart === null &&
+    filters.rangeEnd === null &&
+    filters.routerId === DEFAULT_FILTERS.routerId &&
+    filters.peopleOrKeys.length === 0 &&
+    filters.models.length === 0 &&
+    filters.provider === DEFAULT_FILTERS.provider &&
+    filters.status === DEFAULT_FILTERS.status
   );
 }

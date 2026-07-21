@@ -24,6 +24,14 @@ ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
 RoutingSourceProtocol = Literal["openai_chat", "openai_responses"]
 RoutingRequestKind = Literal["user_message", "tool_continuation", "other"]
+RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
+RoutingToolSkillEvidenceSource = Literal[
+    "model_tool_call",
+    "chat_skill_loader_tool",
+    "codex_explicit_injection",
+    "anthropic_skill_activation",
+]
+RoutingToolSkillMode = Literal["tools", "skills"]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
 ROUTER_PRIMARY_RETRIES_DEFAULT = 1
@@ -384,111 +392,6 @@ class RouterRequestsResponseBody(BaseModel):
     next_offset: int | None
 
 
-class RoutingActivitySummaryResponseBody(BaseModel):
-    """Organization-wide provider usage for the selected activity filters."""
-
-    messages_sent: int
-    model_steps: int
-    provider_input_tokens: int
-    provider_cache_read_tokens: int
-    provider_cache_write_tokens: int
-    provider_output_tokens: int
-    provider_total_tokens: int
-    provider_spend_usd: str | None
-    priced_model_steps: int
-    unpriced_model_steps: int
-    predicted_warm_requests: int
-    predicted_warm_without_cache_read: int
-
-
-class RoutingActivitySeriesPointResponseBody(BaseModel):
-    """One model segment within one activity time bucket."""
-
-    bucket_start: datetime
-    model: str
-    provider: str | None
-    messages_sent: int
-    model_steps: int
-    provider_input_tokens: int
-    provider_cache_read_tokens: int
-    provider_cache_write_tokens: int
-    provider_output_tokens: int
-    provider_total_tokens: int
-    provider_spend_usd: str | None
-    priced_model_steps: int
-    unpriced_model_steps: int
-
-
-class RoutingActivityModelMixResponseBody(BaseModel):
-    """Model-step volume for one selected downstream model."""
-
-    model: str
-    provider: str | None
-    model_steps: int
-
-
-class RoutingActivityTopApiKeyResponseBody(BaseModel):
-    """One API key ranked within the current activity filters."""
-
-    api_key_id: str | None
-    label: str
-    key_prefix: str | None
-    assigned_user_id: str | None
-    assigned_user_name: str | None
-    messages_sent: int
-    model_steps: int
-    provider_total_tokens: int
-    provider_spend_usd: str | None
-    priced_model_steps: int
-    unpriced_model_steps: int
-    latest_at: datetime
-
-
-class RoutingActivityRouterOptionResponseBody(BaseModel):
-    id: str
-    name: str
-
-
-class RoutingActivityApiKeyOptionResponseBody(BaseModel):
-    id: str
-    label: str
-    key_prefix: str
-    assigned_user_id: str | None
-    assigned_user_name: str | None
-
-
-class RoutingActivityUserOptionResponseBody(BaseModel):
-    id: str
-    name: str
-    email: str
-
-
-class RoutingActivityModelOptionResponseBody(BaseModel):
-    id: str
-    providers: list[str]
-
-
-class RoutingActivityFilterOptionsResponseBody(BaseModel):
-    routers: list[RoutingActivityRouterOptionResponseBody]
-    api_keys: list[RoutingActivityApiKeyOptionResponseBody]
-    users: list[RoutingActivityUserOptionResponseBody]
-    models: list[RoutingActivityModelOptionResponseBody]
-    providers: list[str]
-
-
-class RoutingActivityOverviewResponseBody(BaseModel):
-    """Overview aggregates for organization Chat Completions activity."""
-
-    from_at: datetime
-    to_at: datetime
-    bucket_seconds: int
-    summary: RoutingActivitySummaryResponseBody
-    series: list[RoutingActivitySeriesPointResponseBody]
-    model_mix: list[RoutingActivityModelMixResponseBody]
-    top_api_keys: list[RoutingActivityTopApiKeyResponseBody]
-    filter_options: RoutingActivityFilterOptionsResponseBody
-
-
 class ResolveRouterPayload(BaseModel):
     """Internal request to resolve a router for external or agent-runtime use."""
 
@@ -726,6 +629,19 @@ class RoutingPrefixEntryIngest(BaseModel):
     reason: str | None = None
 
 
+class RoutingToolSkillEventIngest(BaseModel):
+    """One content-minimized tool or explicitly proven skill occurrence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: RoutingToolSkillEventType
+    capability_id: str = Field(min_length=1, max_length=512)
+    observed_name: str = Field(min_length=1, max_length=512)
+    skill_version: str | None = Field(default=None, max_length=256)
+    evidence_source: RoutingToolSkillEvidenceSource
+    ordinal: int = Field(ge=0)
+
+
 class RoutingRequestIngestPayload(BaseModel):
     """Internal fire-and-forget report of one served routing request."""
 
@@ -771,6 +687,10 @@ class RoutingRequestIngestPayload(BaseModel):
     selector: RoutingSelectorIngest | None = None
     decision_details: dict[str, object] | None = None
     provider_call: RoutingProviderCallIngest | None = None
+    tool_skill_events: list[RoutingToolSkillEventIngest] = Field(
+        default_factory=list,
+        max_length=1000,
+    )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
 
@@ -778,6 +698,9 @@ class RoutingRequestIngestPayload(BaseModel):
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:
         if self.attributed_user_id is not None and self.api_key_id is None:
             raise ValueError("api_key_id is required when attributed_user_id is set.")
+        ordinals = [event.ordinal for event in self.tool_skill_events]
+        if len(ordinals) != len(set(ordinals)):
+            raise ValueError("tool_skill_events ordinals must be unique per request.")
         return self
 
 

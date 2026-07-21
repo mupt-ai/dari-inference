@@ -1,0 +1,494 @@
+import { useEffect, useId, useState } from "react";
+import { Bot, ChevronDown, UserRound, Wrench } from "lucide-react";
+
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  getRoutingConversationPayload,
+  type RoutingConversationStep,
+} from "@/lib/routingConversations";
+import { cn, errorMessage } from "@/lib/utils";
+import { Panel } from "@/routes/observability/activityComponents";
+import {
+  formatNumber,
+  formatShortDate,
+  formatUsd,
+} from "@/routes/observability/activityMetrics";
+import {
+  type ConversationInput,
+  type ConversationOutput,
+} from "@/routes/observability/conversationPayloads";
+import {
+  loadConversationStepPayloads,
+  type ConversationStepPayloads,
+} from "@/routes/observability/conversationStepPayloads";
+
+export function ConversationTimeline({
+  steps,
+  truncated,
+  onFirstInputLoaded,
+}: {
+  steps: RoutingConversationStep[];
+  truncated: boolean;
+  onFirstInputLoaded: (input: ConversationInput | null) => void;
+}) {
+  return (
+    <Panel className="mt-5">
+      <div className="border-b border-border px-4 py-3 sm:px-5">
+        <h2 className="text-sm font-medium">Conversation Timeline</h2>
+        <p className="mt-1 text-pretty text-xs text-muted-foreground">
+          Expand a model step to load its retained input, response, tool calls,
+          and usage.
+        </p>
+      </div>
+      <ol className="divide-y divide-border">
+        {steps.map((step, index) => (
+          <ConversationStepRow
+            key={step.id}
+            step={step}
+            index={index}
+            previous={steps[index - 1]}
+            initiallyExpanded={index === 0}
+            onInputLoaded={index === 0 ? onFirstInputLoaded : undefined}
+          />
+        ))}
+      </ol>
+      {truncated ? (
+        <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
+          This view is limited to the first 500 model steps.
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
+function ConversationStepRow({
+  step,
+  index,
+  previous,
+  initiallyExpanded,
+  onInputLoaded,
+}: {
+  step: RoutingConversationStep;
+  index: number;
+  previous?: RoutingConversationStep;
+  initiallyExpanded: boolean;
+  onInputLoaded?: (input: ConversationInput | null) => void;
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded);
+  const [loaded, setLoaded] = useState(false);
+  const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
+  const [loading, setLoading] = useState(false);
+  const switched = Boolean(
+    previous?.selected_model &&
+      step.selected_model &&
+      previous.selected_model !== step.selected_model,
+  );
+  const contentId = `conversation-step-${step.id}`;
+  const status = stepStatusLabel(step.status);
+
+  useEffect(() => {
+    if (!expanded || loaded) return;
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true);
+    void loadConversationStepPayloads({
+      requestUrl: step.client_request_url,
+      responseUrl: step.client_response_url,
+      signal: controller.signal,
+      loadPayload: getRoutingConversationPayload,
+    })
+      .then((nextPayloads) => {
+        if (!active) return;
+        setPayloads(nextPayloads);
+        onInputLoaded?.(nextPayloads.request.value);
+        setLoaded(true);
+      })
+      .catch((requestError: unknown) => {
+        if (!active || isAbort(requestError)) return;
+        const message = errorMessage(requestError);
+        setPayloads({
+          request: { value: null, error: message },
+          response: { value: null, error: message },
+        });
+        setLoaded(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [
+    expanded,
+    loaded,
+    onInputLoaded,
+    step.client_request_url,
+    step.client_response_url,
+  ]);
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => setExpanded((current) => !current)}
+        aria-expanded={expanded}
+        aria-controls={contentId}
+        className="grid min-h-16 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+      >
+        <span className="pt-0.5 text-[10px] tabular-nums text-muted-foreground">
+          {String(index + 1).padStart(2, "0")}
+        </span>
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-foreground">
+              {requestKindLabel(step.request_kind)}
+            </span>
+            {status ? (
+              <span className={cn("text-[10px]", status.tone)}>
+                {status.label}
+              </span>
+            ) : null}
+            {switched ? (
+              <span className="inline-flex items-center border border-brand/40 px-1.5 py-0.5 text-[10px] text-brand">
+                Model Switched
+              </span>
+            ) : null}
+            {step.zdr ? (
+              <span className="text-[10px] text-muted-foreground">
+                Zero Data Retention
+              </span>
+            ) : null}
+          </span>
+          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+            <span>{step.selected_model ?? "Selector Unresolved"}</span>
+            {step.selected_provider ? <span>{step.selected_provider}</span> : null}
+            <span>{formatShortDate(step.received_at)}</span>
+          </span>
+        </span>
+        <ChevronDown
+          className={cn(
+            "mt-0.5 size-4 text-muted-foreground transition-transform duration-150",
+            expanded && "rotate-180",
+          )}
+          aria-hidden="true"
+        />
+      </button>
+
+      {expanded ? (
+        <div
+          id={contentId}
+          className="border-t border-border bg-background/30 px-4 py-4 sm:px-10"
+        >
+          {loading ? (
+            <div className="space-y-3">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-32 w-full" />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {payloads?.request.error ? (
+                <PayloadLoadError
+                  label="Request Content"
+                  error={payloads.request.error}
+                />
+              ) : payloads?.request.value ? (
+                <TranscriptSurface
+                  role="input"
+                  label={inputLabel(payloads.request.value.role)}
+                  text={
+                    formatInputText(payloads.request.value) ||
+                    "No text content was stored for this input."
+                  }
+                />
+              ) : (
+                <UnavailableContent
+                  label="Request Content"
+                  available={step.client_request_url !== null}
+                  zdr={step.zdr}
+                />
+              )}
+
+              {payloads?.response.error ? (
+                <PayloadLoadError
+                  label="Model Response"
+                  error={payloads.response.error}
+                />
+              ) : payloads?.response.value ? (
+                <>
+                  {payloads.response.value.text ? (
+                    <TranscriptSurface
+                      role="assistant"
+                      label="Model Response"
+                      text={payloads.response.value.text}
+                    />
+                  ) : payloads.response.value.toolCalls.length === 0 ? (
+                    <TranscriptSurface
+                      role="assistant"
+                      label="Model Response"
+                      text="No text response was stored for this step."
+                    />
+                  ) : null}
+                  {payloads.response.value.toolCalls.length ? (
+                    <ToolCalls calls={payloads.response.value.toolCalls} />
+                  ) : null}
+                </>
+              ) : (
+                <UnavailableContent
+                  label="Model Response"
+                  available={step.client_response_url !== null}
+                  zdr={step.zdr}
+                />
+              )}
+
+              {step.error_message ? (
+                <div className="border border-red-500/25 bg-red-500/5 p-3">
+                  <div className="text-[10px] text-red-300">Error Detail</div>
+                  <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-5 text-foreground">
+                    {step.error_message}
+                  </p>
+                </div>
+              ) : null}
+
+              <StepMetadata step={step} />
+            </div>
+          )}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+function TranscriptSurface({
+  role,
+  label,
+  text,
+}: {
+  role: "input" | "assistant";
+  label: string;
+  text: string;
+}) {
+  const Icon = role === "assistant" ? Bot : UserRound;
+  return (
+    <section>
+      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+        <Icon
+          className={cn("size-3.5", role === "assistant" && "text-brand")}
+          aria-hidden="true"
+        />
+        <span>{label}</span>
+      </div>
+      <div
+        className={cn(
+          "mt-2 border-l-2 bg-muted/10",
+          role === "assistant" ? "border-brand/50" : "border-border",
+        )}
+      >
+        <ExpandableRawText text={text} />
+      </div>
+    </section>
+  );
+}
+
+function ExpandableRawText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+  const long = text.length > 900 || text.split("\n").length > 12;
+
+  return (
+    <div>
+      <div
+        id={contentId}
+        className={cn(
+          "px-3 py-3",
+          long && !expanded && "max-h-56 overflow-hidden",
+        )}
+      >
+        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-foreground">
+          {text}
+        </pre>
+      </div>
+      {long ? (
+        <div className="border-t border-border px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            className="inline-flex min-h-8 items-center gap-1.5 text-xs text-brand hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            {expanded ? "Collapse Message" : "Show Full Message"}
+            <ChevronDown
+              className={cn(
+                "size-3.5 transition-transform duration-150",
+                expanded && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ToolCalls({ calls }: { calls: ConversationOutput["toolCalls"] }) {
+  return (
+    <details className="group border-l-2 border-brand/50 bg-muted/10">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
+        <span className="flex items-center gap-2">
+          <Wrench className="size-3.5 text-brand" aria-hidden="true" />
+          {calls.length} Model {calls.length === 1 ? "Tool Call" : "Tool Calls"}
+        </span>
+        <ChevronDown
+          className="size-3.5 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="space-y-2 border-t border-border/70 px-3 py-3">
+        {calls.map((call, index) => (
+          <details key={call.id ?? `${call.name}-${index}`} className="group/tool">
+            <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+              <span className="min-w-0 truncate">
+                {call.name}
+                {call.id ? (
+                  <span className="ml-2 text-[10px] text-muted-foreground">
+                    {call.id}
+                  </span>
+                ) : null}
+              </span>
+              <ChevronDown
+                className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open/tool:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            {call.arguments ? (
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words border-l border-border bg-background/40 p-3 text-[11px] leading-5 text-muted-foreground">
+                {prettyJson(call.arguments)}
+              </pre>
+            ) : (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                No arguments were stored.
+              </p>
+            )}
+          </details>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function StepMetadata({ step }: { step: RoutingConversationStep }) {
+  const fields = [
+    ["Input Tokens", nullableNumber(step.provider_input_tokens)],
+    ["Cache-Read Tokens", nullableNumber(step.provider_cache_read_tokens)],
+    ["Cache-Write Tokens", nullableNumber(step.provider_cache_write_tokens)],
+    ["Output Tokens", nullableNumber(step.provider_output_tokens)],
+    ["Provider Spend", formatUsd(Number(step.provider_spend_usd ?? 0), true)],
+    ["Selector Latency", milliseconds(step.selector_latency_ms)],
+    ["Provider Latency", milliseconds(step.provider_latency_ms)],
+    ["Total Latency", milliseconds(step.total_latency_ms)],
+    ["Request ID", step.id],
+  ];
+
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-4 sm:grid-cols-3">
+      {fields.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-[10px] text-muted-foreground">{label}</dt>
+          <dd
+            className="mt-1 truncate text-[11px] tabular-nums text-foreground"
+            title={value}
+          >
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function UnavailableContent({
+  label,
+  available,
+  zdr,
+}: {
+  label: string;
+  available: boolean;
+  zdr: boolean;
+}) {
+  return (
+    <div className="border border-dashed border-border px-4 py-3">
+      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <p className="mt-1 text-pretty text-xs leading-5 text-muted-foreground">
+        {zdr
+          ? "Content was not retained under Zero Data Retention."
+          : available
+            ? "Stored content could not be read."
+            : "No stored content is available for this model step."}
+      </p>
+    </div>
+  );
+}
+
+function PayloadLoadError({ label, error }: { label: string; error: string }) {
+  return (
+    <div className="border border-red-500/25 bg-red-500/5 px-4 py-3">
+      <div className="text-[10px] text-red-300">{label}</div>
+      <p className="mt-1 text-pretty text-xs leading-5 text-red-300">{error}</p>
+    </div>
+  );
+}
+
+function requestKindLabel(kind: string | null): string {
+  if (kind === "user_message") return "User Message And Response";
+  if (kind === "tool_continuation") return "Tool Result And Response";
+  return "Continuation And Response";
+}
+
+function inputLabel(role: string): string {
+  if (role === "user") return "User Message";
+  if (role === "tool") return "Tool Result";
+  return "Request Input";
+}
+
+function stepStatusLabel(
+  status: RoutingConversationStep["status"],
+): { label: string; tone: string } | null {
+  if (status === "provider_error") {
+    return { label: "Provider Error", tone: "text-red-300" };
+  }
+  if (status === "selector_error") {
+    return { label: "Selector Error", tone: "text-red-300" };
+  }
+  if (status === "aborted") {
+    return { label: "Aborted", tone: "text-muted-foreground" };
+  }
+  return null;
+}
+
+function formatInputText(input: ConversationInput): string {
+  return input.role === "tool" ? prettyJson(input.text) : input.text;
+}
+
+function prettyJson(value: string): string {
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
+function nullableNumber(value: number | null): string {
+  return value === null ? "Not Reported" : formatNumber(value);
+}
+
+function milliseconds(value: number | null): string {
+  return value === null ? "Not Reported" : `${formatNumber(value)}ms`;
+}
+
+function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}

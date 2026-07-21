@@ -49,6 +49,9 @@
   --chart-blue: hsl(215 76% 62%);
   --chart-violet: hsl(267 58% 67%);
   --chart-red: hsl(0 72% 60%);
+  --chart-rose: hsl(334 74% 64%);
+  --chart-lime: hsl(88 58% 55%);
+  --chart-indigo: hsl(238 68% 68%);
 }
 
 * {

@@ -30,14 +30,16 @@ export function SectionHeader({
 
 export function MetricBand({
   metrics,
+  className,
 }: {
   metrics: Array<{
     label: string;
-    value: string;
+    value: ReactNode;
     detail?: string;
     tone?: "default" | "good" | "bad";
     icon?: LucideIcon;
   }>;
+  className?: string;
 }) {
   const columnClass = {
     1: "xl:grid-cols-1",
@@ -51,7 +53,8 @@ export function MetricBand({
     <dl
       className={cn(
         "grid gap-px border border-border bg-border sm:grid-cols-2",
-        columnClass
+        columnClass,
+        className,
       )}
     >
       {metrics.map((metric) => {
@@ -100,23 +103,30 @@ export function Panel({
 export function HorizontalBars({
   rows,
   valueFormatter = formatNumber,
-  selectedLabels,
+  selectedValues,
   onToggle,
 }: {
-  rows: Array<{ label: string; value: number; color?: string; detail?: string }>;
+  rows: Array<{
+    id?: string;
+    label: string;
+    value: number;
+    color?: string;
+    detail?: string;
+  }>;
   valueFormatter?: (value: number) => string;
-  selectedLabels?: string[];
-  onToggle?: (label: string) => void;
+  selectedValues?: string[];
+  onToggle?: (value: string) => void;
 }) {
   const max = Math.max(1, ...rows.map((row) => row.value));
   return (
     <div className="space-y-3">
       {rows.map((row) => {
-        const selected = selectedLabels?.includes(row.label) ?? true;
-        const toggleable = Boolean(onToggle && selectedLabels);
+        const rowValue = row.id ?? row.label;
+        const selected = selectedValues?.includes(rowValue) ?? true;
+        const toggleable = Boolean(onToggle && selectedValues);
         return (
           <div
-            key={row.label}
+            key={rowValue}
             className="grid grid-cols-[minmax(0,1fr)_5rem] gap-3"
           >
             <div className="min-w-0">
@@ -134,7 +144,7 @@ export function HorizontalBars({
                 {toggleable ? (
                   <button
                     type="button"
-                    onClick={() => onToggle?.(row.label)}
+                    onClick={() => onToggle?.(rowValue)}
                     aria-label={`${selected ? "Hide" : "Show"} ${row.label}`}
                     aria-pressed={selected}
                     className="inline-flex size-5 shrink-0 items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"

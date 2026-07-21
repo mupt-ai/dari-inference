@@ -17,7 +17,7 @@ import {
   sum,
   unique,
 } from "@/routes/observability/activityMetrics";
-import { modelColor } from "@/routes/observability/modelColors";
+import { modelColorMap } from "@/routes/observability/modelColors";
 import {
   buildTimeBuckets,
   chartTickInterval,
@@ -41,12 +41,14 @@ const metricLabels: Record<Metric, string> = {
 
 const metricValue = (
   points: RoutingActivitySeriesPoint[],
-  metric: Metric
+  metric: Metric,
 ): number | null => {
-  if (metric === "messages") return sum(points.map((point) => point.messages_sent));
-  if (metric === "tokens") return sum(points.map((point) => point.provider_total_tokens));
+  if (metric === "messages")
+    return sum(points.map((point) => point.messages_sent));
+  if (metric === "tokens")
+    return sum(points.map((point) => point.provider_total_tokens));
   const priced = points.flatMap((point) =>
-    point.provider_spend_usd === null ? [] : [Number(point.provider_spend_usd)]
+    point.provider_spend_usd === null ? [] : [Number(point.provider_spend_usd)],
   );
   return priced.length > 0 ? sum(priced) : null;
 };
@@ -55,33 +57,56 @@ export function ActivityChart({
   series,
   timeRange,
   hiddenModels,
+  title = "Usage & Spend",
+  description = null,
+  modelOrder,
+  modelColors,
 }: {
   series: RoutingActivitySeriesPoint[];
   timeRange: TimeRange;
   hiddenModels: string[];
+  title?: string;
+  description?: string | null;
+  modelOrder?: string[];
+  modelColors?: Map<string, string>;
 }) {
   const [metric, setMetric] = useState<Metric>("messages");
   const [hoveredSegmentKey, setHoveredSegmentKey] = useState<string | null>(
-    null
+    null,
   );
   const formatter =
     metric === "spend"
       ? (value: number) => formatUsd(value, true)
       : formatNumber;
-  const { rows, segmentSlots, tickInterval } = useMemo(() => {
+  const {
+    rows,
+    segmentSlots,
+    tickInterval,
+  } = useMemo(() => {
+    const fallbackOrder = modelsByAverageDailyMessages(series, timeRange);
+    const availableModels = new Set(fallbackOrder);
+    const orderedModels = modelOrder
+      ? [
+          ...modelOrder.filter((model) => availableModels.has(model)),
+          ...fallbackOrder.filter((model) => !modelOrder.includes(model)),
+        ]
+      : fallbackOrder;
+    const colors = modelColors ?? modelColorMap(orderedModels);
+    const visible = orderedModels.filter(
+      (model) => !hiddenModels.includes(model),
+    );
     const modelPoints = series.filter(
-      (point) => !hiddenModels.includes(point.model)
+      (point) => !hiddenModels.includes(point.model),
     );
     const buckets = buildTimeBuckets(timeRange, "activity");
     const pointsByBucket = Array.from(
       { length: buckets.length },
-      () => [] as RoutingActivitySeriesPoint[]
+      () => [] as RoutingActivitySeriesPoint[],
     );
     for (const point of modelPoints) {
       const bucketIndex = timeBucketIndex(point.bucket_start, buckets);
       if (bucketIndex !== null) pointsByBucket[bucketIndex].push(point);
     }
-    let maxSegments = 0;
     const chartRows: ChartRow[] = buckets.map((bucket, bucketIndex) => {
       const row: ChartRow = {
         key: bucket.key,
@@ -89,50 +114,41 @@ export function ActivityChart({
         tooltipLabel: bucket.tooltipLabel,
       };
       const bucketPoints = pointsByBucket[bucketIndex];
-      const segments = unique(bucketPoints.map((point) => point.model))
-        .map((model) => ({
-          model,
-          value: metricValue(
+      visible.forEach((model, index) => {
+        row[`slot${index}`] =
+          metricValue(
             bucketPoints.filter((point) => point.model === model),
-            metric
-          ),
-        }))
-        .filter(
-          (segment): segment is { model: string; value: number } =>
-            segment.value !== null && segment.value > 0
-        )
-        .sort((left, right) => right.value - left.value);
-      maxSegments = Math.max(maxSegments, segments.length);
-      segments.forEach((segment, index) => {
-        row[`slot${index}`] = segment.value;
-        row[`slot${index}Model`] = segment.model;
-        row[`slot${index}Color`] =
-          modelColor(segment.model);
+            metric,
+          ) ?? 0;
+        row[`slot${index}Model`] = model;
+        row[`slot${index}Color`] = colors.get(model) ?? "";
       });
       return row;
     });
     return {
       rows: chartRows,
-      segmentSlots: Array.from({ length: maxSegments }, (_, index) => index),
+      segmentSlots: visible.map((_, index) => index),
       tickInterval: chartTickInterval(chartRows.length),
     };
-  }, [hiddenModels, metric, series, timeRange]);
+  }, [hiddenModels, metric, modelColors, modelOrder, series, timeRange]);
 
   return (
     <div className="flex h-full min-h-72 flex-col">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-base font-medium text-balance">Usage & Spend</h2>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Activity broken down by selected model and selected time range.
-          </p>
+          <h2 className="text-base font-medium text-balance">{title}</h2>
+          {description ? (
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {description}
+            </p>
+          ) : null}
         </div>
         <div
           className="inline-flex shrink-0 self-start border border-border bg-background p-0.5"
           role="group"
           aria-label="Chart metric"
         >
-          {(Object.keys(metricLabels) as Metric[]).map((option) => (
+          {(Object.keys(metricLabels) as Metric[]).map((option, index) => (
             <button
               key={option}
               type="button"
@@ -140,9 +156,10 @@ export function ActivityChart({
               aria-pressed={metric === option}
               className={cn(
                 "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                index > 0 && "border-l border-border",
                 metric === option
                   ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               {metricLabels[option]}
@@ -151,9 +168,15 @@ export function ActivityChart({
         </div>
       </div>
 
-      <div className="mt-4 min-h-56 min-w-0 flex-1 select-none">
+      <div
+        className="mt-4 min-h-56 min-w-0 flex-1 select-none"
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+          <BarChart
+            data={rows}
+            margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
+          >
             <CartesianGrid
               stroke="hsl(var(--border))"
               strokeDasharray="3 3"
@@ -184,7 +207,7 @@ export function ActivityChart({
                 />
               }
             />
-            {segmentSlots.map((slot) => (
+            {[...segmentSlots].reverse().map((slot) => (
               <Bar
                 key={slot}
                 dataKey={`slot${slot}`}
@@ -198,7 +221,7 @@ export function ActivityChart({
                       key={row.key}
                       fill={String(
                         row[`slot${slot}Color`] ??
-                          "hsl(var(--muted-foreground))"
+                          "hsl(var(--muted-foreground))",
                       )}
                       onMouseEnter={() => setHoveredSegmentKey(segmentKey)}
                       onMouseLeave={() => setHoveredSegmentKey(null)}
@@ -211,6 +234,29 @@ export function ActivityChart({
         </ResponsiveContainer>
       </div>
     </div>
+  );
+}
+
+function modelsByAverageDailyMessages(
+  points: RoutingActivitySeriesPoint[],
+  timeRange: TimeRange,
+): string[] {
+  const days = Math.max(
+    (timeRange.endMs - timeRange.startMs) / 86_400_000,
+    Number.EPSILON,
+  );
+  const averageByModel = new Map<string, number>();
+  for (const point of points) {
+    averageByModel.set(
+      point.model,
+      (averageByModel.get(point.model) ?? 0) +
+        point.messages_sent / days,
+    );
+  }
+  return unique(points.map((point) => point.model)).sort(
+    (left, right) =>
+      (averageByModel.get(right) ?? 0) -
+        (averageByModel.get(left) ?? 0) || left.localeCompare(right),
   );
 }
 
@@ -233,7 +279,13 @@ function ChartTooltip({
   formatter: (value: number) => string;
   hoveredSegmentKey: string | null;
 }) {
-  const visible = payload?.filter((item) => Number(item.value) > 0) ?? [];
+  const visible = (payload?.filter((item) => Number(item.value) > 0) ?? [])
+    .slice()
+    .sort(
+      (left, right) =>
+        slotIndex(left.dataKey ?? left.name) -
+        slotIndex(right.dataKey ?? right.name),
+    );
   if (!active || visible.length === 0) return null;
   return (
     <div className="min-w-52 border border-border bg-popover p-3 text-xs shadow-lg">
@@ -244,9 +296,11 @@ function ChartTooltip({
         {visible.map((item) => {
           const slot = String(item.dataKey ?? item.name ?? "");
           const model = String(
-            item.payload?.[`${slot}Model`] ?? item.name ?? "Model"
+            item.payload?.[`${slot}Model`] ?? item.name ?? "Model",
           );
-          const color = String(item.payload?.[`${slot}Color`] ?? item.color ?? "");
+          const color = String(
+            item.payload?.[`${slot}Color`] ?? item.color ?? "",
+          );
           const isHovered =
             hoveredSegmentKey === `${String(item.payload?.key ?? "")}:${slot}`;
           return (
@@ -259,7 +313,7 @@ function ChartTooltip({
                 <span
                   className={cn(
                     "max-w-44 truncate text-muted-foreground",
-                    isHovered && "text-brand"
+                    isHovered && "text-brand",
                   )}
                 >
                   {model}
@@ -274,4 +328,9 @@ function ChartTooltip({
       </div>
     </div>
   );
+}
+
+function slotIndex(value: string | number | undefined): number {
+  const match = /^slot(\d+)$/.exec(String(value ?? ""));
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }

@@ -29,7 +29,7 @@ export function buildTimeBuckets(
       startMs,
       endMs: Math.min(range.endMs, startMs + bucketMs),
       label: formatAxisLabel(startMs, durationMs),
-      tooltipLabel: formatTooltipLabel(startMs),
+      tooltipLabel: formatTooltipLabel(startMs, bucketMs),
     };
   });
 }
@@ -105,11 +105,17 @@ function formatAxisLabel(timestamp: number, durationMs: number): string {
   }).format(new Date(timestamp));
 }
 
-function formatTooltipLabel(timestamp: number): string {
-  return new Intl.DateTimeFormat("en-US", {
+function formatTooltipLabel(timestamp: number, bucketMs: number): string {
+  const dateOptions: Intl.DateTimeFormatOptions = {
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(timestamp));
+    year: "numeric",
+  };
+  if (bucketMs < DAY_MS) {
+    dateOptions.hour = "numeric";
+    dateOptions.minute = "2-digit";
+  }
+  return new Intl.DateTimeFormat("en-US", dateOptions).format(
+    new Date(timestamp),
+  );
 }

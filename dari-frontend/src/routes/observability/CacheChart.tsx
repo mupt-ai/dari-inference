@@ -92,7 +92,10 @@ export function CacheChart({
         </div>
       </div>
 
-      <div className="mt-4 h-52 min-w-0 select-none">
+      <div
+        className="mt-4 h-52 min-w-0 select-none"
+        onMouseDown={(event) => event.preventDefault()}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: -12 }}>
             <CartesianGrid
@@ -177,7 +180,12 @@ function CacheTooltip({
   }>;
   hoveredSegment: "cached" | "uncached" | null;
 }) {
-  const visible = payload?.filter((item) => Number(item.value) > 0) ?? [];
+  const visible = (payload?.filter((item) => Number(item.value) > 0) ?? [])
+    .slice()
+    .sort(
+      (left, right) =>
+        cacheTooltipOrder(left.dataKey) - cacheTooltipOrder(right.dataKey),
+    );
   if (!active || visible.length === 0) return null;
   return (
     <div className="min-w-48 border border-border bg-popover p-3 text-xs shadow-lg">
@@ -185,31 +193,40 @@ function CacheTooltip({
         {payload?.[0]?.payload?.tooltipLabel ?? label}
       </div>
       <div className="space-y-1.5">
-        {visible.map((item) => (
-          <div
-            key={item.name}
-            className="flex items-center justify-between gap-5"
-          >
-            <span
-              className={cn(
-                "flex items-center gap-2 text-muted-foreground",
-                String(item.dataKey) === hoveredSegment && "text-brand"
-              )}
+        {visible.map((item) => {
+          const segment = String(item.dataKey);
+          const isHovered = segment === hoveredSegment;
+          return (
+            <div
+              key={item.name}
+              className="flex items-center justify-between gap-5"
             >
               <span
-                className="size-2 shrink-0"
-                style={{ backgroundColor: item.color }}
-              />
-              {item.name}
-            </span>
-            <span className="tabular-nums text-foreground">
-              {formatNumber(Number(item.value))}
-            </span>
-          </div>
-        ))}
+                className={cn(
+                  "flex items-center gap-2 text-muted-foreground",
+                  isHovered &&
+                    (segment === "cached" ? "text-brand" : "text-foreground"),
+                )}
+              >
+                <span
+                  className="size-2 shrink-0"
+                  style={{ backgroundColor: item.color }}
+                />
+                {item.name}
+              </span>
+              <span className="tabular-nums text-foreground">
+                {formatNumber(Number(item.value))}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
+}
+
+function cacheTooltipOrder(value: string | number | undefined): number {
+  return String(value) === "cached" ? 0 : 1;
 }
 
 function LegendItem({ color, label }: { color: string; label: string }) {

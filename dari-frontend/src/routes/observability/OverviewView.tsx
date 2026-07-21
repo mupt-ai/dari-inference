@@ -1,15 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Binary, Coins, DatabaseZap, KeyRound, MessageSquareText } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RoutingActivityOverview } from "@/lib/routingActivity";
-import { ActivityChart } from "@/routes/observability/ActivityChart";
+import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { CacheChart } from "@/routes/observability/CacheChart";
 import {
-  HorizontalBars,
   MetricBand,
   Panel,
-  SectionHeader,
 } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
@@ -17,18 +16,43 @@ import {
   formatShortDate,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-import { modelColor } from "@/routes/observability/modelColors";
-import type { TimeRange } from "@/routes/observability/types";
+import { activityFilterSearchParams } from "@/routes/observability/activityFilterState";
+import {
+  SortableTableHeader,
+  type TableSort,
+} from "@/routes/observability/SortableTableHeader";
+import type {
+  DashboardFilters,
+  TimeRange,
+} from "@/routes/observability/types";
 import { cn } from "@/lib/utils";
+
+type ApiKeySortColumn = "messages" | "spend" | "tokens" | "latest";
+
+const API_KEY_SORT_DEFAULTS: Record<ApiKeySortColumn, "asc" | "desc"> = {
+  messages: "desc",
+  spend: "desc",
+  tokens: "desc",
+  latest: "desc",
+};
 
 export function OverviewView({
   overview,
   timeRange,
+  filters,
 }: {
   overview: RoutingActivityOverview | null;
   timeRange: TimeRange;
+  filters: DashboardFilters;
 }) {
-  const [hiddenModels, setHiddenModels] = useState<string[]>([]);
+  const [apiKeySort, setApiKeySort] = useState<TableSort<ApiKeySortColumn>>({
+    column: "messages",
+    direction: "desc",
+  });
+  const apiKeys = useMemo(
+    () => sortApiKeys(overview?.api_keys ?? [], apiKeySort),
+    [apiKeySort, overview?.api_keys],
+  );
   if (!overview || overview.summary.model_steps === 0) {
     return <OverviewSkeleton />;
   }
@@ -41,26 +65,7 @@ export function OverviewView({
   const cacheShare = promptTokens
     ? summary.provider_cache_read_tokens / promptTokens
     : 0;
-  const modelsByName = new Map<string, number>();
-  for (const row of overview.model_mix) {
-    modelsByName.set(
-      row.model,
-      (modelsByName.get(row.model) ?? 0) + row.model_steps
-    );
-  }
-  const models = Array.from(modelsByName, ([model, modelSteps]) => ({
-    label: model,
-    value: modelSteps,
-    color: modelColor(model),
-  })).sort((left, right) => right.value - left.value);
   const providerSpend = Number(summary.provider_spend_usd ?? 0);
-  const toggleModel = (model: string) => {
-    setHiddenModels((current) =>
-      current.includes(model)
-        ? current.filter((candidate) => candidate !== model)
-        : [...current, model]
-    );
-  };
 
   return (
     <div className="space-y-6">
@@ -93,32 +98,11 @@ export function OverviewView({
         ]}
       />
 
-      <Panel>
-        <div className="grid xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,0.8fr)]">
-          <div className="flex min-w-0 flex-col p-4 xl:border-r xl:border-border">
-            <ActivityChart
-              series={overview.series}
-              timeRange={timeRange}
-              hiddenModels={hiddenModels}
-            />
-          </div>
-          <div className="min-w-0 border-t border-border p-4 xl:border-t-0">
-            <SectionHeader
-              title="Model Mix"
-              description="Request volume (model steps) by selected downstream model."
-            />
-            <div className="mt-5">
-              <HorizontalBars
-                rows={models}
-                selectedLabels={models
-                  .filter((model) => !hiddenModels.includes(model.label))
-                  .map((model) => model.label)}
-                onToggle={toggleModel}
-              />
-            </div>
-          </div>
-        </div>
-      </Panel>
+      <ActivityModelMixPanel
+        series={overview.series}
+        timeRange={timeRange}
+        title="Usage & Spend"
+      />
 
       <div className="grid gap-6 xl:h-[23.5rem] xl:grid-cols-2">
         <Panel className="h-full p-4">
@@ -130,58 +114,102 @@ export function OverviewView({
         </Panel>
 
         <Panel className="flex min-h-0 flex-col">
-          <div className="border-b border-border p-4">
-            <SectionHeader
-              title="Top API Keys"
-              description="API keys ranked by messages sent within the current filters."
-            />
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <table className="w-full table-fixed text-left text-xs">
               <colgroup>
-                <col className="w-1/2" />
-                <col className="w-[14%]" />
+                <col className="w-[42%]" />
                 <col className="w-[13%]" />
-                <col className="w-[23%]" />
+                <col className="w-[12%]" />
+                <col className="w-[13%]" />
+                <col className="w-1/5" />
               </colgroup>
               <thead className="sticky top-0 z-10 border-b border-border bg-card text-[11px] text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2 font-normal">API Key</th>
-                  <th className="px-3 py-2 text-right font-normal">Spend</th>
-                  <th className="px-3 py-2 text-center font-normal">Tokens</th>
-                  <th className="px-4 py-2 text-right font-normal">Latest</th>
+                  <th className="px-4 py-4 text-base font-medium text-foreground">
+                    API Keys
+                  </th>
+                  <SortableTableHeader
+                    column="messages"
+                    label="Messages Sent"
+                    sort={apiKeySort}
+                    defaultDirection={API_KEY_SORT_DEFAULTS.messages}
+                    align="right"
+                    onSort={setNextApiKeySort}
+                  />
+                  <SortableTableHeader
+                    column="spend"
+                    label="Spend"
+                    sort={apiKeySort}
+                    defaultDirection={API_KEY_SORT_DEFAULTS.spend}
+                    align="right"
+                    onSort={setNextApiKeySort}
+                  />
+                  <SortableTableHeader
+                    column="tokens"
+                    label="Tokens"
+                    sort={apiKeySort}
+                    defaultDirection={API_KEY_SORT_DEFAULTS.tokens}
+                    align="right"
+                    onSort={setNextApiKeySort}
+                  />
+                  <SortableTableHeader
+                    column="latest"
+                    label="Latest"
+                    sort={apiKeySort}
+                    defaultDirection={API_KEY_SORT_DEFAULTS.latest}
+                    align="right"
+                    onSort={setNextApiKeySort}
+                  />
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {overview.top_api_keys.map((row) => {
+                {apiKeys.map((row) => {
                   const spend = formatTopKeySpend(row.provider_spend_usd);
+                  const identity = (
+                    <span className="flex min-w-0 items-start gap-3">
+                      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-border bg-muted/40 text-muted-foreground">
+                        <KeyRound className="size-3.5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 space-y-0.5">
+                        <span className="block truncate leading-4 text-foreground transition-colors group-hover:text-brand">
+                          {row.label}
+                        </span>
+                        <span className="block truncate text-[11px] leading-4 text-muted-foreground transition-colors group-hover:text-brand">
+                          {row.assigned_user_name ?? "Shared / Unassigned"}
+                        </span>
+                        <span className="block truncate font-mono text-[10px] leading-4 text-muted-foreground/80 transition-colors group-hover:text-brand">
+                          {row.key_prefix
+                            ? `${row.key_prefix}…`
+                            : "No Key Attribution"}
+                        </span>
+                      </span>
+                    </span>
+                  );
                   return (
                     <tr
                       key={row.api_key_id ?? "unattributed"}
-                      className="hover:bg-muted/20"
+                      className="group hover:bg-muted/20"
                     >
                       <td className="px-4 py-2">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-border bg-muted/40 text-muted-foreground">
-                            <KeyRound className="size-3.5" />
-                          </span>
-                          <span className="min-w-0 space-y-0.5">
-                            <span className="block truncate leading-4 text-foreground">
-                              {row.label}
-                            </span>
-                            <span className="block truncate text-[11px] leading-4 text-muted-foreground">
-                              {row.assigned_user_name ?? "Shared / Unassigned"}
-                            </span>
-                            <span className="block truncate font-mono text-[10px] leading-4 text-muted-foreground/80">
-                              {row.key_prefix ? `${row.key_prefix}…` : "No Key Attribution"}
-                            </span>
-                          </span>
-                        </div>
+                        {row.api_key_id ? (
+                          <Link
+                            to={peopleKeyHref(row.api_key_id, filters)}
+                            className="block min-h-11 min-w-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            aria-label={`Open People & Keys for ${row.label}`}
+                          >
+                            {identity}
+                          </Link>
+                        ) : (
+                          identity
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right align-middle tabular-nums">
+                        {formatNumber(row.messages_sent)}
                       </td>
                       <td className="px-3 py-2 text-right align-middle tabular-nums">
                         {spend}
                       </td>
-                      <td className="px-3 py-2 text-center align-middle tabular-nums">
+                      <td className="px-3 py-2 text-right align-middle tabular-nums">
                         {formatNumber(row.provider_total_tokens)}
                       </td>
                       <td
@@ -200,10 +228,57 @@ export function OverviewView({
       </div>
     </div>
   );
+
+  function setNextApiKeySort(column: ApiKeySortColumn) {
+    setApiKeySort((current) => ({
+      column,
+      direction:
+        current.column === column
+          ? current.direction === "asc"
+            ? "desc"
+            : "asc"
+          : API_KEY_SORT_DEFAULTS[column],
+    }));
+  }
+}
+
+function sortApiKeys(
+  rows: RoutingActivityOverview["api_keys"],
+  sort: TableSort<ApiKeySortColumn>,
+): RoutingActivityOverview["api_keys"] {
+  return [...rows].sort((left, right) => {
+    const leftValue = apiKeySortValue(left, sort.column);
+    const rightValue = apiKeySortValue(right, sort.column);
+    const compared =
+      leftValue === rightValue ? 0 : leftValue < rightValue ? -1 : 1;
+    return (
+      (sort.direction === "asc" ? compared : -compared) ||
+      left.label.localeCompare(right.label)
+    );
+  });
+}
+
+function apiKeySortValue(
+  row: RoutingActivityOverview["api_keys"][number],
+  column: ApiKeySortColumn,
+): number {
+  if (column === "messages") return row.messages_sent;
+  if (column === "tokens") return row.provider_total_tokens;
+  if (column === "latest") return Date.parse(row.latest_at);
+  return Number(row.provider_spend_usd ?? 0);
 }
 
 function formatTopKeySpend(value: string | null): string {
   return `$${Number(value ?? 0).toFixed(3)}`;
+}
+
+function peopleKeyHref(apiKeyId: string, filters: DashboardFilters): string {
+  const params = activityFilterSearchParams({
+    ...filters,
+    peopleOrKeys: [`key:${apiKeyId}`],
+  });
+  params.set("focus_key", apiKeyId);
+  return `/activity/people?${params}`;
 }
 
 function OverviewSkeleton() {
@@ -241,13 +316,16 @@ function OverviewSkeleton() {
           <SkeletonHeader title="Prompt Token Caching" />
           <ChartSkeleton compact />
         </Panel>
-        <Panel className="h-full p-4">
-          <SkeletonHeader title="Top API Keys" />
-          <div className="mt-6 space-y-4">
+        <Panel className="h-full">
+          <div className="border-b border-border px-4 py-4">
+            <h2 className="text-base font-medium text-balance">API Keys</h2>
+          </div>
+          <div className="space-y-4 p-4">
             {Array.from({ length: 5 }, (_, index) => (
               <div key={index} className="flex items-center gap-4">
                 <Skeleton className="size-7 shrink-0" />
                 <Skeleton className="h-3 flex-1" />
+                <Skeleton className="h-3 w-10" />
                 <Skeleton className="h-3 w-12" />
                 <Skeleton className="h-3 w-16" />
               </div>

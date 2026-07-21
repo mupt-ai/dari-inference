@@ -27,6 +27,7 @@ from agent_host.application import (
     OrganizationService,
     ModelRouterService,
     RoutingActivityService,
+    RoutingConversationService,
     RoutingRequestLogService,
     RouterTemplateService,
     SessionBatchService,
@@ -193,6 +194,14 @@ def get_routing_activity_service(request: Request) -> RoutingActivityService:
     service = getattr(request.app.state, "routing_activity_service", None)
     if service is None:
         raise RuntimeError("Routing activity service is not configured.")
+    return service
+
+
+def get_routing_conversation_service(request: Request) -> RoutingConversationService:
+    """Return the organization routing-conversation read service."""
+    service = getattr(request.app.state, "routing_conversation_service", None)
+    if service is None:
+        raise RuntimeError("Routing conversation service is not configured.")
     return service
 
 

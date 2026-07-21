@@ -1,0 +1,234 @@
+"""Project routing request records into conversation view models."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
+
+from .routing_conversation_types import (
+    PayloadKind,
+    RoutingConversationStep,
+    RoutingConversationSummary,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationEntityMaps:
+    routers: dict[str | None, ModelRouter]
+    api_keys: dict[str | None, OrganizationApiKey]
+    users: dict[str | None, User]
+
+
+async def load_conversation_entity_maps(
+    session: AsyncSession,
+    records: Iterable[RoutingRequest],
+) -> ConversationEntityMaps:
+    materialized = tuple(records)
+    router_ids = {record.router_id for record in materialized if record.router_id}
+    api_key_ids = {record.api_key_id for record in materialized if record.api_key_id}
+    user_ids = {
+        record.attributed_user_id
+        for record in materialized
+        if record.attributed_user_id
+    }
+    routers = (
+        {
+            item.id: item
+            for item in (
+                await session.execute(
+                    select(ModelRouter).where(ModelRouter.id.in_(router_ids))
+                )
+            ).scalars()
+        }
+        if router_ids
+        else {}
+    )
+    api_keys = (
+        {
+            item.id: item
+            for item in (
+                await session.execute(
+                    select(OrganizationApiKey).where(
+                        OrganizationApiKey.id.in_(api_key_ids)
+                    )
+                )
+            ).scalars()
+        }
+        if api_key_ids
+        else {}
+    )
+    users = (
+        {
+            item.id: item
+            for item in (
+                await session.execute(select(User).where(User.id.in_(user_ids)))
+            ).scalars()
+        }
+        if user_ids
+        else {}
+    )
+    return ConversationEntityMaps(routers=routers, api_keys=api_keys, users=users)
+
+
+def conversation_summary(
+    records: list[RoutingRequest],
+    *,
+    entities: ConversationEntityMaps,
+) -> RoutingConversationSummary:
+    first = records[0]
+    last = records[-1]
+    router = entities.routers.get(first.router_id)
+    api_key = entities.api_keys.get(first.api_key_id)
+    user = entities.users.get(first.attributed_user_id)
+    current_router_zdr = bool(router and router.zdr)
+    model_path = _consecutive_path(record.selected_model for record in records)
+    provider_path = _consecutive_path(record.selected_provider for record in records)
+    spend_values = [
+        Decimal(record.provider_total_cost_usd)
+        for record in records
+        if record.provider_total_cost_usd is not None
+    ]
+    priced_steps = sum(
+        1
+        for record in records
+        if record.provider_pricing_known is True
+        and record.selected_model is not None
+        and record.selected_provider is not None
+    )
+    unpriced_steps = sum(
+        1
+        for record in records
+        if record.provider_pricing_known is False
+        and record.selected_model is not None
+        and record.selected_provider is not None
+    )
+    return RoutingConversationSummary(
+        conversation_ref=first.id,
+        conversation_id=first.conversation_id,
+        router_id=first.router_id,
+        router_name=router.name if router is not None else None,
+        api_key_id=first.api_key_id,
+        api_key_label=api_key.label if api_key is not None else None,
+        api_key_prefix=api_key.key_prefix if api_key is not None else None,
+        attributed_user_id=first.attributed_user_id,
+        attributed_user_name=(
+            user.display_name or user.email if user is not None else None
+        ),
+        attributed_user_email=user.email if user is not None else None,
+        first_at=first.received_at,
+        last_at=last.received_at,
+        messages_sent=sum(
+            1 for record in records if record.request_kind == "user_message"
+        ),
+        model_steps=len(records),
+        model_switches=max(0, len(model_path) - 1),
+        model_path=model_path,
+        provider_path=provider_path,
+        provider_total_tokens=sum(
+            record.provider_total_tokens or 0 for record in records
+        ),
+        provider_spend_usd=(
+            _decimal_text(sum(spend_values, start=Decimal("0")))
+            if spend_values
+            else None
+        ),
+        priced_model_steps=priced_steps,
+        unpriced_model_steps=unpriced_steps,
+        has_error=any(
+            record.status in {"provider_error", "selector_error"} for record in records
+        ),
+        has_aborted=any(record.status == "aborted" for record in records),
+        terminal_status=last.status,
+        retention=_retention(records, current_router_zdr=current_router_zdr),
+    )
+
+
+def conversation_step(
+    record: RoutingRequest,
+    *,
+    current_router_zdr: bool,
+) -> RoutingConversationStep:
+    return RoutingConversationStep(
+        id=record.id,
+        request_kind=record.request_kind,
+        status=record.status,
+        error_code=record.error_code,
+        error_message=record.error_message,
+        selected_model=record.selected_model,
+        selected_provider=record.selected_provider,
+        provider_input_tokens=record.provider_input_tokens,
+        provider_cache_read_tokens=record.provider_cache_read_tokens,
+        provider_cache_write_tokens=record.provider_cache_write_tokens,
+        provider_output_tokens=record.provider_output_tokens,
+        provider_total_tokens=record.provider_total_tokens,
+        provider_spend_usd=_decimal_text(record.provider_total_cost_usd),
+        provider_pricing_known=record.provider_pricing_known,
+        selector_latency_ms=record.selector_latency_ms,
+        provider_latency_ms=record.provider_latency_ms,
+        total_latency_ms=record.total_latency_ms,
+        message_count=record.message_count,
+        has_declared_tools=record.has_tools,
+        received_at=record.received_at,
+        completed_at=record.completed_at,
+        zdr=record.zdr or current_router_zdr,
+        client_request_available=payload_available(
+            record,
+            current_router_zdr=current_router_zdr,
+            kind="client_request",
+        ),
+        client_response_available=payload_available(
+            record,
+            current_router_zdr=current_router_zdr,
+            kind="client_response",
+        ),
+    )
+
+
+def payload_available(
+    record: RoutingRequest,
+    *,
+    current_router_zdr: bool,
+    kind: PayloadKind,
+) -> bool:
+    key = (
+        record.request_blob_key
+        if kind == "client_request"
+        else record.response_blob_key
+    )
+    return (
+        not record.zdr and not current_router_zdr and bool(record.blob_bucket and key)
+    )
+
+
+def _retention(
+    records: Iterable[RoutingRequest],
+    *,
+    current_router_zdr: bool,
+) -> Literal["retained", "mixed", "zdr"]:
+    materialized = tuple(records)
+    if current_router_zdr or all(record.zdr for record in materialized):
+        return "zdr"
+    if any(record.zdr for record in materialized):
+        return "mixed"
+    return "retained"
+
+
+def _consecutive_path(values: Iterable[str | None]) -> tuple[str, ...]:
+    path: list[str] = []
+    for value in values:
+        if value is not None and (not path or path[-1] != value):
+            path.append(value)
+    return tuple(path)
+
+
+def _decimal_text(value: Decimal | str | int | float | None) -> str | None:
+    if value is None:
+        return None
+    return format(Decimal(value), "f")

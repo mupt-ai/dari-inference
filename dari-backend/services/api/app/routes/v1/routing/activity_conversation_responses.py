@@ -1,0 +1,94 @@
+"""Response serialization for inferred routed conversations."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from agent_host.application import (
+    RoutingConversationDetail,
+    RoutingConversationPage,
+    RoutingConversationStep,
+)
+from agent_host.contracts import (
+    RoutingConversationResponseBody,
+    RoutingConversationStepResponseBody,
+    RoutingConversationSummaryResponseBody,
+    RoutingConversationsResponseBody,
+)
+
+
+def conversation_page_response(
+    page: RoutingConversationPage,
+) -> RoutingConversationsResponseBody:
+    return RoutingConversationsResponseBody(
+        conversations=[
+            RoutingConversationSummaryResponseBody.model_validate(
+                item,
+                from_attributes=True,
+            )
+            for item in page.conversations
+        ],
+        conversation_count=page.conversation_count,
+        model_switches=page.model_switches,
+        conversations_with_model_switches=page.conversations_with_model_switches,
+        limit=page.limit,
+        offset=page.offset,
+        next_offset=page.next_offset,
+    )
+
+
+def conversation_detail_response(
+    detail: RoutingConversationDetail,
+    *,
+    organization_id: str,
+) -> RoutingConversationResponseBody:
+    return RoutingConversationResponseBody(
+        conversation=RoutingConversationSummaryResponseBody.model_validate(
+            detail.conversation,
+            from_attributes=True,
+        ),
+        steps=[
+            conversation_step_response(
+                step,
+                organization_id=organization_id,
+            )
+            for step in detail.steps
+        ],
+        truncated=detail.truncated,
+    )
+
+
+def conversation_step_response(
+    step: RoutingConversationStep,
+    *,
+    organization_id: str,
+) -> RoutingConversationStepResponseBody:
+    body = RoutingConversationStepResponseBody.model_validate(
+        step,
+        from_attributes=True,
+    )
+    updates: dict[str, str] = {}
+    if step.client_request_available:
+        updates["client_request_url"] = activity_payload_url(
+            organization_id,
+            step.id,
+            "client-request",
+        )
+    if step.client_response_available:
+        updates["client_response_url"] = activity_payload_url(
+            organization_id,
+            step.id,
+            "client-response",
+        )
+    return body.model_copy(update=updates) if updates else body
+
+
+def activity_payload_url(
+    organization_id: str,
+    request_id: str,
+    payload_name: Literal["client-request", "client-response"],
+) -> str:
+    return (
+        f"/v1/organizations/{organization_id}/routing/activity/requests/"
+        f"{request_id}/{payload_name}"
+    )

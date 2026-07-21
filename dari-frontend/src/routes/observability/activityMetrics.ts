@@ -95,3 +95,20 @@ export function formatShortDate(value: string): string {
     minute: "2-digit",
   }).format(new Date(value));
 }
+
+export function formatProviderName(provider: string | null): string {
+  if (!provider) return "No Provider";
+  const knownNames: Record<string, string> = {
+    anthropic: "Anthropic",
+    fireworks: "Fireworks",
+    openai: "OpenAI",
+  };
+  return (
+    knownNames[provider] ??
+    provider
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map((part) => part[0].toUpperCase() + part.slice(1))
+      .join(" ")
+  );
+}

@@ -43,9 +43,11 @@ type DateRangeValue = Pick<
 export function DateRangeFilter({
   value,
   onChange,
+  nowMs,
 }: {
   value: DateRangeValue;
   onChange: (value: DateRangeValue) => void;
+  nowMs?: number;
 }) {
   const [customOpen, setCustomOpen] = useState(false);
   const [start, setStart] = useState("");
@@ -57,10 +59,11 @@ export function DateRangeFilter({
       : selectedPreset?.label ?? "Select Date Range";
 
   const openCustomRange = () => {
+    const currentTime = nowMs ?? Date.now();
     const defaultStart =
       value.rangeStart ??
-      new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const defaultEnd = value.rangeEnd ?? new Date().toISOString();
+      new Date(currentTime - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const defaultEnd = value.rangeEnd ?? new Date(currentTime).toISOString();
     setStart(toDateTimeLocal(defaultStart));
     setEnd(toDateTimeLocal(defaultEnd));
     setCustomOpen(true);

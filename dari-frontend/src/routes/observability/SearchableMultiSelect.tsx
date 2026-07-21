@@ -28,6 +28,7 @@ export function SearchableMultiSelect({
   ariaLabel,
   className,
   allWhenEmpty = false,
+  maxSelections,
 }: {
   value: string[];
   options: MultiSelectOption[];
@@ -39,6 +40,7 @@ export function SearchableMultiSelect({
   ariaLabel: string;
   className?: string;
   allWhenEmpty?: boolean;
+  maxSelections?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -66,13 +68,19 @@ export function SearchableMultiSelect({
     () => options.filter((option) => draft.includes(option.value)),
     [draft, options]
   );
+  const selectionLimitReached =
+    maxSelections !== undefined && draft.length >= maxSelections;
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
-      setDraft(
+      const nextDraft =
         allWhenEmpty && value.length === 0
           ? options.map((option) => option.value)
-          : value
+          : value;
+      setDraft(
+        maxSelections === undefined
+          ? nextDraft
+          : nextDraft.slice(0, maxSelections)
       );
       setQuery("");
     }
@@ -80,11 +88,15 @@ export function SearchableMultiSelect({
   };
 
   const toggle = (optionValue: string) => {
-    setDraft((current) =>
-      current.includes(optionValue)
-        ? current.filter((candidate) => candidate !== optionValue)
-        : [...current, optionValue]
-    );
+    setDraft((current) => {
+      if (current.includes(optionValue)) {
+        return current.filter((candidate) => candidate !== optionValue);
+      }
+      if (maxSelections !== undefined && current.length >= maxSelections) {
+        return current;
+      }
+      return [...current, optionValue];
+    });
   };
 
   const apply = (event: FormEvent<HTMLFormElement>) => {
@@ -167,28 +179,39 @@ export function SearchableMultiSelect({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setDraft(options.map((option) => option.value))}
+                    onClick={() =>
+                      setDraft(
+                        options
+                          .slice(0, maxSelections ?? options.length)
+                          .map((option) => option.value)
+                      )
+                    }
                     className="text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   >
-                    Select All
+                    {maxSelections !== undefined && options.length > maxSelections
+                      ? `Select Up to ${maxSelections}`
+                      : "Select All"}
                   </button>
                 </div>
 
-                <fieldset className="mt-3 max-h-72 space-y-1 overflow-y-auto py-1">
+                <fieldset className="mt-3 max-h-72 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   <legend className="sr-only">Available {countLabel}</legend>
                   {visibleOptions.length ? (
                     visibleOptions.map((option) => {
                       const checked = draft.includes(option.value);
+                      const disabled = !checked && selectionLimitReached;
                       return (
                         <label
                           key={option.value}
                           className={cn(
                             "grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-3 px-3 py-2 hover:bg-accent/60",
-                            checked && "bg-accent"
+                            checked && "bg-accent",
+                            disabled && "cursor-not-allowed opacity-50"
                           )}
                         >
                           <Checkbox
                             checked={checked}
+                            disabled={disabled}
                             onChange={() => toggle(option.value)}
                           />
                           <OptionText option={option} />
@@ -206,7 +229,8 @@ export function SearchableMultiSelect({
               <section className="min-w-0 border-t border-border py-4 md:border-l md:border-t-0 md:pl-5">
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <h3 className="font-medium text-foreground">
-                    Selected ({selectedOptions.length})
+                    Selected ({selectedOptions.length}
+                    {maxSelections === undefined ? "" : ` of ${maxSelections}`})
                   </h3>
                   <button
                     type="button"
@@ -217,7 +241,7 @@ export function SearchableMultiSelect({
                     Clear
                   </button>
                 </div>
-                <div className="mt-3 max-h-80 space-y-1 overflow-y-auto py-1">
+                <div className="mt-3 max-h-80 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {selectedOptions.length ? (
                     selectedOptions.map((option) => (
                       <div
