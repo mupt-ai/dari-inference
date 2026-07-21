@@ -6,16 +6,16 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .routing_activity_query import ActivityCriteria
-from .routing_people_identity import load_identity_page
-from .routing_people_series import load_people_chart_series
-from .routing_people_types import (
+from .people_identity import load_identity_page
+from .people_series import load_people_chart_series
+from .people_types import (
     PEOPLE_COMPARISON_MAX_USERS,
     PEOPLE_KEYS_MAX_LIMIT,
     RoutingActivityPeopleKeys,
     RoutingActivityPeopleKeysQuery,
     RoutingActivityPeopleSeries,
 )
+from .query import ActivityCriteria
 
 IDENTITY_SCOPES = frozenset({"all", "people", "keys"})
 IDENTITY_SORTS = frozenset(

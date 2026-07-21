@@ -9,19 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import RoutingRequest, User
 
-from .routing_activity_query import (
+from .query import (
     ActivityCriteria,
     decimal_text,
     messages_sent_expression,
     sum_expression,
 )
-from .routing_activity_sql import activity_bucket_index
-from .routing_people_types import (
+from .people_types import (
     PEOPLE_COMPARISON_MAX_USERS,
     RoutingActivityActivePeoplePoint,
     RoutingActivityComparisonUser,
     RoutingActivityPersonSeriesPoint,
 )
+from .sql import activity_bucket_index
 
 DEFAULT_COMPARISON_USERS = 3
 

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import OrganizationApiKey, RoutingRequest, User
 
-from .routing_activity_query import (
+from .query import (
     SELECTOR_UNRESOLVED_MODEL,
     ActivityCriteria,
     RoutingActivityFilters,
@@ -21,7 +21,7 @@ from .routing_activity_query import (
     pricing_count_expression,
     sum_expression,
 )
-from .routing_activity_sql import activity_bucket_index
+from .sql import activity_bucket_index
 
 
 @dataclass(frozen=True, slots=True)

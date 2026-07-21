@@ -12,7 +12,7 @@ from sqlalchemy.sql.selectable import CTE
 
 from agent_host.db import RoutingRequest
 
-from .routing_activity_query import (
+from .query import (
     SELECTOR_UNRESOLVED_MODEL,
     ActivityCriteria,
     ActivityCriterion,

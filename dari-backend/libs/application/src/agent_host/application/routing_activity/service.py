@@ -6,14 +6,14 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .organizations import _require_admin_membership
-from .routing_activity_overview import (
+from ..organizations import _require_admin_membership
+from .overview import (
     RoutingActivityOverview,
     RoutingActivitySeries,
     load_activity_overview,
     load_activity_series,
 )
-from .routing_activity_query import (
+from .query import (
     RoutingActivityFilterOptions,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
@@ -26,24 +26,24 @@ from .routing_activity_query import (
     validated_filters,
     validated_models_filters,
 )
-from .routing_models_activity import (
+from .models import (
     RoutingActivityModels,
     load_models_activity,
 )
-from .routing_people_activity import (
+from .people import (
     load_people_keys_activity,
     load_people_series_activity,
 )
-from .routing_people_types import (
+from .people_types import (
     RoutingActivityPeopleKeys,
     RoutingActivityPeopleKeysQuery,
     RoutingActivityPeopleSeries,
 )
-from .routing_tool_skill_activity import (
+from .tool_skill_activity import (
     load_tool_skill_activity,
     load_tool_skill_detail,
 )
-from .routing_tool_skill_types import (
+from .tool_skill_types import (
     MAX_SELECTED_SERIES,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,

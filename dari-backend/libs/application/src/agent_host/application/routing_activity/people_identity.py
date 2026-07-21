@@ -14,7 +14,7 @@ from sqlalchemy.sql.selectable import CTE
 
 from agent_host.db import OrganizationApiKey, RoutingRequest, User
 
-from .routing_activity_query import (
+from .query import (
     SELECTOR_UNRESOLVED_MODEL,
     ActivityCriteria,
     ActivityCriterion,
@@ -22,12 +22,12 @@ from .routing_activity_query import (
     messages_sent_expression,
     sum_expression,
 )
-from .routing_activity_sql import (
+from .sql import (
     activity_identity_api_key,
     activity_identity_key,
     nullable_columns_equal,
 )
-from .routing_people_types import (
+from .people_types import (
     RoutingActivityIdentity,
     RoutingActivityIdentityApiKey,
     RoutingActivityIdentityModelMix,

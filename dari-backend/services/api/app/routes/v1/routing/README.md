@@ -254,9 +254,9 @@ based on either header or field.
 - Control-plane persistence is owned by
   `dari-backend/libs/application/src/agent_host/application/routing_logs.py`.
 - Tool/skill aggregation and identity drilldown are in
-  `dari-backend/libs/application/src/agent_host/application/routing_tool_skill_activity.py`.
+  `dari-backend/libs/application/src/agent_host/application/routing_activity/tool_skill_activity.py`.
 - Overview aggregation and its metric definitions are in
-  `dari-backend/libs/application/src/agent_host/application/routing_activity_overview.py`.
+  `dari-backend/libs/application/src/agent_host/application/routing_activity/overview.py`.
 - The HTTP contract is exposed by
   `dari-backend/services/api/app/routes/v1/routing/activity_core.py`,
   `activity_conversations.py`, and `activity_tools.py`.

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
-from .routing_conversation_types import (
+from .conversation_types import (
     PayloadKind,
     RoutingConversationStep,
     RoutingConversationSummary,
