@@ -2624,6 +2624,7 @@ class RoutingToolSkillEvent(Base):
         index=True,
     )
     event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    tool_call_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     capability_id: Mapped[str] = mapped_column(Text, nullable=False)
     observed_name: Mapped[str] = mapped_column(Text, nullable=False)
     skill_version: Mapped[str | None] = mapped_column(Text, nullable=True)

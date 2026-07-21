@@ -635,6 +635,7 @@ class RoutingToolSkillEventIngest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_type: RoutingToolSkillEventType
+    tool_call_id: str | None = Field(default=None, min_length=1)
     capability_id: str = Field(min_length=1, max_length=512)
     observed_name: str = Field(min_length=1, max_length=512)
     skill_version: str | None = Field(default=None, max_length=256)

@@ -42,6 +42,7 @@ export type ProviderAttemptReport = {
 
 type ToolSkillEventReport = {
   event_type: "tool_call";
+  tool_call_id: string;
   capability_id: string;
   observed_name: string;
   skill_version: null;
@@ -393,6 +394,7 @@ function toolSkillEvents(
         : item.name;
       const event: ToolSkillEventReport = {
         event_type: "tool_call",
+        tool_call_id: item.callId,
         capability_id: observedName,
         observed_name: observedName,
         skill_version: null,
