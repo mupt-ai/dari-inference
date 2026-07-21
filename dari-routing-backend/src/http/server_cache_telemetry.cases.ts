@@ -148,6 +148,7 @@ test("reports model-emitted Chat Completions tool calls as structured events", a
   expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
     {
       event_type: "tool_call",
+      tool_call_id: "call_read_1",
       capability_id: "mcp__repo__read_file",
       observed_name: "mcp__repo__read_file",
       skill_version: null,

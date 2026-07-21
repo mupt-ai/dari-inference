@@ -588,6 +588,7 @@ test("codex responses serialize declared custom tool calls back to Responses cus
   expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
     {
       event_type: "tool_call",
+      tool_call_id: "call_patch_2",
       capability_id: "apply_patch",
       observed_name: "apply_patch",
       skill_version: null,

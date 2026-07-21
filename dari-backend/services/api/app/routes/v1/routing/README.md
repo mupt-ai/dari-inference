@@ -198,9 +198,12 @@ model selected or the harness executed one.
 Tools and Skills use structured `routing_tool_skill_events` child rows rather
 than request/response JSON or `routing_requests.has_tools`. The routing runtime
 extracts each model-emitted `tool_call` from the normalized provider output
-before telemetry delivery and records its exact namespace-qualified name. It
-does not store arguments, results, request bodies, or response bodies in the
-child row.
+before telemetry delivery and records its exact namespace-qualified name and
+tool-call correlation identifier. `tool_call_id` is nullable for skill
+events, historical rows, and rolling-deployment compatibility. A populated ID
+proves which call the model emitted; it does not prove that a harness executed
+the tool or returned a result. The child row does not store arguments, results,
+request bodies, or response bodies.
 
 The list endpoint returns:
 

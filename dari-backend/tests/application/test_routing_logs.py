@@ -125,6 +125,7 @@ async def test_record_request_persists_structured_tool_and_skill_events(
             tool_skill_events=[
                 RoutingToolSkillEventIngest(
                     event_type="tool_call",
+                    tool_call_id="call_read_file_1",
                     capability_id="mcp__repo__read_file",
                     observed_name="mcp__repo__read_file",
                     evidence_source="model_tool_call",
@@ -157,7 +158,32 @@ async def test_record_request_persists_structured_tool_and_skill_events(
         "mcp__repo__read_file",
         "implementation-journal",
     ]
+    assert [event.tool_call_id for event in events] == ["call_read_file_1", None]
     assert events[1].skill_version == "2.1.0"
+
+
+async def test_record_request_accepts_legacy_tool_event_without_call_id(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(
+        log_env.session,
+        env_payload(
+            log_env,
+            tool_skill_events=[
+                RoutingToolSkillEventIngest(
+                    event_type="tool_call",
+                    capability_id="legacy_tool",
+                    observed_name="legacy_tool",
+                    evidence_source="model_tool_call",
+                    ordinal=0,
+                )
+            ],
+        ),
+    )
+
+    event = (await log_env.session.execute(select(RoutingToolSkillEvent))).scalar_one()
+    assert event.routing_request_id == result.id
+    assert event.tool_call_id is None
 
 
 async def test_record_request_rejects_api_key_from_another_organization(
@@ -217,6 +243,7 @@ async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> 
             tool_skill_events=[
                 RoutingToolSkillEventIngest(
                     event_type="tool_call",
+                    tool_call_id="call_send_email_1",
                     capability_id="send_customer_email",
                     observed_name="send_customer_email",
                     evidence_source="model_tool_call",

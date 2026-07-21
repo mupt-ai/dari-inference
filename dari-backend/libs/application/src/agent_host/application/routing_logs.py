@@ -110,6 +110,7 @@ class RoutingRequestLogService:
                     id=generate_prefixed_id("rtse"),
                     routing_request_id=request_pk,
                     event_type=event.event_type,
+                    tool_call_id=event.tool_call_id,
                     capability_id=event.capability_id,
                     observed_name=event.observed_name,
                     skill_version=event.skill_version,
