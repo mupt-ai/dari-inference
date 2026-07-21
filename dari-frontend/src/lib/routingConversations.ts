@@ -1,0 +1,117 @@
+import { apiFetch } from "@/lib/api";
+import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
+import { routingConversationParams } from "./routingConversationParams";
+import type { RoutingConversationSort } from "./routingConversationParams";
+
+export type {
+  RoutingConversationSort,
+  RoutingConversationSortColumn,
+} from "./routingConversationParams";
+
+export type RoutingConversationSummary = {
+  conversation_ref: string;
+  conversation_id: string | null;
+  router_id: string | null;
+  router_name: string | null;
+  api_key_id: string | null;
+  api_key_label: string | null;
+  api_key_prefix: string | null;
+  attributed_user_id: string | null;
+  attributed_user_name: string | null;
+  attributed_user_email: string | null;
+  first_at: string;
+  last_at: string;
+  messages_sent: number;
+  model_steps: number;
+  model_switches: number;
+  model_path: string[];
+  provider_path: string[];
+  provider_total_tokens: number;
+  provider_spend_usd: string | null;
+  priced_model_steps: number;
+  unpriced_model_steps: number;
+  has_error: boolean;
+  has_aborted: boolean;
+  terminal_status: "completed" | "provider_error" | "selector_error" | "aborted";
+  retention: "retained" | "mixed" | "zdr";
+};
+
+export type RoutingConversationsPage = {
+  conversations: RoutingConversationSummary[];
+  conversation_count: number;
+  model_switches: number;
+  conversations_with_model_switches: number;
+  limit: number;
+  offset: number;
+  next_offset: number | null;
+};
+
+export type RoutingConversationStep = {
+  id: string;
+  request_kind: string | null;
+  status: "completed" | "provider_error" | "selector_error" | "aborted";
+  error_code: string | null;
+  error_message: string | null;
+  selected_model: string | null;
+  selected_provider: string | null;
+  provider_input_tokens: number | null;
+  provider_cache_read_tokens: number | null;
+  provider_cache_write_tokens: number | null;
+  provider_output_tokens: number | null;
+  provider_total_tokens: number | null;
+  provider_spend_usd: string | null;
+  provider_pricing_known: boolean | null;
+  selector_latency_ms: number | null;
+  provider_latency_ms: number | null;
+  total_latency_ms: number | null;
+  message_count: number;
+  has_declared_tools: boolean;
+  received_at: string;
+  completed_at: string | null;
+  zdr: boolean;
+  client_request_url: string | null;
+  client_response_url: string | null;
+};
+
+export type RoutingConversationDetail = {
+  conversation: RoutingConversationSummary;
+  steps: RoutingConversationStep[];
+  truncated: boolean;
+};
+
+export type RoutingConversationListFilters = RoutingActivityQueryFilters & {
+  search?: string;
+  sort: RoutingConversationSort;
+  limit?: number;
+  offset?: number;
+};
+
+export function getRoutingConversations(
+  organizationId: string,
+  filters: RoutingConversationListFilters,
+  signal?: AbortSignal
+): Promise<RoutingConversationsPage> {
+  const params = routingConversationParams(filters);
+  return apiFetch<RoutingConversationsPage>(
+    `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations?${params}`,
+    { signal }
+  );
+}
+
+export function getRoutingConversation(
+  organizationId: string,
+  conversationRef: string,
+  signal?: AbortSignal
+): Promise<RoutingConversationDetail> {
+  return apiFetch<RoutingConversationDetail>(
+    `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations/${encodeURIComponent(conversationRef)}`,
+    { signal }
+  );
+}
+
+export function getRoutingConversationPayload(
+  payloadUrl: string,
+  signal?: AbortSignal
+): Promise<unknown> {
+  return apiFetch<unknown>(payloadUrl, { signal });
+}

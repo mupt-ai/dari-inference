@@ -27,6 +27,7 @@ type DropdownSelectProps = {
   className?: string;
   contentClassName?: string;
   align?: "start" | "center" | "end";
+  selectedOptionStyle?: "checkmark" | "accent";
 };
 
 export function DropdownSelect({
@@ -39,6 +40,7 @@ export function DropdownSelect({
   className,
   contentClassName,
   align = "start",
+  selectedOptionStyle = "checkmark",
 }: DropdownSelectProps) {
   const selected = options.find((option) => option.value === value);
 
@@ -74,6 +76,10 @@ export function DropdownSelect({
               key={option.value}
               value={option.value}
               disabled={option.disabled}
+              className={cn(
+                selectedOptionStyle === "accent" &&
+                  "pl-2 data-[state=checked]:text-brand [&>span:first-child]:hidden"
+              )}
             >
               <span className="truncate">{option.label}</span>
             </DropdownMenuRadioItem>

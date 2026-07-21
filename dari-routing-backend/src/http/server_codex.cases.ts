@@ -182,6 +182,11 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
   expect(testState.providerCalls[1].request?.routing).toBeUndefined();
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0].conversation_id).toBe(conversationId);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    api_key_id: "oak_1",
+    source_protocol: "openai_responses",
+    request_kind: "user_message",
+  });
   expect(testState.ingestPayloads[0].request_metadata).not.toHaveProperty("has_routing_instructions");
 });
 
@@ -577,6 +582,17 @@ test("codex responses serialize declared custom tool calls back to Responses cus
       call_id: "call_patch_2",
       name: "apply_patch",
       input: "*** Begin Patch\n*** End Patch\n",
+    },
+  ]);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
+    {
+      event_type: "tool_call",
+      capability_id: "apply_patch",
+      observed_name: "apply_patch",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 0,
     },
   ]);
 });

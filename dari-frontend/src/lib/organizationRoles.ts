@@ -30,6 +30,10 @@ export function getOrganizationMemberRole(
   return members.find((member) => member.user_id === userId)?.role ?? null;
 }
 
+export function canViewOrganizationActivity(role: OrganizationRole): boolean {
+  return role === "owner" || role === "admin";
+}
+
 export function getInvitableOrganizationRoles(
   actorRole: OrganizationRole
 ): readonly OrganizationRole[] {

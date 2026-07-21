@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useState, type ComponentType } from "react";
-import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import {
   BookOpen,
   Building2,
   ChartNoAxesColumn,
+  ChartSpline,
   Cpu,
   Key,
   Lock,
@@ -44,8 +52,9 @@ import {
 } from "@/lib/auth";
 import { CREDIT_REQUIRED_EVENT, type CreditRequiredEventDetail } from "@/lib/api";
 import { identifyPostHogUser } from "@/lib/posthog";
+import { canViewOrganizationActivity } from "@/lib/organizationRoles";
 import { signOut } from "@/lib/supabase";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 
 export type AppContext = {
   user: BootstrappedUser;
@@ -134,6 +143,7 @@ async function resolveBootstrappedAccount(
 
 export default function AppLayout({ session }: { session: Session }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
@@ -359,6 +369,13 @@ export default function AppLayout({ session }: { session: Session }) {
                   icon={Cpu}
                 />
                 <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
+                {canViewOrganizationActivity(currentOrg.role) ? (
+                  <SidebarNavItem
+                    to="/activity"
+                    label="Activity"
+                    icon={ChartSpline}
+                  />
+                ) : null}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -431,7 +448,13 @@ export default function AppLayout({ session }: { session: Session }) {
             onSignOut={() => signOut()}
           />
         </header>
-        <main className="flex-1 overflow-auto">
+        <main
+          className={cn(
+            "flex-1 overflow-auto",
+            location.pathname.startsWith("/activity") &&
+              "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          )}
+        >
           <Outlet context={ctx} />
         </main>
       </SidebarInset>

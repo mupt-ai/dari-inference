@@ -1,0 +1,98 @@
+"""Application models for structured tool and skill activity."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+ToolSkillMode = Literal["tools", "skills"]
+MAX_ACTIVITY_ITEMS = 1000
+DEFAULT_SERIES_COUNT = 5
+MAX_SELECTED_SERIES = 10
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillTopIdentity:
+    id: str
+    identity_type: Literal["person", "api_key"]
+    name: str
+    detail: str
+    uses: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillItem:
+    capability_id: str
+    observed_name: str
+    uses: int
+    identity_count: int
+    top_identity: RoutingToolSkillTopIdentity | None
+    latest_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillSeriesPoint:
+    bucket_start: datetime
+    capability_id: str
+    observed_name: str
+    uses: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillActivity:
+    start: datetime
+    end: datetime
+    bucket_seconds: int
+    mode: ToolSkillMode
+    total_uses: int
+    total_items: int
+    items_truncated: bool
+    items: tuple[RoutingToolSkillItem, ...]
+    series: tuple[RoutingToolSkillSeriesPoint, ...]
+    selected_series_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillIdentityApiKey:
+    id: str
+    label: str
+    key_prefix: str
+    uses: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillIdentity:
+    id: str
+    identity_type: Literal["person", "api_key"]
+    name: str
+    detail: str
+    uses: int
+    latest_at: datetime
+    api_keys: tuple[RoutingToolSkillIdentityApiKey, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillVersion:
+    version: str | None
+    uses: int
+    latest_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillSource:
+    source: str
+    uses: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillDetail:
+    start: datetime
+    end: datetime
+    bucket_seconds: int
+    mode: ToolSkillMode
+    item: RoutingToolSkillItem
+    series: tuple[RoutingToolSkillSeriesPoint, ...]
+    identities: tuple[RoutingToolSkillIdentity, ...]
+    versions: tuple[RoutingToolSkillVersion, ...]
+    sources: tuple[RoutingToolSkillSource, ...]

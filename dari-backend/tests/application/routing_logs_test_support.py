@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.application import OrganizationService, RoutingRequestLogService
+from agent_host.application.routing import ModelRouterService
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
+    RoutingPrefixEntryIngest,
+    RoutingProviderCallIngest,
+    RoutingRequestIngestPayload,
+    RoutingSelectorCandidateIngest,
+    RoutingSelectorIngest,
+    RoutingSelectorIngestEval,
+    RoutingToolSkillEventIngest,
+    RoutingUsageIngest,
+)
+from agent_host.db import metadata
+from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
+
+BUCKET = "test-routing-logs"
+PREFIX_HASH = "a" * 64
+TOUCHED_HASH = "b" * 64
+BLOB_KINDS = (
+    "client_request",
+    "client_response",
+    "selector_prompt",
+    "selector_output",
+)
+
+
+class UnexpectedInvitationEmailSender:
+    async def send_organization_invitation(self, invitation: object) -> None:
+        raise AssertionError("this test should not send invitation emails")
+
+
+async def build_sqlite_engine_and_factory() -> tuple[
+    AsyncEngine, async_sessionmaker[AsyncSession]
+]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    return engine, session_factory
+
+
+async def bootstrap_org_and_router(
+    session: AsyncSession,
+    object_store: InMemoryObjectStore,
+) -> tuple[ModelRouterService, str, str, str, str]:
+    organization_service = OrganizationService(
+        invitation_email_sender=UnexpectedInvitationEmailSender(),
+    )
+    router_service = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        object_store=object_store,
+    )
+    bootstrapped = await organization_service.bootstrap_user(
+        session,
+        BootstrapUserRequest(
+            supabase_user_id="sup_routing_logs",
+            email="routing-logs@example.test",
+            display_name="Routing Logs",
+        ),
+    )
+    organization_id = bootstrapped.organizations[0].id
+    router = await router_service.create_router(
+        session,
+        organization_id,
+        user_id=bootstrapped.user_id,
+        name="Log Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_keys={"openai": "sk-openai"},
+    )
+    api_key = await organization_service.create_api_key(
+        session,
+        organization_id,
+        CreateOrganizationApiKeyRequest(label="Routing Logs", key_type="routing"),
+        user_id=bootstrapped.user_id,
+    )
+    return (
+        router_service,
+        organization_id,
+        router.id,
+        bootstrapped.user_id,
+        api_key.metadata.id,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LogEnv:
+    session: AsyncSession
+    object_store: InMemoryObjectStore
+    service: RoutingRequestLogService
+    router_service: ModelRouterService
+    organization_id: str
+    router_id: str
+    user_id: str
+    api_key_id: str
+
+
+@pytest.fixture
+async def log_env() -> AsyncIterator[LogEnv]:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    object_store = InMemoryObjectStore()
+    service = RoutingRequestLogService(object_store=object_store, bucket=BUCKET)
+    async with session_factory() as session:
+        (
+            router_service,
+            organization_id,
+            router_id,
+            user_id,
+            api_key_id,
+        ) = await bootstrap_org_and_router(session, object_store)
+        yield LogEnv(
+            session=session,
+            object_store=object_store,
+            service=service,
+            router_service=router_service,
+            organization_id=organization_id,
+            router_id=router_id,
+            user_id=user_id,
+            api_key_id=api_key_id,
+        )
+    await engine.dispose()
+
+
+def routing_log_payload(
+    *,
+    organization_id: str,
+    router_id: str,
+    request_id: str = "chatcmpl-test-1",
+    client_request_id: str | None = None,
+    api_key_id: str | None = None,
+    attributed_user_id: str | None = None,
+    source_protocol: str | None = None,
+    request_kind: str | None = None,
+    zdr: bool = False,
+    prefix_hash: str = PREFIX_HASH,
+    touched_prefix_hash: str | None = None,
+    tool_skill_events: list[RoutingToolSkillEventIngest] | None = None,
+) -> RoutingRequestIngestPayload:
+    usage = RoutingUsageIngest(
+        input_tokens=10,
+        cache_read_tokens=2000,
+        cache_write_tokens=500,
+        output_tokens=40,
+        total_tokens=2550,
+        input_cost_usd=Decimal("0.00003"),
+        cache_read_cost_usd=Decimal("0.0006"),
+        cache_write_cost_usd=Decimal("0.001875"),
+        output_cost_usd=Decimal("0.0006"),
+        total_cost_usd=Decimal("0.003105"),
+        pricing_known=True,
+    )
+    return RoutingRequestIngestPayload(
+        request_id=request_id,
+        client_request_id=client_request_id,
+        organization_id=organization_id,
+        router_id=router_id,
+        api_key_id=api_key_id,
+        attributed_user_id=attributed_user_id,
+        source_protocol=source_protocol,
+        request_kind=request_kind,
+        received_at=datetime.now(tz=UTC),
+        completed_at=datetime.now(tz=UTC),
+        stream=False,
+        zdr=zdr,
+        status="completed",
+        error_message="provider said no: sk-secretkey123 " + "x" * 3000,
+        conversation_id="c-123",
+        prefix_match_depth=2,
+        prefix_warm_tokens=2000,
+        message_count=3,
+        has_tools=False,
+        request_metadata={"message_roles": ["system", "user", "assistant"]},
+        selected_model="anthropic/claude-sonnet-4-6",
+        selected_provider="anthropic",
+        provider_key_source="user",
+        selector_latency_ms=120,
+        provider_latency_ms=900,
+        total_latency_ms=1100,
+        client_request_json='{"model":"dari/routing"}',
+        client_response_json='{"object":"chat.completion"}',
+        selector=RoutingSelectorIngest(
+            selector_model="openai/gpt-5.4-nano",
+            candidate_models=[
+                RoutingSelectorCandidateIngest(
+                    model="anthropic/claude-sonnet-4-6", thinking_level="high"
+                ),
+                RoutingSelectorCandidateIngest(
+                    model="openai/gpt-4.1-mini", thinking_level="off"
+                ),
+            ],
+            evals=[RoutingSelectorIngestEval(id="evl_1", name="Benchmark")],
+            cost_estimates=[
+                {
+                    "model": "anthropic/claude-sonnet-4-6",
+                    "warm_tokens": 2000,
+                    "pricing_known": True,
+                }
+            ],
+            previous_model="anthropic/claude-sonnet-4-6",
+            reason="warm cache",
+            prompt_json='{"messages":[]}',
+            output_text='{"selected_model":"anthropic/claude-sonnet-4-6"}',
+            usage=usage,
+        ),
+        provider_call=RoutingProviderCallIngest(
+            stop_reason="stop",
+            usage=usage,
+        ),
+        tool_skill_events=tool_skill_events or [],
+        decision_details={
+            "type": "slm",
+            "note": "test",
+            "selected_reasoning_effort": "high",
+        },
+        prefix_entry=RoutingPrefixEntryIngest(
+            prefix_hash=prefix_hash,
+            conversation_id="c-123",
+            model="anthropic/claude-sonnet-4-6",
+            message_depth=4,
+            block_depth=3,
+            input_tokens=10,
+            cache_read_tokens=2000,
+            cache_write_tokens=500,
+            prompt_tokens=2510,
+            tool_choice_fp="t" * 64,
+            response_format_fp="r" * 64,
+            reasoning_bucket="high",
+            reason="warm cache",
+        ),
+        touched_prefix_hash=touched_prefix_hash,
+    )
+
+
+def env_payload(env: LogEnv, **overrides: object) -> RoutingRequestIngestPayload:
+    return routing_log_payload(
+        organization_id=env.organization_id,
+        router_id=env.router_id,
+        api_key_id=env.api_key_id,
+        attributed_user_id=env.user_id,
+        **overrides,  # type: ignore[arg-type]
+    )

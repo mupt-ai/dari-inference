@@ -11,6 +11,11 @@ import AuthCallback from "@/routes/AuthCallback";
 import Credentials from "@/routes/Credentials";
 import ModelNew, { ModelEdit, ModelView } from "@/routes/ModelNew";
 import Models from "@/routes/Models";
+import { ActivityAccessBoundary } from "@/routes/observability/ActivityAccessBoundary";
+import { ActivityLayout } from "@/routes/observability/ActivityLayout";
+import ActivityOverviewPage from "@/routes/observability/ActivityOverviewPage";
+import ActivitySectionPage from "@/routes/observability/ActivitySectionPage";
+import ConversationDetailPage from "@/routes/observability/ConversationDetailPage";
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
@@ -89,6 +94,37 @@ export default function App() {
           <Route path="/models/new" element={<ModelNew />} />
           <Route path="/models/edit" element={<ModelEdit />} />
           <Route path="/models/view" element={<ModelView />} />
+          <Route path="/activity" element={<ActivityAccessBoundary />}>
+            <Route element={<ActivityLayout sourceScope="openai_chat" />}>
+              <Route index element={<ActivityOverviewPage />} />
+              <Route
+                path="people"
+                element={<ActivitySectionPage section="people" />}
+              />
+              <Route
+                path="conversations"
+                element={<ActivitySectionPage section="conversations" />}
+              />
+              <Route
+                path="routing"
+                element={<ActivitySectionPage section="routing" />}
+              />
+            </Route>
+            <Route element={<ActivityLayout sourceScope="all" />}>
+              <Route
+                path="tools"
+                element={<ActivitySectionPage section="tools" />}
+              />
+              <Route
+                path="skills"
+                element={<ActivitySectionPage section="skills" />}
+              />
+            </Route>
+            <Route
+              path="conversations/:conversationRef"
+              element={<ConversationDetailPage />}
+            />
+          </Route>
           <Route path="/evals" element={<Evals />} />
           <Route path="/evals/new" element={<EvalNew />} />
           <Route path="/evals/:evalId" element={<EvalDetail />} />

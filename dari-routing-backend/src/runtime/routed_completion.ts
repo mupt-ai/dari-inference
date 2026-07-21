@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { errorResponse } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
@@ -13,24 +15,38 @@ export async function handleRoutedCompletion(args: {
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
 }): Promise<Response> {
+  const requestId = randomUUID();
+  const clientRequestId = normalizedClientRequestId(args.request.headers.get("x-request-id"));
   const receivedAt = new Date();
   const startedMs = Date.now();
   const prepared = await prepareRoutedCompletion({
-    request: args.request,
     routerId: args.routerId,
     apiKey: args.apiKey,
     interaction: args.payload,
     protocol: { responseBody: args.responseBody, streamBody: args.streamBody },
     receivedAt,
     startedMs,
+    requestId,
+    clientRequestId,
   }).catch((error: unknown) => ({ error }));
-  if ("error" in prepared) return errorResponse(prepared.error);
+  if ("error" in prepared) return responseWithRequestId(errorResponse(prepared.error), requestId);
 
   try {
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
-    return await runPreparedRoutedCompletion({ prepared });
+    const response = await runPreparedRoutedCompletion({ prepared });
+    return responseWithRequestId(response, requestId);
   } catch (error) {
     prepared.reporter.reportFailure(error);
-    return errorResponse(error);
+    return responseWithRequestId(errorResponse(error), requestId);
   }
+}
+
+function normalizedClientRequestId(value: string | null): string | null {
+  const normalized = value?.trim();
+  return normalized ? normalized.slice(0, 200) : null;
+}
+
+function responseWithRequestId(response: Response, requestId: string): Response {
+  response.headers.set("X-Request-Id", requestId);
+  return response;
 }

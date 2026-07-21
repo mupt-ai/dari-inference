@@ -1,0 +1,114 @@
+"""Response serialization for routed tool and skill activity."""
+
+from __future__ import annotations
+
+from agent_host.application import (
+    RoutingToolSkillActivity,
+    RoutingToolSkillDetail,
+    RoutingToolSkillItem,
+)
+from agent_host.contracts import (
+    RoutingToolSkillActivityResponseBody,
+    RoutingToolSkillDetailResponseBody,
+    RoutingToolSkillIdentityApiKeyResponseBody,
+    RoutingToolSkillIdentityResponseBody,
+    RoutingToolSkillItemResponseBody,
+    RoutingToolSkillSeriesPointResponseBody,
+    RoutingToolSkillSourceResponseBody,
+    RoutingToolSkillTopIdentityResponseBody,
+    RoutingToolSkillVersionResponseBody,
+)
+
+
+def tool_skill_activity_response(
+    activity: RoutingToolSkillActivity,
+) -> RoutingToolSkillActivityResponseBody:
+    return RoutingToolSkillActivityResponseBody(
+        from_at=activity.start,
+        to_at=activity.end,
+        bucket_seconds=activity.bucket_seconds,
+        mode=activity.mode,
+        total_uses=activity.total_uses,
+        total_items=activity.total_items,
+        items_truncated=activity.items_truncated,
+        items=[tool_skill_item_response(item) for item in activity.items],
+        series=[
+            RoutingToolSkillSeriesPointResponseBody.model_validate(
+                point,
+                from_attributes=True,
+            )
+            for point in activity.series
+        ],
+        selected_series_ids=list(activity.selected_series_ids),
+    )
+
+
+def tool_skill_detail_response(
+    detail: RoutingToolSkillDetail,
+) -> RoutingToolSkillDetailResponseBody:
+    return RoutingToolSkillDetailResponseBody(
+        from_at=detail.start,
+        to_at=detail.end,
+        bucket_seconds=detail.bucket_seconds,
+        mode=detail.mode,
+        item=tool_skill_item_response(detail.item),
+        series=[
+            RoutingToolSkillSeriesPointResponseBody.model_validate(
+                point,
+                from_attributes=True,
+            )
+            for point in detail.series
+        ],
+        identities=[
+            RoutingToolSkillIdentityResponseBody(
+                id=identity.id,
+                identity_type=identity.identity_type,
+                name=identity.name,
+                detail=identity.detail,
+                uses=identity.uses,
+                latest_at=identity.latest_at,
+                api_keys=[
+                    RoutingToolSkillIdentityApiKeyResponseBody.model_validate(
+                        api_key,
+                        from_attributes=True,
+                    )
+                    for api_key in identity.api_keys
+                ],
+            )
+            for identity in detail.identities
+        ],
+        versions=[
+            RoutingToolSkillVersionResponseBody.model_validate(
+                version,
+                from_attributes=True,
+            )
+            for version in detail.versions
+        ],
+        sources=[
+            RoutingToolSkillSourceResponseBody.model_validate(
+                source,
+                from_attributes=True,
+            )
+            for source in detail.sources
+        ],
+    )
+
+
+def tool_skill_item_response(
+    item: RoutingToolSkillItem,
+) -> RoutingToolSkillItemResponseBody:
+    return RoutingToolSkillItemResponseBody(
+        capability_id=item.capability_id,
+        observed_name=item.observed_name,
+        uses=item.uses,
+        identity_count=item.identity_count,
+        top_identity=(
+            RoutingToolSkillTopIdentityResponseBody.model_validate(
+                item.top_identity,
+                from_attributes=True,
+            )
+            if item.top_identity is not None
+            else None
+        ),
+        latest_at=item.latest_at,
+    )

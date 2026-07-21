@@ -23,6 +23,8 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
+    RoutingActivityService,
+    RoutingConversationService,
     RoutingRequestLogService,
     SessionBatchService,
     SessionService,
@@ -72,6 +74,8 @@ class ApiDependencies:
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
     model_router_service: ModelRouterService
+    routing_activity_service: RoutingActivityService
+    routing_conversation_service: RoutingConversationService
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
     message_service: MessageService
@@ -198,6 +202,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_credential_resolver=organization_credential_resolver,
             object_store=object_store,
         ),
+        routing_activity_service=RoutingActivityService(),
+        routing_conversation_service=RoutingConversationService(
+            object_store=object_store,
+        ),
         routing_request_log_service=(
             RoutingRequestLogService(
                 object_store=object_store,
@@ -253,6 +261,8 @@ def apply_app_state(
         dependencies.organization_credential_oauth_service
     )
     app.state.model_router_service = dependencies.model_router_service
+    app.state.routing_activity_service = dependencies.routing_activity_service
+    app.state.routing_conversation_service = dependencies.routing_conversation_service
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service
     app.state.message_service = dependencies.message_service

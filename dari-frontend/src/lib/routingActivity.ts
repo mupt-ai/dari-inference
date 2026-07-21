@@ -1,0 +1,200 @@
+import { apiFetch } from "@/lib/api";
+import { routingActivityParams } from "@/lib/routingActivityParams";
+
+export { routingActivityParams } from "@/lib/routingActivityParams";
+
+export type RoutingActivityStatus =
+  "completed" | "provider_error" | "selector_error" | "aborted";
+
+export type RoutingActivitySummary = {
+  messages_sent: number;
+  model_steps: number;
+  provider_input_tokens: number;
+  provider_cache_read_tokens: number;
+  provider_cache_write_tokens: number;
+  provider_output_tokens: number;
+  provider_total_tokens: number;
+  provider_spend_usd: string | null;
+  priced_model_steps: number;
+  unpriced_model_steps: number;
+  predicted_warm_requests: number;
+  predicted_warm_without_cache_read: number;
+};
+
+export type RoutingActivitySeriesPoint = {
+  bucket_start: string;
+  model: string;
+  provider: string | null;
+  messages_sent: number;
+  model_steps: number;
+  provider_input_tokens: number;
+  provider_cache_read_tokens: number;
+  provider_cache_write_tokens: number;
+  provider_output_tokens: number;
+  provider_total_tokens: number;
+  provider_spend_usd: string | null;
+  priced_model_steps: number;
+  unpriced_model_steps: number;
+};
+
+export type RoutingActivityOverview = {
+  from_at: string;
+  to_at: string;
+  bucket_seconds: number;
+  summary: RoutingActivitySummary;
+  series: RoutingActivitySeriesPoint[];
+  model_mix: Array<{
+    model: string;
+    provider: string | null;
+    model_steps: number;
+  }>;
+  api_keys: Array<{
+    api_key_id: string | null;
+    label: string;
+    key_prefix: string | null;
+    assigned_user_id: string | null;
+    assigned_user_name: string | null;
+    messages_sent: number;
+    model_steps: number;
+    provider_total_tokens: number;
+    provider_spend_usd: string | null;
+    priced_model_steps: number;
+    unpriced_model_steps: number;
+    latest_at: string;
+  }>;
+};
+
+export type RoutingActivitySeries = {
+  from_at: string;
+  to_at: string;
+  bucket_seconds: number;
+  summary: RoutingActivitySummary;
+  series: RoutingActivitySeriesPoint[];
+};
+
+export type RoutingActivitySourceScope = "openai_chat" | "all";
+
+export type RoutingActivityFilterOptions = {
+  routers: Array<{ id: string; name: string }>;
+  api_keys: Array<{
+    id: string;
+    label: string;
+    key_prefix: string;
+    assigned_user_id: string | null;
+    assigned_user_name: string | null;
+  }>;
+  users: Array<{ id: string; name: string; email: string }>;
+  models: Array<{ id: string; providers: string[] }>;
+  providers: string[];
+};
+
+export type RoutingActivityQueryFilters = {
+  start: Date;
+  end: Date;
+  routerId?: string;
+  apiKeyIds?: string[];
+  userIds?: string[];
+  models?: string[];
+  provider?: string;
+  status?: RoutingActivityStatus;
+};
+
+export type RoutingActivityOverviewFilters = RoutingActivityQueryFilters & {
+  bucketSeconds: number;
+};
+
+export type RoutingActivityModel = {
+  model: string;
+  provider: string | null;
+  model_steps: number;
+  provider_input_tokens: number;
+  provider_cache_read_tokens: number;
+  provider_cache_write_tokens: number;
+  provider_output_tokens: number;
+  provider_total_tokens: number;
+  provider_spend_usd: string | null;
+  priced_model_steps: number;
+  unpriced_model_steps: number;
+  provider_latency_p95_ms: number | null;
+  non_completed_steps: number;
+};
+
+export type RoutingActivityModelTransition = {
+  from_model: string;
+  from_provider: string;
+  to_model: string;
+  to_provider: string;
+  occurrences: number;
+  conversations: number;
+  tool_continuations: number;
+};
+
+export type RoutingActivityModels = {
+  from_at: string;
+  to_at: string;
+  summary: {
+    model_steps: number;
+    observed_conversations: number;
+    switched_conversations: number;
+    model_switches: number;
+    cross_provider_switches: number;
+  };
+  models: RoutingActivityModel[];
+  transitions: RoutingActivityModelTransition[];
+};
+
+export function getRoutingActivityFilterOptions(
+  organizationId: string,
+  filters: Pick<RoutingActivityQueryFilters, "start" | "end"> & {
+    sourceScope?: RoutingActivitySourceScope;
+  },
+  signal?: AbortSignal,
+): Promise<RoutingActivityFilterOptions> {
+  const params = routingActivityParams(filters);
+  if (filters.sourceScope && filters.sourceScope !== "openai_chat") {
+    params.set("source_scope", filters.sourceScope);
+  }
+  return apiFetch<RoutingActivityFilterOptions>(
+    `/v1/organizations/${organizationId}/routing/activity/filter-options?${params}`,
+    { signal },
+  );
+}
+
+export function getRoutingActivitySeries(
+  organizationId: string,
+  filters: RoutingActivityOverviewFilters,
+  signal?: AbortSignal,
+): Promise<RoutingActivitySeries> {
+  const params = routingActivityParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
+  return apiFetch<RoutingActivitySeries>(
+    `/v1/organizations/${organizationId}/routing/activity/series?${params}`,
+    { signal },
+  );
+}
+
+export function getRoutingActivityOverview(
+  organizationId: string,
+  filters: RoutingActivityOverviewFilters,
+  signal?: AbortSignal,
+): Promise<RoutingActivityOverview> {
+  const params = routingActivityParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
+
+  return apiFetch<RoutingActivityOverview>(
+    `/v1/organizations/${organizationId}/routing/activity/overview?${params}`,
+    { signal },
+  );
+}
+
+export function getRoutingActivityModels(
+  organizationId: string,
+  filters: RoutingActivityQueryFilters,
+  signal?: AbortSignal,
+): Promise<RoutingActivityModels> {
+  const params = routingActivityParams(filters);
+  return apiFetch<RoutingActivityModels>(
+    `/v1/organizations/${organizationId}/routing/activity/models?${params}`,
+    { signal },
+  );
+}

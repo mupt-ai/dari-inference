@@ -22,6 +22,16 @@ ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
+RoutingSourceProtocol = Literal["openai_chat", "openai_responses"]
+RoutingRequestKind = Literal["user_message", "tool_continuation", "other"]
+RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
+RoutingToolSkillEvidenceSource = Literal[
+    "model_tool_call",
+    "chat_skill_loader_tool",
+    "codex_explicit_injection",
+    "anthropic_skill_activation",
+]
+RoutingToolSkillMode = Literal["tools", "skills"]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
 ROUTER_PRIMARY_RETRIES_DEFAULT = 1
@@ -339,6 +349,8 @@ class RouterRequestResponseBody(BaseModel):
     """Safe public metadata for one routed request."""
 
     id: str
+    request_id: str
+    client_request_id: str | None
     api_key_id: str | None
     attributed_user_id: str | None
     routing_strategy: RoutingStrategy
@@ -617,16 +629,32 @@ class RoutingPrefixEntryIngest(BaseModel):
     reason: str | None = None
 
 
+class RoutingToolSkillEventIngest(BaseModel):
+    """One content-minimized tool or explicitly proven skill occurrence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: RoutingToolSkillEventType
+    capability_id: str = Field(min_length=1, max_length=512)
+    observed_name: str = Field(min_length=1, max_length=512)
+    skill_version: str | None = Field(default=None, max_length=256)
+    evidence_source: RoutingToolSkillEvidenceSource
+    ordinal: int = Field(ge=0)
+
+
 class RoutingRequestIngestPayload(BaseModel):
     """Internal fire-and-forget report of one served routing request."""
 
     model_config = ConfigDict(extra="forbid")
 
     request_id: str = Field(min_length=1, max_length=200)
+    client_request_id: str | None = Field(default=None, max_length=200)
     organization_id: str
     router_id: str
     api_key_id: str | None
     attributed_user_id: str | None
+    source_protocol: RoutingSourceProtocol | None = None
+    request_kind: RoutingRequestKind | None = None
     # received_at stamps prefix-entry freshness, so an ambiguous (naive)
     # timestamp would silently skew the cache-warmth window; require offsets.
     received_at: AwareDatetime
@@ -659,6 +687,10 @@ class RoutingRequestIngestPayload(BaseModel):
     selector: RoutingSelectorIngest | None = None
     decision_details: dict[str, object] | None = None
     provider_call: RoutingProviderCallIngest | None = None
+    tool_skill_events: list[RoutingToolSkillEventIngest] = Field(
+        default_factory=list,
+        max_length=1000,
+    )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
 
@@ -666,6 +698,9 @@ class RoutingRequestIngestPayload(BaseModel):
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:
         if self.attributed_user_id is not None and self.api_key_id is None:
             raise ValueError("api_key_id is required when attributed_user_id is set.")
+        ordinals = [event.ordinal for event in self.tool_skill_events]
+        if len(ordinals) != len(set(ordinals)):
+            raise ValueError("tool_skill_events ordinals must be unique per request.")
         return self
 
 

@@ -1,0 +1,752 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.pool import StaticPool
+
+from agent_host.application import (
+    OrganizationNotFoundError,
+    OrganizationService,
+    RoutingConversationFilters,
+    RoutingConversationService,
+)
+from agent_host.application.routing import ModelRouterService
+from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
+from agent_host.db import ModelRouter, RoutingRequest, metadata
+from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
+
+BUCKET = "conversation-payloads"
+START = datetime(2026, 7, 20, 12, tzinfo=UTC)
+
+
+class _UnexpectedInvitationEmailSender:
+    async def send_organization_invitation(self, invitation: object) -> None:
+        raise AssertionError("this test should not send invitation emails")
+
+
+class ConversationEnv:
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        service: RoutingConversationService,
+        object_store: InMemoryObjectStore,
+        organization_id: str,
+        router_id: str,
+        user_id: str,
+        primary_key_id: str,
+        secondary_key_id: str,
+    ) -> None:
+        self.session = session
+        self.service = service
+        self.object_store = object_store
+        self.organization_id = organization_id
+        self.router_id = router_id
+        self.user_id = user_id
+        self.primary_key_id = primary_key_id
+        self.secondary_key_id = secondary_key_id
+
+
+@pytest.fixture
+async def conversation_env() -> AsyncIterator[ConversationEnv]:
+    engine: AsyncEngine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    object_store = InMemoryObjectStore()
+    organization_service = OrganizationService(
+        invitation_email_sender=_UnexpectedInvitationEmailSender(),
+    )
+    router_service = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        object_store=object_store,
+    )
+    async with session_factory() as session:
+        owner = await organization_service.bootstrap_user(
+            session,
+            BootstrapUserRequest(
+                supabase_user_id="sup_conversation_owner",
+                email="owner@example.test",
+                display_name="Conversation Owner",
+            ),
+        )
+        organization_id = owner.organizations[0].id
+        router = await router_service.create_router(
+            session,
+            organization_id,
+            user_id=owner.user_id,
+            name="Conversation Router",
+            enabled_models=[
+                "openai/gpt-4.1-mini",
+                "anthropic/claude-sonnet-4-6",
+            ],
+            provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+        )
+        primary = await organization_service.create_api_key(
+            session,
+            organization_id,
+            CreateOrganizationApiKeyRequest(
+                label="Primary Key",
+                key_type="routing",
+            ),
+            user_id=owner.user_id,
+        )
+        secondary = await organization_service.create_api_key(
+            session,
+            organization_id,
+            CreateOrganizationApiKeyRequest(
+                label="Secondary Key",
+                key_type="routing",
+            ),
+            user_id=owner.user_id,
+        )
+        await session.commit()
+        yield ConversationEnv(
+            session=session,
+            service=RoutingConversationService(object_store=object_store),
+            object_store=object_store,
+            organization_id=organization_id,
+            router_id=router.id,
+            user_id=owner.user_id,
+            primary_key_id=primary.metadata.id,
+            secondary_key_id=secondary.metadata.id,
+        )
+    await engine.dispose()
+
+
+def _request(
+    env: ConversationEnv,
+    *,
+    suffix: str,
+    at: datetime,
+    conversation_id: str | None,
+    api_key_id: str,
+    kind: str = "user_message",
+    model: str | None = "openai/gpt-4.1-mini",
+    provider: str | None = "openai",
+    status: str = "completed",
+    cost: str | None = "0.001",
+    tokens: int | None = 100,
+    zdr: bool = False,
+    request_blob: bool = False,
+    response_blob: bool = False,
+    source_protocol: str = "openai_chat",
+    client_request_id: str | None = None,
+) -> RoutingRequest:
+    return RoutingRequest(
+        id=f"rreq_{suffix}",
+        organization_id=env.organization_id,
+        router_id=env.router_id,
+        api_key_id=api_key_id,
+        attributed_user_id=env.user_id,
+        request_id=f"request-{suffix}",
+        client_request_id=client_request_id,
+        source_protocol=source_protocol,
+        request_kind=kind,
+        conversation_id=conversation_id,
+        stream=False,
+        zdr=zdr,
+        status=status,
+        message_count=1,
+        has_tools=kind == "tool_continuation",
+        selected_model=model,
+        selected_provider=provider,
+        blob_bucket=BUCKET if request_blob or response_blob else None,
+        request_blob_key=f"requests/{suffix}.json" if request_blob else None,
+        response_blob_key=f"responses/{suffix}.json" if response_blob else None,
+        provider_input_tokens=tokens,
+        provider_output_tokens=10 if tokens is not None else None,
+        provider_total_tokens=(tokens + 10) if tokens is not None else None,
+        provider_total_cost_usd=Decimal(cost) if cost is not None else None,
+        provider_pricing_known=cost is not None,
+        selector_latency_ms=5,
+        provider_latency_ms=20,
+        total_latency_ms=25,
+        received_at=at,
+        completed_at=at + timedelta(milliseconds=25),
+    )
+
+
+async def _seed_conversations(env: ConversationEnv) -> None:
+    records = [
+        _request(
+            env,
+            suffix="primary-first",
+            at=START,
+            conversation_id="shared-fingerprint",
+            api_key_id=env.primary_key_id,
+            request_blob=True,
+            response_blob=True,
+        ),
+        _request(
+            env,
+            suffix="primary-tool",
+            at=START + timedelta(seconds=2),
+            conversation_id="shared-fingerprint",
+            api_key_id=env.primary_key_id,
+            kind="tool_continuation",
+            model="anthropic/claude-sonnet-4-6",
+            provider="anthropic",
+            cost="0.003",
+            tokens=300,
+            request_blob=True,
+            response_blob=True,
+            client_request_id="caller-primary-tool",
+        ),
+        _request(
+            env,
+            suffix="primary-final",
+            at=START + timedelta(seconds=4),
+            conversation_id="shared-fingerprint",
+            api_key_id=env.primary_key_id,
+            model="openai/gpt-4.1-mini",
+            provider="openai",
+            status="provider_error",
+            cost=None,
+            tokens=None,
+        ),
+        # The same inferred conversation id on another key must be a distinct group.
+        _request(
+            env,
+            suffix="secondary-collision",
+            at=START + timedelta(minutes=1),
+            conversation_id="shared-fingerprint",
+            api_key_id=env.secondary_key_id,
+            cost="0.010",
+        ),
+        # A missing conversation id is a one-row conversation keyed by request id.
+        _request(
+            env,
+            suffix="primary-null-conversation",
+            at=START + timedelta(minutes=2),
+            conversation_id=None,
+            api_key_id=env.primary_key_id,
+            zdr=True,
+        ),
+        _request(
+            env,
+            suffix="responses-excluded",
+            at=START + timedelta(minutes=3),
+            conversation_id="responses",
+            api_key_id=env.primary_key_id,
+            source_protocol="openai_responses",
+        ),
+    ]
+    env.session.add_all(records)
+    for suffix in ("primary-first", "primary-tool"):
+        await env.object_store.write_object(
+            bucket=BUCKET,
+            object_key=f"requests/{suffix}.json",
+            content_type="application/json",
+            payload=f'{{"request":"{suffix}"}}'.encode(),
+        )
+        await env.object_store.write_object(
+            bucket=BUCKET,
+            object_key=f"responses/{suffix}.json",
+            content_type="application/json",
+            payload=f'{{"response":"{suffix}"}}'.encode(),
+        )
+    await env.session.commit()
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            user_id=conversation_env.user_id,
+            sort_by="last_active",
+            sort_direction="asc",
+        ),
+    )
+
+    assert len(page.conversations) == 3
+    first = page.conversations[0]
+    assert first.conversation_ref == "rreq_primary-first"
+    assert first.api_key_id == conversation_env.primary_key_id
+    assert first.messages_sent == 2
+    assert first.model_steps == 3
+    assert first.model_switches == 2
+    assert first.model_path == (
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+        "openai/gpt-4.1-mini",
+    )
+    assert first.provider_total_tokens == 420
+    assert Decimal(first.provider_spend_usd or "0") == Decimal("0.004")
+    assert first.priced_model_steps == 2
+    assert first.unpriced_model_steps == 1
+    assert first.has_error is True
+    assert first.terminal_status == "provider_error"
+    assert first.retention == "retained"
+
+    collision = page.conversations[1]
+    assert collision.conversation_id == "shared-fingerprint"
+    assert collision.api_key_id == conversation_env.secondary_key_id
+    assert collision.model_steps == 1
+
+    null_conversation = page.conversations[2]
+    assert null_conversation.conversation_id is None
+    assert null_conversation.conversation_ref == "rreq_primary-null-conversation"
+    assert null_conversation.retention == "zdr"
+    assert page.conversation_count == 3
+    assert page.model_switches == 2
+    assert page.conversations_with_model_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_filters_by_api_key_and_paginates(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            api_key_id=conversation_env.primary_key_id,
+            sort_by="model_steps",
+            sort_direction="desc",
+            limit=1,
+        ),
+    )
+
+    assert [item.model_steps for item in page.conversations] == [3]
+    assert page.next_offset == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("search", "expected_count"),
+    [
+        ("Secondary Key", 1),
+        ("conversation router", 3),
+        ("OWNER@EXAMPLE.TEST", 3),
+        ("shared-fingerprint", 2),
+        ("request-primary-tool", 1),
+        ("caller-primary-tool", 1),
+    ],
+)
+async def test_conversation_search_filters_complete_result_set_before_pagination(
+    conversation_env: ConversationEnv,
+    search: str,
+    expected_count: int,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            search=search,
+            limit=1,
+        ),
+    )
+
+    assert page.conversation_count == expected_count
+    assert len(page.conversations) == 1
+    assert page.next_offset == (1 if expected_count > 1 else None)
+    if search == "Secondary Key":
+        assert page.conversations[0].api_key_id == conversation_env.secondary_key_id
+    if search in {"request-primary-tool", "caller-primary-tool"}:
+        assert page.conversations[0].model_steps == 3
+
+
+@pytest.mark.asyncio
+async def test_blank_conversation_id_uses_request_fallback_consistently(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add(
+        _request(
+            conversation_env,
+            suffix="blank-conversation",
+            at=START,
+            conversation_id="",
+            api_key_id=conversation_env.primary_key_id,
+        )
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+        ),
+    )
+
+    assert page.conversation_count == 1
+    assert len(page.conversations) == 1
+    assert page.conversations[0].conversation_ref == "rreq_blank-conversation"
+    assert page.conversations[0].conversation_id is None
+
+
+@pytest.mark.asyncio
+async def test_conversation_search_normalizes_whitespace_and_matches_key_prefix(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            search=f"  {conversation_env.primary_key_id}  ",
+        ),
+    )
+
+    assert page.conversation_count == 2
+    assert {item.api_key_id for item in page.conversations} == {
+        conversation_env.primary_key_id
+    }
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_applies_shared_activity_dimensions(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            router_id=conversation_env.router_id,
+            api_key_ids=(conversation_env.primary_key_id,),
+            models=("anthropic/claude-sonnet-4-6",),
+            provider="anthropic",
+            status="completed",
+        ),
+    )
+
+    assert page.conversation_count == 1
+    assert page.model_switches == 0
+    assert len(page.conversations) == 1
+    conversation = page.conversations[0]
+    assert conversation.conversation_ref == "rreq_primary-tool"
+    assert conversation.api_key_id == conversation_env.primary_key_id
+    assert conversation.model_steps == 1
+    assert conversation.model_path == ("anthropic/claude-sonnet-4-6",)
+    assert conversation.provider_path == ("anthropic",)
+    assert conversation.provider_total_tokens == 310
+
+
+@pytest.mark.asyncio
+async def test_conversation_identity_filter_unions_people_and_keys(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            api_key_ids=(conversation_env.secondary_key_id,),
+            user_ids=(conversation_env.user_id,),
+        ),
+    )
+
+    assert page.conversation_count == 3
+    assert {item.api_key_id for item in page.conversations} == {
+        conversation_env.primary_key_id,
+        conversation_env.secondary_key_id,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sort_by", "sort_direction", "expected_ref"),
+    [
+        ("last_active", "asc", "rreq_primary-first"),
+        ("last_active", "desc", "rreq_primary-null-conversation"),
+        ("messages", "desc", "rreq_primary-first"),
+        ("model_steps", "desc", "rreq_primary-first"),
+        ("model_switches", "desc", "rreq_primary-first"),
+        ("model_switches", "asc", "rreq_primary-null-conversation"),
+        ("spend", "desc", "rreq_secondary-collision"),
+        ("tokens", "desc", "rreq_primary-first"),
+    ],
+)
+async def test_conversation_list_sorts_complete_groups_before_pagination(
+    conversation_env: ConversationEnv,
+    sort_by: str,
+    sort_direction: str,
+    expected_ref: str,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            sort_by=sort_by,
+            sort_direction=sort_direction,
+            limit=1,
+        ),
+    )
+
+    assert page.conversations[0].conversation_ref == expected_ref
+
+
+@pytest.mark.asyncio
+async def test_conversation_summary_distinguishes_recovered_and_terminal_errors(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add_all(
+        [
+            _request(
+                conversation_env,
+                suffix="recovered-error",
+                at=START,
+                conversation_id="recovered",
+                api_key_id=conversation_env.primary_key_id,
+                status="provider_error",
+                cost=None,
+                tokens=None,
+            ),
+            _request(
+                conversation_env,
+                suffix="recovered-final",
+                at=START + timedelta(seconds=1),
+                conversation_id="recovered",
+                api_key_id=conversation_env.primary_key_id,
+            ),
+        ]
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+        ),
+    )
+
+    summary = page.conversations[0]
+    assert summary.has_error is True
+    assert summary.terminal_status == "completed"
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_metrics_match_the_selected_date_range(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add_all(
+        [
+            _request(
+                conversation_env,
+                suffix="before-window",
+                at=START - timedelta(hours=2),
+                conversation_id="cross-window",
+                api_key_id=conversation_env.primary_key_id,
+                cost="0.900",
+                tokens=900,
+            ),
+            _request(
+                conversation_env,
+                suffix="inside-window",
+                at=START,
+                conversation_id="cross-window",
+                api_key_id=conversation_env.primary_key_id,
+                cost="0.001",
+                tokens=100,
+            ),
+        ]
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+        ),
+    )
+
+    summary = page.conversations[0]
+    assert summary.conversation_ref == "rreq_inside-window"
+    assert summary.messages_sent == 1
+    assert summary.model_steps == 1
+    assert summary.provider_total_tokens == 110
+    assert Decimal(summary.provider_spend_usd or "0") == Decimal("0.001")
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        summary.conversation_ref,
+        user_id=conversation_env.user_id,
+    )
+    assert [step.id for step in detail.steps] == [
+        "rreq_before-window",
+        "rreq_inside-window",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+    )
+
+    assert [step.id for step in detail.steps] == [
+        "rreq_primary-first",
+        "rreq_primary-tool",
+        "rreq_primary-final",
+    ]
+    assert detail.steps[0].client_request_available is True
+    assert detail.steps[0].client_response_available is True
+    assert detail.steps[2].client_response_available is False
+
+    payload = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+        kind="client_response",
+    )
+    assert b"".join([chunk async for chunk in payload.chunks]) == (
+        b'{"response":"primary-first"}'
+    )
+
+    router = await conversation_env.session.get(ModelRouter, conversation_env.router_id)
+    assert router is not None
+    router.zdr = True
+    await conversation_env.session.commit()
+    with pytest.raises(OrganizationNotFoundError):
+        await conversation_env.service.get_request_payload(
+            conversation_env.session,
+            conversation_env.organization_id,
+            "rreq_primary-first",
+            user_id=conversation_env.user_id,
+            kind="client_request",
+        )
+
+
+@pytest.mark.asyncio
+async def test_truncated_conversation_detail_summarizes_the_complete_thread(
+    conversation_env: ConversationEnv,
+) -> None:
+    records = [
+        _request(
+            conversation_env,
+            suffix=f"long-{index:03d}",
+            at=START + timedelta(milliseconds=index),
+            conversation_id="long-conversation",
+            api_key_id=conversation_env.primary_key_id,
+        )
+        for index in range(500)
+    ]
+    records.append(
+        _request(
+            conversation_env,
+            suffix="long-final",
+            at=START + timedelta(milliseconds=500),
+            conversation_id="long-conversation",
+            api_key_id=conversation_env.primary_key_id,
+            model="anthropic/claude-sonnet-4-6",
+            provider="anthropic",
+            status="aborted",
+            cost="0.002",
+            tokens=200,
+        )
+    )
+    conversation_env.session.add_all(records)
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_long-000",
+        user_id=conversation_env.user_id,
+    )
+
+    assert detail.truncated is True
+    assert len(detail.steps) == 500
+    assert detail.steps[-1].id == "rreq_long-499"
+    assert detail.conversation.messages_sent == 501
+    assert detail.conversation.model_steps == 501
+    assert detail.conversation.model_switches == 1
+    assert detail.conversation.model_path == (
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+    )
+    assert detail.conversation.provider_total_tokens == 55_210
+    assert detail.conversation.provider_spend_usd == "0.502"
+    assert detail.conversation.has_aborted is True
+    assert detail.conversation.terminal_status == "aborted"
+    assert detail.conversation.last_at == START + timedelta(milliseconds=500)
+
+
+@pytest.mark.asyncio
+async def test_conversation_filters_allow_org_scope_and_reject_two_identities(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+        ),
+    )
+    assert page.conversation_count == 3
+
+    with pytest.raises(ValueError, match="at most one"):
+        await conversation_env.service.list_conversations(
+            conversation_env.session,
+            conversation_env.organization_id,
+            user_id=conversation_env.user_id,
+            filters=RoutingConversationFilters(
+                start=START,
+                end=START + timedelta(hours=1),
+                user_id=conversation_env.user_id,
+                api_key_id=conversation_env.primary_key_id,
+            ),
+        )

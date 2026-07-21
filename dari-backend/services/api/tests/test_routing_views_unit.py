@@ -125,6 +125,8 @@ def _request_summary(
 ) -> RouterRequestSummary:
     return RouterRequestSummary(
         id=request_id,
+        request_id=f"attempt-{request_id}",
+        client_request_id="caller-correlation-id",
         api_key_id="oak_123",
         attributed_user_id="usr_attributed",
         routing_strategy="slm",
@@ -183,6 +185,8 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/client-request"
     )
     assert listed.requests[1].client_request_url is None
+    assert listed.requests[0].request_id == "attempt-rreq_123"
+    assert listed.requests[0].client_request_id == "caller-correlation-id"
     assert listed.requests[0].api_key_id == "oak_123"
     assert listed.requests[0].attributed_user_id == "usr_attributed"
     assert listed.next_offset == 2

@@ -1,0 +1,715 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import HTTPException
+import pytest
+
+from agent_host.application import (
+    OrganizationPermissionError,
+    RoutingActivityActivePeoplePoint,
+    RoutingActivityApiKeyOption,
+    RoutingActivityFilterOptions,
+    RoutingActivityIdentity,
+    RoutingActivityIdentityApiKey,
+    RoutingActivityIdentityModelMix,
+    RoutingActivityModelMix,
+    RoutingActivityModel,
+    RoutingActivityModelOption,
+    RoutingActivityModels,
+    RoutingActivityModelsSummary,
+    RoutingActivityModelTransition,
+    RoutingActivityOverview,
+    RoutingActivityPeopleKeys,
+    RoutingActivityPeopleSeries,
+    RoutingActivityPersonSeriesPoint,
+    RoutingActivityRouterOption,
+    RoutingActivitySeriesPoint,
+    RoutingActivitySeries,
+    RoutingActivitySummary,
+    RoutingActivityApiKey,
+    RoutingActivityComparisonUser,
+    RoutingActivityUserOption,
+    RoutingToolSkillActivity,
+    RoutingToolSkillDetail,
+    RoutingToolSkillIdentity,
+    RoutingToolSkillIdentityApiKey,
+    RoutingToolSkillItem,
+    RoutingToolSkillSeriesPoint,
+    RoutingToolSkillSource,
+    RoutingToolSkillTopIdentity,
+    RoutingToolSkillVersion,
+)
+from app.dependencies import OrganizationRouteAuthContext
+from app.routes.v1.routing import activity_core as activity_views
+from app.routes.v1.routing import activity_tools as tool_views
+from app.routes.v1.routing.activity_common import ActivityQuery
+from tests.helpers import build_test_client
+
+NOW = datetime(2026, 7, 14, tzinfo=UTC)
+
+
+class FakeActivityService:
+    def __init__(self, result: Any = None, exc: Exception | None = None) -> None:
+        self.result = result
+        self.exc = exc
+        self.calls: list[dict[str, Any]] = []
+
+    async def overview(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def series(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def filter_options(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def models(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def people_keys(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def people_series(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def tool_skills(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def tool_skill_detail(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+
+def _org_context() -> OrganizationRouteAuthContext:
+    return OrganizationRouteAuthContext(organization_id="org_123", user_id="usr_123")
+
+
+def _activity_query(*, filtered: bool = True) -> ActivityQuery:
+    return ActivityQuery(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        router_id="rtr_123" if filtered else None,
+        api_key_ids=("oak_123",) if filtered else (),
+        user_ids=("usr_123",) if filtered else (),
+        models=("openai/gpt-4.1-mini",) if filtered else (),
+        provider="openai" if filtered else None,
+        status="completed" if filtered else None,
+    )
+
+
+def _overview() -> RoutingActivityOverview:
+    return RoutingActivityOverview(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=900,
+        summary=RoutingActivitySummary(
+            messages_sent=2,
+            model_steps=3,
+            provider_input_tokens=100,
+            provider_cache_read_tokens=400,
+            provider_cache_write_tokens=50,
+            provider_output_tokens=25,
+            provider_total_tokens=575,
+            provider_spend_usd="0.00125",
+            priced_model_steps=2,
+            unpriced_model_steps=1,
+            predicted_warm_requests=2,
+            predicted_warm_without_cache_read=1,
+        ),
+        series=(
+            RoutingActivitySeriesPoint(
+                bucket_start=NOW,
+                model="openai/gpt-4.1-mini",
+                provider="openai",
+                messages_sent=2,
+                model_steps=3,
+                provider_input_tokens=100,
+                provider_cache_read_tokens=400,
+                provider_cache_write_tokens=50,
+                provider_output_tokens=25,
+                provider_total_tokens=575,
+                provider_spend_usd="0.00125",
+                priced_model_steps=2,
+                unpriced_model_steps=1,
+                predicted_warm_requests=2,
+                predicted_warm_without_cache_read=1,
+            ),
+        ),
+        model_mix=(
+            RoutingActivityModelMix(
+                model="openai/gpt-4.1-mini",
+                provider="openai",
+                model_steps=3,
+            ),
+        ),
+        api_keys=(
+            RoutingActivityApiKey(
+                api_key_id="oak_123",
+                label="Engineering",
+                key_prefix="dari_example",
+                assigned_user_id="usr_123",
+                assigned_user_name="Ada",
+                messages_sent=2,
+                model_steps=3,
+                provider_total_tokens=575,
+                provider_spend_usd="0.00125",
+                priced_model_steps=2,
+                unpriced_model_steps=1,
+                latest_at=NOW,
+            ),
+        ),
+    )
+
+
+def _series() -> RoutingActivitySeries:
+    overview = _overview()
+    return RoutingActivitySeries(
+        start=overview.start,
+        end=overview.end,
+        bucket_seconds=overview.bucket_seconds,
+        summary=overview.summary,
+        series=overview.series,
+    )
+
+
+def _filter_options() -> RoutingActivityFilterOptions:
+    return RoutingActivityFilterOptions(
+        routers=(RoutingActivityRouterOption(id="rtr_123", name="Primary"),),
+        api_keys=(
+            RoutingActivityApiKeyOption(
+                id="oak_123",
+                label="Engineering",
+                key_prefix="dari_example",
+                assigned_user_id="usr_123",
+                assigned_user_name="Ada",
+            ),
+        ),
+        users=(
+            RoutingActivityUserOption(
+                id="usr_123",
+                name="Ada",
+                email="ada@example.test",
+            ),
+        ),
+        models=(
+            RoutingActivityModelOption(
+                id="openai/gpt-4.1-mini",
+                providers=("openai",),
+            ),
+        ),
+        providers=("openai",),
+    )
+
+
+def _models() -> RoutingActivityModels:
+    return RoutingActivityModels(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        summary=RoutingActivityModelsSummary(
+            model_steps=3,
+            observed_conversations=2,
+            switched_conversations=1,
+            model_switches=2,
+            cross_provider_switches=1,
+        ),
+        models=(
+            RoutingActivityModel(
+                model="openai/gpt-4.1-mini",
+                provider="openai",
+                model_steps=3,
+                provider_input_tokens=100,
+                provider_cache_read_tokens=400,
+                provider_cache_write_tokens=50,
+                provider_output_tokens=25,
+                provider_total_tokens=575,
+                provider_spend_usd="0.00125",
+                priced_model_steps=3,
+                unpriced_model_steps=0,
+                provider_latency_p95_ms=1200,
+                non_completed_steps=0,
+            ),
+        ),
+        transitions=(
+            RoutingActivityModelTransition(
+                from_model="openai/gpt-4.1-mini",
+                from_provider="openai",
+                to_model="anthropic/claude-sonnet-4-6",
+                to_provider="anthropic",
+                occurrences=2,
+                conversations=1,
+                tool_continuations=1,
+            ),
+        ),
+    )
+
+
+def _people_keys() -> RoutingActivityPeopleKeys:
+    return RoutingActivityPeopleKeys(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        identity_count=1,
+        limit=20,
+        offset=0,
+        next_offset=None,
+        identities=(
+            RoutingActivityIdentity(
+                id="person:usr_123",
+                identity_type="person",
+                user_id="usr_123",
+                api_key_id=None,
+                name="Ada",
+                email="ada@example.test",
+                api_keys=(
+                    RoutingActivityIdentityApiKey(
+                        id="oak_123",
+                        label="Engineering",
+                        key_prefix="dari_example",
+                        status="active",
+                        model_steps=3,
+                    ),
+                ),
+                conversations=2,
+                messages_sent=2,
+                model_steps=3,
+                provider_total_tokens=575,
+                provider_cache_read_tokens=400,
+                provider_spend_usd="0.00125",
+                latest_at=NOW,
+                model_mix=(
+                    RoutingActivityIdentityModelMix(
+                        model="openai/gpt-4.1-mini",
+                        provider="openai",
+                        model_steps=3,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _people_series() -> RoutingActivityPeopleSeries:
+    return RoutingActivityPeopleSeries(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=900,
+        active_people_series=(
+            RoutingActivityActivePeoplePoint(
+                bucket_start=NOW,
+                active_people=1,
+            ),
+        ),
+        comparison_users=(
+            RoutingActivityComparisonUser(
+                id="usr_123",
+                name="Ada",
+                email="ada@example.test",
+            ),
+        ),
+        people_series=(
+            RoutingActivityPersonSeriesPoint(
+                bucket_start=NOW,
+                user_id="usr_123",
+                messages_sent=2,
+                model_steps=3,
+                conversations=2,
+                provider_total_tokens=575,
+                provider_spend_usd="0.00125",
+            ),
+        ),
+    )
+
+
+def _tool_skill_item() -> RoutingToolSkillItem:
+    return RoutingToolSkillItem(
+        capability_id="mcp__repo__read_file",
+        observed_name="mcp__repo__read_file",
+        uses=3,
+        identity_count=1,
+        top_identity=RoutingToolSkillTopIdentity(
+            id="person:usr_123",
+            identity_type="person",
+            name="Ada",
+            detail="ada@example.test",
+            uses=3,
+        ),
+        latest_at=NOW,
+    )
+
+
+def _tool_skill_activity() -> RoutingToolSkillActivity:
+    return RoutingToolSkillActivity(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=900,
+        mode="tools",
+        total_uses=3,
+        total_items=1,
+        items_truncated=False,
+        items=(_tool_skill_item(),),
+        series=(
+            RoutingToolSkillSeriesPoint(
+                bucket_start=NOW,
+                capability_id="mcp__repo__read_file",
+                observed_name="mcp__repo__read_file",
+                uses=3,
+            ),
+        ),
+        selected_series_ids=("mcp__repo__read_file",),
+    )
+
+
+def _tool_skill_detail() -> RoutingToolSkillDetail:
+    return RoutingToolSkillDetail(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=900,
+        mode="skills",
+        item=RoutingToolSkillItem(
+            capability_id="implementation-journal",
+            observed_name="Implementation Journal",
+            uses=3,
+            identity_count=1,
+            top_identity=RoutingToolSkillTopIdentity(
+                id="person:usr_123",
+                identity_type="person",
+                name="Ada",
+                detail="ada@example.test",
+                uses=3,
+            ),
+            latest_at=NOW,
+        ),
+        series=(
+            RoutingToolSkillSeriesPoint(
+                bucket_start=NOW,
+                capability_id="implementation-journal",
+                observed_name="Implementation Journal",
+                uses=3,
+            ),
+        ),
+        identities=(
+            RoutingToolSkillIdentity(
+                id="person:usr_123",
+                identity_type="person",
+                name="Ada",
+                detail="ada@example.test",
+                uses=3,
+                latest_at=NOW,
+                api_keys=(
+                    RoutingToolSkillIdentityApiKey(
+                        id="oak_123",
+                        label="Engineering",
+                        key_prefix="dari_example",
+                        uses=3,
+                    ),
+                ),
+            ),
+        ),
+        versions=(
+            RoutingToolSkillVersion(
+                version="sha256:example",
+                uses=3,
+                latest_at=NOW,
+            ),
+        ),
+        sources=(
+            RoutingToolSkillSource(
+                source="codex_explicit_injection",
+                uses=3,
+            ),
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_activity_filter_options_maps_range_and_response() -> None:
+    service = FakeActivityService(result=_filter_options())
+    response = await activity_views.get_routing_activity_filter_options(
+        source_scope="all",
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["start"] == NOW
+    assert service.calls[0]["end"] == NOW + timedelta(days=1)
+    assert service.calls[0]["source_scope"] == "all"
+    assert response.routers[0].id == "rtr_123"
+    assert response.providers == ["openai"]
+
+
+@pytest.mark.asyncio
+async def test_activity_overview_maps_filters_and_response() -> None:
+    service = FakeActivityService(result=_overview())
+    response = await activity_views.get_routing_activity_overview(
+        bucket_seconds=900,
+        query=_activity_query(),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.api_key_ids == ("oak_123",)
+    assert filters.user_ids == ("usr_123",)
+    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert response.summary.messages_sent == 2
+    assert response.summary.provider_spend_usd == "0.00125"
+    assert response.series[0].provider_cache_write_tokens == 50
+    assert response.api_keys[0].assigned_user_name == "Ada"
+
+
+@pytest.mark.asyncio
+async def test_activity_series_maps_filters_without_overview_only_data() -> None:
+    service = FakeActivityService(result=_series())
+    response = await activity_views.get_routing_activity_series(
+        bucket_seconds=900,
+        query=_activity_query(),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["filters"].models == ("openai/gpt-4.1-mini",)
+    assert response.summary.messages_sent == 2
+    assert response.series[0].provider_cache_write_tokens == 50
+
+
+@pytest.mark.asyncio
+async def test_activity_models_maps_filters_and_response() -> None:
+    service = FakeActivityService(result=_models())
+    response = await activity_views.get_routing_activity_models(
+        query=_activity_query(),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.api_key_ids == ("oak_123",)
+    assert filters.user_ids == ("usr_123",)
+    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert response.summary.model_switches == 2
+    assert response.models[0].provider_latency_p95_ms == 1200
+    assert response.transitions[0].tool_continuations == 1
+
+
+@pytest.mark.asyncio
+async def test_activity_people_keys_maps_range_and_response() -> None:
+    service = FakeActivityService(result=_people_keys())
+    response = await activity_views.get_routing_activity_people_keys(
+        query=_activity_query(),
+        search="ada",
+        identity_scope="people",
+        sort_by="messages",
+        sort_direction="asc",
+        limit=20,
+        offset=0,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.start == NOW
+    assert filters.end == NOW + timedelta(days=1)
+    assert filters.router_id == "rtr_123"
+    assert filters.api_key_ids == ("oak_123",)
+    assert filters.user_ids == ("usr_123",)
+    assert filters.models == ("openai/gpt-4.1-mini",)
+    query = service.calls[0]["query"]
+    assert query.search == "ada"
+    assert query.identity_scope == "people"
+    assert query.sort_by == "messages"
+    assert query.sort_direction == "asc"
+    assert response.identity_count == 1
+    assert response.identities[0].identity_type == "person"
+    assert response.identities[0].api_keys[0].key_prefix == "dari_example"
+    assert response.identities[0].model_mix[0].model_steps == 3
+
+
+@pytest.mark.asyncio
+async def test_activity_people_series_maps_selection_and_response() -> None:
+    service = FakeActivityService(result=_people_series())
+    response = await activity_views.get_routing_activity_people_series(
+        bucket_seconds=900,
+        comparison_user_id=["usr_123"],
+        query=_activity_query(),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["comparison_user_ids"] == ("usr_123",)
+    assert response.active_people_series[0].active_people == 1
+    assert response.comparison_users[0].name == "Ada"
+    assert response.people_series[0].conversations == 2
+
+
+@pytest.mark.asyncio
+async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
+    service = FakeActivityService(result=_tool_skill_activity())
+    response = await tool_views.get_routing_tool_skill_activity(
+        mode="tools",
+        bucket_seconds=900,
+        query=_activity_query(),
+        series_id=["mcp__repo__read_file"],
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.api_key_ids == ("oak_123",)
+    assert filters.user_ids == ("usr_123",)
+    assert service.calls[0]["mode"] == "tools"
+    assert service.calls[0]["series_ids"] == ("mcp__repo__read_file",)
+    assert response.total_uses == 3
+    assert response.items[0].top_identity is not None
+    assert response.items[0].top_identity.name == "Ada"
+    assert response.series[0].capability_id == "mcp__repo__read_file"
+
+
+@pytest.mark.asyncio
+async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
+    service = FakeActivityService(result=_tool_skill_detail())
+    response = await tool_views.get_routing_tool_skill_detail(
+        mode="skills",
+        capability_id="implementation-journal",
+        bucket_seconds=900,
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["capability_id"] == "implementation-journal"
+    assert response.item.observed_name == "Implementation Journal"
+    assert response.identities[0].api_keys[0].id == "oak_123"
+    assert response.versions[0].version == "sha256:example"
+    assert response.sources[0].source == "codex_explicit_injection"
+
+
+@pytest.mark.asyncio
+async def test_activity_overview_translates_permission_and_filter_errors() -> None:
+    common = dict(
+        bucket_seconds=900,
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+    )
+    for error, status_code in (
+        (OrganizationPermissionError("admin required"), 403),
+        (ValueError("bad range"), 400),
+    ):
+        with pytest.raises(HTTPException) as exc_info:
+            await activity_views.get_routing_activity_overview(
+                **common,
+                service=FakeActivityService(exc=error),
+            )
+        assert exc_info.value.status_code == status_code
+
+
+def test_activity_overview_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/overview",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "bucket_seconds": 900,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["summary"]["messages_sent"] == 0
+
+
+def test_activity_models_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/models",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["summary"]["model_switches"] == 0
+
+
+def test_activity_people_keys_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/people-keys",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["identities"] == []
+
+
+def test_activity_people_series_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/people-series",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "bucket_seconds": 900,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["people_series"] == []
+
+
+def test_tool_skill_activity_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/tools-skills",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "mode": "tools",
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "bucket_seconds": 900,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["total_uses"] == 0
+    assert response.json()["items"] == []
