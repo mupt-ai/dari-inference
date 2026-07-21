@@ -282,6 +282,38 @@ test("rejects a same-provider fallback when a different provider is required", a
   );
 });
 
+test("treats a null fallback_model with an explanatory reason as no fallback", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "openai/gpt-4.1-mini",
+          reasoning_effort: "medium",
+          reason: "best",
+          fallback_model: null,
+          fallback_reasoning_effort: null,
+          fallback_reason:
+            "No eligible fallback exists because all candidates share the selected provider.",
+        }),
+      },
+    ],
+  };
+
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "openai/gpt-5.5"),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+  });
+
+  expect(run.fallbackDecision).toBeUndefined();
+});
+
 test("ignores retired routing instructions", async () => {
   await selectModel({
     request: {

@@ -414,10 +414,9 @@ function parseDecision(text: string): {
   const fallbackModel = record.fallback_model;
   const fallbackEffort = record.fallback_reasoning_effort;
   const fallbackReason = record.fallback_reason;
-  const noFallback =
-    (fallbackModel === null || fallbackModel === undefined) &&
-    (fallbackEffort === null || fallbackEffort === undefined) &&
-    (fallbackReason === null || fallbackReason === undefined);
+  // Selectors that decline a fallback often still explain why in
+  // fallback_reason; a missing fallback_model alone means "no fallback".
+  const noFallback = fallbackModel === null || fallbackModel === undefined;
   if (noFallback) return { decision };
   if (
     typeof fallbackModel !== "string" ||
