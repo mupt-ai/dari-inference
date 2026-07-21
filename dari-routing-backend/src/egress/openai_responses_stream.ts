@@ -1,3 +1,4 @@
+import { isRecord, type RoutingDecision } from "@dari/router-core";
 import {
   openAIResponsesOutputItem,
   openAIResponsesOutputItems,
@@ -13,8 +14,6 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../interaction/types";
-import { isRecord } from "../types";
-import type { RoutingDecision } from "../types";
 import {
   isProviderFailureMessage,
   providerFailure,

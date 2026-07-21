@@ -1,7 +1,7 @@
+import { isRecord } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
 import { chatCompletionResponse, chatCompletionsSseStream } from "./chat_completions";
-import { isRecord } from "../types";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 
 const routing = {

@@ -2,7 +2,7 @@ import {
   MIN_SWITCH_SAVINGS_RATIO,
   pruneSwitchCandidates,
   type CandidatePruningAudit,
-} from "../pruning/candidate_pruning";
+} from "./candidate_pruning.js";
 import {
   routingCandidateKey,
   type CandidateCostEstimate,
@@ -13,7 +13,7 @@ import {
   type RouterModelPrice,
   type RoutingCandidate,
   type RoutingStrategy,
-} from "../types";
+} from "./types.js";
 
 export type CustomDefaultTarget = {
   model: string;

@@ -1,5 +1,5 @@
+import { isRecord } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { isRecord } from "../types";
 import type { ProviderContinuationState, ProviderIdentity } from "./types";
 
 const PREFIX = "dari-pcs-v1.";

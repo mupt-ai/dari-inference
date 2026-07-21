@@ -1,9 +1,9 @@
+import { providerForModel, type Provider } from "@dari/router-core";
 import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { providerForModel } from "../models/ids";
-import type { Provider, ProviderKeySource, ResolvedRouter } from "../types";
+import type { ProviderKeySource, ResolvedRouter } from "../types";
 
 export type RoutingUsageContext = {
   organizationId: string;

@@ -1,5 +1,5 @@
+import { isRecord } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { isRecord } from "../types";
 import { providerToolCallIdentity, toolsByWireName } from "./tool_identity";
 import type {
   InteractionItem,

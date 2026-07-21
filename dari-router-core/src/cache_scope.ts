@@ -1,0 +1,38 @@
+import { canonicalModelId } from "./model_ids.js";
+
+export type ReasoningCacheScope = "effort_keyed" | "shared";
+
+// How a model's provider prompt cache behaves when the reasoning payload
+// changes between otherwise identical requests, from live-provider and
+// router-path validation:
+//   effort_keyed - each effective reasoning effort warms its own cache
+//                  partition; switching effort misses/rewrites, switching back
+//                  reuses that effort's still-warm partition.
+//   shared       - one cache partition regardless of reasoning effort.
+// OpenAI reasoning models are effort_keyed (a first-ever effort missed a
+// steady-warm prefix on every model tested). Anthropic models are effort_keyed
+// because pi-ai places cache_control on message blocks, which Anthropic
+// invalidates on thinking changes; budget-thinking Haiku would share under a
+// system-block breakpoint, so revalidate its entry if pi-ai's Anthropic cache
+// placement changes. Fireworks caching ignored reasoning entirely.
+// Unlisted models default to effort_keyed: the safe direction is to
+// under-claim warmth, never to price a cold prefix as a cache read.
+export const DEFAULT_REASONING_CACHE_SCOPES: Readonly<Record<string, ReasoningCacheScope>> = {
+  "openai/gpt-5.6-sol": "effort_keyed",
+  "openai/gpt-5.6-terra": "effort_keyed",
+  "openai/gpt-5.6-luna": "effort_keyed",
+  "openai/gpt-5.5": "effort_keyed",
+  "openai/gpt-4.1-mini": "shared", // single reasoning mode; nothing to key on
+  "anthropic/claude-opus-4-8": "effort_keyed",
+  "anthropic/claude-sonnet-4-6": "effort_keyed",
+  "anthropic/claude-haiku-4-5": "effort_keyed", // via pi-ai message-block cache_control; see note above
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": "shared",
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash": "shared",
+  "fireworks/zai-org/GLM-5.2": "shared",
+};
+
+export type ReasoningCacheScopeLookup = (modelId: string) => ReasoningCacheScope;
+
+export function reasoningCacheScope(modelId: string): ReasoningCacheScope {
+  return DEFAULT_REASONING_CACHE_SCOPES[canonicalModelId(modelId)] ?? "effort_keyed";
+}

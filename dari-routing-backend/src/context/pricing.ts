@@ -1,5 +1,6 @@
-import type { ModelPricing, PricingLookup } from "./cost";
+import type { ModelPricing, PricingLookup } from "@dari/router-core";
 import type { ResolvedRouter } from "../types";
+
 
 export function pricingLookupForRouter(credentials: ResolvedRouter): PricingLookup {
   return (model: string): ModelPricing | null => modelPricingForRouter(credentials, model);

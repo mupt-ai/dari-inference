@@ -15,6 +15,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@dari/router-core": "file:../dari-router-core",
     "@mupt-ai/pi-ai": "0.80.6-mupt.1"
   },
   "devDependencies": {

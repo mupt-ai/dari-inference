@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { resolveStrategyCandidates } from "./candidate_resolution";
+import { resolveStrategyCandidates } from "../src/candidate_resolution.js";
 import type {
   CandidateCostEstimate,
   CustomRouterConfig,
@@ -8,7 +8,7 @@ import type {
   ReasoningEffort,
   RouterModelPrice,
   RoutingCandidate,
-} from "../types";
+} from "../src/types.js";
 
 function candidate(
   model: string,

@@ -1,12 +1,12 @@
-import { HttpError } from "../http/errors";
-import { selectModel, type SelectorAdapter, type SelectorRun } from "./routing";
-import type { StrategyCandidateResolution } from "./candidate_resolution";
 import type {
   ChatCompletionRequest,
   PreviousDecision,
-  ResolvedRouter,
   RoutingDecision,
-} from "../types";
+  StrategyCandidateResolution,
+} from "@dari/router-core";
+import { HttpError } from "../http/errors";
+import { selectModel, type SelectorAdapter, type SelectorRun } from "./routing";
+import type { ResolvedRouter } from "../types";
 
 export type RoutedDecision = {
   decision: RoutingDecision;

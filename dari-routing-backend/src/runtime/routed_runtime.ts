@@ -1,3 +1,13 @@
+import {
+  isRecord,
+  sameRoutingCandidate,
+  type ChatCompletionRequest,
+  type PreviousDecision,
+  type RouterEval,
+  type RouterPrefixHit,
+  type RoutingCandidate,
+  type RoutingDecision,
+} from "@dari/router-core";
 import { randomUUID } from "node:crypto";
 
 import { buildRoutingContext } from "../context/routing_context";
@@ -6,7 +16,10 @@ import {
   credentialsForCandidateSubset,
   type ProductionRoutingExperiment,
 } from "../context/routing_state";
-import { interactionToChatCompletions, internalChatCompletionsToInteraction } from "../interaction/chat_completions";
+import {
+  interactionToChatCompletions,
+  internalChatCompletionsToInteraction,
+} from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import {
   completeNonStreaming,
@@ -26,17 +39,7 @@ import { resolveRouter } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
 import type { SelectorAdapter } from "../strategies/routing";
 import { scrubSecrets } from "../telemetry/report";
-import {
-  isRecord,
-  sameRoutingCandidate,
-  type ChatCompletionRequest,
-  type PreviousDecision,
-  type ResolvedRouter,
-  type ResolvedRouterPrefixHit,
-  type RouterEval,
-  type RoutingCandidate,
-  type RoutingDecision,
-} from "../types";
+import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -44,7 +47,7 @@ import {
   createExperimentRoutedRuntimeReporter,
   type RoutedRuntimeReporter,
 } from "./runtime_reporter";
-import { HttpError } from "../http/errors";
+import { HttpError, errorCode } from "../http/errors";
 
 type SpeculativeExecution = {
   decision: RoutingDecision;
@@ -102,7 +105,7 @@ export type ProductionRoutedRuntimeExperiment = ProductionRoutingExperiment & {
     evals: RouterEval[];
     selectorAdapter: SelectorAdapter;
     candidates?: RoutingCandidate[];
-    prefixHits?: ResolvedRouterPrefixHit[];
+    prefixHits?: RouterPrefixHit[];
     previousDecision?: PreviousDecision;
   }): Promise<RoutedRuntimeResult>;
 };
@@ -225,7 +228,7 @@ export async function loadProductionRoutedRuntimeExperiment(
   const buildCredentials = (stateArgs: {
     evals: RouterEval[];
     candidates?: RoutingCandidate[];
-    prefixHits?: ResolvedRouterPrefixHit[];
+    prefixHits?: RouterPrefixHit[];
   }): ResolvedRouter => ({
     ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
     evals: stateArgs.evals,
@@ -443,7 +446,7 @@ async function selectDecision(
       throw error;
     }
 
-    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
+    const code = errorCode(error, "selector_execution_failed");
     console.error(
       "speculative routing selector failed",
       JSON.stringify({

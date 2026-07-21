@@ -1,9 +1,9 @@
+import type { ChatCompletionRequest } from "@dari/router-core";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
 import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
-import type { ChatCompletionRequest } from "../types";
 
 export const originalFetch = globalThis.fetch;
 export const testState: {

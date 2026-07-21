@@ -1,0 +1,219 @@
+import { expect, test } from "bun:test";
+
+import { RouterCoreError } from "../src/errors.js";
+import { finalizeRoute, prepareRoute, route, type RouteInput } from "../src/route.js";
+import type { CandidateModelMetadata } from "../src/compatibility.js";
+import type { ModelPricing } from "../src/cost.js";
+import type { SelectorInput } from "../src/selector_input.js";
+
+const MINI = "openai/gpt-4.1-mini";
+const SONNET = "anthropic/claude-sonnet-4-6";
+
+const METADATA: Record<string, CandidateModelMetadata> = {
+  [MINI]: {
+    api: "openai-responses",
+    supportsImageInput: true,
+    supportsStructuredOutput: true,
+    supportedThinkingLevels: ["medium"],
+  },
+  [SONNET]: {
+    api: "anthropic-messages",
+    supportsImageInput: true,
+    supportsStructuredOutput: false,
+    supportedThinkingLevels: ["medium"],
+  },
+};
+
+const PRICING: Record<string, ModelPricing> = {
+  [MINI]: { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: 0.4 },
+  [SONNET]: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+};
+
+function routeInput(overrides: Partial<RouteInput> = {}): RouteInput {
+  return {
+    candidateModels: [MINI, SONNET],
+    metadataLookup: (modelId) => {
+      const metadata = METADATA[modelId];
+      if (!metadata) throw new Error(`unexpected model ${modelId}`);
+      return metadata;
+    },
+    requiredCapabilities: [],
+    strategy: "slm",
+    pricing: (model) => PRICING[model] ?? null,
+    messages: [
+      { role: "system", content: "You are a helpful assistant." },
+      { role: "user", content: "Summarize the release notes." },
+      { role: "assistant", content: "Which release?" },
+      { role: "user", content: "The latest one." },
+    ],
+    chainsByModel: new Map([
+      [MINI, ["mini-h1", "mini-h2"]],
+      [SONNET, ["sonnet-h1", "sonnet-h2"]],
+    ]),
+    prefixHits: [
+      {
+        hash: "mini-h1",
+        conversation_id: "conv_1",
+        model: MINI,
+        next_model: MINI,
+        next_reasoning_effort: "medium",
+        message_depth: 1,
+        block_depth: 1,
+        prompt_tokens: 2048,
+        input_tokens: 2048,
+        cache_read_tokens: 0,
+        cache_write_tokens: 2048,
+        tool_choice_fp: "fp-tools",
+        response_format_fp: "fp-format",
+        reasoning_bucket: "medium",
+        reason: "warm incumbent",
+        updated_at: "2026-07-21T00:00:00Z",
+      },
+    ],
+    toolChoiceFp: "fp-tools",
+    responseFormatFp: "fp-format",
+    evals: [
+      {
+        id: "evl_1",
+        name: "SWE-bench Verified",
+        min_score: 0,
+        max_score: 100,
+        scores: [
+          { model_id: MINI, score: 67, notes: "fast" },
+          { model_id: SONNET, score: 81, notes: null, thinking_level: "medium" },
+        ],
+      },
+    ],
+    selectorModel: "selector/model",
+    selectorContextWindowChars: 200_000,
+    ...overrides,
+  };
+}
+
+test("prepareRoute recovers conversation state and builds the selector request", () => {
+  const prepared = prepareRoute(routeInput());
+
+  expect(prepared.warnings).toEqual([]);
+  expect(prepared.conversationId).toBe("conv_1");
+  expect(prepared.previousDecision).toEqual({
+    model: MINI,
+    reasoningEffort: "medium",
+    reason: "warm incumbent",
+  });
+  expect(prepared.candidateResolution.candidates).toEqual([
+    { model: MINI, reasoningEffort: "medium" },
+    { model: SONNET, reasoningEffort: "medium" },
+  ]);
+
+  const estimateByModel = new Map(
+    prepared.costEstimates.map((estimate) => [estimate.model, estimate]),
+  );
+  // The incumbent re-reads its warm prefix; the cold switch pays full price.
+  expect(estimateByModel.get(MINI)?.warm_tokens).toBe(2048);
+  expect(estimateByModel.get(SONNET)?.warm_tokens).toBe(0);
+
+  const selectorPreparation = prepared.selectorPreparation;
+  if (!selectorPreparation) throw new Error("expected a selector preparation");
+  const input = selectorPreparation.selectorInput as SelectorInput;
+  expect(input.candidate_pairs).toEqual([
+    { model: MINI, thinking_level: "medium" },
+    { model: SONNET, thinking_level: "medium" },
+  ]);
+  expect(input.previous_decision).toEqual({
+    model: MINI,
+    thinking_level: "medium",
+    reason: "warm incumbent",
+  });
+  expect(input.imported_evals).toHaveLength(1);
+  expect(selectorPreparation.selectorRequest.model).toBe("selector/model");
+  expect(selectorPreparation.selectorRequest.reasoning_effort).toBe("off");
+});
+
+test("zdr blanks previous-decision reasons recovered from prefix state", () => {
+  const prepared = prepareRoute(routeInput({ zdr: true }));
+  expect(prepared.previousDecision).toEqual({
+    model: MINI,
+    reasoningEffort: "medium",
+    reason: "",
+  });
+});
+
+test("finalizeRoute validates the selector output against the candidates", () => {
+  const prepared = prepareRoute(routeInput());
+  const result = finalizeRoute(
+    prepared,
+    JSON.stringify({
+      selected_model: MINI,
+      reasoning_effort: "medium",
+      reason: "warm and cheap",
+      fallback_model: SONNET,
+      fallback_reasoning_effort: "medium",
+      fallback_reason: "cross-provider fallback",
+    }),
+  );
+  expect(result.decision.selectedModel).toBe(MINI);
+  expect(result.fallbackDecision?.selectedModel).toBe(SONNET);
+
+  expect(() =>
+    finalizeRoute(
+      prepared,
+      JSON.stringify({ selected_model: "openai/o3", reasoning_effort: "medium", reason: "x" }),
+    ),
+  ).toThrow("outside this router's candidates");
+});
+
+test("route runs the injected selector against the prepared request", async () => {
+  const seen: unknown[] = [];
+  const result = await route(routeInput(), {
+    select: async (request) => {
+      seen.push(request);
+      return JSON.stringify({
+        selected_model: MINI,
+        reasoning_effort: "medium",
+        reason: "warm incumbent continues",
+        fallback_model: SONNET,
+        fallback_reasoning_effort: "medium",
+        fallback_reason: "different provider",
+      });
+    },
+  });
+
+  expect(seen).toHaveLength(1);
+  expect(result.decision).toEqual({
+    selectedModel: MINI,
+    reasoningEffort: "medium",
+    reason: "warm incumbent continues",
+  });
+  expect(result.prepared.candidateResolution.pruning).not.toBeNull();
+});
+
+test("structured output requirements narrow candidates before selection", () => {
+  const prepared = prepareRoute(routeInput({ requiredCapabilities: ["structured_output"] }));
+  expect(prepared.candidateResolution.candidates).toEqual([
+    { model: MINI, reasoningEffort: "medium" },
+  ]);
+});
+
+test("a custom strategy without configuration yields no selector preparation", async () => {
+  const input = routeInput({ strategy: "custom", customConfig: null });
+  const prepared = prepareRoute(input);
+  expect(prepared.selectorPreparation).toBeNull();
+
+  await expect(
+    route(input, { select: async () => "" }),
+  ).rejects.toThrow(RouterCoreError);
+});
+
+test("cost estimation failures degrade to warnings instead of failing the route", () => {
+  const prepared = prepareRoute(
+    routeInput({
+      pricing: () => {
+        throw new Error("pricing backend exploded");
+      },
+    }),
+  );
+  expect(prepared.warnings).toHaveLength(1);
+  expect(prepared.warnings[0]?.phase).toBe("cost_estimation");
+  expect(prepared.costEstimates).toEqual([]);
+  expect(prepared.candidateResolution.candidates).toHaveLength(2);
+});

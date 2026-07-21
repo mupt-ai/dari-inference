@@ -1,5 +1,9 @@
-import { isRecord } from "../types";
-import type { ChatCompletionRequest, ChatMessage, ResponseFormat } from "../types";
+import {
+  isRecord,
+  type ChatCompletionRequest,
+  type ChatMessage,
+  type ResponseFormat,
+} from "@dari/router-core";
 import type {
   InteractionContent,
   InteractionItem,

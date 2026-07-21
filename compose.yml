@@ -85,8 +85,10 @@ services:
 
   routing:
     build:
-      context: ./dari-routing-backend
-      dockerfile: Dockerfile.dev
+      # Root context so the image can install the local @dari/router-core
+      # workspace dependency; see dari-routing-backend/Dockerfile.dev.
+      context: .
+      dockerfile: dari-routing-backend/Dockerfile.dev
     depends_on:
       - api
     environment:
@@ -98,8 +100,8 @@ services:
     ports:
       - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
     volumes:
-      - ./dari-routing-backend:/app
-      - routing-backend-node-modules:/app/node_modules
+      - ./dari-routing-backend:/app/dari-routing-backend
+      - routing-backend-node-modules:/app/dari-routing-backend/node_modules
     restart: unless-stopped
 
   flue-worker:

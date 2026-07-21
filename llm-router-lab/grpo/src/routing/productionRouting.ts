@@ -1,3 +1,5 @@
+import { jsonRecord, requiredString } from "@dari/router-core";
+
 import type { JsonObject, JsonValue } from "../types.js";
 
 const ROUTED_RUNTIME_MODULE = "@dari/routing-backend/routed-runtime";
@@ -99,7 +101,7 @@ export async function loadProductionRoutingExperiment(
     await runtime.loadProductionRoutedRuntimeExperiment(args),
     "production routed runtime experiment",
   );
-  const publicEvalCatalog = jsonObjectArray(
+  const publicEvalCatalog = jsonRecordArray(
     loaded["publicEvalCatalog"],
     "production routing experiment publicEvalCatalog",
   );
@@ -145,13 +147,13 @@ function productionRoutingState(value: unknown): ProductionRoutingState {
   if (serialized === undefined) {
     throw new Error("Production routing state is not JSON serializable");
   }
-  const parsed = jsonObject(
+  const parsed = jsonRecord(
     JSON.parse(serialized) as JsonValue,
     "production routing state",
   );
   return {
-    routing: jsonObject(parsed["routing"], "production routing state routing"),
-    selectorInput: jsonObject(
+    routing: jsonRecord(parsed["routing"], "production routing state routing"),
+    selectorInput: jsonRecord(
       parsed["selectorInput"],
       "production routing state selectorInput",
     ),
@@ -159,18 +161,18 @@ function productionRoutingState(value: unknown): ProductionRoutingState {
 }
 
 function productionRoutedInteractionResult(value: unknown): ProductionRoutedInteractionResult {
-  const parsed = jsonObject(
+  const parsed = jsonRecord(
     JSON.parse(JSON.stringify(value)) as JsonValue,
     "production routed interaction result",
   );
   return {
     routing: routingDecision(parsed["routing"], "production routed interaction result routing"),
-    output: jsonObject(parsed["output"], "production routed interaction result output"),
+    output: jsonRecord(parsed["output"], "production routed interaction result output"),
   };
 }
 
 function routingDecision(value: unknown, label: string): ProductionRoutedInteractionResult["routing"] {
-  const record = jsonObject(value, label);
+  const record = jsonRecord(value, label);
   return {
     selectedModel: requiredString(record["selectedModel"], `${label}.selectedModel`),
     reasoningEffort: requiredString(record["reasoningEffort"], `${label}.reasoningEffort`),
@@ -186,20 +188,9 @@ function requiredFunction<T>(module: Record<string, unknown>, name: string): T {
   return value as T;
 }
 
-function jsonObjectArray(value: unknown, label: string): JsonObject[] {
+function jsonRecordArray(value: unknown, label: string): JsonObject[] {
   if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
-  return value.map((entry, index) => jsonObject(entry, `${label}[${index}]`));
-}
-
-function jsonObject(value: unknown, label: string): JsonObject {
-  return record(value, label) as JsonObject;
-}
-
-function requiredString(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${label} must be a non-empty string`);
-  }
-  return value;
+  return value.map((entry, index) => jsonRecord(entry, `${label}[${index}]`));
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {

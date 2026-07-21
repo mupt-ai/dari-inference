@@ -1,10 +1,9 @@
+import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
-import { optionsFingerprints, prefixChain } from "../context/fingerprint";
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import type { ProviderIdentity } from "../interaction/types";
-import type { ChatCompletionRequest } from "../types";
 import {
   DEFAULT_SELECTOR_MODEL,
   postChat,

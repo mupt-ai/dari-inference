@@ -1,10 +1,10 @@
+import { prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
-import { prefixChain } from "./fingerprint";
 import {
   extendInteractionChain,
   interactionPrefixChain,

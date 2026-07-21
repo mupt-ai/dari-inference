@@ -4,18 +4,18 @@ import {
   deriveModelChainHits,
   estimateCandidateCosts,
   type PricingLookup,
-} from "./cost";
+} from "../src/cost.js";
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
   CROSS_TOKENIZER_RATIO,
   openAiCachedPrefixTokens,
-} from "../models/cache_behavior";
+} from "../src/cache_behavior.js";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
-} from "./fixed_turn_cost_config";
-import { routingCandidateKey } from "../types";
-import type { ReasoningEffort, ResolvedRouterPrefixHit } from "../types";
+} from "../src/fixed_turn_cost_config.js";
+import { routingCandidateKey } from "../src/types.js";
+import type { ReasoningEffort, RouterPrefixHit } from "../src/types.js";
 
 const TOOL_FP = "t".repeat(64);
 const FORMAT_FP = "r".repeat(64);
@@ -41,7 +41,7 @@ const OUTPUT_TOKENS: Record<ReasoningEffort, number> = {
   max: 10_000,
 };
 
-function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPrefixHit {
+function hit(overrides: Partial<RouterPrefixHit> = {}): RouterPrefixHit {
   return {
     hash: "h2",
     conversation_id: "c-1",
@@ -62,7 +62,7 @@ function hit(overrides: Partial<ResolvedRouterPrefixHit> = {}): ResolvedRouterPr
 
 function sharedChainHits(
   chain: string[],
-  hits: ResolvedRouterPrefixHit[]
+  hits: RouterPrefixHit[]
 ) {
   const models = [...new Set(hits.map((entry) => entry.model))];
   return deriveModelChainHits(
@@ -72,7 +72,7 @@ function sharedChainHits(
 }
 
 function estimates(args: {
-  hits?: ResolvedRouterPrefixHit[];
+  hits?: RouterPrefixHit[];
   chain?: string[];
   candidates?: string[];
   incomingBlockCount?: number;

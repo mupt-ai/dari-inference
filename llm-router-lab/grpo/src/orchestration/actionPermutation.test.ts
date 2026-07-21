@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { ANONYMOUS_ACTION_SYSTEM_PROMPT } from "@dari/router-core";
+
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
 import {
   createGrpoAnonymousRoutingState,
-  GRPO_ACTION_SYSTEM_PROMPT,
   parseGrpoActionSelection,
 } from "./actionPermutation.js";
 
@@ -81,7 +82,7 @@ describe("GRPO action permutation", () => {
 
     const [systemMessage, userMessage] = first.policyPrompt.messages;
     const promptInput = JSON.parse(userMessage.content);
-    expect(systemMessage).toEqual({ role: "system", content: GRPO_ACTION_SYSTEM_PROMPT });
+    expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT });
     expect(promptInput["candidate_actions"]).toEqual([
       { action: "A" },
       { action: "B" },
@@ -130,7 +131,7 @@ describe("GRPO action permutation", () => {
     state.selectorInput["candidate_pairs"] = [{ model: CHEAP, thinking_level: "low" }];
 
     expect(() => createGrpoAnonymousRoutingState({ state, seed: 42 })).toThrow(
-      "at least two post-pruning candidates",
+      "at least two candidates",
     );
   });
 
@@ -155,7 +156,7 @@ describe("GRPO action permutation", () => {
       duplicateCandidate as never,
     ];
     expect(() => createGrpoAnonymousRoutingState({ state: duplicate, seed: 42 })).toThrow(
-      "Duplicate production routing candidate",
+      "Duplicate anonymous action candidate",
     );
 
     const badSelector = productionState();
@@ -167,7 +168,7 @@ describe("GRPO action permutation", () => {
     const mismatch = productionState();
     mismatch.selectorInput["candidate_pairs"] = [];
     expect(() => createGrpoAnonymousRoutingState({ state: mismatch, seed: 42 })).toThrow(
-      "routing and selector candidates do not match",
+      "Routing and selector candidates do not match",
     );
 
     const badEvals = productionState();

@@ -1,3 +1,4 @@
+import type { RoutingDecision } from "@dari/router-core";
 import {
   openAIResponsesOutputItems,
   openAIResponsesResponseId,
@@ -6,7 +7,6 @@ import {
   openAIResponsesUsage,
 } from "./openai_responses_output";
 import type { InteractionOutput, InteractionRequest } from "../interaction/types";
-import type { RoutingDecision } from "../types";
 
 export function openAIResponsesResponse(args: {
   id: string;

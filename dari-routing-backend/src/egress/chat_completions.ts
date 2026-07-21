@@ -1,4 +1,4 @@
-import { isRecord } from "../types";
+import { isRecord, type RoutingDecision } from "@dari/router-core";
 import { piMessageToInteractionOutput } from "../interaction/pi_output";
 import { providerToolCallIdentity } from "../interaction/tool_identity";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -9,7 +9,6 @@ import {
   providerFailureFromEvent,
   type ProviderStreamOutcome,
 } from "../runtime/provider_stream_outcome";
-import type { RoutingDecision } from "../types";
 
 export function chatCompletionResponse(args: {
   id: string;

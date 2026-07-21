@@ -1,3 +1,4 @@
+import type { ReasoningEffort } from "@dari/router-core";
 import { afterAll, expect, test } from "bun:test";
 import {
   completeSimple as completePiSimple,
@@ -8,7 +9,7 @@ import {
 
 import { chatCompletionsToInteraction } from "../interaction/chat_completions";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
-import type { ReasoningEffort, ResolvedRouterModelConfig } from "../types";
+import type { ResolvedRouterModelConfig } from "../types";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
 

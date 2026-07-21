@@ -1,6 +1,6 @@
+import type { RoutingDecision } from "@dari/router-core";
 import type { ProviderAttemptReport } from "../telemetry/report";
 import type { SelectorRun } from "../strategies/routing";
-import type { RoutingDecision } from "../types";
 import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 
 export type ReportableProviderOutcome =

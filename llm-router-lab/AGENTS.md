@@ -17,7 +17,14 @@ This is the private research and evaluation project for collecting router outcom
 
 ## Validation
 
-Run from `llm-router-lab/`:
+The lab imports `@dari/routing-backend` source in-process, which depends on the built `@dari/router-core` package resolved from the backend's own `node_modules`. Prepare the siblings once per checkout:
+
+```bash
+(cd ../dari-router-core && bun install --frozen-lockfile && bun run build)
+(cd ../dari-routing-backend && bun install --frozen-lockfile)
+```
+
+Then run from `llm-router-lab/`:
 
 ```bash
 bun install --frozen-lockfile

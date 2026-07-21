@@ -2,14 +2,14 @@
 // model/thinking-level pair is still warm, a nominally cheaper pair can be a
 // fake-cheap switch: the cold start erases most of the sticker-price saving.
 
-import { decideCacheSwitch } from "./cache_switch_decision";
+import { decideCacheSwitch } from "./cache_switch_decision.js";
 import {
   routingCandidateKey,
   type CandidateCostEstimate,
   type PreviousDecision,
   type ReasoningEffort,
   type RoutingCandidate,
-} from "../types";
+} from "./types.js";
 
 export const MIN_SWITCH_SAVINGS_RATIO = 0.1;
 

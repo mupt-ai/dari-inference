@@ -1,5 +1,5 @@
+import { isRecord } from "@dari/router-core";
 import type { InteractionOutput } from "../interaction/types";
-import { isRecord } from "../types";
 
 export type ProviderStreamOutcome =
   | {

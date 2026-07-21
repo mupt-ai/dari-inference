@@ -1,10 +1,16 @@
-import { buildRoutingContext, derivePrefixLookupHashes, type RoutingContext } from "../context/routing_context";
+import type { ChatCompletionRequest } from "@dari/router-core";
+
+import {
+  buildRoutingContext,
+  derivePrefixLookupHashes,
+  type RoutingContext,
+} from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
 import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter } from "../telemetry/report";
-import type { ChatCompletionRequest, ResolvedRouter } from "../types";
+import type { ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
 

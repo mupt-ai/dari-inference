@@ -1,4 +1,4 @@
-import type { ReasoningEffort } from "../types";
+import type { ReasoningEffort } from "@dari/router-core";
 
 export type SourceProtocol = "openai_chat" | "openai_responses";
 
@@ -135,8 +135,6 @@ export type GenerationControls = {
 export type ReasoningControls = {
   effort?: ReasoningEffort;
 };
-
-export type HardCapability = "image_input" | "structured_output";
 
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;

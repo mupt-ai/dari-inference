@@ -9,7 +9,8 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 - `dari-backend/` — private control plane and hosted-agent runtime backend. Contains the FastAPI API, TypeScript Flue worker, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
-- `dari-routing-backend/` — Bun TypeScript routing runtime. Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
+- `dari-router-core/` — public-ready Apache-2.0 TypeScript package (`@dari/router-core`) holding the deterministic routing decision pipeline: candidate eligibility, cache-aware cost estimates, pruning, eval matching, selector prompt construction/parsing, and the anonymous-action protocol. No network, env, DB, credentials, or telemetry; consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `llm-router-lab`, so build it (`bun run build`) before their checks. It is not yet mirrored publicly; do not add secrets or private control-plane details here.
+- `dari-routing-backend/` — Bun TypeScript routing runtime. Executes `@dari/router-core` for routing decisions and owns everything hosted around it (auth, resolution, provider execution, billing, telemetry). Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `llm-router-lab/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on the lab. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `llm-router-lab/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
@@ -60,10 +61,13 @@ Run commands from the relevant subproject unless shown otherwise.
 # Landing page
 (cd dari-landing-page && bun install && bun run build)
 
+# Router core (build first: routing backend and router lab consume its dist/)
+(cd dari-router-core && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
+
 # Routing backend
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 
-# Router lab
+# Router lab (needs router core built and routing backend deps installed, per above)
 (cd llm-router-lab && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 
 # Docs

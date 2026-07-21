@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { jsonRecord, requiredString } from "@dari/router-core";
+
 import type { JsonObject } from "../types.js";
 import {
   clampedNormal,
@@ -274,13 +276,6 @@ function deriveSeed(seed: number, label: string): number {
   return digest.readUInt32BE(0);
 }
 
-function requiredString(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${label} must be a non-empty string`);
-  }
-  return value;
-}
-
 function optionalString(value: unknown, label: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string") throw new Error(`${label} must be a string or null`);
@@ -299,11 +294,4 @@ function positiveInteger(value: unknown, label: string): number {
     throw new Error(`${label} must be a positive integer`);
   }
   return value;
-}
-
-function jsonRecord(value: unknown, label: string): JsonObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
-  }
-  return value as JsonObject;
 }

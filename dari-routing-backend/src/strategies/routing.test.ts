@@ -1,9 +1,9 @@
+import type { ChatCompletionRequest } from "@dari/router-core";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { interactionToChatCompletions } from "../interaction/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
-import type { ChatCompletionRequest } from "../types";
 
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;

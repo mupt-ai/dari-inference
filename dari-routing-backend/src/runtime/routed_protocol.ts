@@ -1,5 +1,5 @@
+import type { RoutingDecision } from "@dari/router-core";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
-import type { RoutingDecision } from "../types";
 import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 
 export type RoutedCompletionResponseArgs = {

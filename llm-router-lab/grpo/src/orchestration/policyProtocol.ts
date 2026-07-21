@@ -1,3 +1,5 @@
+import { jsonRecord, requiredString } from "@dari/router-core";
+
 import type { JsonObject } from "../types.js";
 
 export interface GrpoPolicySample extends JsonObject {
@@ -46,7 +48,7 @@ export interface GrpoPolicyUpdateResult extends JsonObject {
 }
 
 export function parsePolicyHealth(value: unknown): GrpoPolicyHealth {
-  const response = requiredObject(value, "GRPO policy health");
+  const response = jsonRecord(value, "GRPO policy health");
   if (response["schemaVersion"] !== 1 || response["kind"] !== "grpo_policy_health") {
     throw new Error("GRPO policy server returned an invalid health envelope");
   }
@@ -82,7 +84,7 @@ export function parsePolicyHealth(value: unknown): GrpoPolicyHealth {
 }
 
 function parseLastAppliedUpdate(value: unknown): GrpoPolicyHealth["lastAppliedUpdate"] {
-  const record = requiredObject(value, "GRPO policy health lastAppliedUpdate");
+  const record = jsonRecord(value, "GRPO policy health lastAppliedUpdate");
   return {
     updateId: requiredString(record["updateId"], "GRPO policy health lastAppliedUpdate updateId"),
     result: parsePolicyUpdateResult(
@@ -93,7 +95,7 @@ function parseLastAppliedUpdate(value: unknown): GrpoPolicyHealth["lastAppliedUp
 }
 
 export function parsePolicySample(value: unknown): GrpoPolicySample {
-  const response = requiredObject(value, "GRPO policy sample");
+  const response = jsonRecord(value, "GRPO policy sample");
   if (response["schemaVersion"] !== 1 || response["kind"] !== "grpo_policy_sample") {
     throw new Error("GRPO policy server returned an invalid sample envelope");
   }
@@ -125,7 +127,7 @@ export function parsePolicyUpdateResult(
   value: unknown,
   label = "GRPO policy update",
 ): GrpoPolicyUpdateResult {
-  const response = requiredObject(value, label);
+  const response = jsonRecord(value, label);
   if (response["schemaVersion"] !== 1 || response["kind"] !== "grpo_policy_update") {
     throw new Error(`${label} has an invalid envelope`);
   }
@@ -150,20 +152,6 @@ export function parsePolicyUpdateResult(
     clipFraction: finiteNumber(response["clipFraction"], `${label} clipFraction`),
     checkpointPath: requiredString(response["checkpointPath"], `${label} checkpointPath`),
   };
-}
-
-function requiredObject(value: unknown, label: string): JsonObject {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
-  }
-  return value as JsonObject;
-}
-
-function requiredString(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length === 0) {
-    throw new Error(`${label} must be a string`);
-  }
-  return value;
 }
 
 function integerArray(value: unknown, label: string): number[] {

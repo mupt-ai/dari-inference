@@ -9,8 +9,8 @@ import {
   optionsFingerprints,
   prefixChain,
   stableStringify,
-} from "./fingerprint";
-import type { ChatCompletionRequest } from "../types";
+} from "../src/fingerprint.js";
+import type { ChatCompletionRequest } from "../src/types.js";
 
 const ROUTER = "rtr_test";
 

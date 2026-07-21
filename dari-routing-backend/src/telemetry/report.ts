@@ -3,25 +3,26 @@
 // completion before returning so the immediate next turn can see next_model.
 // Reporting failures are always logged and swallowed.
 
-import { HttpError } from "../http/errors";
+import {
+  extendChain,
+  providerForModel,
+  selectPrefixHit,
+  type CandidateCostEstimate,
+  type CandidatePruningAudit,
+  type ChainHits,
+  type ChatCompletionRequest,
+  type PricingLookup,
+  type RoutingDecision,
+  type RoutingStrategy,
+} from "@dari/router-core";
+import { HttpError, errorCode } from "../http/errors";
 import { extendInteractionChain } from "../context/interaction_fingerprint";
-import { extendChain } from "../context/fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { providerForModel } from "../models/ids";
 import { assistantMessagePayload } from "../egress/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
-import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 import type { SelectorRun } from "../strategies/routing";
-import { selectPrefixHit, type PricingLookup } from "../context/cost";
-import type {
-  CandidateCostEstimate,
-  ChainHits,
-  ChatCompletionRequest,
-  ResolvedRouter,
-  RoutingDecision,
-  RoutingStrategy,
-} from "../types";
+import type { ResolvedRouter } from "../types";
 
 type ReportableProviderOutcome =
   | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
@@ -154,7 +155,7 @@ export class RequestReporter {
   }
 
   reportSelectorFailure(error: unknown): void {
-    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
+    const code = errorCode(error, "selector_execution_failed");
     this.send({ status: "selector_error", errorCode: code, errorMessage: errorText(error) ?? undefined });
   }
 
@@ -162,7 +163,7 @@ export class RequestReporter {
   // (missing provider key, thrown provider calls). send() is idempotent, so
   // paths that already reported are unaffected.
   reportFailure(error: unknown): void {
-    const code = error instanceof HttpError ? error.code : "internal_error";
+    const code = errorCode(error, "internal_error");
     this.send({
       status: this.decision ? "provider_error" : "selector_error",
       errorCode: code,

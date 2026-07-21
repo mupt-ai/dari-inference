@@ -1,23 +1,20 @@
+import {
+  SELECTOR_SYSTEM_PROMPT,
+  buildSelectorInput,
+  selectorSafeMessages,
+  type CandidateCostEstimate,
+  type CandidatePruningAudit,
+  type ChatCompletionRequest,
+  type PreviousDecision,
+  type RouterEval,
+  type RouterPrefixHit,
+  type RoutingCandidate,
+  type SelectorInput,
+} from "@dari/router-core";
 import { internalChatCompletionsToInteraction } from "../interaction/chat_completions";
 import { resolveRouter } from "../strategies/routing";
-import {
-  buildSelectorInput,
-  SELECTOR_SYSTEM_PROMPT,
-  selectorSafeMessages,
-  type SelectorInput,
-} from "../strategies/selector_prompt";
-import type {
-  CandidateCostEstimate,
-  ChatCompletionRequest,
-  PreviousDecision,
-  PublicEvalCatalogCard,
-  ResolvedRouter,
-  ResolvedRouterPrefixHit,
-  RouterEval,
-  RoutingCandidate,
-} from "../types";
+import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
 import { buildRoutingContext } from "./routing_context";
-import type { CandidatePruningAudit } from "../pruning/candidate_pruning";
 
 export type RoutingStateIdentity =
   | { apiKey: string; organizationId?: never }
@@ -48,7 +45,7 @@ export type ProductionRoutingExperiment = {
     request: ChatCompletionRequest;
     evals: RouterEval[];
     candidates?: RoutingCandidate[];
-    prefixHits?: ResolvedRouterPrefixHit[];
+    prefixHits?: RouterPrefixHit[];
     previousDecision?: PreviousDecision;
   }) => Promise<ProductionRoutingState>;
 };

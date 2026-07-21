@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
+import {
+  decodeUntrustedProviderContinuationState,
+} from "../interaction/provider_continuation_state";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { openAIResponsesResponse } from "./openai_responses";
 

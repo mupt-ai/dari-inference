@@ -3,12 +3,12 @@ import { expect, test } from "bun:test";
 import {
   MIN_SWITCH_SAVINGS_RATIO,
   pruneSwitchCandidates,
-} from "./candidate_pruning";
+} from "../src/candidate_pruning.js";
 import type {
   CandidateCostEstimate,
   ReasoningEffort,
   RoutingCandidate,
-} from "../types";
+} from "../src/types.js";
 
 function candidate(
   model: string,

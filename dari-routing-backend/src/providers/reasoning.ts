@@ -1,10 +1,10 @@
+import type { ReasoningEffort } from "@dari/router-core";
 import { HttpError } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
-import type { ReasoningEffort } from "../types";
 
 type ReasoningRequest = Pick<InteractionRequest, "reasoning">;
 
-export function requestedReasoningEffort(request: ReasoningRequest): ReasoningEffort | undefined {
+function requestedReasoningEffort(request: ReasoningRequest): ReasoningEffort | undefined {
   return request.reasoning?.effort;
 }
 

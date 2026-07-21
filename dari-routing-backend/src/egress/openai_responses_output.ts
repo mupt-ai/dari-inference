@@ -1,6 +1,6 @@
+import type { RoutingDecision } from "@dari/router-core";
 import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";
 import type { InteractionOutput } from "../interaction/types";
-import type { RoutingDecision } from "../types";
 
 export function openAIResponsesResponseId(requestId: string): string {
   return `resp_${requestId}`;

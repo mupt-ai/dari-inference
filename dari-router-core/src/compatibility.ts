@@ -1,26 +1,39 @@
-import { HttpError } from "../http/errors";
-import {
-  modelSupportsImageInput,
-  providerApiCanSerializeResponseFormat,
-} from "../providers/model_capabilities";
-import type { ModelRuntimeMetadata } from "../providers/pi";
-import { requestedReasoningEffort } from "../providers/reasoning";
-import type { HardCapability, InteractionRequest } from "../interaction/types";
+import { RouterCoreError } from "./errors.js";
 import {
   isReasoningEffort,
+  type HardCapability,
   type ReasoningEffort,
   type RoutingCandidate,
-} from "../types";
+} from "./types.js";
 
-export type CandidateMetadataLookup = (modelId: string) => ModelRuntimeMetadata;
+// Host-supplied capability facts for one candidate model. Hosts derive this
+// from their model registry/catalog; the core only applies the eligibility
+// rules and never inspects provider metadata records directly.
+export type CandidateModelMetadata = {
+  // Provider API identifier, e.g. "anthropic-messages" or "openai-responses".
+  api: string;
+  supportsImageInput: boolean;
+  // Whether the provider API can serialize response_format for structured
+  // output (JSON schema) requests.
+  supportsStructuredOutput: boolean;
+  supportedThinkingLevels: string[];
+};
+
+export type CandidateMetadataLookup = (modelId: string) => CandidateModelMetadata;
 
 export type CompatibleCandidates = {
   candidates: RoutingCandidate[];
 };
 
 export function resolveCompatibleCandidates(args: {
-  request: InteractionRequest;
   requiredCapabilities: readonly HardCapability[];
+  // The client's explicit reasoning_effort request, when present. Pins every
+  // candidate to that level.
+  requestedReasoningEffort?: ReasoningEffort;
+  // The request's tool_choice value in OpenAI wire shape ("none" | "auto" |
+  // "required" | "any" | {..forced tool..}). Only forced-tool detection is
+  // applied here.
+  toolChoice?: unknown;
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
   modelThinkingLevels?: Readonly<Record<string, ReasoningEffort[]>>;
@@ -33,10 +46,10 @@ export function resolveCompatibleCandidates(args: {
   }));
 
   if (args.requiredCapabilities.includes("image_input")) {
-    candidates = candidates.filter(({ metadata }) => modelSupportsImageInput(metadata));
+    candidates = candidates.filter(({ metadata }) => metadata.supportsImageInput);
     if (candidates.length === 0) {
-      throw new HttpError(
-        400,
+      throw new RouterCoreError(
+        "invalid_request",
         "Image input is not supported by any enabled model for this router.",
         "unsupported_input_modality",
       );
@@ -44,12 +57,10 @@ export function resolveCompatibleCandidates(args: {
   }
 
   if (args.requiredCapabilities.includes("structured_output")) {
-    candidates = candidates.filter(({ metadata }) =>
-      providerApiCanSerializeResponseFormat(metadata),
-    );
+    candidates = candidates.filter(({ metadata }) => metadata.supportsStructuredOutput);
     if (candidates.length === 0) {
-      throw new HttpError(
-        400,
+      throw new RouterCoreError(
+        "invalid_request",
         "Structured output is not supported by any enabled model for this router.",
         "unsupported_response_format",
         "response_format",
@@ -57,7 +68,7 @@ export function resolveCompatibleCandidates(args: {
     }
   }
 
-  const requested = requestedReasoningEffort(args.request);
+  const requested = args.requestedReasoningEffort;
   for (const { model, metadata } of candidates) {
     const supportedLevels = metadata.supportedThinkingLevels.filter(
       isReasoningEffort,
@@ -74,8 +85,8 @@ export function resolveCompatibleCandidates(args: {
     for (const reasoningEffort of levels) {
       if (
         reasoningEffort !== "off" &&
-        metadata.model.api === "anthropic-messages" &&
-        forcesToolUse(args.request.toolChoice)
+        metadata.api === "anthropic-messages" &&
+        forcesToolUse(args.toolChoice)
       ) {
         anthropicToolChoiceRejected = true;
         continue;
@@ -87,16 +98,16 @@ export function resolveCompatibleCandidates(args: {
   if (compatible.length > 0) return { candidates: compatible };
 
   if (anthropicToolChoiceRejected) {
-    throw new HttpError(
-      400,
+    throw new RouterCoreError(
+      "invalid_request",
       "Forced tool choice is not supported by any enabled model at the requested reasoning setting.",
       "unsupported_tool_choice",
       "tool_choice",
     );
   }
 
-  throw new HttpError(
-    400,
+  throw new RouterCoreError(
+    "invalid_request",
     requested === undefined
       ? "No enabled model/thinking-level pair is compatible with this request."
       : `reasoning_effort '${requested}' is not supported by any enabled model for this router.`,
@@ -105,7 +116,7 @@ export function resolveCompatibleCandidates(args: {
   );
 }
 
-function forcesToolUse(choice: InteractionRequest["toolChoice"]): boolean {
+function forcesToolUse(choice: unknown): boolean {
   return choice === "required" ||
     choice === "any" ||
     (typeof choice === "object" && choice !== null);

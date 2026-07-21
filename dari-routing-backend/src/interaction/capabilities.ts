@@ -1,4 +1,5 @@
-import type { HardCapability, InteractionItem, InteractionRequest } from "./types";
+import type { HardCapability } from "@dari/router-core";
+import type { InteractionItem, InteractionRequest } from "./types";
 
 export function requiredCapabilitiesFor(
   request: Pick<InteractionRequest, "items" | "responseFormat">

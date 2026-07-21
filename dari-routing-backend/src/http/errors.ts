@@ -1,3 +1,5 @@
+import { RouterCoreError } from "@dari/router-core";
+
 export class HttpError extends Error {
   constructor(
     public readonly status: number,
@@ -7,6 +9,24 @@ export class HttpError extends Error {
   ) {
     super(message);
   }
+}
+
+// @dari/router-core is transport-agnostic; its error kinds map onto the HTTP
+// statuses this service always used for the same conditions.
+const CORE_ERROR_STATUS: Record<RouterCoreError["kind"], number> = {
+  invalid_request: 400,
+  selector_output: 502,
+  configuration: 500,
+};
+
+export function httpErrorFrom(error: RouterCoreError): HttpError {
+  return new HttpError(CORE_ERROR_STATUS[error.kind], error.message, error.code, error.param);
+}
+
+// Error code for logging/telemetry, covering both transport and core errors.
+export function errorCode(error: unknown, fallback: string): string {
+  if (error instanceof HttpError || error instanceof RouterCoreError) return error.code;
+  return fallback;
 }
 
 export function errorResponse(error: unknown): Response {
@@ -33,6 +53,14 @@ function normalizeError(error: unknown): {
   if (error instanceof HttpError) {
     return {
       status: error.status,
+      message: error.message,
+      code: error.code,
+      param: error.param,
+    };
+  }
+  if (error instanceof RouterCoreError) {
+    return {
+      status: CORE_ERROR_STATUS[error.kind],
       message: error.message,
       code: error.code,
       param: error.param,

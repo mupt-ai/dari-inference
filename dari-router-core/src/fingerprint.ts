@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { ChatCompletionRequest, ChatMessage } from "../types";
+import type { ChatCompletionRequest, ChatMessage } from "./types.js";
 
 const FP_VERSION = "v1";
 

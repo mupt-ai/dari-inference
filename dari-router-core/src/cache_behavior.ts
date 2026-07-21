@@ -1,4 +1,4 @@
-import { nativeModelId, providerForModel } from "./ids";
+import { nativeModelId, providerForModel } from "./model_ids.js";
 
 // Anthropic checks 20 positions per breakpoint, counting the breakpoint
 // itself as the first, so an old cached breakpoint hits only when at most

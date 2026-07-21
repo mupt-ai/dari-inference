@@ -1,3 +1,10 @@
+import {
+  canonicalMessage,
+  headHash,
+  optionsFingerprints,
+  stableStringify,
+  type ChatMessage,
+} from "@dari/router-core";
 import { createHash } from "node:crypto";
 
 import { appendChatText, interactionToChatCompletions } from "../interaction/chat_completions";
@@ -12,13 +19,6 @@ import type {
 } from "../interaction/types";
 import { providerToolCallId, toolWireName } from "../interaction/tool_identity";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
-import type { ChatMessage } from "../types";
-import {
-  canonicalMessage,
-  headHash,
-  optionsFingerprints,
-  stableStringify,
-} from "./fingerprint";
 
 const MAX_CONTINUATION_TARGETS = 16;
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { decideCacheSwitch } from "./cache_switch_decision";
+import { decideCacheSwitch } from "../src/cache_switch_decision.js";
 
 const WARM_INCUMBENT = {
   fixedTurnCostUsd: 1.0,

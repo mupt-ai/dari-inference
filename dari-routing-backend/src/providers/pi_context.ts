@@ -1,3 +1,4 @@
+import { isRecord } from "@dari/router-core";
 import { HttpError } from "../http/errors";
 import type {
   InteractionContent,
@@ -13,7 +14,6 @@ import {
   compatibleProviderContinuation,
   sameProviderIdentity,
 } from "../interaction/provider_continuation_state";
-import { isRecord } from "../types";
 
 const UNKNOWN_SOURCE: ProviderIdentity = {
   provider: "dari",

@@ -82,6 +82,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
+      - name: Run router core checks
+        working-directory: dari-router-core
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
+
       - name: Run routing backend checks
         working-directory: dari-routing-backend
         run: |
@@ -314,7 +322,7 @@ jobs:
             -f dari-routing-backend/Dockerfile \
             -t "${BOOTSTRAP_ROUTING_IMAGE}" \
             --push \
-            dari-routing-backend
+            .
 
       - name: Detach stale HTTPS proxy certificates
         working-directory: ${{ env.TF_WORKING_DIR }}
@@ -454,7 +462,7 @@ jobs:
             -f dari-routing-backend/Dockerfile \
             -t "${{ steps.routing-image.outputs.routing_image }}" \
             --push \
-            dari-routing-backend
+            .
 
       - name: Set Flue worker image name
         id: session-worker-image

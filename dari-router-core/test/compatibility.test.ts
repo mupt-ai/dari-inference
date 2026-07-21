@@ -1,19 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { resolveCompatibleCandidates } from "./compatibility";
-import { HttpError } from "../http/errors";
-import { chatCompletionsToInteraction } from "../interaction/chat_completions";
-import type { InteractionRequest } from "../interaction/types";
-import type { ModelRuntimeMetadata } from "../providers/pi";
-
-const BASE_REQUEST: InteractionRequest = chatCompletionsToInteraction({
-  model: "dari/routing",
-  messages: [{ role: "user", content: "hello" }],
-});
+import { resolveCompatibleCandidates, type CandidateModelMetadata } from "../src/compatibility.js";
+import { RouterCoreError } from "../src/errors.js";
 
 test("omitted reasoning exposes every enabled model/thinking-level pair", () => {
   const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
     requiredCapabilities: [],
     candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
@@ -35,7 +26,7 @@ test("omitted reasoning exposes every enabled model/thinking-level pair", () => 
 
 test("explicit reasoning effort is a hard candidate constraint", () => {
   const compatible = resolveCompatibleCandidates({
-    request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
+    requestedReasoningEffort: "high",
     requiredCapabilities: [],
     candidateModels: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
@@ -51,7 +42,6 @@ test("explicit reasoning effort is a hard candidate constraint", () => {
 
 test("router-enabled levels narrow model catalog support", () => {
   const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
     requiredCapabilities: [],
     candidateModels: ["openai/gpt-5.5"],
     metadataLookup: metadataLookup({
@@ -68,7 +58,6 @@ test("router-enabled levels narrow model catalog support", () => {
 
 test("router config cannot expose a level unsupported by provider metadata", () => {
   const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
     requiredCapabilities: [],
     candidateModels: ["custom/model"],
     metadataLookup: metadataLookup({
@@ -88,39 +77,29 @@ test("router config cannot expose a level unsupported by provider metadata", () 
 test("fails before routing when no pair satisfies explicit reasoning", () => {
   expect(() =>
     resolveCompatibleCandidates({
-      request: { ...BASE_REQUEST, reasoning: { effort: "high" } },
+      requestedReasoningEffort: "high",
       requiredCapabilities: [],
       candidateModels: ["openai/gpt-4.1-mini"],
       metadataLookup: metadataLookup({
         "openai/gpt-4.1-mini": metadata(["off"]),
       }),
     })
-  ).toThrow(HttpError);
+  ).toThrow(RouterCoreError);
 });
 
 test("forced tool choice removes non-off Anthropic pairs but keeps off", () => {
   const compatible = resolveCompatibleCandidates({
-    request: { ...BASE_REQUEST, toolChoice: "required" },
+    toolChoice: "required",
     requiredCapabilities: [],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "anthropic/claude-sonnet-4-6": metadata(
         ["off", "medium", "high"],
-        {
-          provider: "anthropic",
-          api: "anthropic-messages",
-          id: "claude-sonnet-4-6",
-          reasoning: true,
-        },
+        { api: "anthropic-messages" },
       ),
       "openai/gpt-5.5": metadata(
         ["off", "medium"],
-        {
-          provider: "openai",
-          api: "openai-responses",
-          id: "gpt-5.5",
-          reasoning: true,
-        },
+        { api: "openai-responses" },
       ),
     }),
   });
@@ -135,21 +114,13 @@ test("forced tool choice removes non-off Anthropic pairs but keeps off", () => {
 test("fails when only non-off Anthropic pairs can serve forced tool choice", () => {
   expect(() =>
     resolveCompatibleCandidates({
-      request: {
-        ...BASE_REQUEST,
-        toolChoice: { kind: "function", name: "read_file" },
-      },
+      toolChoice: { kind: "function", name: "read_file" },
       requiredCapabilities: [],
       candidateModels: ["anthropic/claude-sonnet-4-6"],
       metadataLookup: metadataLookup({
         "anthropic/claude-sonnet-4-6": metadata(
           ["medium", "high"],
-          {
-            provider: "anthropic",
-            api: "anthropic-messages",
-            id: "claude-sonnet-4-6",
-            reasoning: true,
-          },
+          { api: "anthropic-messages" },
         ),
       }),
     })
@@ -158,16 +129,11 @@ test("fails when only non-off Anthropic pairs can serve forced tool choice", () 
 
 test("filters text-only candidates when image input is required", () => {
   const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
     requiredCapabilities: ["image_input"],
     candidateModels: ["openai/gpt-5.5", "fireworks/deepseek-v4"],
     metadataLookup: metadataLookup({
-      "openai/gpt-5.5": metadata(["off", "medium"], {
-        input: ["text", "image"],
-      }),
-      "fireworks/deepseek-v4": metadata(["off", "medium"], {
-        input: ["text"],
-      }),
+      "openai/gpt-5.5": metadata(["off", "medium"], { supportsImageInput: true }),
+      "fireworks/deepseek-v4": metadata(["off", "medium"], { supportsImageInput: false }),
     }),
   });
 
@@ -180,13 +146,10 @@ test("filters text-only candidates when image input is required", () => {
 test("fails before selection when no enabled model accepts image input", () => {
   expect(() =>
     resolveCompatibleCandidates({
-      request: BASE_REQUEST,
       requiredCapabilities: ["image_input"],
       candidateModels: ["fireworks/deepseek-v4"],
       metadataLookup: metadataLookup({
-        "fireworks/deepseek-v4": metadata(["off", "medium"], {
-          input: ["text"],
-        }),
+        "fireworks/deepseek-v4": metadata(["off", "medium"], { supportsImageInput: false }),
       }),
     })
   ).toThrow("Image input is not supported by any enabled model");
@@ -194,12 +157,12 @@ test("fails before selection when no enabled model accepts image input", () => {
 
 test("filters provider APIs that cannot carry structured output", () => {
   const compatible = resolveCompatibleCandidates({
-    request: BASE_REQUEST,
     requiredCapabilities: ["structured_output"],
     candidateModels: ["anthropic/claude-sonnet-4-6", "openai/gpt-5.5"],
     metadataLookup: metadataLookup({
       "anthropic/claude-sonnet-4-6": metadata(["medium"], {
         api: "anthropic-messages",
+        supportsStructuredOutput: false,
       }),
       "openai/gpt-5.5": metadata(["off", "medium"], {
         api: "openai-responses",
@@ -213,7 +176,7 @@ test("filters provider APIs that cannot carry structured output", () => {
   ]);
 });
 
-function metadataLookup(entries: Record<string, ModelRuntimeMetadata>) {
+function metadataLookup(entries: Record<string, CandidateModelMetadata>) {
   return (modelId: string) =>
     entries[modelId] ??
     metadata(["off", "minimal", "low", "medium", "high", "xhigh"]);
@@ -221,7 +184,13 @@ function metadataLookup(entries: Record<string, ModelRuntimeMetadata>) {
 
 function metadata(
   supportedThinkingLevels: string[],
-  model: Record<string, unknown> = { reasoning: false },
-): ModelRuntimeMetadata {
-  return { model, supportedThinkingLevels };
+  overrides: Partial<CandidateModelMetadata> = {},
+): CandidateModelMetadata {
+  return {
+    api: "openai-responses",
+    supportsImageInput: true,
+    supportsStructuredOutput: overrides.api === "anthropic-messages" ? false : true,
+    supportedThinkingLevels,
+    ...overrides,
+  };
 }

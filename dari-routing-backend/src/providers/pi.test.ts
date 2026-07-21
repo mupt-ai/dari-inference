@@ -1,3 +1,4 @@
+import type { ChatCompletionRequest } from "@dari/router-core";
 import { expect, test } from "bun:test";
 import {
   clampThinkingLevel,
@@ -14,7 +15,7 @@ import { chatCompletionsToInteraction } from "../interaction/chat_completions";
 import { openAIResponsesToInteraction } from "../interaction/openai_responses";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
-import type { ChatCompletionRequest, ResolvedRouterModelConfig } from "../types";
+import type { ResolvedRouterModelConfig } from "../types";
 
 // routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
 // module mocks process-wide when test files share a worker, so load the real Pi

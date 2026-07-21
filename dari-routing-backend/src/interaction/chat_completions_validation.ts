@@ -1,6 +1,5 @@
+import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { isReasoningEffort, isRecord } from "../types";
-import type { ChatCompletionRequest } from "../types";
 import { parseDataImageUrl } from "./image";
 
 export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {

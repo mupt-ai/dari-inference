@@ -11,22 +11,22 @@ import {
   providerMinCacheTokens,
   tokenizerFamily,
   type PromptCacheProvider,
-} from "../models/cache_behavior";
-import { reasoningCacheScope } from "../models/runtime_overrides";
+} from "./cache_behavior.js";
+import { reasoningCacheScope, type ReasoningCacheScopeLookup } from "./cache_scope.js";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_PROJECTED_TURNS,
-} from "./fixed_turn_cost_config";
-import { routingCandidateKey } from "../types";
+} from "./fixed_turn_cost_config.js";
+import { routingCandidateKey } from "./types.js";
 import type {
   CandidateCostEstimate,
   ChainHits,
   FixedTurnCostEstimate,
   PrefixHit,
   ReasoningEffort,
-  ResolvedRouterPrefixHit,
+  RouterPrefixHit,
   RoutingCandidate,
-} from "../types";
+} from "./types.js";
 
 export const CHARS_PER_TOKEN = 4;
 const MTOK = 1_000_000;
@@ -56,7 +56,7 @@ export type PricingLookup = (model: string) => ModelPricing | null;
 // client-declared continuation provenance cannot make another candidate warm.
 export function deriveModelChainHits(
   chainsByModel: ReadonlyMap<string, string[]>,
-  hits: ResolvedRouterPrefixHit[] | undefined
+  hits: RouterPrefixHit[] | undefined
 ): ChainHits {
   const depthsByModel = new Map(
     [...chainsByModel].map(([model, chain]) => [
@@ -68,8 +68,8 @@ export function deriveModelChainHits(
 }
 
 function collectChainHits(
-  hits: ResolvedRouterPrefixHit[] | undefined,
-  depthFor: (entry: ResolvedRouterPrefixHit) => number | undefined
+  hits: RouterPrefixHit[] | undefined,
+  depthFor: (entry: RouterPrefixHit) => number | undefined
 ): ChainHits {
   let deepest: PrefixHit | undefined;
   const perModel = new Map<string, PrefixHit>();
@@ -103,9 +103,10 @@ function collectChainHits(
 export function selectPrefixHit(
   hits: ChainHits,
   model: string,
-  reasoningBucket: string
+  reasoningBucket: string,
+  cacheScope: ReasoningCacheScopeLookup = reasoningCacheScope
 ): PrefixHit | undefined {
-  if (reasoningCacheScope(model) === "shared") return hits.perModel.get(model);
+  if (cacheScope(model) === "shared") return hits.perModel.get(model);
   const byBucket = hits.perModelBuckets.get(model);
   if (!byBucket) return undefined;
   const matched = byBucket.get(reasoningBucket);
@@ -117,9 +118,10 @@ export function selectPrefixHit(
 export function selectPromptAnchor(
   hits: ChainHits,
   model: string,
-  reasoningBucket: string
+  reasoningBucket: string,
+  cacheScope: ReasoningCacheScopeLookup = reasoningCacheScope
 ): PrefixHit | undefined {
-  const compatible = selectPrefixHit(hits, model, reasoningBucket);
+  const compatible = selectPrefixHit(hits, model, reasoningBucket, cacheScope);
   if (compatible) return compatible;
   // A same-model hit here belongs to another effort-keyed cache partition.
   // Treat this pair as a fresh prompt instead of using that partition's token
@@ -139,7 +141,9 @@ export function estimateCandidateCosts(args: {
   averageOutputTokensByModel?: Readonly<
     Record<string, Partial<Record<ReasoningEffort, number>> | null>
   >;
+  cacheScope?: ReasoningCacheScopeLookup;
 }): CandidateCostEstimate[] {
+  const cacheScope = args.cacheScope ?? reasoningCacheScope;
   return args.candidates.map((candidate) => {
     const { model, reasoningEffort } = candidate;
     const price = args.pricing(model);
@@ -154,7 +158,7 @@ export function estimateCandidateCosts(args: {
       );
     }
     const newTokens = Math.ceil(tailChars / CHARS_PER_TOKEN);
-    const anchor = selectPromptAnchor(args.hits, model, reasoningEffort);
+    const anchor = selectPromptAnchor(args.hits, model, reasoningEffort, cacheScope);
 
     let estPrompt = newTokens;
     if (anchor) {
@@ -163,7 +167,7 @@ export function estimateCandidateCosts(args: {
       estPrompt = (sameTokenizer ? knownTokens : Math.round(knownTokens * CROSS_TOKENIZER_RATIO)) + newTokens;
     }
 
-    const hit = selectPrefixHit(args.hits, model, reasoningEffort);
+    const hit = selectPrefixHit(args.hits, model, reasoningEffort, cacheScope);
     let warmTokens = 0;
     if (hit) {
       // tool_choice flips bust Anthropic's message cache but not automatic
@@ -253,8 +257,7 @@ function fixedTurnCostEstimate(args: {
       continue;
     }
 
-    // Mirrors cache-graphing/tool/src/core/calculator.ts:
-    // later requests can only read prefixes that appeared in prior request
+    // Later requests can only read prefixes that appeared in prior request
     // inputs. The immediately previous output is fresh on the next request.
     const reusablePrefix = args.estPromptTokens + (turn - 2) * outputTokens;
     const cacheableTokens = providerCacheableTokens(args.model, provider, reusablePrefix);

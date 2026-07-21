@@ -4,7 +4,7 @@ import {
   anthropicMinCacheTokens,
   isAnthropicFamily,
   openAiCachedPrefixTokens,
-} from "./cache_behavior";
+} from "../src/cache_behavior.js";
 
 test("classifies anthropic family for direct Anthropic only", () => {
   expect(isAnthropicFamily("anthropic/claude-sonnet-4-6")).toBe(true);

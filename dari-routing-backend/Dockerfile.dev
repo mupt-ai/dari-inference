@@ -1,11 +1,18 @@
 FROM oven/bun:1.3-alpine
 
+# Build context is the monorepo root so the local @dari/router-core workspace
+# dependency is available at install time.
 WORKDIR /app
 
-COPY package.json bun.lock ./
+COPY dari-router-core ./dari-router-core
+RUN cd dari-router-core && bun install --frozen-lockfile && bun run build
+
+WORKDIR /app/dari-routing-backend
+
+COPY dari-routing-backend/package.json dari-routing-backend/bun.lock ./
 RUN bun install --frozen-lockfile
 
-COPY . .
+COPY dari-routing-backend .
 
 EXPOSE 8080
 
