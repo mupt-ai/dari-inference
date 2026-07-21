@@ -144,6 +144,7 @@ def _request(
     request_blob: bool = False,
     response_blob: bool = False,
     source_protocol: str = "openai_chat",
+    client_request_id: str | None = None,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -152,6 +153,7 @@ def _request(
         api_key_id=api_key_id,
         attributed_user_id=env.user_id,
         request_id=f"request-{suffix}",
+        client_request_id=client_request_id,
         source_protocol=source_protocol,
         request_kind=kind,
         conversation_id=conversation_id,
@@ -202,6 +204,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             tokens=300,
             request_blob=True,
             response_blob=True,
+            client_request_id="caller-primary-tool",
         ),
         _request(
             env,
@@ -342,6 +345,8 @@ async def test_conversation_list_filters_by_api_key_and_paginates(
         ("conversation router", 3),
         ("OWNER@EXAMPLE.TEST", 3),
         ("shared-fingerprint", 2),
+        ("request-primary-tool", 1),
+        ("caller-primary-tool", 1),
     ],
 )
 async def test_conversation_search_filters_complete_result_set_before_pagination(
@@ -367,6 +372,39 @@ async def test_conversation_search_filters_complete_result_set_before_pagination
     assert page.next_offset == (1 if expected_count > 1 else None)
     if search == "Secondary Key":
         assert page.conversations[0].api_key_id == conversation_env.secondary_key_id
+    if search in {"request-primary-tool", "caller-primary-tool"}:
+        assert page.conversations[0].model_steps == 3
+
+
+@pytest.mark.asyncio
+async def test_blank_conversation_id_uses_request_fallback_consistently(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add(
+        _request(
+            conversation_env,
+            suffix="blank-conversation",
+            at=START,
+            conversation_id="",
+            api_key_id=conversation_env.primary_key_id,
+        )
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+        ),
+    )
+
+    assert page.conversation_count == 1
+    assert len(page.conversations) == 1
+    assert page.conversations[0].conversation_ref == "rreq_blank-conversation"
+    assert page.conversations[0].conversation_id is None
 
 
 @pytest.mark.asyncio

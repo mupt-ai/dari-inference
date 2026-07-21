@@ -22,6 +22,7 @@ from .query import (
     pricing_count_expression,
     sum_expression,
 )
+from .sql import activity_conversation_id
 
 MAX_MODEL_TRANSITIONS = 200
 
@@ -227,15 +228,17 @@ async def _load_observed_conversation_count(
     session: AsyncSession,
     criteria: ActivityCriteria,
 ) -> int:
+    conversation_id = activity_conversation_id()
     conversations = (
         select(
             RoutingRequest.router_id,
             RoutingRequest.api_key_id,
-            RoutingRequest.conversation_id,
+            RoutingRequest.attributed_user_id,
+            conversation_id,
         )
         .where(
             *criteria,
-            RoutingRequest.conversation_id.is_not(None),
+            conversation_id.is_not(None),
             RoutingRequest.selected_model.is_not(None),
             RoutingRequest.selected_provider.is_not(None),
         )
@@ -253,17 +256,20 @@ def _transition_rows(
     criteria: ActivityCriteria,
     filters: RoutingActivityModelsFilters,
 ) -> CTE:
+    conversation_id = activity_conversation_id()
     partition = (
         RoutingRequest.router_id,
         RoutingRequest.api_key_id,
-        RoutingRequest.conversation_id,
+        RoutingRequest.attributed_user_id,
+        conversation_id,
     )
     ordering = (RoutingRequest.received_at, RoutingRequest.id)
     ordered = (
         select(
             RoutingRequest.router_id.label("router_id"),
             RoutingRequest.api_key_id.label("api_key_id"),
-            RoutingRequest.conversation_id.label("conversation_id"),
+            RoutingRequest.attributed_user_id.label("attributed_user_id"),
+            conversation_id.label("conversation_id"),
             RoutingRequest.selected_model.label("to_model"),
             RoutingRequest.selected_provider.label("to_provider"),
             RoutingRequest.request_kind.label("to_kind"),
@@ -277,7 +283,7 @@ def _transition_rows(
         )
         .where(
             *criteria,
-            RoutingRequest.conversation_id.is_not(None),
+            conversation_id.is_not(None),
             RoutingRequest.selected_model.is_not(None),
             RoutingRequest.selected_provider.is_not(None),
         )
@@ -313,6 +319,7 @@ def _transition_rows(
             ordered.c.to_provider,
             ordered.c.router_id,
             ordered.c.api_key_id,
+            ordered.c.attributed_user_id,
             ordered.c.conversation_id,
             func.count().label("occurrences"),
             func.sum(
@@ -327,6 +334,7 @@ def _transition_rows(
             ordered.c.to_provider,
             ordered.c.router_id,
             ordered.c.api_key_id,
+            ordered.c.attributed_user_id,
             ordered.c.conversation_id,
         )
         .cte("routing_transitions_per_conversation")
@@ -363,6 +371,7 @@ async def _load_transition_summary(
         select(
             transition_rows.c.router_id,
             transition_rows.c.api_key_id,
+            transition_rows.c.attributed_user_id,
             transition_rows.c.conversation_id,
         )
         .distinct()

@@ -74,7 +74,9 @@ async def load_tool_skill_item_identities(
     ).all()
     rows = [
         _ToolSkillIdentityRow(
-            capability_id=str(row.capability_id),
+            capability_id=(
+                str(row.capability_id) if row.capability_id is not None else None
+            ),
             attributed_user_id=(
                 str(row.attributed_user_id)
                 if row.attributed_user_id is not None
@@ -96,8 +98,11 @@ async def load_tool_skill_item_identities(
         defaultdict(list)
     )
     for row in rows:
+        if row.capability_id is None:
+            raise RuntimeError(
+                "Tool or skill identity query returned a missing capability ID."
+            )
         identity = _summary_identity(row, users, api_keys)
-        assert row.capability_id is not None
         grouped[row.capability_id].append((identity, row.latest_at))
     return {
         capability_id: tuple(

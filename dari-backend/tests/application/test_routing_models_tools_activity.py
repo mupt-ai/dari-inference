@@ -185,6 +185,72 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
 
 
 @pytest.mark.asyncio
+async def test_models_separate_shared_conversation_ids_by_attributed_user(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    common = {
+        "api_key_id": activity_env.assigned_key_id,
+        "conversation_id": "shared-client-conversation",
+        "cost": "0.001",
+        "total_tokens": 100,
+    }
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="person-a-first",
+                received_at=start,
+                attributed_user_id=activity_env.user_id,
+                **common,
+            ),
+            make_request(
+                activity_env,
+                suffix="person-b-first",
+                received_at=start + timedelta(seconds=1),
+                attributed_user_id=activity_env.other_user_id,
+                model="anthropic/claude-sonnet-4-6",
+                provider="anthropic",
+                **common,
+            ),
+            make_request(
+                activity_env,
+                suffix="person-a-second",
+                received_at=start + timedelta(seconds=2),
+                attributed_user_id=activity_env.user_id,
+                **common,
+            ),
+            make_request(
+                activity_env,
+                suffix="person-b-second",
+                received_at=start + timedelta(seconds=3),
+                attributed_user_id=activity_env.other_user_id,
+                model="anthropic/claude-sonnet-4-6",
+                provider="anthropic",
+                **common,
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.models(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+        ),
+    )
+
+    assert activity.summary.observed_conversations == 2
+    assert activity.summary.switched_conversations == 0
+    assert activity.summary.model_switches == 0
+    assert activity.summary.cross_provider_switches == 0
+    assert activity.transitions == ()
+
+
+@pytest.mark.asyncio
 async def test_overview_rejects_invalid_ranges_and_nonmembers(
     activity_env: ActivityEnv,
 ) -> None:

@@ -120,9 +120,9 @@ plus observed route changes. It does not read request or response bodies.
   Tool-result continuations are separate model steps because each continuation
   causes another model inference.
 - **Observed Conversations** counts distinct `(router_id, api_key_id,
-  conversation_id)` identities with a protocol-visible selected model and
-  provider. Rows without a `conversation_id` remain in model totals but cannot
-  contribute to conversation or transition metrics.
+  attributed_user_id, conversation_id)` identities with a protocol-visible
+  selected model and provider. Rows without a nonempty `conversation_id` remain
+  in model totals but cannot contribute to conversation or transition metrics.
 - **Observed Model Switches** counts adjacent requests in one observed
   conversation whose selected model or provider changed. Repeated use of the
   same route is not a switch.
@@ -169,10 +169,13 @@ keys produced the displayed person total without storing duplicate key labels
 on every request.
 
 **Conversations** counts distinct `(router_id, api_key_id, conversation_marker)`
-tuples per identity. `conversation_marker` is the persisted `conversation_id`
-when present and falls back to the request's Dari-generated `request_id` when a
-conversation could not be inferred. The fallback keeps ungrouped requests
-visible as separate conversations rather than merging unrelated traffic.
+tuples per identity. `conversation_marker` is the nonempty persisted
+`conversation_id` when present and falls back to the `routing_requests` row ID
+when a conversation could not be inferred. The fallback keeps ungrouped
+requests visible as separate conversations rather than merging unrelated
+traffic. Conversation search also matches the Dari-generated `request_id` and
+the optional caller-supplied `client_request_id` without reducing aggregates to
+only the matching request row.
 
 The bounded identity table and chart series are separate resources. The
 `people-keys` endpoint owns search, sort, and pagination and does not compute

@@ -31,6 +31,18 @@ def activity_bucket_index(
     return func.floor(elapsed_seconds / bucket_seconds)
 
 
+def activity_conversation_id() -> ColumnElement[str | None]:
+    """Normalize blank persisted conversation IDs to missing values."""
+
+    return func.nullif(RoutingRequest.conversation_id, "")
+
+
+def activity_conversation_key() -> ColumnElement[str]:
+    """Return the persisted conversation ID or the request row ID fallback."""
+
+    return func.coalesce(activity_conversation_id(), RoutingRequest.id)
+
+
 def activity_identity_api_key() -> ColumnElement[str | None]:
     """Attribute unassigned traffic to its API key, but people to the person."""
 

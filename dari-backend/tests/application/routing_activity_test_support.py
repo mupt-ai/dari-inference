@@ -56,6 +56,7 @@ class ActivityEnv:
         other_organization_id: str,
         router_id: str,
         user_id: str,
+        other_user_id: str,
         assigned_key_id: str,
         shared_key_id: str,
     ) -> None:
@@ -66,6 +67,7 @@ class ActivityEnv:
         self.other_organization_id = other_organization_id
         self.router_id = router_id
         self.user_id = user_id
+        self.other_user_id = other_user_id
         self.assigned_key_id = assigned_key_id
         self.shared_key_id = shared_key_id
 
@@ -140,6 +142,7 @@ async def activity_env() -> AsyncIterator[ActivityEnv]:
             other_organization_id=other_owner.organizations[0].id,
             router_id=router.id,
             user_id=owner.user_id,
+            other_user_id=other_owner.user_id,
             assigned_key_id=assigned_key.metadata.id,
             shared_key_id=shared_key.metadata.id,
         )

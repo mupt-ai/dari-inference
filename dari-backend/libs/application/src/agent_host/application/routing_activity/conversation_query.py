@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, and_, case, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
@@ -24,7 +24,7 @@ from .conversation_types import (
     ConversationGroupKey,
     RoutingConversationFilters,
 )
-from .sql import nullable_columns_equal
+from .sql import activity_conversation_key, nullable_columns_equal
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +138,7 @@ def _searchable_conversation_rows(
     organization_id: str,
     filters: RoutingConversationFilters,
 ) -> Subquery:
-    conversation_key = func.coalesce(RoutingRequest.conversation_id, RoutingRequest.id)
+    conversation_key = activity_conversation_key()
     first_at = func.min(RoutingRequest.received_at)
     last_at = func.max(RoutingRequest.received_at)
     model_steps = func.count(RoutingRequest.id)
@@ -147,6 +147,28 @@ def _searchable_conversation_rows(
     )
     provider_tokens = func.sum(func.coalesce(RoutingRequest.provider_total_tokens, 0))
     provider_spend = func.sum(RoutingRequest.provider_total_cost_usd)
+    correlation_match = (
+        func.max(
+            case(
+                (
+                    or_(
+                        RoutingRequest.request_id.icontains(
+                            filters.search,
+                            autoescape=True,
+                        ),
+                        RoutingRequest.client_request_id.icontains(
+                            filters.search,
+                            autoescape=True,
+                        ),
+                    ),
+                    1,
+                ),
+                else_=0,
+            )
+        )
+        if filters.search
+        else literal(0)
+    )
     criteria = conversation_criteria(organization_id, filters)
     grouped = (
         select(
@@ -160,6 +182,7 @@ def _searchable_conversation_rows(
             model_steps.label("model_steps"),
             provider_tokens.label("provider_tokens"),
             provider_spend.label("provider_spend"),
+            correlation_match.label("correlation_match"),
         )
         .where(*criteria)
         .group_by(
@@ -212,6 +235,7 @@ def _searchable_conversation_rows(
         grouped.c.model_steps,
         grouped.c.provider_tokens,
         grouped.c.provider_spend,
+        grouped.c.correlation_match,
         model_switches.label("model_switches"),
     ).select_from(relation)
     if filters.search:
@@ -226,6 +250,7 @@ def _conversation_search_criterion(
     query: str,
 ) -> ActivityCriterion:
     return or_(
+        grouped.c.correlation_match == 1,
         grouped.c.conversation_key.icontains(query, autoescape=True),
         grouped.c.router_id.icontains(query, autoescape=True),
         ModelRouter.name.icontains(query, autoescape=True),
@@ -310,7 +335,7 @@ def conversation_criteria(
 
 
 def group_condition(key: ConversationGroupKey) -> ActivityCriterion:
-    conversation_key = func.coalesce(RoutingRequest.conversation_id, RoutingRequest.id)
+    conversation_key = activity_conversation_key()
     return and_(
         conversation_key == key.conversation_key,
         _nullable_equal(RoutingRequest.router_id, key.router_id),
@@ -340,7 +365,7 @@ def records_by_group(
 def _switches_by_conversation(
     criteria: tuple[ActivityCriterion, ...],
 ) -> Subquery:
-    conversation_key = func.coalesce(RoutingRequest.conversation_id, RoutingRequest.id)
+    conversation_key = activity_conversation_key()
     partition = (
         conversation_key,
         RoutingRequest.router_id,
