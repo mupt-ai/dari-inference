@@ -1,24 +1,25 @@
 ---
-title: "API Overview"
-description: "Use Dari Router over HTTP."
+title: "Router API Overview"
+description: "Send routed model traffic over HTTP."
 icon: "book"
 ---
 
-Dari exposes an OpenAI-compatible endpoint for routed model traffic. A separate management API supports operations such as configuring routers, organizations, API keys, credentials, and billing.
+The Router API provides OpenAI-compatible HTTP endpoints for routed model traffic. Send each request to a router-specific URL with a Routing API key and `model: "dari/routing"`.
 
-## Base URLs
+This reference covers router traffic only. For router configuration, hosted-agent deployment, and other management workflows, use the product guides and the Dari CLI.
+
+## Base URL
 
 | API | Base URL | Authentication |
 | --- | --- | --- |
-| Router Traffic | `https://routing.dari.dev` | Routing API key. |
-| Platform API | `https://api.dari.dev/v1` | Management API key. |
+| Router API | `https://routing.dari.dev` | Routing API key. |
 
 ## Authentication
 
-Send a Routing API key for router traffic and a Management API key for management requests. Both use bearer authentication:
+Send a Routing API key from the same organization as the router:
 
 ```http
-Authorization: Bearer <api-key>
+Authorization: Bearer <routing-api-key>
 ```
 
 See [Authentication](/authentication) and [API Keys](/api-keys) for key setup.
@@ -35,15 +36,19 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   }'
 ```
 
-See [Chat Completions](/api-reference/router/chat-completions) for the full request and response shape.
-
-## Resources
+## Endpoints
 
 <CardGroup cols={2}>
-  <Card title="Routers" icon="route" href="/router/overview">
-    OpenAI-compatible endpoints that select from configured models per request.
+  <Card title="Chat Completions" icon="comment-dots" href="/api-reference/router/chat-completions">
+    Send OpenAI-compatible chat completion requests.
   </Card>
-  <Card title="Router API" icon="code" href="/api-reference/router/chat-completions">
-    Request and response shape for routed chat completions.
+  <Card title="Responses" icon="comments" href="/api-reference/router/responses">
+    Send OpenAI Responses requests over HTTP.
+  </Card>
+  <Card title="Models" icon="list" href="/api-reference/router/models">
+    Discover the virtual model metadata used by compatible agent clients.
+  </Card>
+  <Card title="Router Guide" icon="route" href="/router/overview">
+    Create and configure a router before sending traffic.
   </Card>
 </CardGroup>

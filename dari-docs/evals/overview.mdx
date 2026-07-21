@@ -1,44 +1,50 @@
 ---
 title: "Evals Overview"
-description: "Create model benchmark scorecards such as SWE-bench results."
+description: "Create model and thinking-level benchmark scorecards."
 icon: "trophy"
 ---
 
-Evals are first-party model scorecards. Use them to track benchmark results for models your team cares about, such as SWE-bench scores or internal support-quality scores. Routers can import evals and use matching score rows as structured evidence when choosing between enabled models.
+Evals are model scorecards. Use them to track benchmark results your team cares about, such as SWE-bench scores or internal support-quality scores. Routers can import evals and use matching score rows as structured evidence when choosing a model and thinking level.
 
-An eval contains metadata about the benchmark and a table of model scores:
+An eval contains metadata about the benchmark and a table of scores:
 
 | Field | Example |
 | --- | --- |
 | Name | `SWE-bench Verified` |
 | Minimum Score | `0` |
 | Maximum Score | `100` |
-| Model | `openai/gpt-5.5` |
+| Model | `openai/gpt-5.6-sol` |
+| Thinking Level | `high` |
 | Score | `87` |
 
 ## Upload Scores
 
 Open **Evals** in the Dari dashboard and create a new eval. Give it a name and numeric score range, such as `0` to `100`. Higher scores are better by convention.
 
-Upload a CSV with these columns:
+The first two CSV columns must be `model_id,score`. You can add `thinking_level` and `notes` after them in either order:
 
 ```csv
-model_id,score,notes
-openai/gpt-5.5,87,Strong public run
-anthropic/claude-sonnet-4-6,81,
-openai/o3,74,
+model_id,score,thinking_level,notes
+openai/gpt-5.6-sol,87,high,Strong public run
+openai/gpt-5.6-sol,82,off,Non-reasoning run
+anthropic/claude-sonnet-4-6,81,,Generic model score
+openai/gpt-4.1-mini,74,off,
 ```
 
-The header must be exactly `model_id,score,notes`, or `model_id,score` when omitting notes. Alternate headers and extra columns are rejected. Scores must be finite numbers; a trailing percent sign such as `87%` is accepted and stored as `87`. A CSV can contain up to 5,000 score rows.
+Accepted thinking levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. A blank `thinking_level` makes the row a generic score for that model.
 
-## Dari and Team Evals
+Headers other than `model_id`, `score`, `thinking_level`, and `notes` are rejected. Each `(model_id, thinking_level)` pair must be unique, so an eval can contain one generic row and separate rows for different levels of the same model. Scores must be finite numbers; a trailing percent sign such as `87%` is accepted and stored as `87`. A CSV can contain up to 5,000 score rows.
+
+## Dari And Team Evals
 
 Dari can publish curated global scorecards, and your organization can upload private evals. Both appear in the Evals section so you can compare public benchmarks with your own measurements.
 
 ## Import Evals Into Routers
 
-Routers can import eval scorecards from the router create/edit pages. Imported evals become structured benchmark evidence for model selection. At request time, Dari only considers score rows whose `model_id` exactly matches one of the router's enabled models.
+Routers can import eval scorecards from the router create/edit pages. Imported evals become structured benchmark evidence for model selection.
 
-For example, if a router enables `fireworks/deepseek-ai/DeepSeek-V4-Pro`, an eval row for `deepseek-ai/DeepSeek-V4-Pro` will not match. Keep the same provider-prefixed model IDs in your router and your eval rows.
+For each candidate model and thinking-level pair, Dari first looks for a row whose `model_id` and `thinking_level` both match. If none exists, it falls back to a row for the same model with a blank `thinking_level`. A score for another thinking level is not substituted.
 
-Use imported evals for stable benchmark facts, such as “SWE-bench Verified: `openai/gpt-5.5` scored `87`.”
+Model IDs must also match exactly. If a router enables `fireworks/deepseek-ai/DeepSeek-V4-Pro`, an eval row for `deepseek-ai/DeepSeek-V4-Pro` will not match. Keep the same provider-prefixed model IDs in your router and eval rows.
+
+Evals are evidence for routing decisions, not a fixed weighted formula. For example, a selector may consider “SWE-bench Verified: `openai/gpt-5.6-sol` at `high` scored `87`” alongside the current request and the available model capabilities.

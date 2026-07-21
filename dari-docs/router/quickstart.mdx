@@ -77,7 +77,9 @@ The response is an OpenAI-compatible chat completion with routing metadata:
   "dari_routing": {
     "requested_model": "dari/routing",
     "selected_model": "anthropic/claude-sonnet-4-6",
-    "reason": "The request benefits from strong planning and writing quality."
+    "reasoning_effort": "high",
+    "reason": "The request benefits from strong planning and writing quality.",
+    "conversation_id": "7f92b1ac-c4bc-4dea-96ba-279e049747c4"
   }
 }
 ```
@@ -93,4 +95,4 @@ The request body must use `"model": "dari/routing"`, which is the virtual model 
 - [Configure Models](/router/configure-models)
 - [Configure Provider Keys](/router/configure-provider-keys)
 - [Send Chat Completions](/router/send-chat-completions)
-- [Stream Responses](/router/stream-responses)
+- [Stream Chat Completions](/router/stream-responses)

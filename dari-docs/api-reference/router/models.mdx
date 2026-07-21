@@ -1,0 +1,77 @@
+---
+title: "Models"
+api: "GET https://routing.dari.dev/{router_id}/v1/models"
+icon: "list"
+description: "Discover the virtual routed model for compatible agent clients"
+---
+
+Return model-discovery metadata for clients that use the OpenAI Responses protocol, including Codex-compatible HTTP clients. This endpoint describes the router's virtual `dari/routing` model; it is not a catalog of the individual provider models enabled on the router.
+
+## Path Parameters
+
+<ParamField path="router_id" type="string" required>
+  Router ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token using a Routing API key from the same organization as the router.
+</ParamField>
+
+## Request Example
+
+<RequestExample>
+```bash cURL
+curl https://routing.dari.dev/rtr_123/v1/models \
+  -H "Authorization: Bearer $DARI_ROUTING_API_KEY"
+```
+</RequestExample>
+
+## Response Fields
+
+<ResponseField name="models" type="array">
+  A list containing the virtual `dari/routing` model descriptor.
+</ResponseField>
+
+<ResponseField name="models[].slug" type="string">
+  Always `dari/routing`.
+</ResponseField>
+
+<ResponseField name="models[].context_window" type="number">
+  The context window advertised safely across the router's enabled models.
+</ResponseField>
+
+<ResponseField name="models[].input_modalities" type="array">
+  Includes `text`, plus `image` when the router has an enabled model that supports image input.
+</ResponseField>
+
+<ResponseField name="models[].supports_parallel_tool_calls" type="boolean">
+  Whether compatible clients may send parallel tool calls.
+</ResponseField>
+
+<ResponseExample>
+```json 200 OK
+{
+  "models": [
+    {
+      "slug": "dari/routing",
+      "display_name": "Dari Routing",
+      "description": "Routes Codex HTTP Responses requests through the configured Dari model router.",
+      "default_reasoning_level": null,
+      "supported_reasoning_levels": [],
+      "visibility": "list",
+      "supported_in_api": true,
+      "supports_parallel_tool_calls": true,
+      "apply_patch_tool_type": "freeform",
+      "web_search_tool_type": "text",
+      "context_window": 128000,
+      "max_context_window": 128000,
+      "input_modalities": ["text", "image"]
+    }
+  ]
+}
+```
+</ResponseExample>
+
+The exact context window and input modalities depend on the router's enabled models. Clients should read these values rather than relying on the representative example.

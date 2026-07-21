@@ -27,15 +27,20 @@ dari router create ./router.yml
 dari router create ./production-router
 ```
 
-The second command expects `./production-router/router.yml` or `./production-router/router.yaml`. The CLI treats a positional argument as a manifest path when it contains a path separator or ends in `.yml`/`.yaml`; anything else is treated as a router name. You can also pass the manifest explicitly with `--from-file` (`-f`).
+The second command expects `./production-router/router.yml` or `./production-router/router.yaml`. The CLI treats a positional argument as a manifest path when it contains a path separator or ends in `.yml`/`.yaml`; anything else is treated as a router name and must be accompanied by configuration flags such as `--model`. You can also pass the manifest explicitly with `--from-file` (`-f`).
 
-Before running either command, authenticate the CLI with `dari auth login`. Use `dari router models` to list available provider-prefixed model IDs for `enabled_models`.
+Before running either command, authenticate with `dari auth login` or set `DARI_API_KEY` to a Management key. Use `dari router models` to list the catalog of model IDs and capabilities available to new or existing routers.
 
 ```yaml
 name: Production Router
 enabled_models:
-  - openai/gpt-5.5
+  - openai/gpt-5.6-sol
   - anthropic/claude-sonnet-4-6
+model_thinking_levels:
+  openai/gpt-5.6-sol: [low, medium, high]
+  anthropic/claude-sonnet-4-6: [low, medium, high]
+fast_models:
+  - openai/gpt-5.6-sol
 provider_key_sources:
   openai: managed
   anthropic: managed
@@ -50,25 +55,27 @@ The manifest fields mostly match the router creation payload. `provider_key_envs
 | --- | --- |
 | `name` | Required. A human-readable router name. |
 | `enabled_models` | Required. Provider-prefixed model IDs the router may select. |
-| `provider_key_sources` | Required for every provider in `enabled_models`. A map from provider name to `managed` or `user`. Providers are derived from enabled model prefixes such as `openai`, `anthropic`, and `baseten`, and are matched case-insensitively. `managed` uses a Dari-managed provider key. `user` uses a BYOK value stored on the router. |
-| `provider_keys` | Optional. Include a provider key only when that provider is marked `user`. Omit managed providers from this map. Avoid committing real provider keys to files. |
-| `provider_key_envs` | Optional CLI-only helper for local manifests. Map a provider to an environment variable name, and the CLI reads the provider key from that variable before creating the router. |
-| `routing_strategy` | Optional. `slm` by default, or `custom` for user-authored routing rules. `slm` means the Finetuned SLM Router: a finetuned routing model reads request content and chooses one enabled model. The dashboard calls the `custom` strategy **Describe Your Router**. |
+| `provider_key_sources` | Required for every built-in provider in `enabled_models`. A map from provider name to `managed` or `user`. Current built-in providers include `openai`, `anthropic`, and `fireworks`. `managed` uses a Dari-managed provider key. `user` uses a BYOK value stored for the router. Org-registered custom models use the credential attached during model registration and omit their provider from this map. |
+| `provider_keys` | Optional. Include a built-in provider key only when that provider is marked `user`. Omit managed providers and custom-model providers. Avoid committing real provider keys to files. |
+| `provider_key_envs` | Optional CLI-only helper for built-in providers. Map a provider to an environment variable name, and the CLI reads the provider key from that variable before creating the router. |
+| `model_thinking_levels` | Optional. Maps every enabled model to one or more supported levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. When present, the map must include every enabled model, and each level must be supported by that model. Omit the field to use each model's supported levels from the catalog. |
+| `fast_models` | Optional. Enabled models that should use Fast Mode. Every entry must also appear in `enabled_models` and must support Fast Mode in the model catalog. Fast Mode may use different pricing. |
+| `routing_strategy` | Optional. `slm` by default, or `custom` for user-authored routing rules. `slm` means the Finetuned Small Language Model (SLM) Router: a finetuned routing model reads request content and chooses an enabled model and thinking level. The dashboard calls the `custom` strategy **Describe Your Router**. |
 | `eval_ids` | Optional. Existing eval IDs to import into the router. In the dashboard, open **Evals**, create or select an eval, copy its ID, and add it to this list. See [Evals](/evals/overview). |
-| `custom_config` | Required only when `routing_strategy` is `custom`. Contains `rules` and an optional `default` model. Every rule `use` value and `default` must be in `enabled_models`. |
+| `custom_config` | Required only when `routing_strategy` is `custom`. Contains `rules`, an optional `default` model, and an optional `default_thinking_level`. Every rule `use` value and `default` must be enabled. A rule's optional `thinking_level` must be enabled for its model; omit it or use `null` for Auto. `default_thinking_level` requires `default`. |
 
 If one provider uses BYOK, set that provider to `user` and point `provider_key_envs` at a local environment variable. Do not include keys for managed providers:
 
 ```yaml
 name: BYOK Router
 enabled_models:
-  - openai/gpt-5.5
-  - baseten/moonshotai/Kimi-K2.7-Code
+  - openai/gpt-5.6-sol
+  - fireworks/deepseek-ai/DeepSeek-V4-Pro
 provider_key_sources:
   openai: managed
-  baseten: user
+  fireworks: user
 provider_key_envs:
-  baseten: BASETEN_API_KEY
+  fireworks: FIREWORKS_API_KEY
 routing_strategy: slm
 eval_ids: []
 ```
@@ -76,7 +83,7 @@ eval_ids: []
 Then run:
 
 ```bash
-export BASETEN_API_KEY="bt_live_..."
+export FIREWORKS_API_KEY="fw_..."
 dari router create ./router.yml
 ```
 
@@ -85,18 +92,26 @@ For **Describe Your Router**, provide custom rules that map natural-language con
 ```yaml
 name: Custom Rules Router
 enabled_models:
-  - openai/gpt-5.5
+  - openai/gpt-5.6-sol
   - openai/gpt-4.1-mini
+model_thinking_levels:
+  openai/gpt-5.6-sol: [low, medium, high]
+  openai/gpt-4.1-mini: [off]
+fast_models:
+  - openai/gpt-5.6-sol
 provider_key_sources:
   openai: managed
 routing_strategy: custom
 custom_config:
   rules:
     - when: planning and architecture
-      use: openai/gpt-5.5
+      use: openai/gpt-5.6-sol
+      thinking_level: high
     - when: implementation and refactors
       use: openai/gpt-4.1-mini
+      thinking_level: null
   default: openai/gpt-4.1-mini
+  default_thinking_level: off
 ```
 
 ## Required Setup
@@ -106,25 +121,25 @@ The dashboard asks for these settings:
 | Setting | Details |
 | --- | --- |
 | Name | A human-readable name, such as `Production Router`. |
-| Models | The model IDs the router may select, such as `openai/gpt-5.5` or `anthropic/claude-sonnet-4-6`. |
-| Evals | Optional benchmark scorecards imported from [Evals](/evals/overview). A router can import up to 10 evals. At request time, the selector considers score rows whose `model_id` exactly matches enabled models alongside the request content. Evals are evidence for the selector, not a fixed weighted formula, and there are no per-eval weights to configure. |
-| Provider Keys | A key source for every provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. Requests served with a Dari-managed key are billed against your organization's credits; when credits run out, those requests fail with `402 credit_exhausted` until you add credits. BYOK requests bill your own provider account directly. |
-| Data Retention | By default Dari stores routed request and response content for routing logs. Enable **Zero Data Retention** to skip storing content; token counts and costs are still recorded. The setting can be changed at any time and corresponds to the `zdr` field in the management API. The CLI manifest does not expose this setting; after creating a router from YAML, enable it from the dashboard. |
-| Routing Strategy | **Finetuned SLM Router** (default) or **Describe Your Router**. See [Routing Strategy](#routing-strategy). |
+| Models | The models and thinking levels the router may select, such as `openai/gpt-5.6-sol` at `medium` or `anthropic/claude-sonnet-4-6` at `high`. You can also enable Fast Mode for supported models. |
+| Evals | Optional benchmark scorecards imported from [Evals](/evals/overview). A router can import up to 10 evals. At request time, the selector prefers scores matching both the candidate model and thinking level, then falls back to a generic score for that model. Evals are evidence for the selector, not a fixed weighted formula, and there are no per-eval weights to configure. |
+| Provider Keys | A key source for every built-in provider represented by the enabled model list. Choose Dari-managed keys or store your own encrypted provider keys. Custom models use their registered model credential. Requests served with a Dari-managed key are billed against your organization's credits; when credits run out, those requests fail with `402 credit_exhausted`. Open **Usage** in the dashboard to view or add credits. BYOK requests bill your own provider account directly. |
+| Data Retention | By default Dari stores routed request and response content for routing logs. With **Zero Data Retention** (ZDR), request and response content is not stored; token counts and costs are still recorded. ZDR is administrator-managed and cannot be changed through normal router create/edit controls or the CLI manifest. Contact Dari to request a retention change. |
+| Routing Strategy | **Finetuned Small Language Model (SLM) Router** (default) or **Describe Your Router**. See [Routing Strategy](#routing-strategy). |
 
 ## Routing Strategy
 
 The **Routing** step offers two strategies. Both use Dari's finetuned selector model to make the per-request choice; the difference is whether that choice follows Dari's learned routing behavior or your written rules.
 
-- **Finetuned SLM Router** (default). The selector reads each request and picks one enabled model, using the request content and imported evals as evidence. It can make different choices for different request content.
+- **Finetuned Small Language Model (SLM) Router** (default). The selector reads each request and picks one enabled model, using the request content and imported evals as evidence. It can make different choices for different request content.
 - **Describe Your Router**. Your own routing rules map different kinds of work to different enabled models — for example, planning to a frontier model and implementation to a cheaper one. The selector determines which rules apply to each request and chooses among those matches. The API and YAML value for this strategy is `custom`. See [Custom Rules](#custom-rules).
 
-The same selector engine serves both strategies, but it receives different decision instructions and candidate sets:
+The same selector engine serves both strategies, but it receives different decision instructions and candidate sets. A candidate is an enabled model and thinking-level pair:
 
 | Strategy | Candidates | Decision Instructions |
 | --- | --- | --- |
-| Finetuned SLM Router (`slm`) | All enabled models compatible with the request | Dari's learned routing behavior, informed by request content and imported evals |
-| Describe Your Router (`custom`) | Models named by your rules or `default` | Your natural-language rules and configured fallback behavior |
+| Finetuned Small Language Model (SLM) Router (`slm`) | All enabled model/thinking-level pairs compatible with the request | Dari's learned routing behavior, informed by request content and imported evals |
+| Describe Your Router (`custom`) | Model/thinking-level pairs named by your rules or `default`; rules set to Auto can use any enabled level for their model | Your natural-language rules and configured fallback behavior |
 
 ## Custom Rules
 
@@ -135,10 +150,19 @@ A **Describe Your Router** configuration carries a `custom_config` with a rule l
   "routing_strategy": "custom",
   "custom_config": {
     "rules": [
-      { "when": "planning and architecture", "use": "anthropic/claude-sonnet-4-6" },
-      { "when": "implementation and refactors", "use": "openai/gpt-5.5" }
+      {
+        "when": "planning and architecture",
+        "use": "anthropic/claude-sonnet-4-6",
+        "thinking_level": "high"
+      },
+      {
+        "when": "implementation and refactors",
+        "use": "openai/gpt-5.6-sol",
+        "thinking_level": null
+      }
     ],
-    "default": "openai/gpt-5.5"
+    "default": "openai/gpt-5.6-sol",
+    "default_thinking_level": "medium"
   }
 }
 ```
@@ -146,9 +170,10 @@ A **Describe Your Router** configuration carries a `custom_config` with a rule l
 How **Describe Your Router** decides:
 
 - Every `use` model (and the `default`) must be one of the router's enabled models. A router supports up to 20 rules, and each `when` condition is limited to 500 characters.
-- At request time, only the models named by a rule or by `default` are candidates. The selector determines whether each rule's `when` condition applies to the current request — the latest phase of the conversation, not just its first message. If multiple rules apply, it chooses the best match.
+- A rule can pin one enabled `thinking_level` for its model. Use `null` or omit the field for Auto, which lets the router choose among that model's enabled levels. The same rule applies to `default_thinking_level`, and that field is only valid when `default` is set.
+- At request time, only the model/thinking-level pairs named by a rule or by `default` are candidates. The selector determines whether each rule's `when` condition applies to the current request — the latest phase of the conversation, not just its first message. If multiple rules apply, it chooses the best match.
 - Selection stays cache aware and can override a matched rule for one turn. For example, if the previous turn used the planning model and an implementation rule now points to a cheaper model, the router can stay on the planning model when losing its warm provider cache would erase the projected saving. Later turns can switch once the projected saving justifies the cold start.
-- If no rule applies, the selector uses `default` when set. In the JSON example above, a translation request would use `openai/gpt-5.5` because neither the planning rule nor the implementation rule applies. Without a `default`, the selector prefers the previous turn's model when that model is still one of the rule candidates. On the first turn or when the previous model is unavailable, there is no deterministic configured fallback: the selector chooses among the remaining rule candidates based on the request and their capabilities. Set `default` when you require a specific fallback.
+- If no rule applies, the selector uses `default` when set. In the JSON example above, a translation request would use `openai/gpt-5.6-sol` because neither the planning rule nor the implementation rule applies. Without a `default`, the selector prefers the previous turn's model when that model is still one of the rule candidates. On the first turn or when the previous model is unavailable, there is no deterministic configured fallback: the selector chooses among the remaining rule candidates based on the request and their capabilities. Set `default` when you require a specific fallback.
 - If none of the rule or `default` models can serve the request (for example, because every configured model is incompatible with the request), the router returns HTTP `502` with error code `custom_no_routable_candidates` instead of silently routing to an unrelated enabled model.
 
 ## Send Traffic

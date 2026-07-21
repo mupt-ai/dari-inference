@@ -1,0 +1,70 @@
+---
+title: "Hosted Agent Quickstart"
+description: "Create, deploy, and message a hosted Flue agent."
+icon: "bolt"
+---
+
+This quickstart generates a Flue project, stores the provider credential used by the generated agent, deploys it, and sends its first message.
+
+## 1. Install The CLI
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
+```
+
+## 2. Create A Project
+
+```bash
+dari init chat
+cd chat
+npm install
+```
+
+Here, `chat` is the new project directory and its default agent name—not a template selector. The generated project includes `dari.yml`, `package.json`, and `agents/chat.ts`. Its example uses the `@flue/runtime` agent framework with an OpenRouter model and declares `OPENROUTER_API_KEY` as a runtime secret. You can edit the Flue code to use another model service and declare the credentials that code requires.
+
+## 3. Authenticate
+
+For an interactive setup, sign in through the browser:
+
+```bash
+dari auth login
+```
+
+For CI or another non-interactive environment, set `DARI_API_KEY` to a Management API key instead. See [Authentication](/authentication) for the operations that each method supports.
+
+## 4. Store The Runtime Credential
+
+```bash
+dari credentials add OPENROUTER_API_KEY
+```
+
+The command prompts for the value and stores it as an organization credential, so agents in that organization can reuse the named secret. The credential name must match the entry under `sandbox.secrets` in `dari.yml`:
+
+```yaml
+name: chat
+sandbox:
+  secrets:
+    - OPENROUTER_API_KEY
+```
+
+## 5. Deploy The Agent
+
+```bash
+dari deploy .
+```
+
+The agent is available by its name, `chat`. Deploying the same name again publishes a new version.
+
+## 6. Send The First Message
+
+```bash
+dari session send --agent chat "hello from Dari"
+```
+
+This creates a session and sends its first message. Copy the returned session ID to inspect the recorded events:
+
+```bash
+dari session events <session_id> --limit 20
+```
+
+Continue with [Deploy An Agent](/agent/deploy-an-agent) for manifest and version details or [Sessions And Messages](/agent/sessions-and-messages) to continue the conversation.

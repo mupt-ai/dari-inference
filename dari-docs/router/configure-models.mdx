@@ -1,10 +1,10 @@
 ---
 title: "Configure Models"
-description: "Choose the candidate models a router is allowed to select."
+description: "Choose the model and thinking-level candidates a router may select."
 icon: "brain"
 ---
 
-A router can only select from its enabled model list. Keep that list focused: include the models you are willing to pay for and trust for the workload behind that router.
+A router can only select from its enabled models and thinking levels. Keep that set focused: include the configurations you are willing to pay for and trust for the workload behind that router.
 
 ## Model ID Format
 
@@ -12,11 +12,11 @@ Dari Router uses provider-prefixed model IDs:
 
 | Provider | Prefix | Example |
 | --- | --- | --- |
-| OpenAI | `openai/` | `openai/gpt-5.5` |
+| OpenAI | `openai/` | `openai/gpt-5.6-sol` |
 | Anthropic | `anthropic/` | `anthropic/claude-sonnet-4-6` |
 | Fireworks | `fireworks/` | `fireworks/deepseek-ai/DeepSeek-V4-Pro` |
 
-The provider prefix determines which provider key source Dari uses after the router selects a model. That key source can be Dari-managed or a BYOK key stored on the router.
+For built-in models, the provider prefix determines which router provider-key source Dari uses after selecting a model. That source can be Dari-managed or a BYOK key stored for the router.
 
 ## Example Model Set
 
@@ -26,24 +26,52 @@ The provider prefix determines which provider key source Dari uses after the rou
   "openai/gpt-5.6-terra",
   "openai/gpt-5.6-luna",
   "anthropic/claude-fable-5",
+  "anthropic/claude-opus-4-8",
   "anthropic/claude-sonnet-4-6",
-  "anthropic/claude-haiku-4-5",
   "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   "fireworks/zai-org/GLM-5.2"
 ]
 ```
 
-This set gives the router a mix of stronger and faster models across providers. The default Fireworks catalog includes a focused shortlist: DeepSeek V4 Pro for strong general reasoning, DeepSeek V4 Flash for a fast low-cost option, and GLM 5.2 for Z.ai coverage.
+This set gives the router a mix of stronger and faster models across providers. Use `dari router models` or the dashboard model picker for the current catalog and capability list.
+
+## Thinking Levels And Fast Mode
+
+Dari routes across model and thinking-level pairs. Thinking levels describe how much reasoning effort a model may use: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Each model supports a subset of these levels.
+
+In a YAML manifest, use `model_thinking_levels` to restrict the enabled levels. When you provide this field, it must list every enabled model and at least one level supported by each model:
+
+```yaml
+enabled_models:
+  - openai/gpt-5.6-sol
+  - openai/gpt-4.1-mini
+model_thinking_levels:
+  openai/gpt-5.6-sol: [low, medium, high]
+  openai/gpt-4.1-mini: [off]
+```
+
+Omit `model_thinking_levels` to use each model's supported levels from the catalog. The router can then choose both the model and level for each request.
+
+Use `fast_models` to enable Fast Mode for selected models:
+
+```yaml
+fast_models:
+  - openai/gpt-5.6-sol
+```
+
+Every Fast Mode model must be enabled and marked as Fast Mode-capable in the catalog. Fast Mode changes how requests to that model are served by selecting the provider's faster service tier; it does not make the router prefer that model or change the routing rules. Fast tiers may have different pricing. The dashboard and `dari router models` show current capabilities.
 
 ## Org OpenAI-Compatible Models
 
-Use **Add Model** in the dashboard to register an org-scoped OpenAI-compatible model. Provide a provider slug, the Dari model ID, the provider-native model ID, an HTTPS base URL, and input/output prices. Cached input and cache-write prices are optional; blank cached rates bill at the input rate. Org-scoped models are BYOK-only: Dari will call the configured base URL with the API key stored on the router.
+Use **Add Model** in the dashboard to register an organization-scoped OpenAI-compatible model. Provide a provider slug, the Dari model ID, the provider-native model ID, an HTTPS base URL, supported thinking levels, context window, and input/output prices. Cached input and cache-write prices are optional; blank cached rates bill at the input rate.
+
+When registering the model, choose an existing encrypted organization credential or create one. That credential belongs to the registered model and is reused by routers that enable it. Do not add the custom provider to a router's `provider_keys` or `provider_key_envs` configuration.
 
 ## Update Models
 
-Update the model list from the router detail page in the [Dari dashboard](https://app.dari.dev). Removing a model takes it out of the router's candidate set for future requests. Adding a model may require choosing a provider key source if the model uses a provider that is not already configured on the router.
+Update the model and thinking-level set from the router detail page in the [Dari dashboard](https://app.dari.dev). Removing a model takes all of its pairs out of the candidate set for future requests. Adding a built-in model may require choosing a provider key source if its provider is not already configured on the router.
 
 ## Best Practices
 
-Use separate routers for materially different workloads. A customer-facing chat router, an internal batch-processing router, and a coding-assistant router usually deserve different model sets and provider key sources.
+Use separate routers for materially different workloads. A customer-facing chat router, an internal batch-processing router, and a coding-assistant router usually deserve different candidate sets and provider-key choices.

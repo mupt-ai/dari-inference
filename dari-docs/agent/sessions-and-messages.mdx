@@ -1,0 +1,68 @@
+---
+title: "Sessions And Messages"
+description: "Start durable agent sessions, send messages, and inspect events."
+icon: "messages"
+---
+
+A session preserves its conversation state and published agent version across messages. New sessions use the agent's current version and remain on that version for later messages. The current CLI does not expose a flag for selecting an older version when creating a session.
+
+## Create And Message A Session
+
+These commands use browser login or a Management API key. They do not use a Routing API key; the agent uses its stored runtime credentials when its code calls a model service.
+
+The shortest path creates a session and sends its first message in one command:
+
+```bash
+dari session send --agent chat "Draft a release announcement."
+```
+
+To create the session separately, then send a message using its returned ID:
+
+```bash
+dari session create --agent chat
+dari session send <session_id> "Draft a release announcement."
+```
+
+Continue the same conversation by sending another message to that session ID:
+
+```bash
+dari session send <session_id> "Make it shorter."
+```
+
+Use `--stdin` for content from a file or pipeline:
+
+```bash
+dari session send <session_id> --stdin < prompt.txt
+```
+
+## Inspect Sessions And Events
+
+```bash
+dari session get <session_id>
+dari session list --agent chat
+dari session events <session_id> --limit 50
+```
+
+`session get` returns the current session record. `session events` returns JSON containing the persisted events for user messages, assistant output, tool activity, and status changes, ordered for inspection. Use the returned event `type` and payload fields rather than parsing human-readable CLI text.
+
+## Session-Specific Settings
+
+You can add runtime secrets when creating a session. Pass a value directly or read it from a local environment variable:
+
+```bash
+dari session create --agent chat --secret INTERNAL_TOKEN="..."
+
+export INTERNAL_TOKEN="..."
+dari session create --agent chat --secret-env INTERNAL_TOKEN
+```
+
+Both flags are repeatable. Session-specific values apply to that session and do not replace organization credentials stored with `dari credentials add`.
+
+By default, a session uses the `sandbox.internet_access` value from the deployed `dari.yml`; the manifest default is `false`. Override it for one session when creating it:
+
+```bash
+dari session create --agent chat --internet-access
+dari session create --agent chat --no-internet-access
+```
+
+The one-command `dari session send --agent ...` flow accepts the same `--secret`, `--secret-env`, `--internet-access`, and `--no-internet-access` options for the session it creates.

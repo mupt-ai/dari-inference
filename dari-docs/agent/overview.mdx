@@ -1,0 +1,38 @@
+---
+title: "Hosted Agents Overview"
+description: "Deploy a Flue project and interact with it through durable sessions."
+icon: "robot"
+---
+
+A Dari hosted agent is a versioned deployment of a Flue TypeScript project. Flue is the `@flue/runtime` agent framework; its code defines the model, prompt, tools, and agent behavior. Dari publishes versions, stores named runtime credentials, creates sessions, accepts messages, and records session events. A session preserves its agent version and conversation state across messages.
+
+Once a project is configured, deployment and messaging use two commands:
+
+```bash
+dari deploy .
+dari session send --agent chat "hello from Dari"
+```
+
+Follow the [Hosted Agent Quickstart](/agent/quickstart) for installation, scaffolding, authentication, and runtime credentials.
+
+## How It Fits Together
+
+1. A project contains `dari.yml`, `package.json`, and an agent such as `agents/chat.ts`.
+2. `dari deploy .` publishes an immutable version under the name in `dari.yml`.
+3. A session starts against the current version of that agent and stays on that version.
+4. Each message continues the session, and session events expose the recorded progress and result.
+
+<CardGroup cols={2}>
+  <Card title="Hosted Agent Quickstart" icon="bolt" href="/agent/quickstart">
+    Create, deploy, and message a generated Flue project.
+  </Card>
+  <Card title="Deploy An Agent" icon="cloud-arrow-up" href="/agent/deploy-an-agent">
+    Configure `dari.yml`, credentials, versions, and CI publishing.
+  </Card>
+  <Card title="Sessions And Messages" icon="messages" href="/agent/sessions-and-messages">
+    Start sessions, send messages, and inspect events.
+  </Card>
+  <Card title="Authentication" icon="user-lock" href="/authentication">
+    Use browser login or a Management API key for supported CLI workflows.
+  </Card>
+</CardGroup>

@@ -1,12 +1,12 @@
 ---
 title: "Authentication"
-description: "Understand dashboard login, management keys, routing keys, and provider keys."
+description: "Understand dashboard login, Management keys, Routing keys, and provider credentials."
 icon: "user-lock"
 ---
 
-Dari resources belong to an organization. An organization owns routers, API keys, stored credentials, and billing usage.
+Dari resources belong to an organization. An organization owns routers, API keys, stored credentials, hosted agents, and billing usage.
 
-Dari uses three credential types. **Dashboard login** is for interactive dashboard access. **Management API keys** authenticate requests to `https://api.dari.dev/v1` for router management, organizations, API keys, credentials, and billing. **Routing API keys** authenticate traffic sent to router chat completion endpoints. Provider keys, such as OpenAI, Anthropic, or Fireworks keys, are used only when a router forwards a selected request to a provider. You can use Dari-managed provider keys or store your own keys on a router.
+Dari uses four authentication and credential mechanisms. **Dashboard login** is for interactive access and account-level workflows. **Management API keys** authorize supported API and CLI operations for the key's current organization. **Routing API keys** authorize traffic sent to router endpoints. **Provider and runtime credentials** let Dari call upstream model providers or services on your behalf.
 
 ## Dashboard Login
 
@@ -14,7 +14,9 @@ Dari uses three credential types. **Dashboard login** is for interactive dashboa
 dari auth login
 ```
 
-This opens a browser, creates a personal organization on first login, and caches credentials locally for supported CLI management commands.
+This opens a browser, creates a personal organization on first login, and caches credentials locally for supported CLI commands.
+
+Use browser login for account-level organization operations and billing workflows:
 
 ```bash
 dari auth status
@@ -23,25 +25,17 @@ dari org create team-blue
 dari org switch team-blue
 ```
 
+The `dari org list`, `create`, `switch`, and `delete` commands do not accept `DARI_API_KEY` because they operate on the organizations available to your user account.
+
 ## Management API Keys
 
-Use a Management API key when you call the management API directly or run non-interactive CLI commands in CI.
+Use a Management API key for supported non-interactive CLI and API operations within the key's current organization. These include routers, API keys, stored credentials, evals, hosted-agent deployment and sessions, and organization members and invitations.
 
-```bash
-dari api-keys create --name github-actions
-```
-
-The plaintext `api_key` is returned once. Store it securely and pass it as a bearer token:
-
-```bash
-export DARI_API_KEY=dari_...
-```
-
-When `DARI_API_KEY` is set, supported CLI commands use it instead of cached login state.
+When `DARI_API_KEY` is set, supported CLI commands use the Management key instead of cached login state. It does not replace browser login for organization list, create, switch, or delete operations, or for billing and other account-level workflows. See [Create A Management Key](/api-keys#create-a-management-key) for creation and storage steps.
 
 ## Routing API Keys
 
-Use a Routing API key when your application sends requests to a Dari Router endpoint. Create one from a logged-in shell with `dari api-keys create --name router-client --type routing`, or create a key with the **Routing** type from the [Dari dashboard](https://app.dari.dev). Store it separately from Management keys and use a Routing key from the same organization as the router.
+Use a Routing API key when your application sends requests to a Dari Router endpoint. Store it separately from Management keys and use a Routing key from the same organization as the router. See [Create A Routing Key](/api-keys#create-a-routing-key) for CLI and dashboard steps.
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
@@ -57,8 +51,10 @@ curl "https://routing.dari.dev/rtr_123/chat/completions" \
 
 If one service needs both management access and router traffic access, create two keys and store them separately.
 
-## Provider Keys
+## Provider And Runtime Credentials
 
-Provider keys are not sent by your application on each request. When you create or edit a router, choose **Dari-managed** or **BYOK** for each OpenAI, Anthropic, or Fireworks provider represented by the enabled models. Dari stores BYOK keys encrypted and uses the configured key source for the provider that owns the selected model.
+Provider and runtime credentials are stored configuration, not bearer tokens your application sends to Dari Router. For built-in router providers, choose **Dari-managed** or **BYOK** for each provider represented by the enabled models. For an organization-registered OpenAI-compatible model, choose or create an encrypted organization credential when you register the model; the credential belongs to that model rather than to each router.
 
-See [API Keys](/api-keys) for key types and [Configure Provider Keys](/router/configure-provider-keys) for router-specific setup.
+Hosted agents use stored credentials for secrets declared by their Flue project. Add them with `dari credentials add` before deployment.
+
+See [API Keys](/api-keys), [Configure Models](/router/configure-models), and [Configure Provider Keys](/router/configure-provider-keys) for product-specific setup.

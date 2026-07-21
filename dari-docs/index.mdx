@@ -1,31 +1,41 @@
 ---
-title: "Dari Router"
-description: "Route AI requests across enabled models through one OpenAI-compatible endpoint."
+title: "Dari"
+description: "Route model requests or deploy hosted Flue agents."
 icon: "house"
 ---
 
-Dari routes each AI request to one of the models you enable through a single OpenAI-compatible endpoint. Use one integration across providers while Dari selects a configured model for each request. Create a router in the dashboard, choose its models and whether to use Dari-managed or your own provider keys, then send your first chat completion with a Routing API key.
+Dari has two products. **Dari Router** gives an application one endpoint that selects from the models you enable for each request. **Hosted Agents** deploy Flue TypeScript projects—projects built with the [`@flue/runtime`](https://www.npmjs.com/package/@flue/runtime) agent framework—and run them through sessions that preserve their version and conversation state across messages.
 
-## Start Here
+## Choose A Product
 
 <CardGroup cols={2}>
-  <Card title="Router Quickstart" icon="bolt" href="/router/quickstart">
-    Create a router and send your first routed chat completion.
+  <Card title="Router Quickstart" icon="route" href="/router/quickstart">
+    Create a router and send your first routed model request.
   </Card>
-  <Card title="Router Overview" icon="route" href="/router/overview">
-    Learn how Dari selects from the models you enable for each request.
+  <Card title="Hosted Agent Quickstart" icon="rocket" href="/agent/quickstart">
+    Create a Flue project, deploy it, and send its first message.
   </Card>
-  <Card title="Authentication" icon="user-lock" href="/authentication">
-    Understand dashboard login, Management keys, Routing keys, and provider keys.
+  <Card title="Router Overview" icon="arrows-split-up-and-left" href="/router/overview">
+    Learn how a router selects a model and thinking level for each request.
   </Card>
-  <Card title="API Keys" icon="key" href="/api-keys">
-    Create keys for router traffic and platform management.
+  <Card title="Hosted Agents Overview" icon="robot" href="/agent/overview">
+    Learn how projects, versions, sessions, messages, and credentials fit together.
   </Card>
 </CardGroup>
 
-## Base URLs
+## Authentication
 
-| API | Base URL | Used For |
-| --- | --- | --- |
-| Router requests | `https://routing.dari.dev` | Send OpenAI-compatible chat completions through a router. |
-| Router management | `https://api.dari.dev/v1` | Manage routers, API keys, credentials, organizations, and billing. |
+Use browser login for interactive dashboard and account workflows. Use a **Management API key** for supported headless CLI operations, and a separate **Routing API key** when an application sends traffic to a router.
+
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="user-lock" href="/authentication">
+    Choose the right authentication method for each workflow.
+  </Card>
+  <Card title="API Keys" icon="key" href="/api-keys">
+    Create Management and Routing keys for separate purposes.
+  </Card>
+</CardGroup>
+
+## Router Base URL
+
+Send documented Chat Completions, Responses, and model-discovery requests to `https://routing.dari.dev`. The [Router API Reference](/api-reference/overview) covers those HTTP endpoints. Organization management and Hosted Agent guides use the Dari CLI rather than presenting an incomplete Platform API reference.

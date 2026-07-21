@@ -18,39 +18,45 @@
         "group": "Start Here",
         "pages": [
           "index",
-          "router/quickstart"
+          "router/quickstart",
+          "agent/quickstart"
         ]
       },
       {
-        "group": "Get Started",
+        "group": "Router",
         "pages": [
           "router/overview",
-          "authentication",
-          "api-keys"
-        ]
-      },
-      {
-        "group": "Configuration",
-        "pages": [
           "router/create-a-router",
           "router/configure-models",
           "router/configure-provider-keys",
-          "evals/overview"
-        ]
-      },
-      {
-        "group": "Requests",
-        "pages": [
+          "evals/overview",
           "router/send-chat-completions",
           "router/stream-responses",
           "router/use-tool-calls"
         ]
       },
       {
-        "group": "API Reference",
+        "group": "Hosted Agents",
+        "pages": [
+          "agent/overview",
+          "agent/deploy-an-agent",
+          "agent/sessions-and-messages"
+        ]
+      },
+      {
+        "group": "Account and Access",
+        "pages": [
+          "authentication",
+          "api-keys"
+        ]
+      },
+      {
+        "group": "Router API Reference",
         "pages": [
           "api-reference/overview",
-          "api-reference/router/chat-completions"
+          "api-reference/router/chat-completions",
+          "api-reference/router/responses",
+          "api-reference/router/models"
         ]
       }
     ]
@@ -59,6 +65,10 @@
     {
       "source": "/quickstart",
       "destination": "/router/quickstart"
+    },
+    {
+      "source": "/router/api-reference",
+      "destination": "/api-reference/overview"
     }
   ]
 }

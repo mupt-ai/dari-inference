@@ -4,31 +4,33 @@ description: "Create the right key for management or router traffic."
 icon: "key"
 ---
 
-Dari API keys are organization-bound credentials. Create a **Management** key for the Dari API and CLI, and create a separate **Routing** key for applications that send traffic to a router. Keeping these keys separate limits the damage if a routing key leaks: it can send router requests, but it cannot manage your organization, credentials, or routers.
+Dari API keys are organization-bound credentials. Create a **Management** key for supported API and CLI operations within one organization, and create a separate **Routing** key for applications that send traffic to a router. Keeping these keys separate limits the damage if a routing key leaks: it can send router requests, but it cannot manage credentials, routers, or hosted agents.
 
 ## Key Types
 
 | Type | Use It For | Send It To |
 | --- | --- | --- |
-| Management | Managing routers, organizations, API keys, credentials, and billing. | `https://api.dari.dev/v1` |
-| Routing | Sending OpenAI-compatible chat completion requests through a router. | `https://routing.dari.dev/{router_id}/chat/completions` |
+| Management | Managing routers, API keys, credentials, evals, hosted agents and sessions, and organization members or invitations for the key's current organization. | `https://api.dari.dev/v1` |
+| Routing | Sending OpenAI-compatible requests through a router. | `https://routing.dari.dev/{router_id}/...` |
+
+Management keys do not authorize account-level organization list, create, switch, or delete operations, or billing checkout. Use dashboard login for those workflows.
 
 ## Create A Management Key
 
-Use a Management key for CI jobs, scripts, and non-interactive CLI commands.
+Create a Management key from a logged-in shell:
 
 ```bash
 dari auth login
 dari api-keys create --name github-actions
 ```
 
-Store the returned `api_key` as `DARI_API_KEY` in your environment or CI secret store.
+The plaintext key is shown once. Store the returned `api_key` as `DARI_API_KEY` in your environment or CI secret store:
 
 ```bash
 export DARI_API_KEY="dari_..."
 ```
 
-When `DARI_API_KEY` is set, supported CLI commands use it instead of cached browser login state.
+When `DARI_API_KEY` is set, supported commands such as `dari deploy`, `dari router create`, and `dari session send` use it instead of cached browser login state. See [Authentication](/authentication) for the commands that still require browser login.
 
 ## Create A Routing Key
 
@@ -55,6 +57,6 @@ curl "https://routing.dari.dev/rtr_123/chat/completions" \
 
 If one backend service both manages Dari resources and sends router traffic, create one Management key and one Routing key, then store them in separate environment variables.
 
-## Provider Keys Are Different
+## Provider Credentials Are Different
 
-OpenAI, Anthropic, and Fireworks keys are provider credentials, not Dari API keys. For router traffic, you can either use Dari-managed provider keys or store your own encrypted provider keys under [Configure Provider Keys](/router/configure-provider-keys). Dari uses the configured provider key source after the router selects a model.
+Provider credentials are stored configuration, not Dari API keys or request bearer tokens. See [Authentication](/authentication#provider-and-runtime-credentials), [Configure Models](/router/configure-models#org-openai-compatible-models), and [Configure Provider Keys](/router/configure-provider-keys) for where each product stores them.

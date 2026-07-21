@@ -49,6 +49,14 @@ Send a chat completion request through one Dari Router. The request must use `mo
   Text, JSON object, or JSON schema response format.
 </ParamField>
 
+<ParamField body="reasoning_effort" type="string">
+  Restrict routing to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+</ParamField>
+
+<ParamField body="prompt_cache_key" type="string">
+  Cache-affinity key forwarded where supported.
+</ParamField>
+
 ## Request Example
 
 <RequestExample>
@@ -91,16 +99,24 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   The selected provider model.
 </ResponseField>
 
+<ResponseField name="dari_routing.reasoning_effort" type="string">
+  The thinking level used by the selected model.
+</ResponseField>
+
 <ResponseField name="dari_routing.reason" type="string">
   A short explanation for the routing decision.
 </ResponseField>
 
 <ResponseField name="dari_routing.conversation_id" type="string">
-  Stable ID for the conversation this request belongs to. Requests whose
-  message history extends an earlier routed response share the same ID, and
-  the router uses it to account for provider prompt caching when selecting a
-  model. Also returned as the `X-Dari-Conversation-Id` response header.
+  Stable ID assigned by the router. A later request shares the ID when its
+  system instructions, tools, and message history exactly extend a prefix the
+  router previously recorded. Clients continue a conversation by resending the
+  complete message history; they do not send this ID back. The router uses the
+  match to account for provider prompt caching when selecting a model. Also
+  returned as the `X-Dari-Conversation-Id` response header.
 </ResponseField>
+
+The HTTP response also includes `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Conversation-Id` headers.
 
 <ResponseExample>
 ```json 200 OK
@@ -108,7 +124,7 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   "id": "chatcmpl-req_123",
   "object": "chat.completion",
   "created": 1780766400,
-  "model": "openai/gpt-5.5",
+  "model": "openai/gpt-5.6-sol",
   "choices": [
     {
       "index": 0,
@@ -126,7 +142,8 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   },
   "dari_routing": {
     "requested_model": "dari/routing",
-    "selected_model": "openai/gpt-5.5",
+    "selected_model": "openai/gpt-5.6-sol",
+    "reasoning_effort": "medium",
     "reason": "The request is a concise writing task.",
     "conversation_id": "7f92b1ac-c4bc-4dea-96ba-279e049747c4"
   }

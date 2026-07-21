@@ -22,7 +22,7 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
 
 ```json
 {
-  "model": "openai/gpt-5.5",
+  "model": "openai/gpt-5.6-sol",
   "choices": [
     {
       "message": {
@@ -34,8 +34,10 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   ],
   "dari_routing": {
     "requested_model": "dari/routing",
-    "selected_model": "openai/gpt-5.5",
-    "reason": "The request needs strong synthesis and concise writing."
+    "selected_model": "openai/gpt-5.6-sol",
+    "reasoning_effort": "medium",
+    "reason": "The request needs strong synthesis and concise writing.",
+    "conversation_id": "7f92b1ac-c4bc-4dea-96ba-279e049747c4"
   }
 }
 ```
@@ -47,7 +49,7 @@ See the complete [response example](/router/send-chat-completions#response).
 1. **Create A Router** and choose the models it can serve.
 2. **Import Evals** when you want benchmark scorecards to inform model selection.
 3. **Choose Provider Key Sources** for the providers represented by those models. Use Dari-managed keys or bring your own provider keys.
-4. **Pick A Routing Strategy**: use the default Finetuned SLM Router, where a finetuned routing model picks per request, or Describe Your Router with your own natural-language rules. See [Create A Router](/router/create-a-router#routing-strategy).
+4. **Pick A Routing Strategy**: use the default Finetuned Small Language Model (SLM) Router, where a finetuned routing model picks per request, or Describe Your Router with your own natural-language rules. See [Create A Router](/router/create-a-router#routing-strategy).
 5. **[Create A Routing API Key](/api-keys#create-a-routing-key)** for router traffic with `dari api-keys create --name router-client --type routing` or from **API Keys** in the dashboard. Copy the returned key and export it as `DARI_ROUTING_API_KEY`.
 6. **Send Chat Completions** to `https://routing.dari.dev/{router_id}/chat/completions` with `model: "dari/routing"`.
 7. **Read The Routing Result** from `dari_routing.selected_model` in the response.
@@ -75,4 +77,4 @@ export DARI_ROUTING_API_KEY="dari_..."
 
 ## Compatibility
 
-Dari Router accepts OpenAI-style chat completion requests, including non-streaming responses, streaming responses, tool definitions, tool choice, temperature, token limits, stop sequences, metadata, and response formats. See [Send Chat Completions](/router/send-chat-completions), [Stream Responses](/router/stream-responses), and [Use Tool Calls](/router/use-tool-calls).
+Dari Router supports OpenAI-style Chat Completions and HTTP Responses requests, including streaming, tool definitions, tool choice, reasoning controls, temperature, token limits, stop sequences, metadata, and structured response formats. Compatible agent clients can also discover the virtual routed model through `/v1/models`. See [Send Chat Completions](/router/send-chat-completions), [Stream Chat Completions](/router/stream-responses), [Use Tool Calls](/router/use-tool-calls), [Responses](/api-reference/router/responses), and [Models](/api-reference/router/models).
