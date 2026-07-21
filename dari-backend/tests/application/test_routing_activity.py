@@ -315,6 +315,20 @@ async def test_people_keys_conversation_count_uses_request_row_fallback(
     )
     assert person.conversations == 2
 
+    charts = await activity_env.service.people_series(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(minutes=1),
+            bucket_seconds=60,
+        ),
+        comparison_user_ids=(activity_env.user_id,),
+    )
+    assert len(charts.people_series) == 1
+    assert charts.people_series[0].conversations == 2
+
 
 @pytest.mark.asyncio
 async def test_people_keys_pages_searches_and_sorts_more_than_twenty_identities(

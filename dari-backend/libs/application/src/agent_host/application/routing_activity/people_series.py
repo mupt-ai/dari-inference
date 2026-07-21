@@ -21,7 +21,7 @@ from .people_types import (
     RoutingActivityComparisonUser,
     RoutingActivityPersonSeriesPoint,
 )
-from .sql import activity_bucket_index
+from .sql import activity_bucket_index, activity_conversation_key
 
 DEFAULT_COMPARISON_USERS = 3
 
@@ -198,10 +198,7 @@ async def _people_bucket_conversation_counts(
     user_ids: tuple[str, ...],
 ) -> dict[tuple[int, str], int]:
     bucket_index = activity_bucket_index(session, start, bucket_seconds)
-    conversation_marker = func.coalesce(
-        func.nullif(RoutingRequest.conversation_id, ""),
-        RoutingRequest.request_id,
-    )
+    conversation_marker = activity_conversation_key()
     distinct_conversations = (
         select(
             bucket_index.label("bucket_index"),
