@@ -4,13 +4,13 @@ description: "Create a model router and send your first routed chat completion."
 icon: "bolt"
 ---
 
-This quickstart creates a Dari Router: one OpenAI-compatible endpoint that chooses between the models you enable for each request. You need access to the [Dari dashboard](https://app.dari.dev), at least one model to enable when you create the router, a provider key source for every enabled provider, and a Routing API key.
+This quickstart creates a Dari Router: one OpenAI-compatible endpoint that chooses between the models you enable for each request. You need access to the [Dari dashboard](https://app.dari.dev) and at least one model to enable. During setup, you will choose a provider key source for each enabled provider and create a Routing API key.
 
 ## 1. Create A Router
 
 Open the [Dari dashboard](https://app.dari.dev) and create a router. Give it a name, choose the models it may serve from the dashboard model picker, and choose a key source for every selected provider. Model prefixes map to providers: `openai/...` uses OpenAI, `anthropic/...` uses Anthropic, and `fireworks/...` uses Fireworks. You can use Dari-managed provider keys or bring your own provider keys.
 
-For example, a router with `openai/gpt-5.5`, `anthropic/claude-sonnet-4-6`, and `fireworks/deepseek-ai/DeepSeek-V4-Pro` needs key sources for OpenAI, Anthropic, and Fireworks. The fastest setup is to leave each provider on **Dari-managed**.
+For example, a router with `openai/gpt-5.5`, `anthropic/claude-sonnet-4-6`, and `fireworks/deepseek-ai/DeepSeek-V4-Pro` needs key sources for OpenAI, Anthropic, and Fireworks. The fastest setup is to leave each provider on **Dari-managed** instead of using **BYOK (bring your own key)**.
 
 ## 2. Create A Routing API Key
 

@@ -1,19 +1,19 @@
 ---
-title: "Overview"
-description: "Route model calls in production."
+title: "Dari Router"
+description: "Route AI requests across enabled models through one OpenAI-compatible endpoint."
 icon: "house"
 ---
 
-Dari Router gives your application one OpenAI-compatible endpoint that chooses between the models you enable for each request. Create a router from the dashboard, configure provider key sources, and send chat completion traffic with a Routing API key.
+Dari routes each AI request to one of the models you enable through a single OpenAI-compatible endpoint. Use one integration across providers while Dari selects a configured model for each request. Create a router in the dashboard, choose its models and whether to use Dari-managed or your own provider keys, then send your first chat completion with a Routing API key.
 
 ## Start Here
 
 <CardGroup cols={2}>
-  <Card title="Dari Router" icon="route" href="/router/overview">
-    Route OpenAI-compatible chat completion requests across OpenAI, Anthropic, and Fireworks models from one endpoint.
-  </Card>
   <Card title="Router Quickstart" icon="bolt" href="/router/quickstart">
     Create a router and send your first routed chat completion.
+  </Card>
+  <Card title="Router Overview" icon="route" href="/router/overview">
+    Learn how Dari selects from the models you enable for each request.
   </Card>
   <Card title="Authentication" icon="user-lock" href="/authentication">
     Understand dashboard login, Management keys, Routing keys, and provider keys.
@@ -25,7 +25,7 @@ Dari Router gives your application one OpenAI-compatible endpoint that chooses b
 
 ## Base URLs
 
-| Surface | Base URL | Used For |
+| API | Base URL | Used For |
 | --- | --- | --- |
-| Dari Router | `https://routing.dari.dev` | OpenAI-compatible chat completions through a router endpoint. |
-| Dari Platform API | `https://api.dari.dev/v1` | Router management, API keys, credentials, organizations, and billing. |
+| Router requests | `https://routing.dari.dev` | Send OpenAI-compatible chat completions through a router. |
+| Router management | `https://api.dari.dev/v1` | Manage routers, API keys, credentials, organizations, and billing. |

@@ -13,69 +13,44 @@
     "dark": "/logo/dark.svg"
   },
   "navigation": {
-    "tabs": [
+    "groups": [
       {
-        "tab": "Start",
-        "groups": [
-          {
-            "group": "Start Here",
-            "pages": [
-              "index",
-              "authentication",
-              "api-keys"
-            ]
-          }
+        "group": "Start Here",
+        "pages": [
+          "index",
+          "router/quickstart"
         ]
       },
       {
-        "tab": "Dari Router",
-        "groups": [
-          {
-            "group": "Get Started",
-            "pages": [
-              "router/overview",
-              "router/quickstart"
-            ]
-          },
-          {
-            "group": "Configuration",
-            "pages": [
-              "router/create-a-router",
-              "router/configure-models",
-              "router/configure-provider-keys"
-            ]
-          },
-          {
-            "group": "Requests",
-            "pages": [
-              "router/send-chat-completions",
-              "router/stream-responses",
-              "router/use-tool-calls"
-            ]
-          },
-          {
-            "group": "Reference",
-            "pages": [
-              "router/api-reference"
-            ]
-          }
+        "group": "Get Started",
+        "pages": [
+          "router/overview",
+          "authentication",
+          "api-keys"
         ]
       },
       {
-        "tab": "API Reference",
-        "groups": [
-          {
-            "group": "Overview",
-            "pages": [
-              "api-reference/overview"
-            ]
-          },
-          {
-            "group": "Router API",
-            "pages": [
-              "api-reference/router/chat-completions"
-            ]
-          }
+        "group": "Configuration",
+        "pages": [
+          "router/create-a-router",
+          "router/configure-models",
+          "router/configure-provider-keys",
+          "evals/overview"
+        ]
+      },
+      {
+        "group": "Requests",
+        "pages": [
+          "router/send-chat-completions",
+          "router/stream-responses",
+          "router/use-tool-calls"
+        ]
+      },
+      {
+        "group": "API Reference",
+        "pages": [
+          "api-reference/overview",
+          "api-reference/router/chat-completions"
         ]
       }
     ]

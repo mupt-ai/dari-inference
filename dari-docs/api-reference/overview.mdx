@@ -4,7 +4,7 @@ description: "Use Dari Router over HTTP."
 icon: "book"
 ---
 
-Dari Router exposes an OpenAI-compatible HTTP endpoint for model traffic. The Platform API supports dashboard and management operations such as routers, organizations, API keys, credentials, and billing.
+Dari exposes an OpenAI-compatible endpoint for routed model traffic. A separate management API supports operations such as configuring routers, organizations, API keys, credentials, and billing.
 
 ## Base URLs
 
@@ -15,13 +15,13 @@ Dari Router exposes an OpenAI-compatible HTTP endpoint for model traffic. The Pl
 
 ## Authentication
 
-Send the key as a bearer token:
+Send a Routing API key for router traffic and a Management API key for management requests. Both use bearer authentication:
 
 ```http
-Authorization: Bearer $DARI_API_KEY
+Authorization: Bearer <api-key>
 ```
 
-See [Authentication](/authentication) and [API Keys](/api-keys) for key types.
+See [Authentication](/authentication) and [API Keys](/api-keys) for key setup.
 
 ## First Request
 
@@ -37,7 +37,7 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
 
 See [Chat Completions](/api-reference/router/chat-completions) for the full request and response shape.
 
-## Product Resources
+## Resources
 
 <CardGroup cols={2}>
   <Card title="Routers" icon="route" href="/router/overview">
