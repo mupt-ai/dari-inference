@@ -1,6 +1,7 @@
 import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@dari/router-core";
-import { HttpError } from "../http/errors";
-import { parseDataImageUrl } from "./image";
+
+import { HttpError } from "../../http/errors";
+import { parseDataImageUrl } from "../../interaction/image";
 
 export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {
   if (request.model !== "dari/routing") {
@@ -11,8 +12,9 @@ export function validateChatCompletionsRequest(request: ChatCompletionRequest): 
   }
   validateMessages(request.messages);
   validateRequestOptions(request);
-  validateTools(request.tools);
-  validateToolChoice(request.tool_choice);
+  const responsesBridge = request.source_protocol === "openai_responses";
+  validateTools(request.tools, responsesBridge);
+  validateToolChoice(request.tool_choice, responsesBridge);
   validateResponseFormat(request.response_format);
   validateReasoning(request);
 }
@@ -27,6 +29,7 @@ function validateMessages(messages: unknown[]): void {
     }
     validateMessageContent(message.content, messageIndex);
     validateMessageToolCalls(message.tool_calls, messageIndex, message.role);
+    validateMessageReasoning(message, messageIndex);
     if (message.role === "tool" && (typeof message.tool_call_id !== "string" || message.tool_call_id.trim() === "")) {
       throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
     }
@@ -34,6 +37,47 @@ function validateMessages(messages: unknown[]): void {
       throw new HttpError(400, `messages[${messageIndex}].tool_call_id is only supported for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
     }
   });
+}
+
+function validateMessageReasoning(message: Record<string, unknown>, messageIndex: number): void {
+  const reasoningFields = ["reasoning_content", "reasoning", "reasoning_text"] as const;
+  for (const field of reasoningFields) {
+    if (message[field] === undefined) continue;
+    if (message.role !== "assistant" || typeof message[field] !== "string") {
+      throw new HttpError(
+        400,
+        `messages[${messageIndex}].${field} is only supported as a string on assistant messages.`,
+        "invalid_request_error",
+        `messages.${messageIndex}.${field}`
+      );
+    }
+  }
+  if (message.reasoning_details === undefined) return;
+  if (message.role !== "assistant" || !Array.isArray(message.reasoning_details)) {
+    throw new HttpError(
+      400,
+      `messages[${messageIndex}].reasoning_details must be an array on an assistant message.`,
+      "invalid_request_error",
+      `messages.${messageIndex}.reasoning_details`
+    );
+  }
+  for (const [detailIndex, detail] of message.reasoning_details.entries()) {
+    if (
+      !isRecord(detail) ||
+      detail.type !== "reasoning.encrypted" ||
+      typeof detail.id !== "string" ||
+      !detail.id ||
+      typeof detail.data !== "string" ||
+      !detail.data
+    ) {
+      throw new HttpError(
+        400,
+        `messages[${messageIndex}].reasoning_details[${detailIndex}] is not a supported encrypted reasoning detail.`,
+        "invalid_request_error",
+        `messages.${messageIndex}.reasoning_details.${detailIndex}`
+      );
+    }
+  }
 }
 
 function validateMessageContent(content: unknown, messageIndex: number): void {
@@ -55,8 +99,15 @@ function validateMessageContent(content: unknown, messageIndex: number): void {
       const imageUrl = part.image_url;
       const url = isRecord(imageUrl) && typeof imageUrl.url === "string" ? imageUrl.url : "";
       const detail = isRecord(imageUrl) ? imageUrl.detail : undefined;
-      if (detail !== undefined && detail !== null && detail !== "auto") {
-        throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].image_url.detail must be omitted or 'auto'.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url.detail`);
+      if (
+        detail !== undefined &&
+        detail !== null &&
+        detail !== "auto" &&
+        detail !== "low" &&
+        detail !== "high" &&
+        detail !== "original"
+      ) {
+        throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].image_url.detail is not supported.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url.detail`);
       }
       if (!parseDataImageUrl(url)) {
         throw new HttpError(400, `Unsupported image_url at messages[${messageIndex}].content[${partIndex}]; use a base64 data URL.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.image_url`);
@@ -150,12 +201,17 @@ function validateNumberOption(value: unknown, param: string): void {
   }
 }
 
-function validateTools(tools: unknown): void {
+function validateTools(tools: unknown, allowResponsesHostedTools: boolean): void {
   if (tools === undefined) return;
   if (!Array.isArray(tools)) {
     throw new HttpError(400, "tools must be an array.", "invalid_request_error", "tools");
   }
   tools.forEach((tool, index) => {
+    if (
+      allowResponsesHostedTools &&
+      isRecord(tool) &&
+      (tool.type === "web_search" || tool.type === "web_search_preview")
+    ) return;
     if (!isRecord(tool) || tool.type !== "function" || !isRecord(tool.function)) {
       throw new HttpError(400, `tools[${index}] must be an OpenAI function tool.`, "invalid_request_error", `tools.${index}`);
     }
@@ -175,7 +231,7 @@ function validateTools(tools: unknown): void {
   });
 }
 
-function validateToolChoice(toolChoice: unknown): void {
+function validateToolChoice(toolChoice: unknown, allowResponsesHostedTools: boolean): void {
   if (toolChoice === undefined) return;
   if (typeof toolChoice === "string") {
     if (["auto", "none", "required", "any"].includes(toolChoice)) return;
@@ -184,6 +240,11 @@ function validateToolChoice(toolChoice: unknown): void {
   if (isRecord(toolChoice) && toolChoice.type === "function" && isRecord(toolChoice.function) && typeof toolChoice.function.name === "string" && toolChoice.function.name.trim() !== "") {
     return;
   }
+  if (
+    allowResponsesHostedTools &&
+    isRecord(toolChoice) &&
+    (toolChoice.type === "web_search" || toolChoice.type === "web_search_preview")
+  ) return;
   throw new HttpError(400, "tool_choice must be 'auto', 'none', 'required', 'any', or a function choice object.", "invalid_request_error", "tool_choice");
 }
 

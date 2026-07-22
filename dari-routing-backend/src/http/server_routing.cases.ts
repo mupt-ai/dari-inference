@@ -46,7 +46,7 @@ test("chat completions continue when selector omits reason", async () => {
 
 test("retries the primary model before falling back to a different provider", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 2;
-  selectOpenAIWithAnthropicFallback();
+  selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
       primary_retries: 1,
@@ -104,7 +104,7 @@ test("retries the primary model before falling back to a different provider", as
 
 test("omitted fallback setting keeps fallback enabled", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  selectOpenAIWithAnthropicFallback();
+  selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
       primary_retries: 0,
@@ -129,7 +129,7 @@ test("omitted fallback setting keeps fallback enabled", async () => {
 });
 
 test("terminal primary failures skip retries and continue to fallback", async () => {
-  selectOpenAIWithAnthropicFallback();
+  selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
       provider_keys: { openai: "sk-fail", anthropic: "sk-anthropic" },
@@ -177,7 +177,7 @@ test("terminal stream setup failures skip retries and continue to fallback", asy
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
     "401 invalid API key",
   );
-  selectOpenAIWithAnthropicFallback();
+  selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({ primary_retries: 2 }),
   });
@@ -227,7 +227,7 @@ test("stream setup exhaustion attributes failure to the final fallback", async (
   testState.providerThrowOnceByModel["anthropic/claude-sonnet-4-6"] = new Error(
     "fallback network error",
   );
-  selectOpenAIWithAnthropicFallback();
+  selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
       primary_retries: 0,
@@ -444,7 +444,7 @@ test("rejects image requests when no enabled model accepts image input", async (
   expect(testState.selectorRequests).toHaveLength(0);
 });
 
-test("filters provider APIs that cannot carry structured output before selector routing", async () => {
+test("offers Anthropic and OpenAI structured-output candidates to the selector", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
@@ -464,12 +464,25 @@ test("filters provider APIs that cannot carry structured output before selector 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
+    { model: "anthropic/claude-sonnet-4-6", thinking_level: "high" },
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini" });
 });
 
-test("rejects structured output when no enabled provider API can carry it", async () => {
+test("routes structured output to Anthropic when it is the only enabled provider", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: "anthropic/claude-sonnet-4-6",
+        reasoning_effort: "medium",
+        reason: "supports structured output",
+      }),
+    }],
+  };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
@@ -486,12 +499,11 @@ test("rejects structured output when no enabled provider API can carry it", asyn
     text: { format: { type: "json_schema", name: "result", schema: { type: "object" } } },
   });
 
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({
-    error: { code: "unsupported_response_format", param: "response_format" },
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.at(-1)).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    selectedReasoningEffort: "medium",
   });
-  expect(testState.providerCalls).toHaveLength(0);
-  expect(testState.selectorRequests).toHaveLength(0);
 });
 
 test("drops previous decision when reasoning filter removes its model", async () => {
@@ -1097,7 +1109,7 @@ test("raw internal tokens do not impersonate agent organizations", async () => {
   expect(testState.usageCalls).toHaveLength(0);
 });
 
-function selectOpenAIWithAnthropicFallback(): void {
+function selectOpenAI(): void {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [
@@ -1107,9 +1119,6 @@ function selectOpenAIWithAnthropicFallback(): void {
           selected_model: "openai/gpt-4.1-mini",
           reasoning_effort: "off",
           reason: "best fit",
-          fallback_model: "anthropic/claude-sonnet-4-6",
-          fallback_reasoning_effort: "medium",
-          fallback_reason: "next-best model on another provider",
         }),
       },
     ],

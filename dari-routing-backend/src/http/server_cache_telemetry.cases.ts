@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   DEFAULT_SELECTOR_MODEL,
   postChat,
+  postResponses,
   routerBase,
   routerFetchMock,
   testModelConfig,
@@ -258,6 +259,105 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
   // The selector kept the warm off-level pair, so the new entry remains in
   // that pair's cache bucket.
   expect(prefixEntry.reasoning_bucket).toBe("off");
+});
+
+test("Responses warm-tail costing slices after the matched canonical item", async () => {
+  const { openAIResponsesToInteraction } = await import("../protocol/input/openai_responses");
+  const { interactionPrefixContext } = await import("../context/interaction_fingerprint");
+  const model = "openai/gpt-4.1-mini";
+  const payload = {
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Start." }],
+      },
+      {
+        type: "reasoning",
+        id: "rs_1",
+        summary: [{ type: "summary_text", text: "Consider the answer." }],
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "Visible assistant text." }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Follow up." }],
+      },
+    ],
+  };
+  const interaction = openAIResponsesToInteraction(payload);
+  const prefix = interactionPrefixContext(
+    "rtr_managed",
+    interaction,
+    new Map([[model, {
+      provider: "openai",
+      api: "openai-responses",
+      model: "gpt-4.1-mini",
+    }]]),
+  );
+  const chain = prefix.chainByModel.get(model) ?? [];
+  const promptTokens = 2048;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      model_thinking_levels: { [model]: ["off"] },
+      model_prices: {
+        [model]: { input: 1, output: 4, cached_input: 0.1, cache_write: 0 },
+      },
+      model_configs: {
+        [model]: testModelConfig(model, {
+          input: 1,
+          output: 4,
+          cached_input: 0.1,
+          cache_write: 0,
+        }, ["off"]),
+      },
+      prefix_hits: [{
+        hash: chain[1],
+        conversation_id: "c-responses-tail",
+        model,
+        message_depth: 2,
+        block_depth: 1,
+        prompt_tokens: promptTokens,
+        input_tokens: 0,
+        cache_read_tokens: promptTokens,
+        cache_write_tokens: 0,
+        tool_choice_fp: prefix.fingerprints.tool_choice_fp,
+        response_format_fp: prefix.fingerprints.response_format_fp,
+        reasoning_bucket: "off",
+        reason: "warm Responses prefix",
+        updated_at: new Date().toISOString(),
+      }],
+      evals: [],
+    },
+  });
+
+  const response = await postResponses(payload);
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String(
+    (testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content,
+  ));
+  const expectedTail = [
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "Visible assistant text." }],
+    },
+    {
+      role: "user",
+      content: [{ type: "text", text: "Follow up." }],
+    },
+  ];
+  const expectedTailTokens = Math.ceil(JSON.stringify(expectedTail).length / 4);
+  expect(selectorPayload.cost_estimates[0]).toMatchObject({
+    model,
+    warm_tokens: promptTokens,
+    est_prompt_tokens: promptTokens + expectedTailTokens,
+  });
 });
 
 test("completed cache miss does not refresh a touched prefix hash", async () => {
@@ -802,6 +902,46 @@ test("selector failures report selector_error without a provider call", async ()
   expect(testState.ingestPayloads[0].status).toBe("selector_error");
   expect(testState.ingestPayloads[0].provider_call).toBeNull();
   expect(testState.ingestPayloads[0].prefix_entry).toBeNull();
+});
+
+test("malformed selector retries persist every rejected output and aggregate usage", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    usage: {
+      input: 5,
+      output: 1,
+      totalTokens: 6,
+      cost: { input: 0.0005, output: 0.0001, total: 0.0006 },
+    },
+    content: [{ type: "text", text: "not-json" }],
+  };
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(502);
+  expect((await response.json()).error.code).toBe("selector_invalid_json");
+  expect(testState.selectorRequests).toHaveLength(2);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.status).toBe("selector_error");
+  const selector = ingest.selector as Record<string, unknown>;
+  expect(selector.usage).toMatchObject({
+    input_tokens: 10,
+    output_tokens: 2,
+    total_tokens: 12,
+  });
+  expect(JSON.parse(String(selector.output_text))).toEqual({
+    schema_version: 1,
+    kind: "selector_output_attempts",
+    attempts: [
+      { outcome: "rejected", output_text: "not-json" },
+      { outcome: "rejected", output_text: "not-json" },
+    ],
+  });
 });
 
 test("post-selector provider throws are still reported", async () => {

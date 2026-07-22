@@ -1,91 +1,45 @@
 ---
-title: "Responses"
+title: "Responses API"
 api: "POST https://routing.dari.dev/{router_id}/v1/responses"
 icon: "comments"
-description: "Send a routed OpenAI Responses request over HTTP"
+description: "Send a routed OpenAI Responses request"
 ---
-
-Send an OpenAI Responses request through one Dari Router. The request must use `model: "dari/routing"`. The router selects an enabled model and returns a Responses-compatible result with `dari_routing` metadata.
-
-## Path Parameters
 
 <ParamField path="router_id" type="string" required>
   Router ID.
 </ParamField>
 
-## Headers
-
 <ParamField header="Authorization" type="string" required>
-  Bearer token using a Routing API key from the same organization as the router.
+  `Bearer` plus a Routing API key.
 </ParamField>
-
-<ParamField header="Content-Type" type="string" required>
-  Must be `application/json`.
-</ParamField>
-
-## Body
 
 <ParamField body="model" type="string" required>
   Must be `dari/routing`.
 </ParamField>
 
 <ParamField body="input" type="string | array" required>
-  A text prompt or an array of Responses input items. Messages, reasoning items, function and custom tool calls, tool outputs, text content, and base64 image data URLs are supported.
+  Text or Responses input items.
 </ParamField>
 
 <ParamField body="instructions" type="string">
-  System or developer instructions for the selected model.
+  System or developer instructions.
 </ParamField>
 
 <ParamField body="stream" type="boolean">
-  Set to `true` to receive Responses events over Server-Sent Events.
+  Stream Responses events.
 </ParamField>
 
 <ParamField body="tools" type="array">
-  Function, custom, or namespace tool definitions.
-</ParamField>
-
-<ParamField body="tool_choice" type="string | object">
-  `none`, `auto`, `required`, `any`, or one supported function or custom tool.
+  Function, custom, or namespace tools.
 </ParamField>
 
 <ParamField body="reasoning.effort" type="string">
-  Restrict routing to one thinking level. The Responses protocol uses `none` for the non-reasoning level; Dari maps it to the `off` level shown in router configuration and Chat Completions. Use `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Responses rejects `off`, while Chat Completions uses `off` and rejects `none`.
+  Restrict selection to `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 </ParamField>
 
 <ParamField body="max_output_tokens" type="number">
-  Maximum output tokens. `max_completion_tokens` is also accepted.
+  Maximum output tokens.
 </ParamField>
-
-<ParamField body="temperature" type="number">
-  Sampling temperature forwarded to the selected provider.
-</ParamField>
-
-<ParamField body="top_p" type="number">
-  Nucleus sampling value forwarded to the selected provider.
-</ParamField>
-
-<ParamField body="stop" type="string | array">
-  Stop sequence or sequences.
-</ParamField>
-
-<ParamField body="text" type="object">
-  Optional text response format. Plain text, JSON object, and JSON schema formats are supported.
-</ParamField>
-
-<ParamField body="prompt_cache_key" type="string">
-  Cache-affinity key forwarded where supported.
-</ParamField>
-
-<ParamField body="metadata" type="object">
-  Application metadata forwarded where supported.
-</ParamField>
-
-<ParamField body="user" type="string">
-  End-user identifier forwarded where supported.
-</ParamField>
-
-## Request Example
 
 <RequestExample>
 ```bash cURL
@@ -94,83 +48,11 @@ curl https://routing.dari.dev/rtr_123/v1/responses \
   -H "Content-Type: application/json" \
   -d '{
     "model": "dari/routing",
-    "input": "Write a concise incident summary.",
-    "reasoning": {"effort": "medium"}
+    "input": "Hello from Dari"
   }'
 ```
 </RequestExample>
 
-## Response Fields
+The response follows the OpenAI Responses shape. `dari_routing` adds `selected_model`, `reasoning_effort`, `reason`, and `conversation_id`.
 
-<ResponseField name="object" type="string">
-  Always `response`.
-</ResponseField>
-
-<ResponseField name="model" type="string">
-  The selected provider model that served the request.
-</ResponseField>
-
-<ResponseField name="output" type="array">
-  Ordered Responses output items, such as assistant messages, reasoning, and function or custom tool calls.
-</ResponseField>
-
-<ResponseField name="usage" type="object">
-  Input, output, cached, and total token usage when available.
-</ResponseField>
-
-<ResponseField name="dari_routing" type="object">
-  The routing decision, including the requested virtual model, selected provider model, selected thinking level, explanation, and conversation ID.
-</ResponseField>
-
-<ResponseExample>
-```json 200 OK
-{
-  "id": "resp_req_123",
-  "object": "response",
-  "created_at": 1780766400,
-  "status": "completed",
-  "incomplete_details": null,
-  "model": "openai/gpt-5.6-sol",
-  "output": [
-    {
-      "type": "message",
-      "role": "assistant",
-      "id": "msg_req_123_0",
-      "status": "completed",
-      "content": [
-        {
-          "type": "output_text",
-          "text": "Here is a concise incident summary...",
-          "annotations": []
-        }
-      ]
-    }
-  ],
-  "usage": {
-    "input_tokens": 80,
-    "input_tokens_details": null,
-    "output_tokens": 45,
-    "output_tokens_details": null,
-    "total_tokens": 125
-  },
-  "parallel_tool_calls": true,
-  "dari_routing": {
-    "requested_model": "dari/routing",
-    "selected_model": "openai/gpt-5.6-sol",
-    "reasoning_effort": "medium",
-    "reason": "The request benefits from concise synthesis.",
-    "conversation_id": "7f92b1ac-c4bc-4dea-96ba-279e049747c4"
-  }
-}
-```
-</ResponseExample>
-
-The response also includes `X-Dari-Conversation-Id`, `X-Dari-Selected-Model`, and `X-Dari-Thinking-Level` headers.
-
-## Streaming
-
-Set `stream: true` to receive Responses events over Server-Sent Events. Routing metadata appears in the response events, and the HTTP response includes the routing headers described above.
-
-## Limitations
-
-This endpoint supports HTTP Responses, not the Responses WebSocket transport. Clients must send the full input context for each request; `previous_response_id` is not supported. `service_tier`, `reasoning.summary`, `text.verbosity`, and hosted tools are also unsupported.
+This endpoint uses HTTP, not WebSockets. `previous_response_id` is unsupported; resend the full input history.

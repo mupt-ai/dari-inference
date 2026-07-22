@@ -1,8 +1,8 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
-import { chatCompletionResponse, chatCompletionsSseStream } from "../egress/chat_completions";
-import { chatCompletionsToInteraction } from "../interaction/chat_completions";
+import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/output/chat_completions";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import { parseJsonRequest } from "./json";
 

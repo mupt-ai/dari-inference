@@ -115,7 +115,7 @@ const codeLines: CodeToken[][] = [
   ],
   [
     { text: "    api_key=os.environ[" },
-    { text: '"DARI_API_KEY"', cls: "text-brand" },
+    { text: '"DARI_ROUTING_API_KEY"', cls: "text-brand" },
     { text: "]," },
   ],
   [{ text: ")" }],
@@ -175,16 +175,6 @@ const faqItems: { question: string; answer: ReactNode }[] = [
         traces. Enterprises can also train their own SLM for their traffic and
         use case. <FaqLink href={demoHref}>Book a call</FaqLink> for custom
         models.
-      </p>
-    ),
-  },
-  {
-    question: "Can Dari handle full agent deployment?",
-    answer: (
-      <p>
-        Yes. We run hosted agent infrastructure behind the same control
-        plane. <FaqLink href={demoHref}>Book a call</FaqLink> to walk through
-        your deployment.
       </p>
     ),
   },
@@ -687,7 +677,7 @@ const integrationModes: {
       ],
       [
         { text: "    api_key=os.environ[" },
-        { text: '"DARI_API_KEY"', cls: "text-brand" },
+        { text: '"DARI_ROUTING_API_KEY"', cls: "text-brand" },
         { text: "]," },
       ],
       [{ text: ")" }],
@@ -741,7 +731,7 @@ const integrationModes: {
       ],
       [
         { text: "    api_key=os.environ[" },
-        { text: '"DARI_API_KEY"', cls: "text-brand" },
+        { text: '"DARI_ROUTING_API_KEY"', cls: "text-brand" },
         { text: "]," },
       ],
       [{ text: ")" }],
@@ -793,7 +783,7 @@ const integrationModes: {
       [
         { text: '      "apiKey"', cls: "text-muted-foreground" },
         { text: ": " },
-        { text: '"dari_..."', cls: "text-brand" },
+        { text: '"DARI_ROUTING_API_KEY"', cls: "text-brand" },
         { text: "," },
       ],
       [
@@ -810,11 +800,46 @@ const integrationModes: {
     ],
   },
   {
-    id: "codex",
+    id: "claude-code",
     index: "04",
+    title: "Claude Code",
+    body: "Point Claude Code's Anthropic gateway at Dari and keep its native agent loop.",
+    file: "shell",
+    lang: "Bash",
+    lines: [
+      [
+        { text: "export ", cls: "text-muted-foreground" },
+        { text: "DARI_ROUTING_API_KEY" },
+        { text: '=\"dari_...\"', cls: "text-brand" },
+      ],
+      [{ text: "" }],
+      [
+        { text: "ANTHROPIC_BASE_URL", cls: "text-muted-foreground" },
+        { text: '=\"https://routing.dari.dev/{router_id}\"', cls: "text-brand" },
+        { text: " \\" },
+      ],
+      [
+        { text: "ANTHROPIC_AUTH_TOKEN", cls: "text-muted-foreground" },
+        { text: '=\"$DARI_ROUTING_API_KEY\"', cls: "text-brand" },
+        { text: " \\" },
+      ],
+      [
+        { text: "ANTHROPIC_API_KEY", cls: "text-muted-foreground" },
+        { text: '=\"\"', cls: "text-brand" },
+        { text: " \\" },
+      ],
+      [
+        { text: "claude --model " },
+        { text: "dari/routing", cls: "text-brand" },
+      ],
+    ],
+  },
+  {
+    id: "codex",
+    index: "05",
     title: "Codex",
     body: "Add Dari as a model provider and every Codex session follows your policy.",
-    file: "~/.codex/config.toml",
+    file: "~/.codex/dari.config.toml",
     lang: "TOML",
     lines: [
       [
@@ -842,7 +867,12 @@ const integrationModes: {
       [
         { text: "env_key", cls: "text-muted-foreground" },
         { text: " = " },
-        { text: '"DARI_API_KEY"', cls: "text-brand" },
+        { text: '"DARI_ROUTING_API_KEY"', cls: "text-brand" },
+      ],
+      [
+        { text: "wire_api", cls: "text-muted-foreground" },
+        { text: " = " },
+        { text: '"responses"', cls: "text-brand" },
       ],
     ],
   },
@@ -853,12 +883,15 @@ function Integrations() {
   const activeMode = integrationModes[active];
 
   return (
-    <section className="border-t border-border px-4 py-10 sm:px-8 sm:py-14">
+    <section
+      id="integrations"
+      className="scroll-mt-14 border-t border-border px-4 py-10 sm:px-8 sm:py-14"
+    >
       <Reveal>
         <SectionHeading>
           Same Endpoint. Any Client.
           <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
-            OpenAI SDKs, Your Agents, or Codex.
+            OpenAI SDKs, Claude Code, Codex, or Pi.
           </span>
         </SectionHeading>
       </Reveal>

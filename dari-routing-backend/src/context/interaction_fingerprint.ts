@@ -1,13 +1,15 @@
+import { createHash } from "node:crypto";
+
 import {
   canonicalMessage,
   headHash,
   optionsFingerprints,
   stableStringify,
+  type ChatCompletionRequest,
   type ChatMessage,
 } from "@dari/router-core";
-import { createHash } from "node:crypto";
 
-import { appendChatText, interactionToChatCompletions } from "../interaction/chat_completions";
+import { appendChatText, interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionContent,
@@ -23,6 +25,7 @@ import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 const MAX_CONTINUATION_TARGETS = 16;
 
 type FingerprintMessage = ChatMessage & {
+  item_index?: number;
   item_id?: string;
   phase?: "commentary" | "final_answer";
   reasoning_items?: ReasoningFingerprint[];
@@ -36,11 +39,13 @@ type ReasoningFingerprint = {
 
 type MessageFingerprintPolicy = {
   includeItemIds: boolean;
+  includePhase: boolean;
   canonicalizeFunctionArguments: boolean;
 };
 
 export type InteractionPrefixContext = {
   chainByModel: ReadonlyMap<string, string[]>;
+  itemIndexByHashByModel: ReadonlyMap<string, ReadonlyMap<string, number>>;
   targetByModel: ReadonlyMap<string, ProviderIdentity>;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
 };
@@ -78,11 +83,18 @@ export function interactionPrefixContext(
   targets: ReadonlyMap<string, ProviderIdentity>
 ): InteractionPrefixContext {
   const chainByModel = new Map<string, string[]>();
+  const itemIndexByHashByModel = new Map<string, ReadonlyMap<string, number>>();
   for (const [model, target] of targets) {
-    chainByModel.set(model, interactionPrefixChain(routerId, request, target));
+    const steps = interactionPrefixStepsFor(routerId, request, target, target.api);
+    chainByModel.set(model, steps.map((step) => step.hash));
+    itemIndexByHashByModel.set(
+      model,
+      new Map(steps.map((step) => [step.hash, step.itemIndex])),
+    );
   }
   return {
     chainByModel,
+    itemIndexByHashByModel,
     targetByModel: targets,
     fingerprints: optionsFingerprints(interactionToChatCompletions(request)),
   };
@@ -93,7 +105,8 @@ export function interactionPrefixChain(
   request: InteractionRequest,
   target: ProviderIdentity | null
 ): string[] {
-  return interactionPrefixChainFor(routerId, request, target, target?.api ?? null);
+  return interactionPrefixStepsFor(routerId, request, target, target?.api ?? null)
+    .map((step) => step.hash);
 }
 
 function interactionPrefixChainFor(
@@ -102,40 +115,212 @@ function interactionPrefixChainFor(
   target: ProviderIdentity | null,
   toolCallApi: string | null
 ): string[] {
+  return interactionPrefixStepsFor(routerId, request, target, toolCallApi)
+    .map((step) => step.hash);
+}
+
+function interactionPrefixStepsFor(
+  routerId: string,
+  request: InteractionRequest,
+  target: ProviderIdentity | null,
+  toolCallApi: string | null,
+): Array<{ hash: string; itemIndex: number }> {
   const chat = interactionToChatCompletions(request);
-  let hash = headHash(routerId, chat);
-  const chain: string[] = [];
+  let hash = headHash(routerId, providerVisibleHeadRequest(request, chat));
+  const steps: Array<{ hash: string; itemIndex: number }> = [];
   const responses = request.sourceProtocol === "openai_responses";
-  const messages = fingerprintMessages(request.items, target, toolCallApi, {
-    includeItemIds: true,
-    canonicalizeFunctionArguments: responses,
-  });
+  const messages = request.sourceProtocol === "openai_chat"
+    ? fingerprintChatInputMessages(request.items, target, toolCallApi)
+    : fingerprintMessages(request.items, target, toolCallApi, {
+        includeItemIds: true,
+        includePhase: responses,
+        canonicalizeFunctionArguments: responses,
+      });
   for (const message of messages) {
     if (message.role === "system" || message.role === "developer") continue;
     hash = extendFingerprintHash(hash, message);
-    chain.push(hash);
+    steps.push({
+      hash,
+      itemIndex: message.item_index ?? Math.max(0, request.items.length - 1),
+    });
   }
-  return chain;
+  return steps;
+}
+
+function providerVisibleHeadRequest(
+  request: InteractionRequest,
+  chat: ChatCompletionRequest,
+): ChatCompletionRequest {
+  const systemParts = request.instructions ? [request.instructions] : [];
+  for (const item of request.items) {
+    if (item.type !== "message" || (item.role !== "system" && item.role !== "developer")) continue;
+    const text = item.content
+      .map((part) => (part.type === "text" ? part.text : "(image omitted)"))
+      .join("\n");
+    if (text) systemParts.push(text);
+  }
+  return {
+    ...chat,
+    messages: systemParts.length > 0
+      ? [{ role: "system", content: systemParts.join("\n\n") }]
+      : [],
+  };
 }
 
 export function extendInteractionChain(
   lastHash: string,
   output: InteractionOutput,
   target: ProviderIdentity,
-  includeItemIds: boolean
+  policy: {
+    includeItemIds: boolean;
+    sourceProtocol: InteractionRequest["sourceProtocol"];
+  }
 ): string[] {
   let hash = lastHash;
   const extension: string[] = [];
-  const messages = fingerprintMessages(output.items, target, target.api, {
-    includeItemIds,
-    canonicalizeFunctionArguments: true,
-  });
+  const messages = policy.sourceProtocol === "openai_chat"
+    ? [fingerprintChatOutputMessage(output.items, target)]
+    : fingerprintMessages(output.items, target, target.api, {
+        includeItemIds: policy.includeItemIds,
+        includePhase: policy.sourceProtocol === "openai_responses",
+        canonicalizeFunctionArguments: true,
+      });
   for (const message of messages) {
     if (message.role === "system" || message.role === "developer") continue;
     hash = extendFingerprintHash(hash, message);
     extension.push(hash);
   }
   return extension;
+}
+
+// Chat carries reasoning, assistant text, and tool calls in one assistant
+// message. Its canonical interaction items intentionally separate those
+// concerns, so prefix hashing must regroup one wire message before hashing.
+// This keeps the stored output extension byte-identical to the next Chat
+// request after the client echoes the response.
+function fingerprintChatInputMessages(
+  items: ReadonlyArray<InteractionItem>,
+  target: ProviderIdentity | null,
+  toolCallApi: string | null,
+): FingerprintMessage[] {
+  const messages: FingerprintMessage[] = [];
+  const toolCalls = new Map<string, string>();
+  let pendingReasoning: ReasoningFingerprint[] = [];
+  let pendingReasoningItemIndex = -1;
+
+  const flushReasoning = () => {
+    if (pendingReasoning.length === 0) return;
+    messages.push({
+      role: "assistant",
+      item_index: pendingReasoningItemIndex,
+      content: null,
+      reasoning_items: pendingReasoning,
+    });
+    pendingReasoning = [];
+    pendingReasoningItemIndex = -1;
+  };
+
+  for (const [itemIndex, item] of items.entries()) {
+    if (item.type === "reasoning") {
+      pendingReasoning.push(reasoningFingerprint(item, target, false));
+      pendingReasoningItemIndex = itemIndex;
+      continue;
+    }
+    if (item.type === "message") {
+      if (item.role !== "assistant") flushReasoning();
+      messages.push({
+        role: item.role,
+        item_index: itemIndex,
+        ...contentField(item.content, item.contentShape),
+        ...(item.role === "assistant" && pendingReasoning.length > 0
+          ? { reasoning_items: pendingReasoning }
+          : {}),
+      });
+      pendingReasoning = [];
+      pendingReasoningItemIndex = -1;
+      continue;
+    }
+    if (item.type === "tool_result") {
+      flushReasoning();
+      messages.push({
+        role: "tool",
+        item_index: itemIndex,
+        tool_call_id: toolCalls.get(item.callId) ?? item.callId,
+        ...contentField(item.output, item.outputShape),
+      });
+      continue;
+    }
+
+    flushReasoning();
+    let assistant = messages.at(-1);
+    if (!assistant || assistant.role !== "assistant") {
+      assistant = { role: "assistant", content: null, item_index: itemIndex };
+      messages.push(assistant);
+    }
+    assistant.item_index = itemIndex;
+    if (item.type === "tool_call") {
+      const id = appendToolCall(assistant, item, toolCallApi, false, false);
+      toolCalls.set(item.callId, id);
+    } else {
+      appendHostedToolCall(assistant, item);
+    }
+  }
+  flushReasoning();
+  return messages;
+}
+
+function fingerprintChatOutputMessage(
+  items: ReadonlyArray<InteractionItem>,
+  target: ProviderIdentity,
+): FingerprintMessage {
+  const assistant: FingerprintMessage = { role: "assistant", content: "" };
+  const textParts: string[] = [];
+
+  for (const item of items) {
+    if (item.type === "reasoning") {
+      assistant.reasoning_items = [
+        ...(assistant.reasoning_items ?? []),
+        reasoningFingerprint(item, target, false),
+      ];
+      continue;
+    }
+    if (item.type === "message") {
+      if (typeof item.content === "string") {
+        textParts.push(item.content);
+      } else if (Array.isArray(item.content)) {
+        textParts.push(
+          ...item.content
+            .filter((part): part is { type: "text"; text: string } => part.type === "text")
+            .map((part) => part.text),
+        );
+      }
+      continue;
+    }
+    if (item.type === "tool_call") {
+      const name = toolWireName(item.namespace, item.name);
+      assistant.tool_calls = [
+        ...(assistant.tool_calls ?? []),
+        {
+          id: item.callId,
+          type: item.kind,
+          function: {
+            name,
+            arguments:
+              typeof item.input === "string"
+                ? item.input
+                : JSON.stringify(item.input ?? {}),
+          },
+        },
+      ];
+      continue;
+    }
+    if (item.type === "hosted_tool_call") appendHostedToolCall(assistant, item);
+  }
+
+  assistant.content = assistant.tool_calls?.length && textParts.length === 0
+    ? null
+    : textParts.join("");
+  return assistant;
 }
 
 function fingerprintMessages(
@@ -147,36 +332,33 @@ function fingerprintMessages(
   const messages: FingerprintMessage[] = [];
   const toolCalls = new Map<string, string>();
 
-  for (const item of items) {
+  for (const [itemIndex, item] of items.entries()) {
     if (item.type === "reasoning") {
       const continuation = compatibleProviderContinuation(item.continuation, target);
       const readable = continuationReadableText(item, continuation);
-      const reasoningFingerprint: ReasoningFingerprint = {
-        ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
-        readable_sha256: sha256(readable),
-        ...(continuation
-          ? { continuation_state_sha256: sha256(stableStringify(continuation)) }
-          : {}),
-      };
+      const itemFingerprint = reasoningFingerprint(item, target, policy.includeItemIds);
       const previous = messages.at(-1);
       if (
         previous?.role === "assistant"
         && (previous.tool_calls?.length || previous.reasoning_items?.length)
       ) {
+        previous.item_index = itemIndex;
         previous.content = appendChatText(previous.content, readable);
-        previous.reasoning_items = [...(previous.reasoning_items ?? []), reasoningFingerprint];
+        previous.reasoning_items = [...(previous.reasoning_items ?? []), itemFingerprint];
         continue;
       }
       messages.push({
         role: "assistant",
+        item_index: itemIndex,
         content: readable || null,
-        reasoning_items: [reasoningFingerprint],
+        reasoning_items: [itemFingerprint],
       });
       continue;
     }
     if (item.type === "tool_result") {
       messages.push({
         role: "tool",
+        item_index: itemIndex,
         tool_call_id: toolCalls.get(item.callId) ?? item.callId,
         ...contentField(item.output, item.outputShape),
       });
@@ -185,37 +367,98 @@ function fingerprintMessages(
     if (item.type === "tool_call") {
       let assistant = messages.at(-1);
       if (!assistant || assistant.role !== "assistant") {
-        assistant = { role: "assistant", content: null };
+        assistant = { role: "assistant", content: null, item_index: itemIndex };
         messages.push(assistant);
       }
-      const id = providerToolCallId(
-        item.callId,
-        policy.includeItemIds ? item.id : undefined,
-        toolCallApi
+      assistant.item_index = itemIndex;
+      const id = appendToolCall(
+        assistant,
+        item,
+        toolCallApi,
+        policy.includeItemIds,
+        policy.canonicalizeFunctionArguments,
       );
-      const name = toolWireName(item.namespace, item.name);
-      assistant.tool_calls = [
-        ...(assistant.tool_calls ?? []),
-        {
-          id,
-          type: item.kind,
-          function: {
-            name,
-            arguments: toolArguments(item.kind, item.input, policy.canonicalizeFunctionArguments),
-          },
-        },
-      ];
       toolCalls.set(item.callId, id);
+      continue;
+    }
+    if (item.type === "hosted_tool_call") {
+      let assistant = messages.at(-1);
+      if (!assistant || assistant.role !== "assistant") {
+        assistant = { role: "assistant", content: null, item_index: itemIndex };
+        messages.push(assistant);
+      }
+      assistant.item_index = itemIndex;
+      appendHostedToolCall(assistant, item);
       continue;
     }
     messages.push({
       role: item.role,
+      item_index: itemIndex,
       ...contentField(item.content, item.contentShape),
       ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
-      ...(item.phase ? { phase: item.phase } : {}),
+      ...(policy.includePhase && item.phase ? { phase: item.phase } : {}),
     });
   }
   return messages;
+}
+
+function reasoningFingerprint(
+  item: Extract<InteractionItem, { type: "reasoning" }>,
+  target: ProviderIdentity | null,
+  includeItemId: boolean,
+): ReasoningFingerprint {
+  const continuation = compatibleProviderContinuation(item.continuation, target);
+  const readable = continuationReadableText(item, continuation);
+  return {
+    ...(includeItemId && item.id ? { item_id: item.id } : {}),
+    readable_sha256: sha256(readable),
+    ...(continuation
+      ? { continuation_state_sha256: sha256(stableStringify(continuation)) }
+      : {}),
+  };
+}
+
+function appendToolCall(
+  assistant: FingerprintMessage,
+  item: Extract<InteractionItem, { type: "tool_call" }>,
+  toolCallApi: string | null,
+  includeItemId: boolean,
+  canonicalizeFunctionArguments: boolean,
+): string {
+  const id = providerToolCallId(
+    item.callId,
+    includeItemId ? item.id : undefined,
+    toolCallApi,
+  );
+  assistant.tool_calls = [
+    ...(assistant.tool_calls ?? []),
+    {
+      id,
+      type: item.kind,
+      function: {
+        name: toolWireName(item.namespace, item.name),
+        arguments: toolArguments(item.kind, item.input, canonicalizeFunctionArguments),
+      },
+    },
+  ];
+  return id;
+}
+
+function appendHostedToolCall(
+  assistant: FingerprintMessage,
+  item: Extract<InteractionItem, { type: "hosted_tool_call" }>,
+): void {
+  assistant.tool_calls = [
+    ...(assistant.tool_calls ?? []),
+    {
+      id: item.id,
+      type: "hosted",
+      function: {
+        name: item.tool,
+        arguments: stableStringify(item.payload),
+      },
+    },
+  ];
 }
 
 function continuationReadableText(
@@ -285,7 +528,13 @@ function contentField(
     content: content.map((part) =>
       part.type === "text"
         ? { type: "text", text: part.text }
-        : { type: "image_url", image_url: { url: part.url } }
+        : {
+            type: "image_url",
+            image_url: {
+              url: part.url,
+              ...(part.detail !== undefined ? { detail: part.detail } : {}),
+            },
+          }
     ),
   };
 }

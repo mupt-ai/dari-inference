@@ -114,29 +114,11 @@ export function buildSelectorRequest(args: SelectorRequestArgs): BuiltSelectorRe
                 enum: [...REASONING_EFFORTS],
               },
               reason: { type: "string" },
-              fallback_model: {
-                anyOf: [{ type: "string" }, { type: "null" }],
-              },
-              fallback_reasoning_effort: {
-                anyOf: [
-                  {
-                    type: "string",
-                    enum: [...REASONING_EFFORTS],
-                  },
-                  { type: "null" },
-                ],
-              },
-              fallback_reason: {
-                anyOf: [{ type: "string" }, { type: "null" }],
-              },
             },
             required: [
               "selected_model",
               "reasoning_effort",
               "reason",
-              "fallback_model",
-              "fallback_reasoning_effort",
-              "fallback_reason",
             ],
           },
         },

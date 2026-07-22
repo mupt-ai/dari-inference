@@ -1,7 +1,7 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
-import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 
@@ -284,6 +284,21 @@ export function postResponses(body: Record<string, unknown>, headers?: Record<st
     new Request("https://routing.test/rtr_managed/v1/responses", {
       method: "POST",
       headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function postAnthropic(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": "dak_router",
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify(body),
     }),
   );

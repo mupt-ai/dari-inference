@@ -1,0 +1,30 @@
+---
+title: "Codex"
+description: "Run Codex through a Dari Router."
+icon: "terminal"
+---
+
+[Create a router](/router/create-a-router) and export a [Routing API key](/api-keys#create-a-routing-key):
+
+```bash
+export DARI_ROUTING_API_KEY="dari_..."
+```
+
+With Codex 0.134.0 or later, create `~/.codex/dari.config.toml`. Replace `base_url` with your router endpoint minus `/chat/completions` or `/responses`.
+
+```toml
+model = "dari/routing"
+model_provider = "dari"
+
+[model_providers.dari]
+name = "Dari"
+base_url = "https://routing.dari.dev/rtr_123"
+env_key = "DARI_ROUTING_API_KEY"
+wire_api = "responses"
+```
+
+```bash
+codex --profile dari
+```
+
+Omit `model_reasoning_effort` to let Dari choose it. Check the router's **Requests** tab to see each selection.

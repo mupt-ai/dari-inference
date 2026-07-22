@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+
 import { isReasoningEffort, isRecord, type ReasoningEffort } from "@dari/router-core";
-import { HttpError } from "../http/errors";
-import { parseDataImageUrl } from "./image";
-import { decodeUntrustedProviderContinuationState } from "./provider_continuation_state";
-import { toolsByWireName } from "./tool_identity";
+
+import { HttpError } from "../../http/errors";
+import { parseDataImageUrl } from "../../interaction/image";
+import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
+import { toolsByWireName } from "../../interaction/tool_identity";
 import type {
   InteractionContent,
   InteractionItem,
@@ -12,12 +15,11 @@ import type {
   InteractionTool,
   InteractionToolChoice,
   ToolKind,
-} from "./types";
+} from "../../interaction/types";
 
 const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
   "additional_tools",
   "agent_message",
-  "web_search_call",
   "image_generation_call",
   "file_search_call",
   "code_interpreter_call",
@@ -97,10 +99,105 @@ function responseItems(input: unknown): InteractionItem[] {
   if (!Array.isArray(input)) {
     throw new HttpError(400, "input must be a string or an array.", "invalid_request_error", "input");
   }
-  return input.map(responseItem);
+  const hostedReplayIds = hostedReplayIdsByItemIndex(input);
+  return input.map((value, itemIndex) => responseItem(value, itemIndex, hostedReplayIds.get(itemIndex)));
 }
 
-function responseItem(value: unknown): InteractionItem {
+function hostedReplayIdsByItemIndex(input: unknown[]): Map<number, string> {
+  const replayIds = new Map<number, string>();
+  assignPositionedHostedReplayIds(input, replayIds);
+  let groupStart = 0;
+
+  // A reasoning continuation only describes native output items in its own
+  // contiguous provider-output group. Do not let its IDs leak across a client
+  // message or tool call/result into another response in the flattened input.
+  while (groupStart < input.length) {
+    if (!isHostedReplayItem(input[groupStart])) {
+      groupStart += 1;
+      continue;
+    }
+
+    let groupEnd = groupStart + 1;
+    while (groupEnd < input.length && isHostedReplayItem(input[groupEnd])) groupEnd += 1;
+    assignHostedReplayGroup(input, groupStart, groupEnd, replayIds);
+    groupStart = groupEnd;
+  }
+
+  return replayIds;
+}
+
+function assignPositionedHostedReplayIds(input: unknown[], replayIds: Map<number, string>): void {
+  for (let reasoningIndex = 0; reasoningIndex < input.length; reasoningIndex += 1) {
+    const continuation = hostedReplayContinuationFromItem(input[reasoningIndex]);
+    if (!continuation?.hostedToolCallIds || !continuation.hostedToolCallOffsets) continue;
+    for (let index = 0; index < continuation.hostedToolCallIds.length; index += 1) {
+      const callIndex = reasoningIndex + continuation.hostedToolCallOffsets[index];
+      const value = input[callIndex];
+      if (!isRecord(value) || value.type !== "web_search_call" || replayIds.has(callIndex)) continue;
+      replayIds.set(callIndex, continuation.hostedToolCallIds[index]);
+    }
+  }
+}
+
+function isHostedReplayItem(value: unknown): boolean {
+  return isRecord(value) && (value.type === "reasoning" || value.type === "web_search_call");
+}
+
+function assignHostedReplayGroup(
+  input: unknown[],
+  start: number,
+  end: number,
+  replayIds: Map<number, string>
+): void {
+  const explicitIdCounts = new Map<string, number>();
+  const missingCallIndexes: number[] = [];
+  const carriedIds: Array<{ id: string; reasoningIndex: number }> = [];
+
+  for (let index = start; index < end; index += 1) {
+    const value = input[index];
+    if (!isRecord(value)) continue;
+    if (value.type === "reasoning") {
+      carriedIds.push(...legacyHostedReplayIdsFromItem(value).map((id) => ({ id, reasoningIndex: index })));
+      continue;
+    }
+    if (value.type !== "web_search_call") continue;
+    if (typeof value.id === "string" && value.id.trim()) {
+      explicitIdCounts.set(value.id, (explicitIdCounts.get(value.id) ?? 0) + 1);
+    } else if (replayIds.has(index)) {
+      const replayId = replayIds.get(index);
+      if (replayId) explicitIdCounts.set(replayId, (explicitIdCounts.get(replayId) ?? 0) + 1);
+    } else {
+      missingCallIndexes.push(index);
+    }
+  }
+
+  const unclaimedIds = carriedIds.filter(({ id }) => {
+    const count = explicitIdCounts.get(id) ?? 0;
+    if (count === 0) return true;
+    explicitIdCounts.set(id, count - 1);
+    return false;
+  });
+
+  if (unclaimedIds.length === missingCallIndexes.length) {
+    for (let index = 0; index < unclaimedIds.length; index += 1) {
+      replayIds.set(missingCallIndexes[index], unclaimedIds[index].id);
+    }
+    return;
+  }
+
+  // Partial histories can contain more id-less calls than the continuation
+  // carries. Prefer calls following the reasoning item that carried each ID;
+  // earlier unrelated calls keep their deterministic stateless fallback.
+  const unassignedCallIndexes = [...missingCallIndexes];
+  for (const carried of unclaimedIds) {
+    const followingIndex = unassignedCallIndexes.findIndex((itemIndex) => itemIndex > carried.reasoningIndex);
+    const callIndex = unassignedCallIndexes.splice(followingIndex >= 0 ? followingIndex : 0, 1)[0];
+    if (callIndex === undefined) return;
+    replayIds.set(callIndex, carried.id);
+  }
+}
+
+function responseItem(value: unknown, itemIndex: number, hostedReplayId?: string): InteractionItem {
   if (!isRecord(value)) {
     throw new HttpError(400, "input items must be objects.", "invalid_request_error", "input");
   }
@@ -109,12 +206,62 @@ function responseItem(value: unknown): InteractionItem {
     throw new HttpError(400, `Responses input item type '${type}' is not supported by this router MVP.`, "unsupported_response_item", "input");
   }
   if (type === "reasoning") return reasoningItem(value);
+  if (type === "web_search_call") return hostedWebSearchCallItem(value, itemIndex, hostedReplayId);
   if (type === "function_call" || type === "custom_tool_call") return toolCallItem(value, type === "function_call" ? "function" : "custom");
   if (type === "function_call_output" || type === "custom_tool_call_output") {
     return toolResultItem(value, type === "function_call_output" ? "function" : "custom");
   }
   if (type === "message" || typeof value.role === "string") return messageItem(value);
   throw new HttpError(400, `Responses input item type '${type || "unknown"}' is not supported by this router MVP.`, "unsupported_response_item", "input");
+}
+
+function hostedWebSearchCallItem(
+  value: Record<string, unknown>,
+  itemIndex: number,
+  hostedReplayId?: string
+): InteractionItem {
+  const id = hostedWebSearchCallId(value, itemIndex, hostedReplayId);
+  return {
+    type: "hosted_tool_call",
+    id,
+    tool: "web_search",
+    providerType: "web_search_call",
+    status: hostedItemStatus(value.status, "input.web_search_call.status"),
+    payload: { ...value, id },
+  };
+}
+
+function hostedWebSearchCallId(
+  value: Record<string, unknown>,
+  itemIndex: number,
+  hostedReplayId?: string
+): string {
+  if (typeof value.id === "string" && value.id.trim()) return value.id;
+  if (value.id !== undefined && value.id !== null && typeof value.id !== "string") {
+    throw new HttpError(400, "input.web_search_call.id must be a string.", "invalid_request_error", "input.web_search_call.id");
+  }
+  if (hostedReplayId) return hostedReplayId;
+  // If no client-carried continuation survives, keep the call replayable
+  // instead of dropping it from provider history.
+  const { id: _, ...itemWithoutId } = value;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([itemIndex, itemWithoutId]), "utf8")
+    .digest("hex")
+    .slice(0, 32);
+  return `ws_dari_${digest}`;
+}
+
+function hostedReplayContinuationFromItem(value: unknown) {
+  if (!isRecord(value) || value.type !== "reasoning" || typeof value.encrypted_content !== "string") return null;
+  const continuation = decodeUntrustedProviderContinuationState(value.encrypted_content);
+  return continuation?.kind === "openai_reasoning" ? continuation : null;
+}
+
+function legacyHostedReplayIdsFromItem(value: unknown): string[] {
+  const continuation = hostedReplayContinuationFromItem(value);
+  return continuation && !continuation.hostedToolCallOffsets
+    ? continuation.hostedToolCallIds ?? []
+    : [];
 }
 
 function messageItem(value: Record<string, unknown>): InteractionMessage {
@@ -139,6 +286,14 @@ function messageItem(value: Record<string, unknown>): InteractionMessage {
 function reasoningItem(value: Record<string, unknown>): InteractionItem {
   const encoded = optionalString(value.encrypted_content, "input.reasoning.encrypted_content");
   const continuation = encoded ? decodeUntrustedProviderContinuationState(encoded) : null;
+  if (encoded && !continuation) {
+    throw new HttpError(
+      400,
+      "input.reasoning.encrypted_content must be a Dari provider continuation envelope; raw provider ciphertext has no recoverable provider/model provenance.",
+      "invalid_provider_continuation_state",
+      "input.reasoning.encrypted_content"
+    );
+  }
   return {
     type: "reasoning",
     id: optionalString(value.id, "input.reasoning.id"),
@@ -203,11 +358,20 @@ function responseContent(value: unknown, param: string): InteractionContent[] {
   return value.map((part, index) => {
     if (!isRecord(part)) throw new HttpError(400, `${param}[${index}] must be an object.`, "invalid_request_error", `${param}.${index}`);
     if (part.type === "input_text" || part.type === "output_text" || part.type === "text") {
-      return { type: "text", text: requiredStringAllowEmpty(part.text, `${param}.${index}.text`) };
+      const annotations = responseAnnotations(part.annotations, `${param}.${index}.annotations`);
+      return {
+        type: "text",
+        text: requiredStringAllowEmpty(part.text, `${param}.${index}.text`),
+        ...(annotations.length ? { annotations } : {}),
+      };
     }
     if (part.type === "input_image") {
-      validateImageDetail(part.detail, `${param}.${index}.detail`);
-      return { type: "image", url: requiredImageUrl(part, `${param}.${index}.image_url`) };
+      const detail = imageDetail(part.detail, `${param}.${index}.detail`);
+      return {
+        type: "image",
+        url: requiredImageUrl(part, `${param}.${index}.image_url`),
+        ...(detail !== undefined ? { detail } : {}),
+      };
     }
     throw new HttpError(400, `Responses content part type '${String(part.type ?? "unknown")}' is not supported.`, "unsupported_response_content", `${param}.${index}.type`);
   });
@@ -231,6 +395,13 @@ function responseTools(value: unknown): InteractionTool[] {
 function appendResponseTool(tools: InteractionTool[], value: unknown, namespace: string | undefined): void {
   if (!isRecord(value)) throw new HttpError(400, "tools entries must be objects.", "invalid_request_error", "tools");
   const type = typeof value.type === "string" ? value.type : "";
+  if (type === "web_search" || type === "web_search_preview") {
+    if (namespace !== undefined) {
+      throw new HttpError(400, "Hosted web search cannot be nested in a namespace.", "unsupported_tool", "tools");
+    }
+    tools.push({ kind: "hosted", type, config: { ...value } });
+    return;
+  }
   if (type === "namespace") {
     if (namespace !== undefined) throw new HttpError(400, "Nested namespace tools are not supported.", "unsupported_tool", "tools");
     const nested = value.tools;
@@ -273,6 +444,9 @@ function responseToolChoice(value: unknown): InteractionToolChoice | undefined {
     if (value === "none" || value === "auto" || value === "required" || value === "any") return value;
     throw new HttpError(400, "tool_choice is not supported.", "invalid_request_error", "tool_choice");
   }
+  if (isRecord(value) && (value.type === "web_search" || value.type === "web_search_preview")) {
+    return { kind: "hosted", type: value.type };
+  }
   if (!isRecord(value) || (value.type !== "function" && value.type !== "custom")) {
     throw new HttpError(400, "tool_choice is not supported.", "invalid_request_error", "tool_choice");
   }
@@ -282,6 +456,19 @@ function responseToolChoice(value: unknown): InteractionToolChoice | undefined {
     name: requiredString(definition.name, "tool_choice.name"),
     namespace: optionalString(definition.namespace ?? value.namespace, "tool_choice.namespace"),
   };
+}
+
+function responseAnnotations(value: unknown, param: string): Array<Record<string, unknown>> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, `${param} must be an array.`, "invalid_request_error", param);
+  }
+  return value.map((annotation, index) => {
+    if (!isRecord(annotation) || typeof annotation.type !== "string") {
+      throw new HttpError(400, `${param}[${index}] must be an annotation object.`, "invalid_request_error", `${param}.${index}`);
+    }
+    return { ...annotation };
+  });
 }
 
 function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
@@ -363,9 +550,28 @@ function itemStatus(value: unknown, param: string): "in_progress" | "completed" 
   throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
 }
 
-function validateImageDetail(value: unknown, param: string): void {
-  if (value === undefined || value === null || value === "auto") return;
-  throw new HttpError(400, `${param} must be omitted or 'auto' for routed image input.`, "invalid_request_error", param);
+function hostedItemStatus(
+  value: unknown,
+  param: string
+): "in_progress" | "searching" | "completed" | "incomplete" | "failed" | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (
+    value === "in_progress" ||
+    value === "searching" ||
+    value === "completed" ||
+    value === "incomplete" ||
+    value === "failed"
+  ) return value;
+  throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
+}
+
+function imageDetail(
+  value: unknown,
+  param: string
+): "auto" | "low" | "high" | "original" | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (value === "auto" || value === "low" || value === "high" || value === "original") return value;
+  throw new HttpError(400, `${param} is not supported.`, "invalid_request_error", param);
 }
 
 function requiredImageUrl(value: Record<string, unknown>, param: string): string {

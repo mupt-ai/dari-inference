@@ -613,7 +613,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(serializedRequest).not.toContain("placeholder-cache-key");
   });
 
-  it("does not attach a same-provider fallback when provider casing differs", async () => {
+  it("returns only the trained primary action and leaves fallback ownership to production", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
     const sample = vi.fn(async () => ({
@@ -628,15 +628,15 @@ describe("GRPO trajectory turn selector", () => {
       const selectorRun = await args.selectorAdapter({
         request: args.request,
         candidates: [
-          { model: "OpenAI/primary", reasoningEffort: "off" },
-          { model: "openai/fallback", reasoningEffort: "off" },
+          { model: "openai/primary", reasoningEffort: "off" },
+          { model: "anthropic/fallback", reasoningEffort: "off" },
         ],
         evals: args.evals,
         selectorModel: "production-selector",
         selectorInput: {
           candidate_pairs: [
-            { model: "OpenAI/primary", thinking_level: "off" },
-            { model: "openai/fallback", thinking_level: "off" },
+            { model: "openai/primary", thinking_level: "off" },
+            { model: "anthropic/fallback", thinking_level: "off" },
           ],
           imported_evals: [],
           previous_decision: null,

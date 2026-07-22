@@ -127,6 +127,7 @@ test("codex models endpoint advertises text-only input for text-only routers", a
   expect(response.status).toBe(200);
   const body = await response.json();
   expect(body.models[0].input_modalities).toEqual(["text"]);
+  expect(body.models[0].web_search_tool_type).toBeNull();
 });
 
 test("codex responses websocket probe returns 426 fallback", async () => {
@@ -327,8 +328,6 @@ test("codex responses reject unsupported models before router resolution", async
 
 test("codex responses reject unsupported hosted tool declarations before routing", async () => {
   for (const type of [
-    "web_search",
-    "web_search_preview",
     "file_search",
     "code_interpreter",
     "computer_use",
@@ -351,7 +350,7 @@ test("codex responses reject unsupported hosted tool declarations before routing
   expect(testState.selectorRequests).toHaveLength(0);
 });
 
-test("codex responses reject mixed tool lists instead of partially forwarding them", async () => {
+test("codex responses preserve mixed local and hosted web search tools", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: "read the repository and search the web",
@@ -361,24 +360,88 @@ test("codex responses reject mixed tool lists instead of partially forwarding th
     ],
   });
 
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({
-    error: { code: "unsupported_tool", param: "tools" },
-  });
-  expect(testState.providerCalls).toHaveLength(0);
-  expect(testState.selectorRequests).toHaveLength(0);
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
+  expect(testState.providerCalls[1].request?.tools).toEqual([
+    { type: "function", function: { name: "read_file", parameters: { type: "object" } } },
+    { type: "web_search" },
+  ]);
 });
 
-test("codex responses reject hosted tool input items that require hosted execution state", async () => {
+test("codex responses accept completed hosted search history", async () => {
   const response = await postResponses({
     model: "dari/routing",
-    input: [{ type: "web_search_call", id: "ws_1", status: "completed" }],
+    input: [
+      {
+        type: "web_search_call",
+        status: "completed",
+        action: { type: "search", query: "OpenAI Responses docs" },
+      },
+      { role: "user", content: [{ type: "input_text", text: "continue" }] },
+    ],
   });
 
-  expect(response.status).toBe(400);
-  const body = await response.json();
-  expect(body.error.code).toBe("unsupported_response_item");
-  expect(testState.providerCalls).toHaveLength(0);
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls).toHaveLength(2);
+});
+
+test("codex hosted search filters a mixed router to OpenAI Responses", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      enabled_models: [
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "anthropic/claude-sonnet-4-6",
+        "openai/gpt-4.1-mini",
+      ],
+      provider_keys: {
+        fireworks: "sk-fireworks",
+        anthropic: "sk-anthropic",
+        openai: "sk-openai",
+      },
+      model_configs: {
+        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+          provider: "fireworks",
+          native_model_id: "deepseek-ai/DeepSeek-V4-Pro",
+          api: "openai-completions",
+          base_url: "https://fireworks.example.test",
+          context_window: 128_000,
+          supported_thinking_levels: ["off"],
+          cost: { input: 1, output: 2 },
+        },
+        "anthropic/claude-sonnet-4-6": {
+          provider: "anthropic",
+          native_model_id: "claude-sonnet-4-6",
+          api: "anthropic-messages",
+          base_url: "https://anthropic.example.test",
+          context_window: 128_000,
+          supported_thinking_levels: ["medium"],
+          cost: { input: 1, output: 2 },
+        },
+        "openai/gpt-4.1-mini": {
+          provider: "openai",
+          native_model_id: "gpt-4.1-mini",
+          api: "openai-responses",
+          base_url: "https://openai.example.test",
+          context_window: 128_000,
+          supported_thinking_levels: ["off"],
+          cost: { input: 1, output: 2 },
+        },
+      },
+    },
+  });
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "Search the web for the current OpenAI Responses docs.",
+    tools: [{ type: "web_search" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
 });
 
 test("codex responses flatten namespace tools for the temporary chat bridge", async () => {

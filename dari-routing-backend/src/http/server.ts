@@ -4,6 +4,7 @@ import {
   handleResponsesWebSocketFallback,
 } from "../ingress/codex";
 import { handleChatCompletions } from "../ingress/chat_completions";
+import { handleAnthropicMessages } from "../ingress/anthropic_messages";
 import { errorResponse, HttpError } from "./errors";
 
 const port = Number(process.env.PORT ?? "8080");
@@ -26,6 +27,11 @@ export async function handleRequest(request: Request): Promise<Response> {
   if (responsesMatch) {
     if (request.method === "GET") return handleResponsesWebSocketFallback();
     if (request.method === "POST") return await handleResponses(request, responsesMatch[1]);
+  }
+
+  const anthropicMessagesMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/messages$/);
+  if (request.method === "POST" && anthropicMessagesMatch) {
+    return await handleAnthropicMessages(request, anthropicMessagesMatch[1]);
   }
 
   const modelsMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/models$/);

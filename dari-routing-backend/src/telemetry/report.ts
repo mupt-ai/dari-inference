@@ -19,9 +19,13 @@ import { HttpError, errorCode } from "../http/errors";
 import { extendInteractionChain } from "../context/interaction_fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { assistantMessagePayload } from "../egress/chat_completions";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
-import type { SelectorRun } from "../strategies/routing";
+import {
+  selectorTraceFromError,
+  type SelectorRun,
+  type SelectorTrace,
+} from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
 
 type ReportableProviderOutcome =
@@ -76,6 +80,8 @@ function errorText(error: unknown): string | null {
 
 export class RequestReporter {
   private selectorRun: SelectorRun | null = null;
+  private selectorTrace: SelectorTrace | null = null;
+  private selectorOutputAccepted = false;
   private decision: RoutingDecision | null = null;
   private nextDecision: RoutingDecision | null = null;
   private fallbackDecision: RoutingDecision | null = null;
@@ -113,6 +119,8 @@ export class RequestReporter {
 
   attachSelectorRun(run: SelectorRun): void {
     this.selectorRun = run;
+    this.selectorTrace = run;
+    this.selectorOutputAccepted = true;
     this.decision = run.decision;
     this.nextDecision = run.decision;
     this.fallbackDecision = run.fallbackDecision ?? null;
@@ -120,6 +128,8 @@ export class RequestReporter {
 
   attachSpeculativeSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void {
     this.selectorRun = run;
+    this.selectorTrace = run;
+    this.selectorOutputAccepted = true;
     this.decision = servingDecision;
     this.nextDecision = run.decision;
     this.fallbackDecision = run.fallbackDecision ?? null;
@@ -155,6 +165,7 @@ export class RequestReporter {
   }
 
   reportSelectorFailure(error: unknown): void {
+    this.attachFailedSelectorTrace(error);
     const code = errorCode(error, "selector_execution_failed");
     this.send({ status: "selector_error", errorCode: code, errorMessage: errorText(error) ?? undefined });
   }
@@ -163,12 +174,20 @@ export class RequestReporter {
   // (missing provider key, thrown provider calls). send() is idempotent, so
   // paths that already reported are unaffected.
   reportFailure(error: unknown): void {
+    this.attachFailedSelectorTrace(error);
     const code = errorCode(error, "internal_error");
     this.send({
       status: this.decision ? "provider_error" : "selector_error",
       errorCode: code,
       errorMessage: errorText(error) ?? undefined,
     });
+  }
+
+  private attachFailedSelectorTrace(error: unknown): void {
+    const selectorTrace = selectorTraceFromError(error);
+    if (!selectorTrace) return;
+    this.selectorTrace = selectorTrace;
+    this.selectorOutputAccepted = false;
   }
 
   // Stream serializers and the non-stream runtime classify the terminal
@@ -240,6 +259,7 @@ export class RequestReporter {
         );
       }
       const run = this.selectorRun;
+      const selectorTrace = this.selectorTrace;
       const decision = this.decision;
       const selectedModel = decision?.selectedModel ?? null;
       const reasoningBucket = decision?.reasoningEffort ?? null;
@@ -336,13 +356,21 @@ export class RequestReporter {
         selected_model: selectedModel,
         selected_provider: selectedProvider,
         provider_key_source: keySource,
-        selector_latency_ms: run?.latencyMs ?? null,
+        selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
         client_request_json: a.zdr ? null : JSON.stringify(a.payload),
         client_response_json:
           a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
-        selector: run ? selectorIngest(run, a.zdr, this.pricingKnown(run.selectorModel)) : null,
+        selector: selectorTrace
+          ? selectorIngest({
+              trace: selectorTrace,
+              reason: run?.decision.reason ?? null,
+              outputAccepted: this.selectorOutputAccepted,
+              zdr: a.zdr,
+              pricingKnown: this.pricingKnown(selectorTrace.selectorModel),
+            })
+          : null,
         decision_details: {
           strategy: a.strategy,
           selected_reasoning_effort: reasoningBucket,
@@ -428,7 +456,10 @@ function extendOutputPrefix(args: {
   if (args.request.sourceProtocol === "openai_chat") {
     return [extendChain(lastHash, assistantMessagePayload(args.output))];
   }
-  return extendInteractionChain(lastHash, args.output, args.target, carriesItemIds(args.request));
+  return extendInteractionChain(lastHash, args.output, args.target, {
+    includeItemIds: carriesItemIds(args.request),
+    sourceProtocol: args.request.sourceProtocol,
+  });
 }
 
 // Codex strips provider-returned item ids from stateless HTTP requests unless
@@ -460,29 +491,53 @@ function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unk
   };
 }
 
-function selectorIngest(
-  run: SelectorRun,
-  zdr: boolean,
-  pricingKnown: boolean
-): Record<string, unknown> {
+function selectorIngest(args: {
+  trace: SelectorTrace;
+  reason: string | null;
+  outputAccepted: boolean;
+  zdr: boolean;
+  pricingKnown: boolean;
+}): Record<string, unknown> {
+  const { trace } = args;
   return {
-    selector_model: run.selectorModel,
-    candidate_models: run.selectorInput.candidate_pairs.map((candidate) => ({
+    selector_model: trace.selectorModel,
+    candidate_models: trace.selectorInput.candidate_pairs.map((candidate) => ({
       model: candidate.model,
       thinking_level: candidate.thinking_level,
     })),
-    evals: run.selectorInput.imported_evals.flatMap((card) => {
+    evals: trace.selectorInput.imported_evals.flatMap((card) => {
       const id = card.id;
       const name = card.name;
       return typeof id === "string" && typeof name === "string" ? [{ id, name }] : [];
     }),
-    cost_estimates: run.selectorInput.cost_estimates,
-    previous_model: run.selectorInput.previous_decision?.model ?? null,
-    reason: zdr ? null : run.decision.reason,
-    prompt_json: zdr ? null : JSON.stringify(run.selectorRequest),
-    output_text: zdr ? null : run.outputText,
-    usage: usageIngest(run.usage, pricingKnown),
+    cost_estimates: trace.selectorInput.cost_estimates,
+    previous_model: trace.selectorInput.previous_decision?.model ?? null,
+    reason: args.zdr ? null : args.reason,
+    prompt_json: args.zdr ? null : JSON.stringify(trace.selectorRequest),
+    output_text: args.zdr
+      ? null
+      : selectorOutputText(trace, args.outputAccepted),
+    usage: usageIngest(trace.usage, args.pricingKnown),
   };
+}
+
+function selectorOutputText(trace: SelectorTrace, accepted: boolean): string {
+  const rejected = trace.rejectedOutputTexts ?? [];
+  if (rejected.length === 0) return trace.outputText;
+  return JSON.stringify({
+    schema_version: 1,
+    kind: "selector_output_attempts",
+    attempts: [
+      ...rejected.map((outputText) => ({
+        outcome: "rejected",
+        output_text: outputText,
+      })),
+      {
+        outcome: accepted ? "accepted" : "rejected",
+        output_text: trace.outputText,
+      },
+    ],
+  });
 }
 
 // Matches the backend's ROUTING_INGEST_MAX_BYTES. Reports that would exceed

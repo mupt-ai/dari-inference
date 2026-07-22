@@ -1,13 +1,20 @@
 import { RouterCoreError } from "@dari/router-core";
 
 export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly param?: string;
+
   constructor(
-    public readonly status: number,
+    status: number,
     message: string,
-    public readonly code = "invalid_request_error",
-    public readonly param?: string
+    code = "invalid_request_error",
+    param?: string
   ) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.param = param;
   }
 }
 

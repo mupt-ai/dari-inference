@@ -1,0 +1,259 @@
+import { expect, test } from "bun:test";
+
+import { anthropicMessagesToInteraction } from "./anthropic_messages";
+import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
+import { encodePortableReasoningState } from "../../interaction/portable_reasoning_state";
+import type { ProviderIdentity } from "../../interaction/types";
+
+const CLAUDE: ProviderIdentity = {
+  provider: "anthropic",
+  api: "anthropic-messages",
+  model: "claude-sonnet-4-6",
+};
+
+test("Anthropic Messages ingress preserves images, thinking state, tools, and tool-result errors", () => {
+  const signature = encodeProviderContinuationState({
+    kind: "anthropic_thinking",
+    source: CLAUDE,
+    thinking: "Inspect the image.",
+    signature: "native-claude-signature",
+  });
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    stream: true,
+    system: [
+      { type: "text", text: "You are a coding agent.", cache_control: { type: "ephemeral" } },
+      { type: "text", text: "Use tools carefully." },
+    ],
+    thinking: { type: "adaptive" },
+    output_config: { effort: "high" },
+    tools: [
+      {
+        name: "inspect_image",
+        description: "Inspect an image",
+        input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
+    ],
+    tool_choice: { type: "auto", disable_parallel_tool_use: true },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "What is shown?" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "aW1hZ2U=" } },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "Inspect the image.", signature },
+          { type: "text", text: "I will inspect it." },
+          { type: "tool_use", id: "toolu_123", name: "inspect_image", input: { path: "shot.png" } },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_123",
+            is_error: true,
+            content: [
+              { type: "text", text: "retry" },
+              { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "cmVzdWx0" } },
+            ],
+          },
+          { type: "text", text: "Try again." },
+        ],
+      },
+    ],
+  });
+
+  expect(request).toMatchObject({
+    sourceProtocol: "anthropic_messages",
+    model: "dari/routing",
+    instructions: "You are a coding agent.\n\nUse tools carefully.",
+    stream: true,
+    parallelToolCalls: false,
+    generation: { maxOutputTokens: 4096 },
+    reasoning: { effort: "high", enabled: true },
+    toolChoice: "auto",
+    tools: [{ kind: "function", name: "inspect_image" }],
+  });
+  expect(request.items).toEqual([
+    {
+      type: "message",
+      role: "user",
+      content: [
+        { type: "text", text: "What is shown?" },
+        { type: "image", url: "data:image/png;base64,aW1hZ2U=" },
+      ],
+      contentShape: "parts",
+    },
+    {
+      type: "reasoning",
+      summary: ["Inspect the image."],
+      content: [],
+      source: CLAUDE,
+      continuation: {
+        kind: "anthropic_thinking",
+        source: CLAUDE,
+        thinking: "Inspect the image.",
+        signature: "native-claude-signature",
+      },
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "I will inspect it." }],
+      contentShape: "parts",
+    },
+    {
+      type: "tool_call",
+      callId: "toolu_123",
+      kind: "function",
+      name: "inspect_image",
+      input: { path: "shot.png" },
+      status: "completed",
+    },
+    {
+      type: "tool_result",
+      callId: "toolu_123",
+      kind: "function",
+      output: [
+        { type: "text", text: "retry" },
+        { type: "image", url: "data:image/jpeg;base64,cmVzdWx0" },
+      ],
+      outputShape: "parts",
+      isError: true,
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "Try again." }],
+      contentShape: "parts",
+    },
+  ]);
+});
+
+test("Anthropic Messages ingress preserves Claude Code interactive system messages", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      {
+        role: "system",
+        content: [{ type: "text", text: "Follow the repository instructions." }],
+      },
+      {
+        role: "user",
+        content: "Inspect the repository.",
+      },
+    ],
+  });
+
+  expect(request.instructions).toBe("You are Claude Code.");
+  expect(request.items).toEqual([
+    {
+      type: "message",
+      role: "system",
+      content: [{ type: "text", text: "Follow the repository instructions." }],
+      contentShape: "parts",
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "Inspect the repository." }],
+      contentShape: "string",
+    },
+  ]);
+});
+
+test("Anthropic Messages ingress preserves an explicit thinking budget", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    thinking: { type: "enabled", budget_tokens: 12_345 },
+    messages: [{ role: "user", content: "Think carefully." }],
+  });
+
+  expect(request.reasoning).toEqual({
+    enabled: true,
+    budgetTokens: 12_345,
+  });
+});
+
+test("Anthropic Messages ingress preserves output effort when thinking is disabled", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    thinking: { type: "disabled" },
+    output_config: { effort: "high" },
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(request.reasoning).toEqual({ effort: "high", enabled: false });
+});
+
+test("Anthropic Messages ingress preserves router-generated portable thinking", () => {
+  const signature = encodePortableReasoningState({ source: CLAUDE, itemId: "reasoning_1" });
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "Portable thought.", signature }],
+    }],
+  });
+
+  expect(request.items).toEqual([{
+    type: "reasoning",
+    summary: ["Portable thought."],
+    content: [],
+    source: CLAUDE,
+  }]);
+});
+
+test("Anthropic Messages ingress rejects raw thinking state without provider provenance", () => {
+  for (const content of [
+    { type: "thinking", thinking: "Native thought.", signature: "provider-native-signature" },
+    { type: "redacted_thinking", data: "provider-native-redacted-state" },
+  ]) {
+    expect(() => anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 4096,
+      messages: [{ role: "assistant", content: [content] }],
+    })).toThrow("must be a Dari reasoning-state envelope");
+  }
+});
+
+test("Anthropic Messages ingress rejects unhandled server-side tools", () => {
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "hello" }],
+    tools: [{ type: "web_search_20250305", name: "web_search", input_schema: {} }],
+  })).toThrow("tool type 'web_search_20250305' is not supported");
+});
+
+test("Anthropic Messages ingress rejects image transports the provider bridge cannot preserve", () => {
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    messages: [{
+      role: "user",
+      content: [{ type: "image", source: { type: "url", url: "https://example.com/image.png" } }],
+    }],
+  })).toThrow("use a base64 image source");
+});
+
+test("Anthropic Messages ingress accepts only Anthropic effort spellings", () => {
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    output_config: { effort: "xhigh" },
+    messages: [{ role: "user", content: "hello" }],
+  })).toThrow("Unsupported Anthropic effort 'xhigh'");
+});

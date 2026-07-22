@@ -2,7 +2,7 @@ import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@d
 import { expect, test } from "bun:test";
 
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
-import { openAIResponsesToInteraction } from "../interaction/openai_responses";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import type { ProviderIdentity } from "../interaction/types";
 import {
   DEFAULT_SELECTOR_MODEL,
@@ -295,7 +295,7 @@ test("a soft-error speculative result is retried after selection", async () => {
   expect(testState.providerCalls.filter((call) => call.model === DEFAULT_SELECTOR_MODEL)).toHaveLength(1);
 });
 
-test("speculative recovery uses the selector-ranked fallback", async () => {
+test("speculative recovery uses the selected route when the derived fallback is the failed incumbent", async () => {
   const payload = chatTurn();
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   testState.selectorResponse = {
@@ -307,9 +307,6 @@ test("speculative recovery uses the selector-ranked fallback", async () => {
           selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
           reasoning_effort: "high",
           reason: "best current route",
-          fallback_model: "anthropic/claude-sonnet-4-6",
-          fallback_reasoning_effort: "medium",
-          fallback_reason: "second-best cross-provider route",
         }),
       },
     ],
@@ -359,15 +356,17 @@ test("speculative recovery uses the selector-ranked fallback", async () => {
 
   const response = await postChat(payload);
   expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  );
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
     DEFAULT_SELECTOR_MODEL,
-    "anthropic/claude-sonnet-4-6",
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   ]);
 });
 
-test("speculative recovery keeps a fallback that shares the incumbent provider", async () => {
+test("speculative recovery does not skip the selected route for a later same-provider candidate", async () => {
   const payload = chatTurn();
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   testState.selectorResponse = {
@@ -379,9 +378,6 @@ test("speculative recovery keeps a fallback that shares the incumbent provider",
           selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
           reasoning_effort: "high",
           reason: "best current route",
-          fallback_model: "openai/gpt-5.5",
-          fallback_reasoning_effort: "high",
-          fallback_reason: "second-best route on another provider",
         }),
       },
     ],
@@ -427,11 +423,13 @@ test("speculative recovery keeps a fallback that shares the incumbent provider",
 
   const response = await postChat(payload);
   expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-5.5");
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  );
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
     DEFAULT_SELECTOR_MODEL,
-    "openai/gpt-5.5",
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   ]);
 });
 

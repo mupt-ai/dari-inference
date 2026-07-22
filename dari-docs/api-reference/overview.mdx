@@ -4,27 +4,7 @@ description: "Send routed model traffic over HTTP."
 icon: "book"
 ---
 
-The Router API provides OpenAI-compatible HTTP endpoints for routed model traffic. Send each request to a router-specific URL with a Routing API key and `model: "dari/routing"`.
-
-This reference covers router traffic only. For router configuration, hosted-agent deployment, and other management workflows, use the product guides and the Dari CLI.
-
-## Base URL
-
-| API | Base URL | Authentication |
-| --- | --- | --- |
-| Router API | `https://routing.dari.dev` | Routing API key. |
-
-## Authentication
-
-Send a Routing API key from the same organization as the router:
-
-```http
-Authorization: Bearer <routing-api-key>
-```
-
-See [Authentication](/authentication) and [API Keys](/api-keys) for key setup.
-
-## First Request
+Send requests to `https://routing.dari.dev/{router_id}` with a Routing API key and `model: "dari/routing"`.
 
 ```bash
 curl https://routing.dari.dev/rtr_123/chat/completions \
@@ -32,23 +12,15 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "dari/routing",
-    "messages": [{"role": "user", "content": "Write a launch checklist."}]
+    "messages": [{"role": "user", "content": "Hello from Dari"}]
   }'
 ```
 
-## Endpoints
-
 <CardGroup cols={2}>
-  <Card title="Chat Completions" icon="comment-dots" href="/api-reference/router/chat-completions">
-    Send OpenAI-compatible chat completion requests.
+  <Card title="Chat Completions API" icon="comment-dots" href="/api-reference/router/chat-completions">
+    OpenAI-compatible Chat Completions.
   </Card>
-  <Card title="Responses" icon="comments" href="/api-reference/router/responses">
-    Send OpenAI Responses requests over HTTP.
-  </Card>
-  <Card title="Models" icon="list" href="/api-reference/router/models">
-    Discover the virtual model metadata used by compatible agent clients.
-  </Card>
-  <Card title="Router Guide" icon="route" href="/router/overview">
-    Create and configure a router before sending traffic.
+  <Card title="Responses API" icon="comments" href="/api-reference/router/responses">
+    OpenAI Responses over HTTP.
   </Card>
 </CardGroup>

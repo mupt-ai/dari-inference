@@ -29,10 +29,6 @@ export type SelectorInput = {
   imported_evals: Array<Record<string, unknown>>;
   previous_decision: SelectorPreviousDecision | null;
   cost_estimates: CandidateCostEstimate[] | null;
-  fallback_config: {
-    enabled: boolean;
-    requires_different_provider: boolean;
-  };
   messages: ChatMessage[];
 };
 
@@ -93,11 +89,6 @@ export function buildSelectorInput(args: {
         }
       : null,
     cost_estimates: args.costEstimates,
-    fallback_config: {
-      enabled: args.modelFallbackEnabled === true,
-      requires_different_provider:
-        args.fallbackRequiresDifferentProvider !== false,
-    },
     messages: args.messages,
   };
   if (args.customRules !== undefined) {

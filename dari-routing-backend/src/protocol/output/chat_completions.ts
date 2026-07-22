@@ -1,14 +1,17 @@
 import { isRecord, type RoutingDecision } from "@dari/router-core";
-import { piMessageToInteractionOutput } from "../interaction/pi_output";
-import { providerToolCallIdentity } from "../interaction/tool_identity";
-import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+
+import { piMessageToInteractionOutput } from "../../providers/pi_output";
+import { providerToolCallIdentity } from "../../interaction/tool_identity";
+import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
+import { chatReasoningDetailId } from "./chat_reasoning_detail";
+import type { InteractionOutput, InteractionRequest, ProviderContinuationState, ProviderIdentity } from "../../interaction/types";
 import {
   isProviderFailureMessage,
   providerFailure,
   providerFailureFromCaught,
   providerFailureFromEvent,
   type ProviderStreamOutcome,
-} from "../runtime/provider_stream_outcome";
+} from "../../runtime/provider_stream_outcome";
 
 export function chatCompletionResponse(args: {
   id: string;
@@ -77,8 +80,10 @@ export function chatCompletionsSseStream(args: {
 
       const argumentDeltaSeen = new Set<string>();
       const toolCallIdsSeen = new Set<string>();
+      const emittedToolCallIds = new Set<string>();
       const toolCallNamesSeen = new Set<string>();
       const toolCallIndexes = new Map<string, number>();
+      let reasoningDeltaSeen = false;
       let nextToolCallIndex = 0;
       const streamIndexFor = (event: Record<string, unknown>): number => {
         const keys = toolCallStreamKeys(event);
@@ -101,10 +106,16 @@ export function chatCompletionsSseStream(args: {
           const type = event.type;
           if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
             send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
+          } else if (type === "thinking_delta" && typeof event.delta === "string" && event.delta) {
+            reasoningDeltaSeen = true;
+            send(chunk({ completion, created, model: args.model, delta: { reasoning_content: event.delta }, finishReason: null }));
           } else if (type === "toolcall_start") {
             const index = streamIndexFor(event);
             const delta = toolCallStartDelta(event, index, args.source);
-            if (typeof delta.id === "string" && delta.id) markKeys(event, toolCallIdsSeen);
+            if (typeof delta.id === "string" && delta.id) {
+              markKeys(event, toolCallIdsSeen);
+              emittedToolCallIds.add(delta.id);
+            }
             if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
             send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
           } else if (type === "toolcall_delta" && typeof event.delta === "string" && event.delta) {
@@ -119,6 +130,7 @@ export function chatCompletionsSseStream(args: {
               includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
               includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
             });
+            if (typeof delta.id === "string" && delta.id) emittedToolCallIds.add(delta.id);
             if (toolCallDeltaHasPayload(delta)) {
               send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
             }
@@ -130,6 +142,42 @@ export function chatCompletionsSseStream(args: {
             } else {
               const output = piMessageToInteractionOutput(event.message, args.source, args.request);
               terminalOutcome = { status: "completed", message: event.message, output };
+              const assistant = assistantMessagePayload(output);
+              if (!reasoningDeltaSeen && typeof assistant.reasoning_content === "string" && assistant.reasoning_content) {
+                send(chunk({
+                  completion,
+                  created,
+                  model: args.model,
+                  delta: { reasoning_content: assistant.reasoning_content },
+                  finishReason: null,
+                }));
+              }
+              if (Array.isArray(assistant.reasoning_details) && assistant.reasoning_details.length > 0) {
+                send(chunk({
+                  completion,
+                  created,
+                  model: args.model,
+                  delta: { reasoning_details: assistant.reasoning_details },
+                  finishReason: null,
+                }));
+              }
+              const terminalToolCalls = Array.isArray(assistant.tool_calls)
+                ? assistant.tool_calls.flatMap((toolCall, index) => {
+                    if (!isRecord(toolCall) || typeof toolCall.id !== "string" || emittedToolCallIds.has(toolCall.id)) {
+                      return [];
+                    }
+                    return [{ index, ...toolCall }];
+                  })
+                : [];
+              if (terminalToolCalls.length > 0) {
+                send(chunk({
+                  completion,
+                  created,
+                  model: args.model,
+                  delta: { tool_calls: terminalToolCalls },
+                  finishReason: null,
+                }));
+              }
               send(chunk({
                 completion,
                 created,
@@ -223,19 +271,55 @@ function errorChunk(args: { completion: string; created: number; model: string; 
 
 export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
   const textParts: string[] = [];
+  const reasoningParts: string[] = [];
+  const continuations: ProviderContinuationState[] = [];
   const toolCalls: Array<Record<string, unknown>> = [];
+  const toolCallIds: string[] = [];
+  const reasoningDetailIds = new Set<string>();
   for (const item of output.items) {
     if (item.type === "message") {
       textParts.push(...item.content.filter((part) => part.type === "text").map((part) => part.text));
     }
+    if (item.type === "reasoning") {
+      reasoningParts.push(...item.summary, ...item.content);
+      if (item.continuation) continuations.push(item.continuation);
+    }
     if (item.type === "tool_call") {
       toolCalls.push(toolCallMessage(item, toolCalls.length));
+      toolCallIds.push(item.callId || `call_${toolCallIds.length}`);
+    }
+    if (item.type === "hosted_tool_call") {
+      toolCalls.push(hostedToolCallMessage(item));
+      toolCallIds.push(item.id);
     }
   }
   return {
     role: "assistant",
     content: toolCalls.length > 0 && textParts.length === 0 ? null : textParts.join(""),
+    ...(reasoningParts.length > 0 ? { reasoning_content: reasoningParts.join("\n") } : {}),
     ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+    ...(continuations.length > 0
+      ? {
+          reasoning_details: continuations.map((continuation, index) => ({
+            type: "reasoning.encrypted",
+            id: chatReasoningDetailId(continuation, index, toolCallIds, reasoningDetailIds),
+            data: encodeProviderContinuationState(continuation),
+          })),
+        }
+      : {}),
+  };
+}
+
+function hostedToolCallMessage(
+  item: Extract<InteractionOutput["items"][number], { type: "hosted_tool_call" }>
+): Record<string, unknown> {
+  return {
+    id: item.id,
+    type: "function",
+    function: {
+      name: item.tool,
+      arguments: JSON.stringify(item.payload),
+    },
   };
 }
 
@@ -341,9 +425,15 @@ function toolCallFromEvent(event: Record<string, unknown>): Record<string, unkno
   if (isRecord(event.toolCall)) return event.toolCall;
   const partial = isRecord(event.partial) ? event.partial : {};
   const content = Array.isArray(partial.content) ? partial.content : [];
-  const contentIndex = typeof event.contentIndex === "number" ? event.contentIndex : typeof event.index === "number" ? event.index : undefined;
+  const contentIndex = eventContentIndex(event);
   const item = contentIndex === undefined ? undefined : content[contentIndex];
   return isRecord(item) && item.type === "toolCall" ? item : {};
+}
+
+function eventContentIndex(event: Record<string, unknown>): number | undefined {
+  if (typeof event.contentIndex === "number") return event.contentIndex;
+  if (typeof event.index === "number") return event.index;
+  return undefined;
 }
 
 function toolCallNameFromEvent(event: Record<string, unknown>): string | undefined {

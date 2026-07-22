@@ -1,0 +1,19 @@
+---
+title: "Claude Code"
+description: "Run Claude Code through a Dari Router."
+icon: "terminal"
+---
+
+[Create a router](/router/create-a-router) and a [Routing API key](/api-keys#create-a-routing-key). Copy the router endpoint and remove `/chat/completions` or `/responses` from the end.
+
+```bash
+export DARI_ROUTER_BASE_URL="https://routing.dari.dev/rtr_123"
+export DARI_ROUTING_API_KEY="dari_..."
+
+ANTHROPIC_BASE_URL="$DARI_ROUTER_BASE_URL" \
+ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \
+ANTHROPIC_API_KEY="" \
+claude --model dari/routing
+```
+
+Claude Code now runs interactively through the router. Check the router's **Requests** tab to see the model selected for each request.

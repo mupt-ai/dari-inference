@@ -10,6 +10,8 @@ const MAX_PROVIDER_LENGTH = 128;
 const MAX_API_LENGTH = 128;
 const MAX_MODEL_LENGTH = 512;
 const MAX_ITEM_ID_LENGTH = 512;
+const MAX_HOSTED_TOOL_CALL_IDS = 256;
+const MAX_HOSTED_TOOL_CALL_OFFSET = 1_000_000;
 
 type EnvelopeV1 = {
   v: 1;
@@ -88,6 +90,12 @@ function envelopeFor(value: ProviderContinuationState): EnvelopeV1 {
       state: {
         encrypted_content: value.encryptedContent,
         ...(value.providerItemId ? { item_id: value.providerItemId } : {}),
+        ...(value.hostedToolCallIds?.length
+          ? { hosted_tool_call_ids: JSON.stringify(value.hostedToolCallIds) }
+          : {}),
+        ...(value.hostedToolCallOffsets?.length
+          ? { hosted_tool_call_offsets: JSON.stringify(value.hostedToolCallOffsets) }
+          : {}),
       },
     };
   }
@@ -104,6 +112,14 @@ function stateFromEnvelope(envelope: EnvelopeV1): ProviderContinuationState {
       source: envelope.source,
       encryptedContent: envelope.state.encrypted_content,
       ...(envelope.state.item_id ? { providerItemId: envelope.state.item_id } : {}),
+      ...(envelope.state.hosted_tool_call_ids
+        ? {
+            hostedToolCallIds: hostedToolCallIds(envelope.state.hosted_tool_call_ids, 400),
+            ...(envelope.state.hosted_tool_call_offsets
+              ? { hostedToolCallOffsets: hostedToolCallOffsets(envelope.state.hosted_tool_call_offsets, 400) }
+              : {}),
+          }
+        : {}),
     };
   }
   if (envelope.kind === "anthropic_thinking") {
@@ -151,14 +167,34 @@ function validateState(
 ): Record<string, string> {
   if (!isRecord(value)) throw invalidState(status, "Provider continuation state payload is invalid.");
   if (kind === "openai_reasoning") {
-    const keysValid = hasExactKeys(value, ["encrypted_content"])
-      || hasExactKeys(value, ["encrypted_content", "item_id"]);
+    const keys = Object.keys(value);
+    const keysValid = keys.includes("encrypted_content")
+      && keys.every((key) =>
+        key === "encrypted_content"
+        || key === "item_id"
+        || key === "hosted_tool_call_ids"
+        || key === "hosted_tool_call_offsets"
+      );
     if (!keysValid) throw invalidState(status, "OpenAI continuation state schema is invalid.");
+    if (value.hosted_tool_call_offsets !== undefined && value.hosted_tool_call_ids === undefined) {
+      throw invalidState(status, "OpenAI continuation state schema is invalid.");
+    }
+    const ids = value.hosted_tool_call_ids !== undefined
+      ? hostedToolCallIds(nonEmptyString(value.hosted_tool_call_ids, status, "hosted_tool_call_ids"), status)
+      : undefined;
+    const offsets = value.hosted_tool_call_offsets !== undefined
+      ? hostedToolCallOffsets(nonEmptyString(value.hosted_tool_call_offsets, status, "hosted_tool_call_offsets"), status)
+      : undefined;
+    if (ids && offsets && ids.length !== offsets.length) {
+      throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+    }
     return {
       encrypted_content: nonEmptyString(value.encrypted_content, status, "encrypted_content"),
       ...(value.item_id !== undefined
         ? { item_id: boundedString(value.item_id, MAX_ITEM_ID_LENGTH, status, "item_id") }
         : {}),
+      ...(ids ? { hosted_tool_call_ids: JSON.stringify(ids) } : {}),
+      ...(offsets ? { hosted_tool_call_offsets: JSON.stringify(offsets) } : {}),
     };
   }
   if (kind === "anthropic_thinking") {
@@ -168,6 +204,37 @@ function validateState(
   }
   if (!hasExactKeys(value, ["data"])) throw invalidState(status, "Anthropic redacted thinking state schema is invalid.");
   return { data: nonEmptyString(value.data, status, "data") };
+}
+
+function hostedToolCallIds(value: string, status: 400 | 500): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > MAX_HOSTED_TOOL_CALL_IDS) {
+    throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+  }
+  return parsed.map((id) => boundedString(id, MAX_ITEM_ID_LENGTH, status, "hosted_tool_call_id"));
+}
+
+function hostedToolCallOffsets(value: string, status: 400 | 500): number[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > MAX_HOSTED_TOOL_CALL_IDS) {
+    throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+  }
+  return parsed.map((offset) => {
+    if (!Number.isSafeInteger(offset) || offset === 0 || Math.abs(offset) > MAX_HOSTED_TOOL_CALL_OFFSET) {
+      throw invalidState(status, "OpenAI hosted tool continuation state is invalid.");
+    }
+    return offset as number;
+  });
 }
 
 function boundedString(value: unknown, maxLength: number, status: 400 | 500, field: string): string {

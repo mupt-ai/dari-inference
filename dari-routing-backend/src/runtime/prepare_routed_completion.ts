@@ -6,7 +6,7 @@ import {
   type RoutingContext,
 } from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
-import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter } from "../telemetry/report";

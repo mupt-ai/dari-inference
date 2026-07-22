@@ -1,41 +1,26 @@
 ---
 title: "Configure Provider Keys"
-description: "Choose managed or user-supplied credentials for router traffic."
+description: "Choose managed or BYOK credentials for router traffic."
 icon: "shield-halved"
 ---
 
-A router needs a provider-key source for each built-in provider represented by its enabled models. You can use a Dari-managed credential or bring your own OpenAI, Anthropic, or Fireworks key. BYOK credentials are stored encrypted and are never shown again after you save them.
+Each built-in provider used by a router needs a key source:
 
-Organization-registered OpenAI-compatible models work differently: choose or create their encrypted organization credential when registering the model. That credential belongs to the model, not to each router, and cannot be replaced through router `provider_keys` or the router's **Keys** page.
+- **Dari-managed** uses Dari's provider account.
+- **BYOK** uses your provider key, stored encrypted.
 
-## Required Built-In Providers
+Open the router's **Keys** page and choose a source for OpenAI, Anthropic, or Fireworks. Enter a key only for BYOK providers.
 
-If the router enables these models:
+In YAML, use `managed` or `user`. Keep BYOK secrets in environment variables:
 
-```json
-[
-  "openai/gpt-5.6-sol",
-  "anthropic/claude-sonnet-4-6",
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro"
-]
+```yaml
+provider_key_sources:
+  openai: managed
+  fireworks: user
+provider_key_envs:
+  fireworks: FIREWORKS_API_KEY
 ```
 
-then it needs a key source for OpenAI, Anthropic, and Fireworks. You can mix sources; for example, use Managed OpenAI and Anthropic credentials while bringing your own Fireworks key:
+Your application sends only its Dari Routing API key. Dari uses the configured provider credential after selecting a model.
 
-| Provider | Key Source |
-| --- | --- |
-| OpenAI | Managed |
-| Anthropic | Managed |
-| Fireworks | BYOK |
-
-## Choose Key Sources In The Dashboard
-
-Open the router detail page and go to **Keys**. For each built-in provider, choose **Managed** or **BYOK**. If you choose **BYOK**, enter that provider's API key. Blank BYOK fields keep existing user-supplied keys when editing a router, so enter a new key only when adding or replacing that provider's stored key.
-
-When using the Platform API directly, `provider_key_sources[provider] = "managed"` means omit that provider from `provider_keys`; `provider_key_sources[provider] = "user"` means include a non-empty BYOK value in `provider_keys[provider]`. Dari rejects payloads that choose a managed source while also sending a provider key for the same provider.
-
-For CLI manifests, `provider_key_envs` can read a built-in provider key from an environment variable. Custom-model providers omit router-level key fields because their credential comes from the registered model.
-
-## Runtime Behavior
-
-Your application sends only a Dari Routing API key to the router endpoint. It does not send provider credentials per request. After selecting a model, Dari uses the configured router credential for a built-in provider or the credential attached to an organization-registered model.
+Organization-registered custom models use the credential saved with the model, not a router-level provider key.

@@ -1,6 +1,6 @@
-import type { ReasoningEffort } from "@dari/router-core";
+import type { HardCapability, ReasoningEffort } from "@dari/router-core";
 
-export type SourceProtocol = "openai_chat" | "openai_responses";
+export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
 
 export type InteractionResponseFormat =
   | { type: "text" }
@@ -25,6 +25,8 @@ export type ProviderContinuationState =
       source: ProviderIdentity;
       encryptedContent: string;
       providerItemId?: string;
+      hostedToolCallIds?: string[];
+      hostedToolCallOffsets?: number[];
     }
   | {
       kind: "anthropic_thinking";
@@ -41,11 +43,13 @@ export type ProviderContinuationState =
 export type InteractionText = {
   type: "text";
   text: string;
+  annotations?: Array<Record<string, unknown>>;
 };
 
 export type InteractionImage = {
   type: "image";
   url: string;
+  detail?: "auto" | "low" | "high" | "original";
 };
 
 export type InteractionContent = InteractionText | InteractionImage;
@@ -90,10 +94,30 @@ export type InteractionToolResult = {
   name?: string;
   output: string | InteractionContent[] | null;
   outputShape: "string" | "parts" | "null" | "absent";
+  isError?: boolean;
 };
 
-export type InteractionItem = InteractionMessage | InteractionReasoning | InteractionToolCall | InteractionToolResult;
-export type InteractionOutputItem = InteractionMessage | InteractionReasoning | InteractionToolCall;
+export type InteractionHostedToolCall = {
+  type: "hosted_tool_call";
+  id: string;
+  tool: "web_search";
+  providerType: "web_search_call";
+  status?: "in_progress" | "searching" | "completed" | "incomplete" | "failed";
+  payload: Record<string, unknown>;
+  source?: ProviderIdentity;
+};
+
+export type InteractionItem =
+  | InteractionMessage
+  | InteractionReasoning
+  | InteractionToolCall
+  | InteractionToolResult
+  | InteractionHostedToolCall;
+export type InteractionOutputItem =
+  | InteractionMessage
+  | InteractionReasoning
+  | InteractionToolCall
+  | InteractionHostedToolCall;
 
 export type FunctionTool = {
   kind: "function";
@@ -112,7 +136,13 @@ export type CustomTool = {
   format?: Record<string, unknown>;
 };
 
-export type InteractionTool = FunctionTool | CustomTool;
+export type HostedTool = {
+  kind: "hosted";
+  type: "web_search" | "web_search_preview";
+  config: Record<string, unknown>;
+};
+
+export type InteractionTool = FunctionTool | CustomTool | HostedTool;
 
 export type InteractionToolChoice =
   | "none"
@@ -123,6 +153,10 @@ export type InteractionToolChoice =
       kind: ToolKind;
       name: string;
       namespace?: string;
+    }
+  | {
+      kind: "hosted";
+      type: HostedTool["type"];
     };
 
 export type GenerationControls = {
@@ -134,6 +168,8 @@ export type GenerationControls = {
 
 export type ReasoningControls = {
   effort?: ReasoningEffort;
+  enabled?: boolean;
+  budgetTokens?: number;
 };
 
 export type InteractionRequest = {

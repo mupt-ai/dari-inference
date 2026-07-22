@@ -1,0 +1,27 @@
+import { expect, test } from "bun:test";
+
+import {
+  decodeUntrustedPortableReasoningState,
+  encodePortableReasoningState,
+} from "./portable_reasoning_state";
+
+const source = {
+  provider: "fireworks",
+  api: "openai-completions",
+  model: "accounts/fireworks/models/glm-5p2",
+};
+
+test("portable reasoning state is deterministic and round-trips provenance", () => {
+  const state = { source, itemId: "reasoning_1" };
+  const encoded = encodePortableReasoningState(state);
+
+  expect(encoded).toStartWith("dari-ir-v1.");
+  expect(encodePortableReasoningState(state)).toBe(encoded);
+  expect(decodeUntrustedPortableReasoningState(encoded)).toEqual(state);
+});
+
+test("portable reasoning state rejects malformed Dari envelopes and ignores provider-native state", () => {
+  expect(decodeUntrustedPortableReasoningState("provider-native-signature")).toBeNull();
+  expect(() => decodeUntrustedPortableReasoningState("dari-ir-v2.e30")).toThrow("version is not supported");
+  expect(() => decodeUntrustedPortableReasoningState("dari-ir-v1.e30")).toThrow("schema is invalid");
+});

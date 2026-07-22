@@ -1,6 +1,5 @@
-import type { RoutingDecision } from "@dari/router-core";
-import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";
-import type { InteractionOutput } from "../interaction/types";
+import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
+import type { InteractionOutput } from "../../interaction/types";
 
 export function openAIResponsesResponseId(requestId: string): string {
   return `resp_${requestId}`;
@@ -26,6 +25,7 @@ export function openAIResponsesOutputItem(
 ): Record<string, unknown> {
   if (item.type === "message") return responseMessageItem(output, item, index);
   if (item.type === "reasoning") return responseReasoningItem(output, item, index);
+  if (item.type === "hosted_tool_call") return responseHostedToolCallItem(item);
   return responseToolCallItem(item);
 }
 
@@ -70,11 +70,31 @@ function responseMessageItem(
   item: Extract<InteractionOutput["items"][number], { type: "message" }>,
   index: number
 ): Record<string, unknown> {
-  const text = item.content.filter((part) => part.type === "text").map((part) => part.text).join("");
+  const content = item.content.flatMap((part) =>
+    part.type === "text"
+      ? [{
+          type: "output_text",
+          text: part.text,
+          annotations: part.annotations ?? [],
+        }]
+      : []
+  );
   return {
-    ...responseMessageOutputItem(item.id ?? fallbackItemId("msg", output, index), text),
+    ...responseMessageOutputItem(item.id ?? fallbackItemId("msg", output, index), ""),
+    content,
     status: outputItemStatus(output),
     ...(item.phase ? { phase: item.phase } : {}),
+  };
+}
+
+function responseHostedToolCallItem(
+  item: Extract<InteractionOutput["items"][number], { type: "hosted_tool_call" }>
+): Record<string, unknown> {
+  return {
+    ...item.payload,
+    type: item.providerType,
+    id: item.id,
+    ...(item.status ? { status: item.status } : {}),
   };
 }
 
@@ -136,3 +156,4 @@ function toolArgumentsString(value: unknown): string {
   if (value === undefined || value === null) return "{}";
   return JSON.stringify(value);
 }
+import type { RoutingDecision } from "@dari/router-core";

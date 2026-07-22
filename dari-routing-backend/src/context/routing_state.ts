@@ -11,7 +11,7 @@ import {
   type RoutingCandidate,
   type SelectorInput,
 } from "@dari/router-core";
-import { internalChatCompletionsToInteraction } from "../interaction/chat_completions";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { resolveRouter } from "../strategies/routing";
 import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
 import { buildRoutingContext } from "./routing_context";

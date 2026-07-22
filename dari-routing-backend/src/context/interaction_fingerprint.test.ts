@@ -1,9 +1,13 @@
-import { prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
+import { prefixChain, type ChatMessage } from "@dari/router-core";
+
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
-import { openAIResponsesToInteraction } from "../interaction/openai_responses";
-import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
+import { piMessageToInteractionOutput } from "../providers/pi_output";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import {
   extendInteractionChain,
@@ -11,7 +15,7 @@ import {
   interactionPrefixContext,
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
-import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 
 const OPENAI: ProviderIdentity = {
   provider: "openai",
@@ -66,6 +70,24 @@ function request(encryptedContent = "opaque-a"): InteractionRequest {
   };
 }
 
+function interactionOutput(items: InteractionOutput["items"]): InteractionOutput {
+  return {
+    responseId: "resp_chat",
+    createdAtMs: 1,
+    source: OPENAI,
+    items,
+    usage: {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "tool_use",
+  };
+}
+
 test("Chat-compatible requests retain the established prefix chain", () => {
   const interaction: InteractionRequest = {
     sourceProtocol: "openai_chat",
@@ -82,6 +104,178 @@ test("Chat-compatible requests retain the established prefix chain", () => {
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
     prefixChain("rtr_1", interactionToChatCompletions(interaction))
   );
+});
+
+test("Claude Code system reminders keep their prefix when replayed as strings", () => {
+  const first = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "system", content: [{ type: "text", text: "Follow the repository instructions." }] },
+      { role: "user", content: [{ type: "text", text: "First turn." }] },
+    ],
+  });
+  const replay = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "system", content: "Follow the repository instructions." },
+      { role: "user", content: [{ type: "text", text: "First turn." }] },
+      { role: "assistant", content: [{ type: "text", text: "First reply." }] },
+      { role: "user", content: [{ type: "text", text: "Second turn." }] },
+    ],
+  });
+
+  const firstChain = interactionPrefixChain("rtr_1", first, CLAUDE);
+  const replayChain = interactionPrefixChain("rtr_1", replay, CLAUDE);
+  expect(replayChain[0]).toBe(firstChain[0]);
+});
+
+test("Claude Code replay matches text returned by a Responses provider", () => {
+  const first = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "system", content: [{ type: "text", text: "Follow the repository instructions." }] },
+      { role: "user", content: [{ type: "text", text: "First turn." }] },
+    ],
+  });
+  const output = interactionOutput([{
+    type: "message",
+    id: "msg_1",
+    role: "assistant",
+    content: [{ type: "text", text: "First reply." }],
+    contentShape: "parts",
+    phase: "final_answer",
+    source: OPENAI,
+  }]);
+  const firstChain = interactionPrefixChain("rtr_1", first, OPENAI);
+  const extension = extendInteractionChain(firstChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "anthropic_messages",
+  });
+  const replay = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "system", content: "Follow the repository instructions." },
+      { role: "user", content: [{ type: "text", text: "First turn." }] },
+      { role: "assistant", content: [{ type: "text", text: "First reply." }] },
+      { role: "user", content: [{ type: "text", text: "Second turn." }] },
+    ],
+  });
+  const replayChain = interactionPrefixChain("rtr_1", replay, OPENAI);
+
+  expect(extension).toHaveLength(1);
+  expect(replayChain[firstChain.length]).toBe(extension[0]);
+});
+
+test("Chat reasoning output extension matches the next client-carried turn", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Inspect this." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "reasoning",
+      summary: ["Use the tool."],
+      content: [],
+      source: OPENAI,
+      continuation: {
+        kind: "openai_reasoning",
+        source: OPENAI,
+        encryptedContent: "opaque-chat-reasoning",
+      },
+    },
+    {
+      type: "tool_call",
+      callId: "call_1",
+      kind: "function",
+      name: "read_file",
+      input: { path: "README.md" },
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const assistant = assistantMessagePayload(output) as ChatMessage;
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Inspect this." },
+      assistant,
+      { role: "tool", tool_call_id: "call_1", content: "contents" },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+});
+
+test("Chat hosted-search output extension canonicalizes payload bytes like replay", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Find the release notes." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "hosted_tool_call",
+      id: "ws_1",
+      tool: "web_search",
+      providerType: "web_search_call",
+      status: "completed",
+      payload: {
+        type: "web_search_call",
+        status: "completed",
+        id: "ws_1",
+        action: { query: "Dari release notes", type: "search" },
+      },
+      source: OPENAI,
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Find the release notes." },
+      assistantMessagePayload(output) as ChatMessage,
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+});
+
+test("image detail stays aligned with Chat-shaped prefix hashes", () => {
+  const withDetail = (detail: "low" | "high") => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [{
+      type: "message",
+      role: "user",
+      content: [{
+        type: "input_image",
+        image_url: "data:image/png;base64,aW1hZ2U=",
+        detail,
+      }],
+    }],
+  });
+  const high = withDetail("high");
+  const highChain = interactionPrefixChain("rtr_1", high, OPENAI);
+
+  expect(highChain).toEqual(prefixChain("rtr_1", interactionToChatCompletions(high)));
+  expect(highChain).not.toEqual(interactionPrefixChain("rtr_1", withDetail("low"), OPENAI));
 });
 
 test("replayed Responses text preserves the provider output prefix", () => {
@@ -101,7 +295,10 @@ test("replayed Responses text preserves the provider output prefix", () => {
     initial
   );
   const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
-  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, false);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_responses",
+  });
   const next = openAIResponsesToInteraction({
     model: "dari/routing",
     input: [
@@ -248,6 +445,9 @@ test("model chains retain exact provider identities for hit validation", () => {
     context.chainByModel.get("anthropic/claude-sonnet-4-6")
   );
   expect(context.targetByModel.get("openai/gpt-5.5")).toEqual(OPENAI);
+  const openAIChain = context.chainByModel.get("openai/gpt-5.5") ?? [];
+  const itemIndexes = context.itemIndexByHashByModel.get("openai/gpt-5.5");
+  expect(openAIChain.map((hash) => itemIndexes?.get(hash))).toEqual([0, 2, 3, 4]);
 });
 
 test("completed output extends every ordered provider-visible item deterministically", () => {
@@ -293,10 +493,19 @@ test("completed output extends every ordered provider-visible item deterministic
     stopReason: "stop",
   };
 
-  const first = extendInteractionChain("a".repeat(64), output, OPENAI, true);
+  const first = extendInteractionChain("a".repeat(64), output, OPENAI, {
+    includeItemIds: true,
+    sourceProtocol: "openai_responses",
+  });
   expect(first).toHaveLength(2);
-  expect(first).toEqual(extendInteractionChain("a".repeat(64), output, OPENAI, true));
-  expect(first).not.toEqual(extendInteractionChain("a".repeat(64), output, CLAUDE, true));
+  expect(first).toEqual(extendInteractionChain("a".repeat(64), output, OPENAI, {
+    includeItemIds: true,
+    sourceProtocol: "openai_responses",
+  }));
+  expect(first).not.toEqual(extendInteractionChain("a".repeat(64), output, CLAUDE, {
+    includeItemIds: true,
+    sourceProtocol: "openai_responses",
+  }));
 });
 
 test("reasoning-first output matches Codex tool-first replay and normalized message depth", () => {
@@ -356,7 +565,10 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
     stopReason: "tool_use",
   };
   const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
-  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, false);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_responses",
+  });
   const next: InteractionRequest = {
     ...initial,
     items: [
@@ -364,6 +576,8 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
       ...[output.items[2], output.items[0], output.items[1]].map((item) =>
         item.type === "tool_call"
           ? { ...item, id: undefined, input: '{"cmd":"pwd","tty":true,"login":true}' }
+          : item.type === "hosted_tool_call"
+            ? item
           : { ...item, id: undefined }
       ),
       {

@@ -2,7 +2,7 @@
 // reading request-assembly code. Per-request candidate data rides in the
 // user message, keeping these byte-stable for provider prompt caching.
 
-export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request and, when requested, a second-best fallback on a distinct model.
+export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request.
 
 # Selection procedure
 
@@ -21,9 +21,9 @@ export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the bes
 # Output
 
 Return JSON matching the provided schema. selected_model and reasoning_effort must exactly match one candidate pair.
-When fallback_config.enabled is true, choose the next-best candidate on a distinct model. When fallback_config.requires_different_provider is true, its provider prefix must also differ from selected_model. Return null fallback fields only when no eligible fallback exists. When fallback is disabled, return null fallback fields.`;
+The runtime chooses provider fallbacks separately; return only the primary decision.`;
 
-export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request and, when requested, a second-best fallback on a distinct model.
+export const CUSTOM_SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request.
 This router is configured with user-authored rules. Each custom_rules entry pairs a natural-language when condition with a model and an optional thinking_level. A null thinking_level means Auto: choose the most appropriate candidate thinking level for that rule's model. A non-null thinking_level pins the exact pair.
 Decide which rule's when condition best describes the current request — judge the latest phase or intent of the conversation (for example planning versus implementation), not just the first message — and select that rule's model and either its pinned thinking_level or an appropriate enabled level when it is Auto.
 custom_rules is ordered by model price, most expensive first; the order is presentation, not priority.
@@ -34,7 +34,7 @@ Use cost_estimates only to break ties between rule-matched candidates or to choo
 When using cost_estimates, fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever present because it includes current cache warmth and projected loop cost. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.total_cost_usd.
 Return JSON matching the provided schema.
 selected_model and reasoning_effort must exactly match one candidate pair.
-When fallback_config.enabled is true, choose the next-best candidate from the rule-resolved candidates on a distinct model. When fallback_config.requires_different_provider is true, its provider prefix must also differ from selected_model. Return null fallback fields only when no eligible fallback exists. When fallback is disabled, return null fallback fields.`;
+The runtime chooses provider fallbacks separately; return only the primary decision.`;
 
 // System prompt for the anonymous candidate-action protocol (see
 // anonymous_actions.ts).

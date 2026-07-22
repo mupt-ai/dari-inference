@@ -1,0 +1,38 @@
+---
+title: "Pi"
+description: "Run Pi through a Dari Router."
+icon: "terminal"
+---
+
+[Create a router](/router/create-a-router) and export a [Routing API key](/api-keys#create-a-routing-key):
+
+```bash
+export DARI_ROUTING_API_KEY="dari_..."
+```
+
+Add this provider to `~/.pi/agent/models.json`. Replace `baseUrl` with your router endpoint minus `/chat/completions` or `/responses`.
+
+```json
+{
+  "providers": {
+    "dari": {
+      "baseUrl": "https://routing.dari.dev/rtr_123",
+      "api": "openai-completions",
+      "apiKey": "DARI_ROUTING_API_KEY",
+      "models": [
+        {
+          "id": "dari/routing",
+          "name": "Dari Router",
+          "reasoning": false
+        }
+      ]
+    }
+  }
+}
+```
+
+```bash
+pi --provider dari --model dari/routing
+```
+
+Check the router's **Requests** tab to see each selection.

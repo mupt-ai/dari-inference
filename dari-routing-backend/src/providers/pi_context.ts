@@ -1,4 +1,3 @@
-import { isRecord } from "@dari/router-core";
 import { HttpError } from "../http/errors";
 import type {
   InteractionContent,
@@ -14,6 +13,7 @@ import {
   compatibleProviderContinuation,
   sameProviderIdentity,
 } from "../interaction/provider_continuation_state";
+import { isOpenAIResponsesApi } from "./model_capabilities";
 
 const UNKNOWN_SOURCE: ProviderIdentity = {
   provider: "dari",
@@ -88,7 +88,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
         toolCallId: call?.id ?? item.callId,
         toolName: call?.name ?? item.name ?? "tool",
         content: toolResultContent(item.output),
-        isError: false,
+        isError: item.isError ?? false,
         timestamp,
       });
       continue;
@@ -110,7 +110,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
           const firstToolCall = assistant.content.findIndex((content) => content.type === "toolCall");
           assistant.content.splice(firstToolCall === -1 ? assistant.content.length : firstToolCall, 0, {
             type: "text",
-            text: readable,
+            text: portableReasoningText(request.items, itemIndex, readable, target),
           });
         }
       }
@@ -129,6 +129,20 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
       toolCalls.set(item.callId, { id, name });
       continue;
     }
+    if (item.type === "hosted_tool_call") {
+      if (isOpenAIResponsesApi(target.api)) {
+        const assistant = assistantFor(item.source ?? target);
+        assistant.content.push({
+          type: "providerItem",
+          item: item.payload,
+          // Pi's generic estimator treats non-text assistant blocks like tool calls.
+          // These compatibility fields stay in process; the Responses adapter emits only `item`.
+          name: "providerItem",
+          arguments: item.payload,
+        });
+      }
+      continue;
+    }
     if (item.role === "assistant") {
       const assistant = assistantFor(item.source ?? (pending ? identityOf(pending) : UNKNOWN_SOURCE));
       for (const [contentIndex, content] of item.content.entries()) {
@@ -137,6 +151,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
           assistant.content.push({
             type: "text",
             text: content.text,
+            ...(content.annotations?.length ? { annotations: content.annotations } : {}),
             ...(signatureId ? { textSignature: textSignature(signatureId, item.phase) } : {}),
           });
         } else {
@@ -149,7 +164,8 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
 
   const context: Record<string, unknown> = { messages };
   if (systemParts.length > 0) context.systemPrompt = systemParts.join("\n\n");
-  if (request.tools.length > 0) context.tools = request.tools.map(toolToPi);
+  const clientTools = request.tools.filter((tool) => tool.kind !== "hosted");
+  if (clientTools.length > 0) context.tools = clientTools.map(toolToPi);
   return context;
 }
 
@@ -208,14 +224,39 @@ function contentToPi(content: InteractionContent): Record<string, unknown> {
   if (!image) {
     throw new HttpError(400, "Only base64 data URLs are supported for routed image input.", "invalid_request_error", "input.image_url");
   }
-  return { type: "image", mimeType: image.mimeType, data: image.data };
+  return {
+    type: "image",
+    mimeType: image.mimeType,
+    data: image.data,
+    ...(content.detail !== undefined ? { detail: content.detail } : {}),
+  };
+}
+
+function portableReasoningText(
+  items: ReadonlyArray<InteractionItem>,
+  itemIndex: number,
+  readable: string,
+  target: ProviderIdentity
+): string {
+  if (target.api !== "openai-completions") return readable;
+  for (let index = itemIndex + 1; index < items.length; index += 1) {
+    const next = items[index];
+    if (next.type === "reasoning" || next.type === "tool_call") continue;
+    if (next.type === "message" && next.role === "assistant") {
+      return next.content.some((part) => part.type === "text" && part.text.length > 0)
+        ? `${readable}\n\n`
+        : readable;
+    }
+    break;
+  }
+  return readable;
 }
 
 function readableContent(content: InteractionContent[]): string {
   return content.map((part) => (part.type === "text" ? part.text : "(image omitted)")).join("\n");
 }
 
-function toolToPi(tool: InteractionTool): Record<string, unknown> {
+function toolToPi(tool: Exclude<InteractionTool, { kind: "hosted" }>): Record<string, unknown> {
   return {
     name: toolWireName(tool.namespace, tool.name),
     description: tool.description ?? "",
@@ -265,3 +306,4 @@ function zeroUsage(): Record<string, unknown> {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
 }
+import { isRecord } from "@dari/router-core";

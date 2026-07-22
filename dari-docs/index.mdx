@@ -1,41 +1,28 @@
 ---
-title: "Dari"
-description: "Route model requests or deploy hosted Flue agents."
+title: "Dari Overview"
+description: "Route requests across the models you enable."
 icon: "house"
 ---
 
-Dari has two products. **Dari Router** gives an application one endpoint that selects from the models you enable for each request. **Hosted Agents** deploy Flue TypeScript projects—projects built with the [`@flue/runtime`](https://www.npmjs.com/package/@flue/runtime) agent framework—and run them through sessions that preserve their version and conversation state across messages.
-
-## Choose A Product
+Dari gives applications and coding agents one model endpoint. A router chooses an enabled model and reasoning level for each request.
 
 <CardGroup cols={2}>
   <Card title="Router Quickstart" icon="route" href="/router/quickstart">
-    Create a router and send your first routed model request.
-  </Card>
-  <Card title="Hosted Agent Quickstart" icon="rocket" href="/agent/quickstart">
-    Create a Flue project, deploy it, and send its first message.
+    Create a router and send a request.
   </Card>
   <Card title="Router Overview" icon="arrows-split-up-and-left" href="/router/overview">
-    Learn how a router selects a model and thinking level for each request.
+    Understand routing and setup.
   </Card>
-  <Card title="Hosted Agents Overview" icon="robot" href="/agent/overview">
-    Learn how projects, versions, sessions, messages, and credentials fit together.
+  <Card title="Claude Code" icon="terminal" href="/router/coding-agents/claude-code">
+    Run Claude Code through Dari.
   </Card>
-</CardGroup>
-
-## Authentication
-
-Use browser login for interactive dashboard and account workflows. Use a **Management API key** for supported headless CLI operations, and a separate **Routing API key** when an application sends traffic to a router.
-
-<CardGroup cols={2}>
-  <Card title="Authentication" icon="user-lock" href="/authentication">
-    Choose the right authentication method for each workflow.
+  <Card title="Codex" icon="code" href="/router/coding-agents/codex">
+    Run Codex through Dari.
   </Card>
-  <Card title="API Keys" icon="key" href="/api-keys">
-    Create Management and Routing keys for separate purposes.
+  <Card title="Pi" icon="terminal" href="/router/coding-agents/pi">
+    Run Pi through Dari.
+  </Card>
+  <Card title="Router API" icon="book" href="/api-reference/overview">
+    View HTTP endpoints.
   </Card>
 </CardGroup>
-
-## Router Base URL
-
-Send documented Chat Completions, Responses, and model-discovery requests to `https://routing.dari.dev`. The [Router API Reference](/api-reference/overview) covers those HTTP endpoints. Organization management and Hosted Agent guides use the Dari CLI rather than presenting an incomplete Platform API reference.

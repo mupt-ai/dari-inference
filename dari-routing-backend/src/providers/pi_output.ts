@@ -1,6 +1,8 @@
 import { isRecord } from "@dari/router-core";
+
 import { HttpError } from "../http/errors";
-import { providerToolCallIdentity, toolsByWireName } from "./tool_identity";
+import { providerToolCallIdentity, toolsByWireName } from "../interaction/tool_identity";
+import { isOpenAIResponsesApi } from "./model_capabilities";
 import type {
   InteractionItem,
   InteractionOutput,
@@ -10,13 +12,16 @@ import type {
   ProviderContinuationState,
   ProviderIdentity,
   ToolKind,
-} from "./types";
+} from "../interaction/types";
 
 export function piMessageToInteractionOutput(
   message: Record<string, unknown>,
   source: ProviderIdentity,
   request: Pick<InteractionRequest, "tools">
 ): InteractionOutput {
+  if (isRecord(message.providerResponse) && isOpenAIResponsesApi(source.api)) {
+    return openAIProviderResponseToInteractionOutput(message.providerResponse, message, source, request);
+  }
   const tools = toolsByWireName(request.tools);
   const items: InteractionOutput["items"] = [];
   const content = message.content;
@@ -68,6 +73,188 @@ export function piMessageToInteractionOutput(
     stopReason: stopReason(message.stopReason),
     ...(typeof message.errorMessage === "string" ? { errorMessage: message.errorMessage } : {}),
   };
+}
+
+function openAIProviderResponseToInteractionOutput(
+  response: Record<string, unknown>,
+  message: Record<string, unknown>,
+  source: ProviderIdentity,
+  request: Pick<InteractionRequest, "tools">
+): InteractionOutput {
+  if (!Array.isArray(response.output)) {
+    throw invalidProviderOutput("OpenAI Responses output must be an array.");
+  }
+  const tools = toolsByWireName(request.tools);
+  const items: InteractionOutput["items"] = response.output.map((value) => {
+    if (!isRecord(value) || typeof value.type !== "string") {
+      throw invalidProviderOutput("OpenAI Responses output items must be typed objects.");
+    }
+    if (value.type === "reasoning") return openAIProviderReasoningItem(value, source);
+    if (value.type === "message") return openAIProviderMessageItem(value, source);
+    if (value.type === "function_call") {
+      const argumentsValue = requiredString(value.arguments, "function call arguments");
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(argumentsValue);
+      } catch {
+        throw invalidProviderOutput("function call arguments are not valid JSON.");
+      }
+      if (!isRecord(parsed)) throw invalidProviderOutput("function call arguments must be an object.");
+      return toolCallItem({
+        id: `${requiredString(value.call_id, "function call ID")}|${requiredString(value.id, "function item ID")}`,
+        name: requiredString(value.name, "function call name"),
+        arguments: parsed,
+      }, source, tools);
+    }
+    if (value.type === "web_search_call") {
+      return {
+        type: "hosted_tool_call" as const,
+        id: requiredString(value.id, "web search call ID"),
+        tool: "web_search" as const,
+        providerType: "web_search_call" as const,
+        ...(openAIHostedStatus(value.status) ? { status: openAIHostedStatus(value.status) } : {}),
+        payload: { ...value },
+        source,
+      };
+    }
+    throw invalidProviderOutput(`OpenAI Responses output item type '${value.type}' is not supported.`);
+  });
+  attachHostedReplayIds(items);
+
+  return {
+    responseId: optionalString(response.id) ?? optionalString(message.responseId),
+    createdAtMs: (finiteNumber(response.created_at) ?? Date.now() / 1000) * 1000,
+    source,
+    items,
+    usage: interactionUsage(message.usage),
+    stopReason: stopReason(message.stopReason),
+    ...(typeof message.errorMessage === "string" ? { errorMessage: message.errorMessage } : {}),
+  };
+}
+
+function attachHostedReplayIds(items: InteractionOutput["items"]): void {
+  const firstReasoningIndex = items.findIndex((item) => item.type === "reasoning");
+  if (firstReasoningIndex < 0) return;
+
+  const callsByReasoning = new Map<number, Array<{ id: string; offset: number }>>();
+  // Provider output is ordered into reasoning groups: leading calls belong to
+  // the first group, and each later reasoning item starts the next group.
+  let currentReasoningIndex = firstReasoningIndex;
+  for (let callIndex = 0; callIndex < items.length; callIndex += 1) {
+    const item = items[callIndex];
+    if (item.type === "reasoning") {
+      currentReasoningIndex = callIndex;
+      continue;
+    }
+    if (item.type !== "hosted_tool_call") continue;
+    const reasoning = items[currentReasoningIndex];
+    if (reasoning.type !== "reasoning" || reasoning.continuation?.kind !== "openai_reasoning") continue;
+    const calls = callsByReasoning.get(currentReasoningIndex) ?? [];
+    calls.push({ id: item.id, offset: callIndex - currentReasoningIndex });
+    callsByReasoning.set(currentReasoningIndex, calls);
+  }
+
+  for (const [reasoningIndex, calls] of callsByReasoning) {
+    const item = items[reasoningIndex];
+    if (item.type !== "reasoning" || item.continuation?.kind !== "openai_reasoning") continue;
+    item.continuation = {
+      ...item.continuation,
+      hostedToolCallIds: calls.map(({ id }) => id),
+      hostedToolCallOffsets: calls.map(({ offset }) => offset),
+    };
+  }
+}
+
+function openAIProviderReasoningItem(
+  value: Record<string, unknown>,
+  source: ProviderIdentity
+): Extract<InteractionItem, { type: "reasoning" }> {
+  const encryptedContent = optionalString(value.encrypted_content);
+  const id = optionalString(value.id);
+  return {
+    type: "reasoning",
+    ...(id ? { id } : {}),
+    summary: providerTextEntries(value.summary, "summary_text"),
+    content: providerTextEntries(value.content, "reasoning_text"),
+    source,
+    ...(encryptedContent
+      ? {
+          continuation: {
+            kind: "openai_reasoning" as const,
+            source,
+            encryptedContent,
+            ...(id ? { providerItemId: id } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+function openAIProviderMessageItem(
+  value: Record<string, unknown>,
+  source: ProviderIdentity
+): Extract<InteractionItem, { type: "message" }> {
+  if (!Array.isArray(value.content)) throw invalidProviderOutput("message content must be an array.");
+  const content = value.content.map((part) => {
+    if (!isRecord(part)) throw invalidProviderOutput("message content parts must be objects.");
+    if (part.type !== "output_text" && part.type !== "refusal") {
+      throw invalidProviderOutput(`message content type '${String(part.type ?? "unknown")}' is not supported.`);
+    }
+    const text = requiredStringAllowEmpty(
+      part.type === "refusal" ? part.refusal : part.text,
+      "message content text"
+    );
+    const annotations = providerAnnotations(part.annotations);
+    return {
+      type: "text" as const,
+      text,
+      ...(annotations.length ? { annotations } : {}),
+    };
+  });
+  const phase = value.phase === "commentary" || value.phase === "final_answer" ? value.phase : undefined;
+  return {
+    type: "message",
+    ...(optionalString(value.id) ? { id: optionalString(value.id) } : {}),
+    role: "assistant",
+    content,
+    contentShape: "parts",
+    ...(phase ? { phase } : {}),
+    source,
+  };
+}
+
+function providerTextEntries(value: unknown, type: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw invalidProviderOutput(`${type} entries must be an array.`);
+  return value.map((entry) => {
+    if (!isRecord(entry) || entry.type !== type || typeof entry.text !== "string") {
+      throw invalidProviderOutput(`${type} entries are malformed.`);
+    }
+    return entry.text;
+  });
+}
+
+function providerAnnotations(value: unknown): Array<Record<string, unknown>> {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw invalidProviderOutput("message annotations must be an array.");
+  return value.map((annotation) => {
+    if (!isRecord(annotation) || typeof annotation.type !== "string") {
+      throw invalidProviderOutput("message annotations must be typed objects.");
+    }
+    return { ...annotation };
+  });
+}
+
+function openAIHostedStatus(
+  value: unknown
+): "in_progress" | "searching" | "completed" | "incomplete" | "failed" | undefined {
+  return value === "in_progress" ||
+    value === "searching" ||
+    value === "completed" ||
+    value === "incomplete" ||
+    value === "failed"
+    ? value
+    : undefined;
 }
 
 function reasoningItem(
@@ -124,7 +311,8 @@ function toolCallItem(
   const piId = requiredString(block.id, "tool call ID");
   const flattenedName = requiredString(block.name, "tool call name");
   const identity = providerToolCallIdentity(piId, source);
-  const tool = tools.get(flattenedName);
+  const candidate = tools.get(flattenedName);
+  const tool = candidate?.kind === "hosted" ? undefined : candidate;
   const kind: ToolKind = tool?.kind ?? "function";
   const argumentsValue = isRecord(block.arguments) ? block.arguments : {};
   return {
@@ -220,6 +408,11 @@ function stopReason(value: unknown): InteractionOutput["stopReason"] {
 
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== "string" || !value) throw invalidProviderOutput(`${field} is missing.`);
+  return value;
+}
+
+function requiredStringAllowEmpty(value: unknown, field: string): string {
+  if (typeof value !== "string") throw invalidProviderOutput(`${field} is missing.`);
   return value;
 }
 

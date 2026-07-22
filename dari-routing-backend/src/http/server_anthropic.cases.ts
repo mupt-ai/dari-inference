@@ -1,0 +1,181 @@
+import { expect, test } from "bun:test";
+
+import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
+import {
+  postAnthropic,
+  routerFetchMock,
+  sseEvents,
+  testModelConfig,
+  testState,
+} from "./server_test_fixture";
+
+const CLAUDE = {
+  provider: "anthropic",
+  api: "anthropic-messages",
+  model: "claude-sonnet-4-6",
+};
+
+test("Anthropic Messages endpoint routes images and returns client-carried thinking state", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "toolUse",
+    usage: { input: 10, output: 4, cacheRead: 2, cacheWrite: 1, totalTokens: 17 },
+    content: [
+      { type: "thinking", thinking: "Inspect first.", thinkingSignature: "native-signature" },
+      { type: "text", text: "I will inspect it." },
+      { type: "toolCall", id: "toolu_inspect", name: "inspect_image", arguments: { path: "image.png" } },
+    ],
+  };
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "high" },
+    system: [{ type: "text", text: "Use tools." }],
+    tools: [{ name: "inspect_image", input_schema: { type: "object" } }],
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: "Describe this." },
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "aW1hZ2U=" } },
+      ],
+    }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  const body = await response.json();
+  expect(body).toMatchObject({
+    type: "message",
+    role: "assistant",
+    model: "anthropic/claude-sonnet-4-6",
+    stop_reason: "tool_use",
+    content: [
+      { type: "thinking", thinking: "Inspect first." },
+      { type: "text", text: "I will inspect it." },
+      { type: "tool_use", id: "toolu_inspect", name: "inspect_image" },
+    ],
+    dari_routing: { selected_model: "anthropic/claude-sonnet-4-6", reasoning_effort: "high" },
+  });
+  expect(decodeUntrustedProviderContinuationState(body.content[0].signature)).toEqual({
+    kind: "anthropic_thinking",
+    source: CLAUDE,
+    thinking: "Inspect first.",
+    signature: "native-signature",
+  });
+  expect(testState.providerCalls.at(-1)).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    selectedReasoningEffort: "high",
+    request: {
+      source_protocol: "anthropic_messages",
+      messages: [
+        { role: "system", content: "Use tools." },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe this." },
+            { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } },
+          ],
+        },
+      ],
+    },
+  });
+});
+
+test("Anthropic Messages endpoint streams native event frames", async () => {
+  routeToClaude();
+  const thinking = { type: "thinking", thinking: "Inspect first.", thinkingSignature: "native-signature" };
+  const text = { type: "text", text: "Done." };
+  const terminal = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "stop",
+    usage: { input: 10, output: 4, totalTokens: 14 },
+    content: [thinking, text],
+  };
+  testState.streamEvents = () => asyncEvents([
+    { type: "thinking_start", contentIndex: 0, partial: terminal },
+    { type: "thinking_delta", contentIndex: 0, delta: "Inspect first.", partial: terminal },
+    { type: "thinking_end", contentIndex: 0, partial: terminal },
+    { type: "text_start", contentIndex: 1, partial: terminal },
+    { type: "text_delta", contentIndex: 1, delta: "Done.", partial: terminal },
+    { type: "text_end", contentIndex: 1, partial: terminal },
+    { type: "done", message: terminal },
+  ]);
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    stream: true,
+    thinking: { type: "adaptive" },
+    output_config: { effort: "high" },
+    messages: [{ role: "user", content: "Think, then answer." }],
+  });
+  const events = sseEvents(await response.text());
+
+  expect(response.status).toBe(200);
+  expect(events.map((event) => event.event)).toEqual([
+    "message_start",
+    "content_block_start",
+    "content_block_delta",
+    "content_block_delta",
+    "content_block_stop",
+    "content_block_start",
+    "content_block_delta",
+    "content_block_stop",
+    "message_delta",
+    "message_stop",
+  ]);
+});
+
+test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
+  const response = await postAnthropic({
+    model: "not-routing",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    type: "error",
+    error: { type: "invalid_request_error", message: "Only model 'dari/routing' is supported." },
+  });
+});
+
+function routeToClaude(): void {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: "anthropic/claude-sonnet-4-6",
+        reasoning_effort: "high",
+        reason: "reasoning and images",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["anthropic/claude-sonnet-4-6"],
+      provider_keys: { anthropic: "sk-anthropic" },
+      provider_key_sources: { anthropic: "user" },
+      model_thinking_levels: { "anthropic/claude-sonnet-4-6": ["medium", "high"] },
+      model_configs: {
+        "anthropic/claude-sonnet-4-6": testModelConfig(
+          "anthropic/claude-sonnet-4-6",
+          { input: 3, output: 15 },
+          ["medium", "high"]
+        ),
+      },
+      evals: [],
+    },
+  });
+}
+
+async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
+  yield* events;
+}

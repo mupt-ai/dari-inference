@@ -71,13 +71,18 @@ export function providerFailureFromEvent(event: Record<string, unknown>): Record
 }
 
 export function providerFailureFromCaught(error: unknown): Record<string, unknown> {
-  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "Provider request failed.";
-  const failure = providerFailure(message);
+  const failure = providerFailure(caughtErrorMessage(error));
   if (!isRecord(error)) return failure;
   for (const key of ["statusCode", "status_code", "status", "httpStatus", "code", "error"]) {
     if (error[key] !== undefined) failure[key] = error[key];
   }
   return failure;
+}
+
+function caughtErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return "Provider request failed.";
 }
 
 export function providerFailure(message: string): Record<string, unknown> {

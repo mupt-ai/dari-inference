@@ -13,6 +13,7 @@ export type CandidateModelMetadata = {
   // Provider API identifier, e.g. "anthropic-messages" or "openai-responses".
   api: string;
   supportsImageInput: boolean;
+  supportsHostedWebSearch: boolean;
   // Whether the provider API can serialize response_format for structured
   // output (JSON schema) requests.
   supportsStructuredOutput: boolean;
@@ -30,6 +31,8 @@ export function resolveCompatibleCandidates(args: {
   // The client's explicit reasoning_effort request, when present. Pins every
   // candidate to that level.
   requestedReasoningEffort?: ReasoningEffort;
+  // Some protocols carry an independent hard thinking-enabled constraint.
+  thinkingEnabled?: boolean;
   // The request's tool_choice value in OpenAI wire shape ("none" | "auto" |
   // "required" | "any" | {..forced tool..}). Only forced-tool detection is
   // applied here.
@@ -68,6 +71,18 @@ export function resolveCompatibleCandidates(args: {
     }
   }
 
+  if (args.requiredCapabilities.includes("openai_hosted_web_search")) {
+    candidates = candidates.filter(({ metadata }) => metadata.supportsHostedWebSearch);
+    if (candidates.length === 0) {
+      throw new RouterCoreError(
+        "invalid_request",
+        "Hosted web search requires an enabled OpenAI or Azure Responses model for this router.",
+        "unsupported_tool",
+        "tools",
+      );
+    }
+  }
+
   const requested = args.requestedReasoningEffort;
   for (const { model, metadata } of candidates) {
     const supportedLevels = metadata.supportedThinkingLevels.filter(
@@ -78,7 +93,9 @@ export function resolveCompatibleCandidates(args: {
       (level) => isReasoningEffort(level) && supportedLevels.includes(level),
     );
     const levels = requested === undefined
-      ? enabledLevels
+      ? args.thinkingEnabled
+        ? enabledLevels.filter((level) => level !== "off")
+        : enabledLevels
       : enabledLevels.includes(requested)
         ? [requested]
         : [];
@@ -109,7 +126,9 @@ export function resolveCompatibleCandidates(args: {
   throw new RouterCoreError(
     "invalid_request",
     requested === undefined
-      ? "No enabled model/thinking-level pair is compatible with this request."
+      ? args.thinkingEnabled
+        ? "Thinking is enabled, but no enabled non-off model/thinking-level pair is compatible with this request."
+        : "No enabled model/thinking-level pair is compatible with this request."
       : `reasoning_effort '${requested}' is not supported by any enabled model for this router.`,
     "unsupported_reasoning_effort",
     requested === undefined ? undefined : "reasoning_effort",

@@ -1,7 +1,7 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 
-import { interactionToChatCompletions } from "../interaction/chat_completions";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 
@@ -35,7 +35,13 @@ mock.module("../providers/pi", () => ({
   }),
 }));
 
-const { providerKeyForSelectedModel, resolveRouter, selectModel, validateRoutingRequest } = await import("./routing");
+const {
+  providerKeyForSelectedModel,
+  resolveRouter,
+  selectModel,
+  selectorTraceFromError,
+  validateRoutingRequest,
+} = await import("./routing");
 mock.restore();
 
 beforeEach(() => {
@@ -202,7 +208,7 @@ test("selects a model returned as strict JSON", async () => {
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
-test("accepts a same-provider fallback when the router allows any provider", async () => {
+test("derives the first eligible fallback in the runtime when any provider is allowed", async () => {
   selectorMessage = {
     stopReason: "stop",
     content: [
@@ -212,9 +218,6 @@ test("accepts a same-provider fallback when the router allows any provider", asy
           selected_model: "openai/gpt-4.1-mini",
           reasoning_effort: "medium",
           reason: "best",
-          fallback_model: "openai/gpt-5.5",
-          fallback_reasoning_effort: "medium",
-          fallback_reason: "second best",
         }),
       },
     ],
@@ -237,15 +240,20 @@ test("accepts a same-provider fallback when the router allows any provider", asy
   expect(run.fallbackDecision).toEqual({
     selectedModel: "openai/gpt-5.5",
     reasoningEffort: "medium",
-    reason: "second best",
+    reason: "Runtime-selected fallback for the routed primary decision.",
   });
-  expect(run.selectorInput.fallback_config).toEqual({
-    enabled: true,
-    requires_different_provider: false,
-  });
+  expect(run.selectorInput).not.toHaveProperty("fallback_config");
+  const responseSchema = (
+    selectorRequests[0].response_format as Record<string, Record<string, Record<string, unknown>>>
+  ).json_schema.schema;
+  expect(responseSchema.properties).not.toHaveProperty("fallback_model");
+  const systemPrompt = (
+    selectorRequests[0].messages as Array<{ role: string; content: string }>
+  )[0]?.content;
+  expect(systemPrompt).not.toContain("second-best fallback");
 });
 
-test("rejects a same-provider fallback when a different provider is required", async () => {
+test("runtime fallback skips same-provider candidates when a different provider is required", async () => {
   selectorMessage = {
     stopReason: "stop",
     content: [
@@ -255,31 +263,70 @@ test("rejects a same-provider fallback when a different provider is required", a
           selected_model: "openai/gpt-4.1-mini",
           reasoning_effort: "medium",
           reason: "best",
-          fallback_model: "openai/gpt-5.5",
-          fallback_reasoning_effort: "medium",
-          fallback_reason: "same provider",
         }),
       },
     ],
   };
 
-  await expect(
-    selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "openai/gpt-5.5",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+  });
+
+  expect(run.fallbackDecision).toEqual({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "medium",
+    reason: "Runtime-selected fallback for the routed primary decision.",
+  });
+});
+
+test("production owns fallback derivation for injected selectors such as GRPO", async () => {
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+    selectorAdapter: async (args) => ({
+      decision: {
+        selectedModel: "openai/gpt-4.1-mini",
+        reasoningEffort: "medium",
+        reason: "GRPO selected one constrained action.",
       },
-      candidates: mediumCandidates(
-        "openai/gpt-4.1-mini",
-        "openai/gpt-5.5",
-        "anthropic/claude-sonnet-4-6",
-      ),
-      modelFallbackEnabled: true,
-      fallbackRequiresDifferentProvider: true,
+      fallbackDecision: {
+        selectedModel: "openai/not-a-candidate",
+        reasoningEffort: "medium",
+        reason: "Adapters do not own fallbacks.",
+      },
+      selectorModel: "grpo-policy-v1",
+      candidates: args.candidates,
+      selectorInput: args.selectorInput,
+      selectorRequest: args.selectorRequest,
+      outputText: '{"action":"A"}',
+      usage: null,
+      latencyMs: 1,
     }),
-  ).rejects.toThrow(
-    "Selector returned an ineligible fallback model/thinking-level pair.",
-  );
+  });
+
+  expect(run.fallbackDecision).toEqual({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "medium",
+    reason: "Runtime-selected fallback for the routed primary decision.",
+  });
 });
 
 test("treats a null fallback_model with an explanatory reason as no fallback", async () => {
@@ -531,15 +578,75 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
   ]);
 });
 
-test("rejects invalid selector JSON instead of guessing", async () => {
+test("retries malformed selector output once and retains its raw output and cost", async () => {
+  selectorMessageQueue = [
+    {
+      stopReason: "stop",
+      usage: {
+        input: 10,
+        output: 1,
+        totalTokens: 11,
+        cost: { input: 0.001, output: 0.002, total: 0.003 },
+      },
+      content: [{ type: "text", text: "not json" }],
+    },
+    {
+      stopReason: "stop",
+      usage: {
+        input: 4,
+        output: 2,
+        totalTokens: 6,
+        cost: { input: 0.0004, output: 0.0002, total: 0.0006 },
+      },
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            selected_model: "openai/gpt-4.1-mini",
+            reasoning_effort: "medium",
+            reason: "valid retry",
+          }),
+        },
+      ],
+    },
+  ];
+
+  const run = await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+  });
+
+  expect(selectorRequests).toHaveLength(2);
+  expect(run.rejectedOutputTexts).toEqual(["not json"]);
+  expect(run.outputText).toContain("valid retry");
+  expect(run.usage).toMatchObject({
+    input: 14,
+    output: 3,
+    totalTokens: 17,
+    cost: { input: 0.0014, output: 0.0022, total: 0.0036 },
+  });
+});
+
+test("rejects invalid selector JSON after one retry and exposes both raw attempts", async () => {
   selectorMessage = { stopReason: "stop", content: [{ type: "text", text: "openai/gpt-4.1-mini" }] };
 
-  await expect(
-    selectModel({
+  let thrown: unknown;
+  try {
+    await selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
-    }),
-  ).rejects.toThrow("Selector returned invalid JSON.");
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(thrown).toBeInstanceOf(Error);
+  expect((thrown as Error).message).toBe("Selector returned invalid JSON.");
+  expect(selectorRequests).toHaveLength(2);
+  expect(selectorTraceFromError(thrown)).toMatchObject({
+    outputText: "openai/gpt-4.1-mini",
+    rejectedOutputTexts: ["openai/gpt-4.1-mini"],
+  });
 });
 
 test("synthesizes a safe reason when selector omits one", async () => {
@@ -576,13 +683,27 @@ test("rejects selector models outside the router", async () => {
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/o3", reasoning_effort: "medium", reason: "hard" }) }],
   };
 
-  await expect(
-    selectModel({
+  let thrown: unknown;
+  try {
+    await selectModel({
       request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
-    }),
-  ).rejects.toThrow(
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(thrown).toBeInstanceOf(Error);
+  expect((thrown as Error).message).toBe(
     "Selector returned a model/thinking-level pair outside this router's candidates.",
+  );
+  expect(selectorRequests).toHaveLength(1);
+  expect(selectorTraceFromError(thrown)?.outputText).toBe(
+    JSON.stringify({
+      selected_model: "openai/o3",
+      reasoning_effort: "medium",
+      reason: "hard",
+    }),
   );
 });
 

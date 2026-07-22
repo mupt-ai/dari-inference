@@ -13,50 +13,53 @@
     "dark": "/logo/dark.svg"
   },
   "navigation": {
-    "groups": [
+    "tabs": [
       {
-        "group": "Start Here",
-        "pages": [
-          "index",
-          "router/quickstart",
-          "agent/quickstart"
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "index",
+              "router/quickstart"
+            ]
+          },
+          {
+            "group": "Router Guides",
+            "pages": [
+              "router/overview",
+              "router/create-a-router",
+              "router/configure-models",
+              "router/configure-provider-keys",
+              "evals/overview",
+              "router/send-chat-completions",
+              "router/stream-responses",
+              "router/use-tool-calls"
+            ]
+          },
+          {
+            "group": "Coding Agents",
+            "pages": [
+              "router/coding-agents/claude-code",
+              "router/coding-agents/codex",
+              "router/coding-agents/pi"
+            ]
+          },
+          {
+            "group": "Account And Access",
+            "pages": [
+              "authentication",
+              "api-keys"
+            ]
+          }
         ]
       },
       {
-        "group": "Router",
-        "pages": [
-          "router/overview",
-          "router/create-a-router",
-          "router/configure-models",
-          "router/configure-provider-keys",
-          "evals/overview",
-          "router/send-chat-completions",
-          "router/stream-responses",
-          "router/use-tool-calls"
-        ]
-      },
-      {
-        "group": "Hosted Agents",
-        "pages": [
-          "agent/overview",
-          "agent/deploy-an-agent",
-          "agent/sessions-and-messages"
-        ]
-      },
-      {
-        "group": "Account and Access",
-        "pages": [
-          "authentication",
-          "api-keys"
-        ]
-      },
-      {
-        "group": "Router API Reference",
+        "tab": "Router API Reference",
         "pages": [
           "api-reference/overview",
           "api-reference/router/chat-completions",
-          "api-reference/router/responses",
-          "api-reference/router/models"
+          "api-reference/router/responses"
         ]
       }
     ]
@@ -69,6 +72,10 @@
     {
       "source": "/router/api-reference",
       "destination": "/api-reference/overview"
+    },
+    {
+      "source": "/router/use-coding-agents",
+      "destination": "/router/coding-agents/claude-code"
     }
   ]
 }

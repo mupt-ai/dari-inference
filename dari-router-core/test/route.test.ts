@@ -13,12 +13,14 @@ const METADATA: Record<string, CandidateModelMetadata> = {
   [MINI]: {
     api: "openai-responses",
     supportsImageInput: true,
+    supportsHostedWebSearch: true,
     supportsStructuredOutput: true,
     supportedThinkingLevels: ["medium"],
   },
   [SONNET]: {
     api: "anthropic-messages",
     supportsImageInput: true,
+    supportsHostedWebSearch: false,
     supportsStructuredOutput: false,
     supportedThinkingLevels: ["medium"],
   },
@@ -127,6 +129,21 @@ test("prepareRoute recovers conversation state and builds the selector request",
   expect(input.imported_evals).toHaveLength(1);
   expect(selectorPreparation.selectorRequest.model).toBe("selector/model");
   expect(selectorPreparation.selectorRequest.reasoning_effort).toBe("off");
+});
+
+test("cross-model anchors size the tail from the candidate's chain", () => {
+  const prepared = prepareRoute(routeInput({
+    tailCharsByHashByModel: new Map([
+      [MINI, new Map([["mini-h1", 4]])],
+      [SONNET, new Map([["sonnet-h1", 400]])],
+    ]),
+  }));
+  const estimateByModel = new Map(
+    prepared.costEstimates.map((estimate) => [estimate.model, estimate]),
+  );
+
+  expect(estimateByModel.get(MINI)?.est_prompt_tokens).toBe(2049);
+  expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(2353);
 });
 
 test("zdr blanks previous-decision reasons recovered from prefix state", () => {

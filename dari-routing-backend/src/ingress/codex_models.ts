@@ -1,4 +1,5 @@
 import type { ResolvedRouter } from "../types";
+import { modelSupportsHostedWebSearch } from "../providers/model_capabilities";
 
 const DEFAULT_CODEX_CONTEXT_WINDOW = 128_000;
 
@@ -12,11 +13,21 @@ function codexRouterContextWindow(router: Pick<ResolvedRouter, "enabled_models" 
   return windows.length > 0 ? Math.min(...windows) : DEFAULT_CODEX_CONTEXT_WINDOW;
 }
 
+function codexRouterSupportsHostedWebSearch(
+  router: Pick<ResolvedRouter, "enabled_models" | "model_configs">
+): boolean {
+  return router.enabled_models.some((model) => {
+    const config = router.model_configs?.[model];
+    return config ? modelSupportsHostedWebSearch({ model: config }) : false;
+  });
+}
+
 export function codexModelsResponse(
   router: Pick<ResolvedRouter, "enabled_models" | "model_configs">,
   supportsImageInput: boolean
 ): Record<string, unknown> {
   const contextWindow = codexRouterContextWindow(router);
+  const supportsHostedWebSearch = codexRouterSupportsHostedWebSearch(router);
   return {
     models: [
       {
@@ -45,7 +56,7 @@ export function codexModelsResponse(
         support_verbosity: false,
         default_verbosity: null,
         apply_patch_tool_type: "freeform",
-        web_search_tool_type: "text",
+        web_search_tool_type: supportsHostedWebSearch ? "text" : null,
         truncation_policy: { mode: "tokens", limit: 10_000 },
         supports_parallel_tool_calls: true,
         supports_image_detail_original: false,

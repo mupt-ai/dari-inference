@@ -87,6 +87,21 @@ test("fails before routing when no pair satisfies explicit reasoning", () => {
   ).toThrow(RouterCoreError);
 });
 
+test("thinking-enabled requests fail instead of silently selecting an off-only pair", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      thinkingEnabled: true,
+      requiredCapabilities: [],
+      candidateModels: ["anthropic/claude-sonnet-4-6"],
+      metadataLookup: metadataLookup({
+        "anthropic/claude-sonnet-4-6": metadata(["off"], {
+          api: "anthropic-messages",
+        }),
+      }),
+    })
+  ).toThrow("Thinking is enabled, but no enabled non-off model/thinking-level pair");
+});
+
 test("forced tool choice removes non-off Anthropic pairs but keeps off", () => {
   const compatible = resolveCompatibleCandidates({
     toolChoice: "required",
@@ -176,6 +191,45 @@ test("filters provider APIs that cannot carry structured output", () => {
   ]);
 });
 
+test("hosted web search keeps only host-approved Responses candidates", () => {
+  const compatible = resolveCompatibleCandidates({
+    requiredCapabilities: ["openai_hosted_web_search"],
+    candidateModels: [
+      "fireworks/deepseek-v4",
+      "openai/gpt-5.5",
+      "openai/gpt-5.6-sol",
+      "azure/gpt-5.5",
+    ],
+    metadataLookup: metadataLookup({
+      "fireworks/deepseek-v4": metadata(["off"]),
+      "openai/gpt-5.5": metadata(["off", "medium"], { supportsHostedWebSearch: true }),
+      "openai/gpt-5.6-sol": metadata(["off", "high"], { supportsHostedWebSearch: true }),
+      "azure/gpt-5.5": metadata(["off", "medium"], { supportsHostedWebSearch: true }),
+    }),
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "off" },
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+    { model: "openai/gpt-5.6-sol", reasoningEffort: "off" },
+    { model: "openai/gpt-5.6-sol", reasoningEffort: "high" },
+    { model: "azure/gpt-5.5", reasoningEffort: "off" },
+    { model: "azure/gpt-5.5", reasoningEffort: "medium" },
+  ]);
+});
+
+test("hosted web search fails before selection without an approved candidate", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      requiredCapabilities: ["openai_hosted_web_search"],
+      candidateModels: ["fireworks/deepseek-v4"],
+      metadataLookup: metadataLookup({
+        "fireworks/deepseek-v4": metadata(["off"]),
+      }),
+    })
+  ).toThrow("Hosted web search requires an enabled OpenAI or Azure Responses model");
+});
+
 function metadataLookup(entries: Record<string, CandidateModelMetadata>) {
   return (modelId: string) =>
     entries[modelId] ??
@@ -189,6 +243,7 @@ function metadata(
   return {
     api: "openai-responses",
     supportsImageInput: true,
+    supportsHostedWebSearch: false,
     supportsStructuredOutput: overrides.api === "anthropic-messages" ? false : true,
     supportedThinkingLevels,
     ...overrides,

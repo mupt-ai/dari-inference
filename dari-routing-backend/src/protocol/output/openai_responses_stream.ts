@@ -1,4 +1,3 @@
-import { isRecord, type RoutingDecision } from "@dari/router-core";
 import {
   openAIResponsesOutputItem,
   openAIResponsesOutputItems,
@@ -7,20 +6,20 @@ import {
   openAIResponsesTerminal,
   openAIResponsesUsage,
 } from "./openai_responses_output";
-import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { piMessageToInteractionOutput } from "../../providers/pi_output";
 import type {
   InteractionOutput,
   InteractionOutputItem,
   InteractionRequest,
   ProviderIdentity,
-} from "../interaction/types";
+} from "../../interaction/types";
 import {
   isProviderFailureMessage,
   providerFailure,
   providerFailureFromCaught,
   providerFailureFromEvent,
   type ProviderStreamOutcome,
-} from "../runtime/provider_stream_outcome";
+} from "../../runtime/provider_stream_outcome";
 
 type StreamArgs = {
   id: string;
@@ -143,8 +142,11 @@ class ResponsesAccumulator {
   private readonly messagePartStarted = new Set<number>();
   private readonly reasoningPartStarted = new Set<number>();
   private readonly reasoningSummaryCompleted = new Set<number>();
+  private readonly providerIndexByContentIndex = new Map<number, number>();
+  private readonly pendingProviderIndexes: number[] = [];
   private activeIndex: number | null = null;
   private finalOutput: InteractionOutput | null = null;
+  private providerResponse: Record<string, unknown> | null = null;
 
   constructor(
     private readonly args: StreamArgs,
@@ -153,6 +155,10 @@ class ResponsesAccumulator {
 
   consume(event: Record<string, unknown>, send: Send): void {
     const type = event.type;
+    if (type === "provider_event" && isRecord(event.event)) {
+      this.consumeProviderEvent(event.event, send);
+      return;
+    }
     if (type === "text_start" || type === "thinking_start" || type === "toolcall_start") {
       const index = this.indexFor(event);
       this.activate(index, send);
@@ -208,7 +214,23 @@ class ResponsesAccumulator {
   }
 
   complete(message: Record<string, unknown>, send: Send): InteractionOutput {
-    const terminal = piMessageToInteractionOutput(message, this.args.source, this.args.request);
+    const codexTerminalOmittedOutput =
+      this.args.source.api === "openai-codex-responses"
+      && this.providerResponse !== null
+      && (!Array.isArray(this.providerResponse.output) || this.providerResponse.output.length === 0)
+      && this.items.size > 0;
+    const terminal = piMessageToInteractionOutput(
+      this.providerResponse && !codexTerminalOmittedOutput
+        ? { ...message, providerResponse: this.providerResponse }
+        : message,
+      this.args.source,
+      this.args.request
+    );
+    if (codexTerminalOmittedOutput) {
+      terminal.items = [...this.items.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([, item]) => item);
+    }
     for (const index of this.items.keys()) {
       if (index >= terminal.items.length) {
         throw new Error(`Provider terminal output omitted streamed output item ${index}.`);
@@ -227,6 +249,91 @@ class ResponsesAccumulator {
     this.finalOutput = terminal;
     for (const index of [...this.items.keys()].sort((a, b) => a - b)) this.sendItemDone(index, send);
     return terminal;
+  }
+
+  private consumeProviderEvent(event: Record<string, unknown>, send: Send): void {
+    const type = typeof event.type === "string" ? event.type : "";
+    if (
+      (type === "response.completed" || type === "response.incomplete") &&
+      isRecord(event.response)
+    ) {
+      this.providerResponse = event.response;
+      return;
+    }
+
+    if (type === "response.output_item.added" && isRecord(event.item)) {
+      const index = providerOutputIndex(event);
+      if (event.item.type === "web_search_call") {
+        const item = providerHostedToolCall(event.item, this.args.source);
+        this.items.set(index, item);
+        this.addedIndexes.add(index);
+        send(type, providerEventPayload(event));
+        return;
+      }
+      if (!this.providerIndexIsMapped(index)) this.pendingProviderIndexes.push(index);
+      if (
+        event.item.type === "message"
+        && typeof event.item.id === "string"
+        && !this.messageIds.has(index)
+      ) {
+        this.messageIds.set(index, event.item.id);
+      }
+      if (
+        event.item.type === "reasoning"
+        && typeof event.item.id === "string"
+        && !this.reasoningIds.has(index)
+      ) {
+        this.reasoningIds.set(index, event.item.id);
+      }
+      return;
+    }
+
+    if (type === "response.output_item.done" && isRecord(event.item)) {
+      const index = providerOutputIndex(event);
+      if (event.item.type === "message") {
+        this.applyProviderMessageAnnotations(index, event.item);
+        return;
+      }
+      if (event.item.type !== "web_search_call") return;
+      this.items.set(index, providerHostedToolCall(event.item, this.args.source));
+      if (!this.addedIndexes.has(index)) {
+        this.addedIndexes.add(index);
+        send("response.output_item.added", { output_index: index, item: event.item });
+      }
+      this.completedIndexes.add(index);
+      send(type, providerEventPayload(event));
+      return;
+    }
+
+    if (type === "response.output_text.annotation.added") {
+      const index = providerOutputIndex(event);
+      const item = this.items.get(index);
+      const contentIndex = typeof event.content_index === "number" ? event.content_index : 0;
+      if (item?.type === "message" && isRecord(event.annotation)) {
+        const part = item.content[contentIndex];
+        if (part?.type === "text") {
+          part.annotations = [...(part.annotations ?? []), { ...event.annotation }];
+        }
+      }
+      send(type, providerEventPayload(event));
+      return;
+    }
+    if (type.startsWith("response.web_search_call.")) {
+      send(type, providerEventPayload(event));
+    }
+  }
+
+  private applyProviderMessageAnnotations(index: number, item: Record<string, unknown>): void {
+    const message = this.items.get(index);
+    if (message?.type !== "message" || !Array.isArray(item.content)) return;
+    for (const [contentIndex, providerPart] of item.content.entries()) {
+      if (!isRecord(providerPart) || !Array.isArray(providerPart.annotations)) continue;
+      const part = message.content[contentIndex];
+      if (part?.type !== "text") continue;
+      part.annotations = providerPart.annotations.flatMap((annotation) =>
+        isRecord(annotation) ? [{ ...annotation }] : []
+      );
+    }
   }
 
   currentOutputItems(): Array<Record<string, unknown>> {
@@ -295,7 +402,8 @@ class ResponsesAccumulator {
   private itemFromEndEvent(event: Record<string, unknown>, index: number): InteractionOutputItem | null {
     if (isRecord(event.partial)) {
       const output = piMessageToInteractionOutput(event.partial, this.args.source, this.args.request);
-      if (output.items[index]) return output.items[index];
+      const contentIndex = event.contentIndex;
+      if (typeof contentIndex === "number" && output.items[contentIndex]) return output.items[contentIndex];
     }
     if (event.type === "toolcall_end" && isRecord(event.toolCall)) {
       const output = piMessageToInteractionOutput(
@@ -340,7 +448,10 @@ class ResponsesAccumulator {
     if (item.type === "message") {
       const id = String(serialized.id);
       const text = item.content.filter((part) => part.type === "text").map((part) => part.text).join("");
-      const part = { type: "output_text", text, annotations: [] };
+      const annotations = item.content.flatMap((part) =>
+        part.type === "text" ? part.annotations ?? [] : []
+      );
+      const part = { type: "output_text", text, annotations };
       this.sendMessagePartAdded(index, id, send);
       send("response.output_text.done", {
         item_id: id,
@@ -388,11 +499,29 @@ class ResponsesAccumulator {
   }
 
   private indexFor(event: Record<string, unknown>): number {
-    const index = event.contentIndex;
-    if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    const contentIndex = event.contentIndex;
+    if (typeof contentIndex !== "number" || !Number.isInteger(contentIndex) || contentIndex < 0) {
       throw new Error("Provider stream event is missing a valid contentIndex.");
     }
-    return index;
+    const existing = this.providerIndexByContentIndex.get(contentIndex);
+    if (existing !== undefined) return existing;
+    const providerIndex = this.pendingProviderIndexes.shift() ?? this.nextAvailableOutputIndex(contentIndex);
+    this.providerIndexByContentIndex.set(contentIndex, providerIndex);
+    return providerIndex;
+  }
+
+  private providerIndexIsMapped(index: number): boolean {
+    return [...this.providerIndexByContentIndex.values()].includes(index);
+  }
+
+  private nextAvailableOutputIndex(candidate: number): number {
+    const reserved = new Set([
+      ...this.items.keys(),
+      ...this.pendingProviderIndexes,
+      ...this.providerIndexByContentIndex.values(),
+    ]);
+    while (reserved.has(candidate)) candidate += 1;
+    return candidate;
   }
 
   private baseOutput(): InteractionOutput {
@@ -414,8 +543,57 @@ class ResponsesAccumulator {
   }
 }
 
+function providerOutputIndex(event: Record<string, unknown>): number {
+  const index = event.output_index;
+  if (typeof index !== "number" || !Number.isInteger(index) || index < 0) {
+    throw new Error("OpenAI provider event is missing a valid output_index.");
+  }
+  return index;
+}
+
+function providerEventPayload(event: Record<string, unknown>): Record<string, unknown> {
+  const { type: _type, sequence_number: _sequenceNumber, ...payload } = event;
+  return payload;
+}
+
+function providerHostedToolCall(
+  item: Record<string, unknown>,
+  source: ProviderIdentity
+): Extract<InteractionOutputItem, { type: "hosted_tool_call" }> {
+  if (item.type !== "web_search_call" || typeof item.id !== "string" || !item.id) {
+    throw new Error("OpenAI provider web search item is malformed.");
+  }
+  const status = providerHostedStatus(item.status);
+  return {
+    type: "hosted_tool_call",
+    id: item.id,
+    tool: "web_search",
+    providerType: "web_search_call",
+    ...(status ? { status } : {}),
+    payload: { ...item },
+    source,
+  };
+}
+
+function providerHostedStatus(
+  value: unknown
+): "in_progress" | "searching" | "completed" | "incomplete" | "failed" | undefined {
+  return value === "in_progress" ||
+    value === "searching" ||
+    value === "completed" ||
+    value === "incomplete" ||
+    value === "failed"
+    ? value
+    : undefined;
+}
+
 function sameOutputIdentity(left: InteractionOutputItem, right: InteractionOutputItem): boolean {
   if (left.type !== right.type) return false;
+  if (left.type === "hosted_tool_call" && right.type === "hosted_tool_call") {
+    return left.id === right.id
+      && left.tool === right.tool
+      && left.providerType === right.providerType;
+  }
   if (left.type !== "tool_call" || right.type !== "tool_call") return true;
   return left.callId === right.callId
     && left.kind === right.kind
@@ -469,3 +647,4 @@ function sendFailure(
 function streamedItemId(prefix: "msg" | "rs", responseId: string, index: number): string {
   return `${prefix}_${responseId}_${index}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
 }
+import { isRecord, type RoutingDecision } from "@dari/router-core";

@@ -249,14 +249,12 @@ function selectorRunForDecision(
   selectorArgs: ProductionSelectorAdapterArgs,
   decision: GrpoTurnDecision,
 ): ProductionSelectorRun {
-  const fallbackDecision = fallbackForDecision(selectorArgs, decision.candidate);
   return {
     decision: {
       selectedModel: decision.candidate.model,
       reasoningEffort: decision.candidate.reasoningEffort,
       reason: `GRPO policy selected anonymous action ${decision.action}.`,
     },
-    ...(fallbackDecision === undefined ? {} : { fallbackDecision }),
     selectorModel: `grpo-policy-v${decision.sample.policyVersion}`,
     candidates: selectorArgs.candidates,
     selectorInput: selectorArgs.selectorInput,
@@ -281,54 +279,6 @@ function assertSelectorRunMatchesProductionValidation(
   if (!selectorArgs.candidates.some((candidate) => sameCandidate(candidate, selected))) {
     throw new Error("GRPO selector selected a candidate outside the production candidate set");
   }
-  const eligibleFallbacks = selectorArgs.candidates.filter(
-    (candidate) =>
-      candidate.model !== selected.model &&
-      (selectorArgs.fallbackRequiresDifferentProvider !== true ||
-        providerForModel(candidate.model) !== providerForModel(selected.model)),
-  );
-  if (selectorArgs.modelFallbackEnabled !== true) {
-    if (run.fallbackDecision !== undefined) {
-      throw new Error("GRPO selector returned a fallback when production fallback is disabled");
-    }
-    return;
-  }
-  if (eligibleFallbacks.length === 0) {
-    if (run.fallbackDecision !== undefined) {
-      throw new Error("GRPO selector returned a fallback without an eligible production fallback");
-    }
-    return;
-  }
-  if (run.fallbackDecision === undefined) {
-    throw new Error("GRPO selector did not return an eligible production fallback");
-  }
-  const fallback = {
-    model: run.fallbackDecision.selectedModel,
-    reasoningEffort: run.fallbackDecision.reasoningEffort,
-  };
-  if (!eligibleFallbacks.some((candidate) => sameCandidate(candidate, fallback))) {
-    throw new Error("GRPO selector fallback is outside the eligible production fallback set");
-  }
-}
-
-function fallbackForDecision(
-  selectorArgs: ProductionSelectorAdapterArgs,
-  selected: ProductionRoutingCandidate,
-): ProductionSelectorRun["fallbackDecision"] {
-  if (selectorArgs.modelFallbackEnabled !== true) return undefined;
-  const selectedProvider = providerForModel(selected.model);
-  const fallback = selectorArgs.candidates.find(
-    (candidate) =>
-      candidate.model !== selected.model &&
-      (selectorArgs.fallbackRequiresDifferentProvider !== true ||
-        providerForModel(candidate.model) !== selectedProvider),
-  );
-  if (fallback === undefined) return undefined;
-  return {
-    selectedModel: fallback.model,
-    reasoningEffort: fallback.reasoningEffort,
-    reason: "Fallback candidate for GRPO-selected route.",
-  };
 }
 
 function sameCandidate(
@@ -374,10 +324,6 @@ function servedCandidateFromRuntimeResult(
     model: result.routing.selectedModel,
     reasoningEffort: result.routing.reasoningEffort,
   };
-}
-
-function providerForModel(model: string): string {
-  return (model.split("/", 1)[0] ?? model).toLowerCase();
 }
 
 function deriveSeed(seed: number, label: string): number {

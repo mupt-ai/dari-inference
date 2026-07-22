@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { internalChatCompletionsToInteraction } from "../interaction/chat_completions";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import {
   createExperimentRoutedRuntimeReporter,
   RoutedRuntimeProviderSettledError,

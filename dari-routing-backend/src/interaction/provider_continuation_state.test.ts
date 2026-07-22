@@ -12,6 +12,8 @@ const states: ProviderContinuationState[] = [
     source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
     encryptedContent: "openai-opaque-state",
     providerItemId: "rs_provider",
+    hostedToolCallIds: ["ws_search", "ws_open_page"],
+    hostedToolCallOffsets: [-1, 2],
   },
   {
     kind: "anthropic_thinking",
@@ -62,6 +64,30 @@ test.each([
     kind: "openai_reasoning",
     source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
     state: { encrypted_content: "x", extra: "not allowed" },
+  }),
+  encodedEnvelope({
+    v: 1,
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    state: { encrypted_content: "x", hosted_tool_call_ids: "not-json" },
+  }),
+  encodedEnvelope({
+    v: 1,
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    state: { encrypted_content: "x", hosted_tool_call_offsets: "[1]" },
+  }),
+  encodedEnvelope({
+    v: 1,
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    state: { encrypted_content: "x", hosted_tool_call_ids: "[\"ws_1\"]", hosted_tool_call_offsets: "[1,2]" },
+  }),
+  encodedEnvelope({
+    v: 1,
+    kind: "openai_reasoning",
+    source: { provider: "openai", api: "openai-responses", model: "gpt-5.5" },
+    state: { encrypted_content: "x", hosted_tool_call_ids: "[\"ws_1\"]", hosted_tool_call_offsets: "[0]" },
   }),
   encodedEnvelope({
     v: 1,

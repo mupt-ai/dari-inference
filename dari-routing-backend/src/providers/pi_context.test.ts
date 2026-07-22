@@ -13,10 +13,25 @@ const OPENAI_GPT_54: ProviderIdentity = {
   api: "openai-responses",
   model: "gpt-5.4",
 };
+const OPENAI_CODEX_GPT_56_SOL: ProviderIdentity = {
+  provider: "openai-codex",
+  api: "openai-codex-responses",
+  model: "gpt-5.6-sol",
+};
+const AZURE_GPT_55: ProviderIdentity = {
+  provider: "azure",
+  api: "azure-openai-responses",
+  model: "gpt-5.5",
+};
 const CLAUDE: ProviderIdentity = {
   provider: "anthropic",
   api: "anthropic-messages",
   model: "claude-sonnet-4-6",
+};
+const FIREWORKS: ProviderIdentity = {
+  provider: "fireworks",
+  api: "openai-completions",
+  model: "accounts/fireworks/models/deepseek-v4-flash",
 };
 
 test("restores OpenAI reasoning only for its exact provider API and model", () => {
@@ -49,6 +64,7 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
         name: "read_file",
         output: "contents",
         outputShape: "string",
+        isError: true,
       },
     ],
   });
@@ -77,6 +93,7 @@ test("restores OpenAI reasoning only for its exact provider API and model", () =
     role: "toolResult",
     toolCallId: "call_123|fc_123",
     toolName: "read_file",
+    isError: true,
   });
 
   const switched = buildContext(request, OPENAI_GPT_54);
@@ -318,6 +335,41 @@ test("does not replay continuation state through a mismatched provider API", () 
   expect(JSON.stringify(context)).toContain("Safe readable context.");
 });
 
+test("keeps a visible boundary between portable reasoning and Fireworks assistant text", () => {
+  const context = buildContext(
+    interaction({
+      items: [
+        {
+          type: "reasoning",
+          summary: ["Portable reasoning."],
+          content: [],
+          continuation: {
+            kind: "anthropic_thinking",
+            source: CLAUDE,
+            thinking: "Private Claude state.",
+            signature: "claude-signature",
+          },
+        },
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "Assistant answer." }],
+          contentShape: "parts",
+          source: CLAUDE,
+        },
+      ],
+    }),
+    FIREWORKS
+  );
+  const assistant = (context.messages as Array<Record<string, unknown>>)[0];
+
+  expect(assistant.content).toEqual([
+    { type: "text", text: "Portable reasoning.\n\n" },
+    { type: "text", text: "Assistant answer." },
+  ]);
+  expect(JSON.stringify(context)).not.toContain("claude-signature");
+});
+
 test("preserves assistant phase when Responses history omits item ids", () => {
   const context = buildContext(
     interaction({
@@ -341,6 +393,89 @@ test("preserves assistant phase when Responses history omits item ids", () => {
     id: "msg_dari_0_0",
     phase: "commentary",
   });
+});
+
+test("replays hosted web search through OpenAI Responses APIs and preserves citations", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "hosted_tool_call",
+        id: "ws_1",
+        tool: "web_search",
+        providerType: "web_search_call",
+        status: "completed",
+        payload: {
+          type: "web_search_call",
+          id: "ws_1",
+          status: "completed",
+          action: { type: "search", query: "OpenAI web search" },
+        },
+      },
+      {
+        type: "message",
+        id: "msg_1",
+        role: "assistant",
+        content: [{
+          type: "text",
+          text: "The docs say so.[1]",
+          annotations: [{ type: "url_citation", url: "https://openai.com", title: "OpenAI" }],
+        }],
+        contentShape: "parts",
+      },
+    ],
+    tools: [
+      { kind: "hosted", type: "web_search", config: { type: "web_search" } },
+      { kind: "function", name: "exec_command", parameters: { type: "object" } },
+    ],
+  });
+
+  const openAI = buildContext(request, OPENAI_GPT_55);
+  const openAIMessage = (openAI.messages as Array<Record<string, unknown>>)[0];
+  expect(openAIMessage.content).toEqual([
+    {
+      type: "providerItem",
+      item: {
+        type: "web_search_call",
+        id: "ws_1",
+        status: "completed",
+        action: { type: "search", query: "OpenAI web search" },
+      },
+      name: "providerItem",
+      arguments: {
+        type: "web_search_call",
+        id: "ws_1",
+        status: "completed",
+        action: { type: "search", query: "OpenAI web search" },
+      },
+    },
+    {
+      type: "text",
+      text: "The docs say so.[1]",
+      annotations: [{ type: "url_citation", url: "https://openai.com", title: "OpenAI" }],
+      textSignature: JSON.stringify({ v: 1, id: "msg_1" }),
+    },
+  ]);
+  expect(openAI.tools).toEqual([
+    {
+      name: "exec_command",
+      description: "",
+      parameters: { type: "object" },
+    },
+  ]);
+
+  const azure = buildContext(request, AZURE_GPT_55);
+  const azureMessage = (azure.messages as Array<Record<string, unknown>>)[0];
+  expect(azureMessage.content).toEqual(openAIMessage.content);
+  expect(azure.tools).toEqual(openAI.tools);
+
+  const codex = buildContext(request, OPENAI_CODEX_GPT_56_SOL);
+  const codexMessage = (codex.messages as Array<Record<string, unknown>>)[0];
+  expect(codexMessage.content).toEqual(openAIMessage.content);
+  expect(codex.tools).toEqual(openAI.tools);
+
+  const fireworks = buildContext(request, FIREWORKS);
+  expect(JSON.stringify(fireworks)).not.toContain("web_search_call");
+  expect(JSON.stringify(fireworks)).toContain("The docs say so.[1]");
 });
 
 test("rejects malformed function arguments instead of silently replacing them", () => {

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 
 import { piMessageToInteractionOutput } from "./pi_output";
-import type { InteractionRequest, ProviderIdentity } from "./types";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
+const AZURE: ProviderIdentity = { provider: "azure", api: "azure-openai-responses", model: "gpt-5.5" };
 const CLAUDE: ProviderIdentity = { provider: "anthropic", api: "anthropic-messages", model: "claude-sonnet-4-6" };
 
 test("lifts empty provider output as a canonical assistant message", () => {
@@ -169,6 +170,155 @@ test("lifts custom tool input and Anthropic thinking state", () => {
       content: [],
       source: CLAUDE,
       continuation: { kind: "anthropic_redacted_thinking", source: CLAUDE, data: "redacted-state" },
+    },
+  ]);
+});
+
+test("lifts raw OpenAI hosted search calls and citation annotations without loss", () => {
+  const searchCall = {
+    type: "web_search_call",
+    id: "ws_123",
+    status: "completed",
+    action: {
+      type: "search",
+      queries: ["OpenAI Responses web search"],
+      sources: [{ type: "url", url: "https://developers.openai.com/api/docs/guides/tools-web-search" }],
+    },
+    results: [{ type: "image_result", image_url: "https://example.test/image.png" }],
+  };
+  const citation = {
+    type: "url_citation",
+    start_index: 20,
+    end_index: 23,
+    url: "https://developers.openai.com/api/docs/guides/tools-web-search",
+    title: "Web search",
+  };
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      responseId: "resp_123",
+      usage: {
+        input: 10,
+        output: 5,
+        totalTokens: 15,
+        cost: { input: 1, output: 2, total: 3 },
+      },
+      providerResponse: {
+        id: "resp_123",
+        created_at: 1_750_000_000,
+        status: "completed",
+        output: [
+          {
+            type: "reasoning",
+            id: "rs_123",
+            summary: [{ type: "summary_text", text: "Search the docs." }],
+            encrypted_content: "opaque-reasoning",
+          },
+          searchCall,
+          {
+            type: "message",
+            id: "msg_123",
+            role: "assistant",
+            status: "completed",
+            content: [{ type: "output_text", text: "The docs explain it.[1]", annotations: [citation] }],
+          },
+        ],
+      },
+    },
+    OPENAI,
+    request({ tools: [{ kind: "hosted", type: "web_search", config: { type: "web_search" } }] })
+  );
+
+  expect(output.responseId).toBe("resp_123");
+  expect(output.createdAtMs).toBe(1_750_000_000_000);
+  expect(output.items).toMatchObject([
+    {
+      type: "reasoning",
+      id: "rs_123",
+      continuation: {
+        kind: "openai_reasoning",
+        encryptedContent: "opaque-reasoning",
+        hostedToolCallIds: ["ws_123"],
+        hostedToolCallOffsets: [1],
+      },
+    },
+    {
+      type: "hosted_tool_call",
+      id: "ws_123",
+      payload: searchCall,
+    },
+    {
+      type: "message",
+      id: "msg_123",
+      content: [{ type: "text", text: "The docs explain it.[1]", annotations: [citation] }],
+    },
+  ]);
+  expect(output.items[1]).toMatchObject({ payload: searchCall });
+  expect(output.usage.cost.total).toBe(3);
+});
+
+test("lifts raw Azure Responses provider output without falling back to lossy Pi blocks", () => {
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      providerResponse: {
+        id: "resp_azure",
+        output: [{ type: "web_search_call", id: "ws_azure", status: "completed" }],
+      },
+    },
+    AZURE,
+    request({ tools: [{ kind: "hosted", type: "web_search", config: { type: "web_search" } }] })
+  );
+
+  expect(output.items).toEqual([{
+    type: "hosted_tool_call",
+    id: "ws_azure",
+    tool: "web_search",
+    providerType: "web_search_call",
+    status: "completed",
+    payload: { type: "web_search_call", id: "ws_azure", status: "completed" },
+    source: AZURE,
+  }]);
+});
+
+test("carries each hosted search ID on its sequential reasoning group", () => {
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      providerResponse: {
+        id: "resp_split_search",
+        output: [
+          { type: "web_search_call", id: "ws_leading", status: "completed" },
+          { type: "reasoning", id: "rs_first", summary: [], encrypted_content: "opaque-first" },
+          {
+            type: "message",
+            id: "msg_between",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Still searching.", annotations: [] }],
+          },
+          { type: "web_search_call", id: "ws_middle", status: "completed" },
+          { type: "reasoning", id: "rs_second", summary: [], encrypted_content: "opaque-second" },
+          { type: "web_search_call", id: "ws_trailing", status: "completed" },
+        ],
+      },
+    },
+    OPENAI,
+    request({ tools: [{ kind: "hosted", type: "web_search", config: { type: "web_search" } }] })
+  );
+
+  const continuations = output.items.flatMap((item) =>
+    item.type === "reasoning" && item.continuation?.kind === "openai_reasoning" ? [item.continuation] : []
+  );
+  expect(continuations).toMatchObject([
+    {
+      providerItemId: "rs_first",
+      hostedToolCallIds: ["ws_leading", "ws_middle"],
+      hostedToolCallOffsets: [-1, 2],
+    },
+    {
+      providerItemId: "rs_second",
+      hostedToolCallIds: ["ws_trailing"],
+      hostedToolCallOffsets: [1],
     },
   ]);
 });

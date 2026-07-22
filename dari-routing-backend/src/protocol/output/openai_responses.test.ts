@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
 
-import {
-  decodeUntrustedProviderContinuationState,
-} from "../interaction/provider_continuation_state";
-import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
+import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../../interaction/types";
 import { openAIResponsesResponse } from "./openai_responses";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
@@ -175,6 +173,69 @@ test("marks length-limited Responses output incomplete", () => {
     incomplete_details: { reason: "max_output_tokens" },
     output: [{ type: "message", status: "incomplete" }],
   });
+});
+
+test("serializes hosted search actions, sources, image results, and citations unchanged", () => {
+  const search = {
+    type: "web_search_call",
+    id: "ws_123",
+    status: "completed",
+    action: {
+      type: "search",
+      query: "OpenAI web search docs",
+      sources: [{ type: "url", url: "https://developers.openai.com/api/docs/guides/tools-web-search" }],
+    },
+    results: [{ type: "image_result", image_url: "https://example.test/result.png" }],
+  };
+  const citation = {
+    type: "url_citation",
+    start_index: 18,
+    end_index: 21,
+    url: "https://developers.openai.com/api/docs/guides/tools-web-search",
+    title: "Web search",
+  };
+  const response = openAIResponsesResponse({
+    id: "request_search",
+    model: "openai/gpt-5.5",
+    request: REQUEST,
+    routing: {
+      selectedModel: "openai/gpt-5.5",
+      reasoningEffort: "high",
+      reason: "hosted search required",
+    },
+    output: interactionOutput({
+      items: [
+        {
+          type: "hosted_tool_call",
+          id: "ws_123",
+          tool: "web_search",
+          providerType: "web_search_call",
+          status: "completed",
+          payload: search,
+          source: OPENAI,
+        },
+        {
+          type: "message",
+          id: "msg_search",
+          role: "assistant",
+          content: [{ type: "text", text: "See the web docs.[1]", annotations: [citation] }],
+          contentShape: "parts",
+          source: OPENAI,
+        },
+      ],
+    }),
+  });
+
+  expect(response.output).toEqual([
+    search,
+    {
+      type: "message",
+      id: "msg_search",
+      role: "assistant",
+      status: "completed",
+      content: [{ type: "output_text", text: "See the web docs.[1]", annotations: [citation] }],
+    },
+  ]);
 });
 
 function interactionOutput(overrides: Partial<InteractionOutput>): InteractionOutput {

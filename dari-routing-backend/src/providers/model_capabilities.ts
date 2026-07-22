@@ -10,6 +10,26 @@ export function providerApiCanSerializeResponseFormat(metadata: ModelCapabilityM
   return (
     metadata.model.api === "openai-responses" ||
     metadata.model.api === "azure-openai-responses" ||
-    metadata.model.api === "openai-completions"
+    metadata.model.api === "openai-completions" ||
+    metadata.model.api === "anthropic-messages"
+  );
+}
+
+export function isOpenAIResponsesApi(api: unknown): boolean {
+  return (
+    api === "openai-responses"
+    || api === "openai-codex-responses"
+    || api === "azure-openai-responses"
+  );
+}
+
+export function modelSupportsHostedWebSearch(metadata: ModelCapabilityMetadata): boolean {
+  return (
+    (metadata.model.provider === "openai" && metadata.model.api === "openai-responses")
+    || (
+      metadata.model.provider === "openai-codex"
+      && metadata.model.api === "openai-codex-responses"
+    )
+    || metadata.model.api === "azure-openai-responses"
   );
 }

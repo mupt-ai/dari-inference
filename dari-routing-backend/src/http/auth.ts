@@ -11,6 +11,16 @@ export function bearerToken(headers: Headers): string {
   return token;
 }
 
+export function anthropicToken(headers: Headers): string {
+  const authorization = headers.get("authorization");
+  if (authorization) return bearerToken(headers);
+  const apiKey = headers.get("x-api-key");
+  if (!apiKey) {
+    throw new HttpError(401, "Missing or invalid routing API key.", "authentication_error");
+  }
+  return apiKey;
+}
+
 export function resolveArgs(args: { routerId: string; apiKey: string }): {
   routerId: string;
   apiKey?: string;

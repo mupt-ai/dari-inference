@@ -1,5 +1,6 @@
 import {
   prepareCandidates,
+  conversationMessages,
   type CandidateCostEstimate,
   type CandidateModelMetadata,
   type ChainHits,
@@ -14,9 +15,11 @@ import { randomUUID } from "node:crypto";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import { modelMetadataLookup } from "../providers/pi";
 import {
   modelSupportsImageInput,
+  modelSupportsHostedWebSearch,
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
 import { validateRoutingRequest } from "../strategies/routing";
@@ -71,6 +74,7 @@ export async function buildRoutingContext(args: {
     return {
       api: typeof metadata.model.api === "string" ? metadata.model.api : "",
       supportsImageInput: modelSupportsImageInput(metadata),
+      supportsHostedWebSearch: modelSupportsHostedWebSearch(metadata),
       supportsStructuredOutput: providerApiCanSerializeResponseFormat(metadata),
       supportedThinkingLevels: metadata.supportedThinkingLevels,
     };
@@ -87,6 +91,7 @@ export async function buildRoutingContext(args: {
     metadataLookup: capabilityLookup,
     requiredCapabilities: requiredCapabilitiesFor(args.interaction),
     requestedReasoningEffort: args.interaction.reasoning?.effort,
+    thinkingEnabled: args.interaction.reasoning?.enabled === true,
     toolChoice: args.interaction.toolChoice,
     modelThinkingLevels: args.credentials.model_thinking_levels,
     strategy: args.credentials.routing_strategy === "custom" ? "custom" : "slm",
@@ -101,6 +106,7 @@ export async function buildRoutingContext(args: {
     ),
     messages: args.payload.messages ?? [],
     chainsByModel: prefix.chainByModel,
+    tailCharsByHashByModel: tailCharsByHashByModel(args.interaction, prefix),
     prefixHits: args.credentials.prefix_hits,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
@@ -126,6 +132,29 @@ export async function buildRoutingContext(args: {
   };
 }
 
+function tailCharsByHashByModel(
+  interaction: InteractionRequest,
+  prefix: InteractionPrefixContext,
+): ReadonlyMap<string, ReadonlyMap<string, number>> {
+  return new Map(
+    [...prefix.itemIndexByHashByModel].map(([model, itemIndexes]) => [
+      model,
+      new Map(
+        [...itemIndexes].map(([hash, itemIndex]) => {
+          const tail = conversationMessages({
+            messages: interactionToChatCompletions({
+              ...interaction,
+              instructions: undefined,
+              items: interaction.items.slice(itemIndex + 1),
+            }).messages,
+          });
+          return [hash, JSON.stringify(tail).length];
+        }),
+      ),
+    ]),
+  );
+}
+
 function derivePrefixContext(args: {
   routerId: string;
   interaction: InteractionRequest;
@@ -142,6 +171,9 @@ function derivePrefixContext(args: {
     console.error("prefix fingerprinting failed", error);
     return {
       chainByModel: new Map(args.candidateModels.map((model) => [model, []])),
+      itemIndexByHashByModel: new Map(
+        args.candidateModels.map((model) => [model, new Map<string, number>()]),
+      ),
       targetByModel: new Map(),
       fingerprints: { tool_choice_fp: "", response_format_fp: "" },
     };

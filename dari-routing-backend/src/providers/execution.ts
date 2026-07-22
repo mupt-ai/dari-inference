@@ -6,7 +6,7 @@ import {
   type RoutingDecision,
 } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { piMessageToInteractionOutput } from "../interaction/pi_output";
+import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
   isRetryableProviderFailure,

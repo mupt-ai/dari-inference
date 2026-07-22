@@ -1,63 +1,37 @@
 ---
-title: "Chat Completions"
+title: "Chat Completions API"
 api: "POST https://routing.dari.dev/{router_id}/chat/completions"
 icon: "comment-dots"
 description: "Send a routed OpenAI-compatible chat completion request"
 ---
 
-Send a chat completion request through one Dari Router. The request must use `model: "dari/routing"`. The router selects one enabled model and returns an OpenAI-compatible response with `dari_routing` metadata.
-
-## Path Parameters
-
 <ParamField path="router_id" type="string" required>
   Router ID.
 </ParamField>
 
-## Headers
-
 <ParamField header="Authorization" type="string" required>
-  Bearer token using a Routing API key from the same organization as the router.
+  `Bearer` plus a Routing API key.
 </ParamField>
-
-<ParamField header="Content-Type" type="string" required>
-  Must be `application/json`.
-</ParamField>
-
-## Body
 
 <ParamField body="model" type="string" required>
   Must be `dari/routing`.
 </ParamField>
 
 <ParamField body="messages" type="array" required>
-  OpenAI-style chat messages. At least one message is required.
+  OpenAI-style messages.
 </ParamField>
 
 <ParamField body="stream" type="boolean">
-  Set to `true` to receive Server-Sent Events.
+  Stream with Server-Sent Events.
 </ParamField>
 
 <ParamField body="tools" type="array">
   OpenAI-style tool definitions.
 </ParamField>
 
-<ParamField body="tool_choice" type="string | object">
-  OpenAI-style tool choice.
-</ParamField>
-
-<ParamField body="response_format" type="object">
-  Text, JSON object, or JSON schema response format.
-</ParamField>
-
 <ParamField body="reasoning_effort" type="string">
-  Restrict routing to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+  Restrict selection to `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 </ParamField>
-
-<ParamField body="prompt_cache_key" type="string">
-  Cache-affinity key forwarded where supported.
-</ParamField>
-
-## Request Example
 
 <RequestExample>
 ```bash cURL
@@ -66,87 +40,9 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
     "model": "dari/routing",
-    "messages": [
-      {"role": "user", "content": "Write a concise incident summary."}
-    ]
+    "messages": [{"role": "user", "content": "Hello from Dari"}]
   }'
 ```
 </RequestExample>
 
-## Response Fields
-
-<ResponseField name="model" type="string">
-  The selected provider model that served the request.
-</ResponseField>
-
-<ResponseField name="choices" type="array">
-  OpenAI-compatible chat completion choices.
-</ResponseField>
-
-<ResponseField name="usage" type="object">
-  Token usage when available from the selected provider.
-</ResponseField>
-
-<ResponseField name="dari_routing" type="object">
-  Routing metadata.
-</ResponseField>
-
-<ResponseField name="dari_routing.requested_model" type="string">
-  Always `dari/routing`.
-</ResponseField>
-
-<ResponseField name="dari_routing.selected_model" type="string">
-  The selected provider model.
-</ResponseField>
-
-<ResponseField name="dari_routing.reasoning_effort" type="string">
-  The thinking level used by the selected model.
-</ResponseField>
-
-<ResponseField name="dari_routing.reason" type="string">
-  A short explanation for the routing decision.
-</ResponseField>
-
-<ResponseField name="dari_routing.conversation_id" type="string">
-  Stable ID assigned by the router. A later request shares the ID when its
-  system instructions, tools, and message history exactly extend a prefix the
-  router previously recorded. Clients continue a conversation by resending the
-  complete message history; they do not send this ID back. The router uses the
-  match to account for provider prompt caching when selecting a model. Also
-  returned as the `X-Dari-Conversation-Id` response header.
-</ResponseField>
-
-The HTTP response also includes `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Conversation-Id` headers.
-
-<ResponseExample>
-```json 200 OK
-{
-  "id": "chatcmpl-req_123",
-  "object": "chat.completion",
-  "created": 1780766400,
-  "model": "openai/gpt-5.6-sol",
-  "choices": [
-    {
-      "index": 0,
-      "message": {
-        "role": "assistant",
-        "content": "Here is a concise incident summary..."
-      },
-      "finish_reason": "stop"
-    }
-  ],
-  "usage": {
-    "prompt_tokens": 80,
-    "completion_tokens": 45,
-    "total_tokens": 125
-  },
-  "dari_routing": {
-    "requested_model": "dari/routing",
-    "selected_model": "openai/gpt-5.6-sol",
-    "reasoning_effort": "medium",
-    "reason": "The request is a concise writing task.",
-    "conversation_id": "7f92b1ac-c4bc-4dea-96ba-279e049747c4"
-  }
-}
-```
-</ResponseExample>
+The response follows the OpenAI Chat Completions shape. `dari_routing` adds `selected_model`, `reasoning_effort`, `reason`, and `conversation_id`.

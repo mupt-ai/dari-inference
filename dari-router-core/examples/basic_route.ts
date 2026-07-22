@@ -20,18 +20,21 @@ const metadata: Record<string, CandidateModelMetadata> = {
   [FABLE]: {
     api: "anthropic-messages",
     supportsImageInput: true,
+    supportsHostedWebSearch: false,
     supportsStructuredOutput: false,
     supportedThinkingLevels: ["medium", "high", "max"],
   },
   [SOL]: {
     api: "openai-responses",
     supportsImageInput: true,
+    supportsHostedWebSearch: true,
     supportsStructuredOutput: true,
     supportedThinkingLevels: ["low", "medium", "high", "xhigh"],
   },
   [GLM]: {
     api: "openai-completions",
     supportsImageInput: false,
+    supportsHostedWebSearch: false,
     supportsStructuredOutput: true,
     supportedThinkingLevels: ["off", "medium"],
   },

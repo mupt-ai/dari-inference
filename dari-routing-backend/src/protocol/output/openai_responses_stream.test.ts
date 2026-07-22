@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 
-import {
-  decodeUntrustedProviderContinuationState,
-} from "../interaction/provider_continuation_state";
+import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
 import { openAIResponsesSseStream } from "./openai_responses_stream";
-import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { InteractionRequest, ProviderIdentity } from "../../interaction/types";
 
 const OPENAI: ProviderIdentity = { provider: "openai", api: "openai-responses", model: "gpt-5.5" };
+const OPENAI_CODEX: ProviderIdentity = {
+  provider: "openai-codex",
+  api: "openai-codex-responses",
+  model: "gpt-5.6-sol",
+};
 const REQUEST: InteractionRequest = {
   sourceProtocol: "openai_responses",
   model: "dari/routing",
@@ -172,6 +175,165 @@ test("emits the complete output-text content lifecycle", async () => {
   });
 });
 
+test("streams hosted search lifecycle and citations at native output indexes", async () => {
+  const reasoning = {
+    type: "reasoning",
+    id: "rs_provider",
+    status: "completed",
+    summary: [{ type: "summary_text", text: "Search first." }],
+    encrypted_content: "opaque-reasoning",
+  };
+  const search = {
+    type: "web_search_call",
+    id: "ws_provider",
+    status: "completed",
+    action: {
+      type: "search",
+      queries: ["OpenAI Responses search docs"],
+      sources: [{ type: "url", url: "https://developers.openai.com/api/docs/guides/tools-web-search" }],
+    },
+  };
+  const citation = {
+    type: "url_citation",
+    start_index: 18,
+    end_index: 21,
+    url: "https://developers.openai.com/api/docs/guides/tools-web-search",
+    title: "Web search",
+  };
+  const message = {
+    type: "message",
+    id: "msg_provider",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "See the web docs.[1]", annotations: [citation] }],
+  };
+  const providerResponse = {
+    id: "resp_provider",
+    created_at: 1_750_000_000,
+    status: "completed",
+    output: [reasoning, search, message],
+  };
+  const events = await streamEvents([
+    { type: "provider_event", event: { type: "response.output_item.added", output_index: 0, item: reasoning } },
+    { type: "thinking_start", contentIndex: 0 },
+    { type: "thinking_delta", contentIndex: 0, delta: "Search first." },
+    { type: "provider_event", event: { type: "response.output_item.done", output_index: 0, item: reasoning } },
+    { type: "thinking_end", contentIndex: 0 },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_item.added",
+        output_index: 1,
+        item: { type: "web_search_call", id: "ws_provider", status: "in_progress" },
+      },
+    },
+    {
+      type: "provider_event",
+      event: { type: "response.web_search_call.searching", output_index: 1, item_id: "ws_provider" },
+    },
+    { type: "provider_event", event: { type: "response.output_item.done", output_index: 1, item: search } },
+    { type: "provider_event", event: { type: "response.output_item.added", output_index: 2, item: message } },
+    { type: "text_start", contentIndex: 1 },
+    { type: "text_delta", contentIndex: 1, delta: "See the web docs.[1]" },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_text.annotation.added",
+        output_index: 2,
+        content_index: 0,
+        item_id: "msg_provider",
+        annotation: citation,
+      },
+    },
+    { type: "provider_event", event: { type: "response.output_item.done", output_index: 2, item: message } },
+    { type: "text_end", contentIndex: 1 },
+    { type: "provider_event", event: { type: "response.completed", response: providerResponse } },
+    {
+      type: "done",
+      message: piMessage([
+        { type: "thinking", thinking: "Search first.", thinkingSignature: JSON.stringify(reasoning) },
+        { type: "text", text: "See the web docs.[1]", textSignature: "msg_provider" },
+      ]),
+    },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.web_search_call.searching")).toHaveLength(1);
+  expect(events.filter((event) => event.event === "response.output_text.annotation.added")).toHaveLength(1);
+  const completedReasoning = (completed(events).output as Array<Record<string, unknown>>)[0];
+  expect(completedReasoning.type).toBe("reasoning");
+  if (typeof completedReasoning.encrypted_content !== "string") throw new Error("missing continuation state");
+  expect(decodeUntrustedProviderContinuationState(completedReasoning.encrypted_content)).toMatchObject({
+    kind: "openai_reasoning",
+    hostedToolCallIds: ["ws_provider"],
+  });
+  expect(outputDone(events).find((event) => event.output_index === 1)?.item).toEqual(search);
+  expect(outputDone(events).find((event) => event.output_index === 2)?.item).toMatchObject({
+    type: "message",
+    id: "msg_provider",
+    content: [{ annotations: [citation] }],
+  });
+  expect(completed(events).output).toEqual([
+    expect.objectContaining({ type: "reasoning", id: "rs_provider" }),
+    search,
+    expect.objectContaining({
+      type: "message",
+      id: "msg_provider",
+      content: [{ type: "output_text", text: "See the web docs.[1]", annotations: [citation] }],
+    }),
+  ]);
+});
+
+test("does not overwrite hosted search when Pi text precedes the provider message item", async () => {
+  const search = {
+    type: "web_search_call",
+    id: "ws_provider",
+    status: "completed",
+    action: { type: "search", query: "latest result" },
+  };
+  const message = {
+    type: "message",
+    id: "msg_provider",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "Search answer.", annotations: [] }],
+  };
+  const events = await streamEvents([
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { type: "web_search_call", id: "ws_provider", status: "in_progress" },
+      },
+    },
+    { type: "text_start", contentIndex: 0 },
+    { type: "text_delta", contentIndex: 0, delta: "Search answer." },
+    {
+      type: "provider_event",
+      event: { type: "response.output_item.added", output_index: 1, item: message },
+    },
+    { type: "text_end", contentIndex: 0 },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.completed",
+        response: { id: "resp_provider", status: "completed", output: [search, message] },
+      },
+    },
+    { type: "done", message: piMessage([{ type: "text", text: "Search answer." }]) },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(0);
+  expect(outputDone(events)).toMatchObject([
+    { output_index: 1, item: { type: "message", content: [{ text: "Search answer." }] } },
+    { output_index: 0, item: { type: "web_search_call", id: "ws_provider" } },
+  ]);
+  expect(completed(events).output).toMatchObject([
+    { type: "web_search_call", id: "ws_provider" },
+    { type: "message", content: [{ text: "Search answer." }] },
+  ]);
+});
+
 test("emits an incomplete terminal response when the provider reaches its length limit", async () => {
   const events = await streamEvents([
     { type: "done", message: piMessage([{ type: "text", text: "Partial" }], "length") },
@@ -201,6 +363,34 @@ test("fails when terminal output changes an already-streamed item identity", asy
   expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
 });
 
+test("fails when terminal output changes a streamed hosted-search ID", async () => {
+  const events = await streamEvents([
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { type: "web_search_call", id: "ws_streamed", status: "in_progress" },
+      },
+    },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.completed",
+        response: {
+          id: "resp_provider",
+          status: "completed",
+          output: [{ type: "web_search_call", id: "ws_terminal", status: "completed" }],
+        },
+      },
+    },
+    { type: "done", message: piMessage([]) },
+  ]);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(1);
+  expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
+});
+
 test("fails when terminal output omits a streamed output item", async () => {
   const events = await streamEvents([
     { type: "text_delta", contentIndex: 0, delta: "Reading." },
@@ -216,7 +406,64 @@ test("fails when terminal output omits a streamed output item", async () => {
   expect(events.filter((event) => event.event === "response.completed")).toHaveLength(0);
 });
 
-async function streamEvents(events: Array<Record<string, unknown>>): Promise<StreamEvent[]> {
+test("reconciles Codex terminal events that omit their streamed output array", async () => {
+  const search = { type: "web_search_call", id: "ws_codex", status: "completed" };
+  const message = {
+    type: "message",
+    id: "msg_codex",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "Search answer.", annotations: [] }],
+  };
+  const events = await streamEvents([
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { ...search, status: "in_progress" },
+      },
+    },
+    {
+      type: "provider_event",
+      event: { type: "response.output_item.done", output_index: 0, item: search },
+    },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.output_item.added",
+        output_index: 1,
+        item: { ...message, status: "in_progress", content: [] },
+      },
+    },
+    { type: "text_start", contentIndex: 0 },
+    { type: "text_delta", contentIndex: 0, delta: "Search answer." },
+    { type: "text_end", contentIndex: 0 },
+    {
+      type: "provider_event",
+      event: { type: "response.output_item.done", output_index: 1, item: message },
+    },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.completed",
+        response: { id: "resp_codex", status: "completed", output: [] },
+      },
+    },
+    { type: "done", message: piMessage([{ type: "text", text: "Search answer." }]) },
+  ], OPENAI_CODEX);
+
+  expect(events.filter((event) => event.event === "response.failed")).toHaveLength(0);
+  expect(completed(events).output).toMatchObject([
+    { type: "web_search_call", id: "ws_codex" },
+    { type: "message", id: "msg_codex", content: [{ text: "Search answer." }] },
+  ]);
+});
+
+async function streamEvents(
+  events: Array<Record<string, unknown>>,
+  source: ProviderIdentity = OPENAI
+): Promise<StreamEvent[]> {
   const stream = openAIResponsesSseStream({
     id: "request_123",
     model: "dari/routing",
@@ -226,7 +473,7 @@ async function streamEvents(events: Array<Record<string, unknown>>): Promise<Str
       reason: "selected",
     },
     events: asyncEvents(events),
-    source: OPENAI,
+    source,
     request: REQUEST,
   });
   return parseSse(await new Response(stream).text());

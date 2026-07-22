@@ -61,22 +61,68 @@ export async function completeInteractionModel(args: {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
   const source = providerIdentityFromModel(model);
+  const context = buildContext(args.request, source);
+  const options = buildOptions(
+    args.request,
+    args.apiKey,
+    args.model,
+    model,
+    pi,
+    args.sessionId,
+    args.selectedReasoningEffort
+  );
+  if (options.emitProviderEvents === true) {
+    return {
+      message: await completeProviderEventStream(pi.streamSimple(model, context, options)),
+      source,
+    };
+  }
   return {
-    message: await pi.completeSimple(
-      model,
-      buildContext(args.request, source),
-      buildOptions(
-        args.request,
-        args.apiKey,
-        args.model,
-        model,
-        pi,
-        args.sessionId,
-        args.selectedReasoningEffort
-      )
-    ),
+    message: await pi.completeSimple(model, context, options),
     source,
   };
+}
+
+export async function completeProviderEventStream(
+  events: AsyncIterable<Record<string, unknown>>
+): Promise<Record<string, unknown>> {
+  let providerResponse: Record<string, unknown> | undefined;
+  const providerOutput = new Map<number, Record<string, unknown>>();
+  for await (const event of events) {
+    if (event.type === "provider_event" && isRecord(event.event)) {
+      const raw = event.event;
+      if (raw.type === "response.output_item.done" && isRecord(raw.item)) {
+        const outputIndex = raw.output_index;
+        if (typeof outputIndex !== "number" || !Number.isInteger(outputIndex) || outputIndex < 0) {
+          throw new Error("Provider output item is missing a valid output index.");
+        }
+        providerOutput.set(outputIndex, raw.item);
+      }
+      if (
+        (raw.type === "response.completed" || raw.type === "response.incomplete") &&
+        isRecord(raw.response)
+      ) {
+        providerResponse = raw.response;
+      }
+      continue;
+    }
+    if (event.type === "done" && isRecord(event.message)) {
+      if (providerResponse) {
+        const terminalOutput = providerResponse.output;
+        if ((!Array.isArray(terminalOutput) || terminalOutput.length === 0) && providerOutput.size > 0) {
+          const entries = [...providerOutput.entries()].sort(([left], [right]) => left - right);
+          if (entries.some(([index], position) => index !== position)) {
+            throw new Error("Provider stream ended with non-contiguous output item indexes.");
+          }
+          providerResponse = { ...providerResponse, output: entries.map(([, item]) => item) };
+        }
+        return { ...event.message, providerResponse };
+      }
+      return event.message;
+    }
+    if (event.type === "error" && isRecord(event.error)) return event.error;
+  }
+  throw new Error("Provider stream ended without a terminal event.");
 }
 
 export async function streamInteractionModel(args: {

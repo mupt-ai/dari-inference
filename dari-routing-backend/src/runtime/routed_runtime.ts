@@ -1,14 +1,15 @@
+import { randomUUID } from "node:crypto";
+
 import {
   isRecord,
   sameRoutingCandidate,
   type ChatCompletionRequest,
   type PreviousDecision,
-  type RouterEval,
   type RouterPrefixHit,
+  type RouterEval,
   type RoutingCandidate,
   type RoutingDecision,
 } from "@dari/router-core";
-import { randomUUID } from "node:crypto";
 
 import { buildRoutingContext } from "../context/routing_context";
 import {
@@ -16,10 +17,8 @@ import {
   credentialsForCandidateSubset,
   type ProductionRoutingExperiment,
 } from "../context/routing_state";
-import {
-  interactionToChatCompletions,
-  internalChatCompletionsToInteraction,
-} from "../interaction/chat_completions";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 import {
   completeNonStreaming,
@@ -47,7 +46,7 @@ import {
   createExperimentRoutedRuntimeReporter,
   type RoutedRuntimeReporter,
 } from "./runtime_reporter";
-import { HttpError, errorCode } from "../http/errors";
+import { HttpError } from "../http/errors";
 
 type SpeculativeExecution = {
   decision: RoutingDecision;
@@ -78,13 +77,17 @@ export type RoutedRuntimeResult = {
 
 export class RoutedRuntimeProviderSettledError extends Error {
   readonly name = "RoutedRuntimeProviderSettledError";
+  readonly runtimeResult: RoutedRuntimeResult;
+  readonly cause: unknown;
 
   constructor(
     message: string,
-    readonly runtimeResult: RoutedRuntimeResult,
-    readonly cause: unknown,
+    runtimeResult: RoutedRuntimeResult,
+    cause: unknown,
   ) {
     super(message);
+    this.runtimeResult = runtimeResult;
+    this.cause = cause;
   }
 }
 
@@ -446,7 +449,7 @@ async function selectDecision(
       throw error;
     }
 
-    const code = errorCode(error, "selector_execution_failed");
+    const code = error instanceof HttpError ? error.code : "selector_execution_failed";
     console.error(
       "speculative routing selector failed",
       JSON.stringify({

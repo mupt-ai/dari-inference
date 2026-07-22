@@ -48,6 +48,7 @@ export type CandidatePreparationInput = {
   metadataLookup: CandidateMetadataLookup;
   requiredCapabilities: readonly HardCapability[];
   requestedReasoningEffort?: ReasoningEffort;
+  thinkingEnabled?: boolean;
   toolChoice?: unknown;
   modelThinkingLevels?: Readonly<Record<string, ReasoningEffort[]>>;
   strategy: RoutingStrategy;
@@ -62,6 +63,15 @@ export type CandidatePreparationInput = {
   // Per-candidate-model prefix-hash chains for the incoming conversation, as
   // computed by the host's fingerprinting (see fingerprint.ts / prefixChain).
   chainsByModel: ReadonlyMap<string, string[]>;
+  // Hosts with a richer canonical interaction representation can provide an
+  // exact provider-visible tail size for each prefix hash in that model's
+  // chain. Cross-model anchors are projected onto the candidate's hash at the
+  // matched depth so provider-specific item indexes never cross models. When
+  // absent, the core falls back to message-depth slicing.
+  tailCharsByHashByModel?: ReadonlyMap<
+    string,
+    ReadonlyMap<string, number>
+  >;
   // Warm-prefix entries resolved by the host's prefix-hit storage.
   prefixHits?: RouterPrefixHit[];
   toolChoiceFp: string;
@@ -95,6 +105,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
   const compatible = resolveCompatibleCandidates({
     requiredCapabilities: input.requiredCapabilities,
     requestedReasoningEffort: input.requestedReasoningEffort,
+    thinkingEnabled: input.thinkingEnabled,
     toolChoice: input.toolChoice,
     candidateModels: input.candidateModels,
     metadataLookup: input.metadataLookup,
@@ -132,8 +143,19 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
           candidate.reasoningEffort,
           input.cacheScope,
         );
+        const candidateAnchorHash = anchor
+          ? input.chainsByModel.get(candidate.model)?.[anchor.depth - 1]
+          : undefined;
+        const exactTailChars = candidateAnchorHash
+          ? input.tailCharsByHashByModel
+              ?.get(candidate.model)
+              ?.get(candidateAnchorHash)
+          : undefined;
         const tail = anchor ? conversation.slice(anchor.depth) : input.messages;
-        return [routingCandidateKey(candidate), JSON.stringify(tail).length];
+        return [
+          routingCandidateKey(candidate),
+          exactTailChars ?? JSON.stringify(tail).length,
+        ];
       }),
     );
     costEstimates = estimateCandidateCosts({

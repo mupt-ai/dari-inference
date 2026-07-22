@@ -1,0 +1,57 @@
+import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
+import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
+import { anthropicToken } from "../http/auth";
+import { HttpError } from "../http/errors";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { handleRoutedCompletion } from "../runtime/routed_completion";
+import { parseJsonRequest } from "./json";
+
+type AnthropicErrorType =
+  | "authentication_error"
+  | "permission_error"
+  | "not_found_error"
+  | "rate_limit_error"
+  | "api_error"
+  | "invalid_request_error";
+
+export async function handleAnthropicMessages(request: Request, routerId: string): Promise<Response> {
+  try {
+    const apiKey = anthropicToken(request.headers);
+    const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
+    const payload = anthropicMessagesToInteraction(rawPayload);
+    return await handleRoutedCompletion({
+      request,
+      routerId,
+      apiKey,
+      payload,
+      responseBody: anthropicMessagesResponse,
+      streamBody: anthropicMessagesSseStream,
+    });
+  } catch (error) {
+    return anthropicErrorResponse(error);
+  }
+}
+
+export function anthropicErrorResponse(error: unknown): Response {
+  const status = error instanceof HttpError ? error.status : 500;
+  const message = error instanceof Error ? error.message : "Internal server error";
+  return Response.json(
+    { type: "error", error: { type: anthropicErrorType(status), message } },
+    { status }
+  );
+}
+
+function anthropicErrorType(status: number): AnthropicErrorType {
+  switch (status) {
+    case 401:
+      return "authentication_error";
+    case 403:
+      return "permission_error";
+    case 404:
+      return "not_found_error";
+    case 429:
+      return "rate_limit_error";
+    default:
+      return status >= 500 ? "api_error" : "invalid_request_error";
+  }
+}

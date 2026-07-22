@@ -1,4 +1,3 @@
-import type { ReasoningEffort } from "@dari/router-core";
 import { afterAll, expect, test } from "bun:test";
 import {
   completeSimple as completePiSimple,
@@ -6,9 +5,13 @@ import {
   getSupportedThinkingLevels,
   streamSimple,
 } from "@mupt-ai/pi-ai/compat";
+import type { ReasoningEffort } from "@dari/router-core";
 
-import { chatCompletionsToInteraction } from "../interaction/chat_completions";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
+import type { InteractionRequest } from "../interaction/types";
 import type { ResolvedRouterModelConfig } from "../types";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
@@ -229,6 +232,132 @@ test("every built-in model uses its cataloged provider default", async () => {
   }
 }, 20_000);
 
+test("an explicit Anthropic thinking budget reaches the provider payload unchanged", async () => {
+  const config = modelConfig(
+    "anthropic",
+    "claude-sonnet-4-6",
+    "anthropic-messages",
+    1_000_000,
+    ["off", "low", "medium", "high", "max"],
+    "off",
+  );
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    thinking: { type: "enabled", budget_tokens: 12_345 },
+    messages: [{ role: "user", content: "Think carefully." }],
+  });
+
+  const payload = await captureInteractionPayload(
+    request,
+    "anthropic/claude-sonnet-4-6",
+    config,
+  );
+
+  expect(payload.thinking).toEqual({
+    type: "enabled",
+    budget_tokens: 12_345,
+  });
+});
+
+test("published Pi payload preserves hosted search replay, annotations, and mixed tools", async () => {
+  let captured: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    if (typeof init?.body === "string") captured = JSON.parse(init.body) as Record<string, unknown>;
+    return new Response(JSON.stringify({ error: { message: "payload captured" } }), {
+      status: 400,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  const model = buildModel(
+    pi,
+    "openai/gpt-5.5",
+    null,
+    modelConfig("openai", "gpt-5.5", "openai-responses", 1_050_000, ["off", "high"], "off"),
+  );
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [
+      {
+        type: "web_search_call",
+        id: "ws_prior",
+        status: "completed",
+        action: { type: "search", query: "OpenAI Responses web search" },
+      },
+      {
+        type: "message",
+        id: "msg_prior",
+        role: "assistant",
+        content: [{
+          type: "output_text",
+          text: "The docs describe it.[1]",
+          annotations: [{
+            type: "url_citation",
+            url: "https://developers.openai.com/api/docs/guides/tools-web-search",
+            title: "Web search",
+          }],
+        }],
+      },
+      { role: "user", content: [{ type: "input_text", text: "Now run the local tool." }] },
+    ],
+    tools: [
+      { type: "function", name: "exec_command", parameters: { type: "object" } },
+      { type: "web_search", search_context_size: "high" },
+    ],
+  });
+  const options = buildOptions(request, "test-api-key", "openai/gpt-5.5", model, pi);
+  let caught: unknown;
+  let result: unknown;
+  try {
+    result = await completePiSimple(
+      model as unknown as Parameters<typeof completePiSimple>[0],
+      buildContext(request, providerIdentityFromModel(model)) as unknown as Parameters<typeof completePiSimple>[1],
+      options as Parameters<typeof completePiSimple>[2],
+    );
+  } catch (error) {
+    caught = error;
+    // The mock intentionally returns 400 after capturing the serialized body.
+  }
+
+  if (captured === undefined) throw caught ?? new Error(JSON.stringify(result));
+
+  expect(captured?.tools).toEqual([
+    {
+      type: "function",
+      name: "exec_command",
+      description: "",
+      parameters: { type: "object" },
+      strict: false,
+    },
+    { type: "web_search", search_context_size: "high" },
+  ]);
+  expect(captured?.input).toEqual([
+    {
+      type: "web_search_call",
+      id: "ws_prior",
+      status: "completed",
+      action: { type: "search", query: "OpenAI Responses web search" },
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{
+        type: "output_text",
+        text: "The docs describe it.[1]",
+        annotations: [{
+          type: "url_citation",
+          url: "https://developers.openai.com/api/docs/guides/tools-web-search",
+          title: "Web search",
+        }],
+      }],
+      status: "completed",
+      id: "msg_prior",
+    },
+    { role: "user", content: [{ type: "input_text", text: "Now run the local tool." }] },
+  ]);
+});
+
 function adaptiveAnthropicCases(
   model: string,
   levels: ReasoningEffort[],
@@ -283,6 +412,21 @@ function modelConfig(
 }
 
 async function capturePayload(payloadCase: PayloadCase): Promise<Record<string, unknown>> {
+  const request = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "payload contract" }],
+    ...(payloadCase.level !== undefined
+      ? { reasoning_effort: payloadCase.level }
+      : {}),
+  });
+  return captureInteractionPayload(request, payloadCase.model, payloadCase.config);
+}
+
+async function captureInteractionPayload(
+  request: InteractionRequest,
+  modelName: string,
+  config: ResolvedRouterModelConfig,
+): Promise<Record<string, unknown>> {
   let captured: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
     if (typeof init?.body === "string") {
@@ -294,18 +438,11 @@ async function capturePayload(payloadCase: PayloadCase): Promise<Record<string, 
     });
   }) as typeof fetch;
 
-  const model = buildModel(pi, payloadCase.model, null, payloadCase.config);
-  const request = chatCompletionsToInteraction({
-    model: "dari/routing",
-    messages: [{ role: "user", content: "payload contract" }],
-    ...(payloadCase.level !== undefined
-      ? { reasoning_effort: payloadCase.level }
-      : {}),
-  });
+  const model = buildModel(pi, modelName, null, config);
   const options = buildOptions(
     request,
     "test-api-key",
-    payloadCase.model,
+    modelName,
     model,
     pi,
   );
@@ -319,9 +456,7 @@ async function capturePayload(payloadCase: PayloadCase): Promise<Record<string, 
     // The mock intentionally returns 400 after capturing the serialized body.
   }
   if (captured === undefined) {
-    throw new Error(
-      `No provider payload captured for ${payloadCase.model}/${payloadCase.level ?? "default"}.`,
-    );
+    throw new Error(`No provider payload captured for ${modelName}.`);
   }
   return captured;
 }

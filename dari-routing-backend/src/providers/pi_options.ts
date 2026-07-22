@@ -1,12 +1,9 @@
-import { isReasoningEffort, isRecord, type ReasoningEffort } from "@dari/router-core";
-import type {
-  InteractionRequest,
-  InteractionResponseFormat,
-  InteractionToolChoice,
-} from "../interaction/types";
+import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
+import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel } from "./reasoning";
+import { isOpenAIResponsesApi } from "./model_capabilities";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -40,11 +37,48 @@ export function buildOptions(
   if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
   if (request.generation.stop !== undefined) options.stop = request.generation.stop;
   const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
+  const requestedReasoningBudget = request.reasoning?.budgetTokens;
+  if (request.reasoning?.enabled === false && model.api === "anthropic-messages") {
+    payloadPatches.push((payload) => ({
+      ...payload,
+      thinking: { type: "disabled" },
+    }));
+  } else if (requestedReasoningBudget !== undefined && model.api === "anthropic-messages") {
+    payloadPatches.push((payload) => ({
+      ...payload,
+      thinking: {
+        ...(isRecord(payload.thinking) ? payload.thinking : {}),
+        type: "enabled",
+        budget_tokens: requestedReasoningBudget,
+      },
+    }));
+  }
+  if (
+    requiredCapabilitiesFor(request).includes("openai_hosted_web_search") &&
+    isOpenAIResponsesApi(model.api)
+  ) {
+    options.emitProviderEvents = true;
+    if (request.tools.some((tool) => tool.kind === "hosted")) {
+      payloadPatches.push((payload) => payloadWithHostedTools(payload, request));
+    }
+  }
+  if (
+    (
+      model.api === "openai-responses"
+      || model.api === "azure-openai-responses"
+      || model.api === "openai-completions"
+    )
+    && imageDetailQueues(request).size > 0
+  ) {
+    payloadPatches.push((payload) => payloadWithImageDetails(payload, request));
+  }
   const requestedToolChoice = request.toolChoice;
   if (requestedToolChoice !== undefined) {
     payloadPatches.push((payload) => payloadWithToolChoice(payload, requestedToolChoice, model));
   }
-  if (request.tools.some((tool) => tool.kind === "function" && tool.strict !== undefined)) {
+  if (request.tools.some((tool) =>
+    tool.kind === "function" && (tool.strict !== undefined || model.api === "anthropic-messages")
+  )) {
     payloadPatches.push((payload) => payloadWithStrictTools(payload, request, model));
   }
   const requestedResponseFormat = request.responseFormat;
@@ -149,6 +183,15 @@ function payloadWithResponseFormat(
   if (model.api === "openai-completions") {
     return { ...payload, response_format: providerFormat };
   }
+  if (model.api === "anthropic-messages") {
+    return {
+      ...payload,
+      output_config: {
+        ...(isRecord(payload.output_config) ? payload.output_config : {}),
+        format: providerFormat,
+      },
+    };
+  }
   return undefined;
 }
 
@@ -157,6 +200,12 @@ function providerResponseFormat(
   model: Record<string, unknown>
 ): Record<string, unknown> | null {
   if (format.type === "text") return null;
+  if (model.api === "anthropic-messages") {
+    return {
+      type: "json_schema",
+      schema: format.type === "json_schema" ? format.schema : { type: "object" },
+    };
+  }
   if (format.type === "json_object") return format;
   const { type: _, ...jsonSchema } = format;
   if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
@@ -170,23 +219,54 @@ function payloadWithToolChoice(
   choice: InteractionToolChoice,
   model: Record<string, unknown>
 ): Record<string, unknown> {
+  if (typeof choice === "object" && choice.kind === "hosted") {
+    return { ...payload, tool_choice: { type: choice.type } };
+  }
   if (model.api === "anthropic-messages") {
     const toolChoice = typeof choice === "string"
-      ? { type: choice === "required" || choice === "any" ? "any" : choice }
+      ? anthropicToolChoice(choice)
       : { type: "tool", name: toolWireName(choice.namespace, choice.name) };
     return { ...payload, tool_choice: toolChoice };
   }
   if (model.api === "openai-responses" || model.api === "azure-openai-responses") {
     const toolChoice = typeof choice === "string"
-      ? choice === "any" ? "required" : choice
+      ? openAiToolChoice(choice)
       // Pi currently declares both interaction tool kinds as JSON function tools.
       : { type: "function", name: toolWireName(choice.namespace, choice.name) };
     return { ...payload, tool_choice: toolChoice };
   }
   const toolChoice = typeof choice === "string"
-    ? choice === "any" ? "required" : choice
+    ? openAiToolChoice(choice)
     : { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
   return { ...payload, tool_choice: toolChoice };
+}
+
+function anthropicToolChoice(choice: string): { type: string } {
+  switch (choice) {
+    case "required":
+    case "any":
+      return { type: "any" };
+    default:
+      return { type: choice };
+  }
+}
+
+function openAiToolChoice(choice: string): string {
+  return choice === "any" ? "required" : choice;
+}
+
+function payloadWithHostedTools(
+  payload: Record<string, unknown>,
+  request: Pick<InteractionRequest, "tools">
+): Record<string, unknown> {
+  const hosted = request.tools.flatMap((tool) =>
+    tool.kind === "hosted" ? [{ ...tool.config }] : []
+  );
+  if (hosted.length === 0) return payload;
+  return {
+    ...payload,
+    tools: [...(Array.isArray(payload.tools) ? payload.tools : []), ...hosted],
+  };
 }
 
 function payloadWithStrictTools(
@@ -198,7 +278,8 @@ function payloadWithStrictTools(
   if (
     model.api !== "openai-responses" &&
     model.api !== "azure-openai-responses" &&
-    model.api !== "openai-completions"
+    model.api !== "openai-completions" &&
+    model.api !== "anthropic-messages"
   ) {
     return undefined;
   }
@@ -207,6 +288,15 @@ function payloadWithStrictTools(
     ...payload,
     tools: payload.tools.map((entry) => {
       if (!isRecord(entry)) return entry;
+      if (model.api === "anthropic-messages") {
+        const tool = typeof entry.name === "string" ? definitions.get(entry.name) : undefined;
+        if (!tool || tool.kind !== "function") return entry;
+        return {
+          ...entry,
+          ...(tool.parameters !== undefined ? { input_schema: tool.parameters } : {}),
+          ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+        };
+      }
       const definition = model.api === "openai-completions" && isRecord(entry.function) ? entry.function : entry;
       const tool = typeof definition.name === "string" ? definitions.get(definition.name) : undefined;
       if (!tool || tool.kind !== "function" || tool.strict === undefined) return entry;
@@ -228,6 +318,7 @@ function payloadWithParallelToolCalls(
   }
   if (model.api === "anthropic-messages" && !enabled) {
     const current = isRecord(payload.tool_choice) ? payload.tool_choice : {};
+    if (current.type === "none") return undefined;
     return {
       ...payload,
       tool_choice: {
@@ -238,6 +329,64 @@ function payloadWithParallelToolCalls(
     };
   }
   return undefined;
+}
+
+function payloadWithImageDetails(
+  payload: Record<string, unknown>,
+  request: InteractionRequest
+): unknown {
+  const details = imageDetailQueues(request);
+  if (details.size === 0) return undefined;
+  let changed = false;
+
+  const patch = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(patch);
+    if (!isRecord(value)) return value;
+
+    const mapped = Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, patch(entry)])
+    );
+    const responseUrl = mapped.type === "input_image" && typeof mapped.image_url === "string"
+      ? mapped.image_url
+      : undefined;
+    const chatImage = mapped.type === "image_url" && isRecord(mapped.image_url)
+      ? mapped.image_url
+      : undefined;
+    const chatUrl = typeof chatImage?.url === "string" ? chatImage.url : undefined;
+    const url = responseUrl ?? chatUrl;
+    if (!url) return mapped;
+
+    const queue = details.get(url);
+    const detail = queue?.shift();
+    if (detail === undefined) return mapped;
+    changed = true;
+    if (responseUrl) return { ...mapped, detail };
+    return { ...mapped, image_url: { ...chatImage, detail } };
+  };
+
+  const patched = patch(payload);
+  return changed && isRecord(patched) ? patched : undefined;
+}
+
+function imageDetailQueues(
+  request: InteractionRequest
+): Map<string, Array<"auto" | "low" | "high" | "original">> {
+  const details = new Map<string, Array<"auto" | "low" | "high" | "original">>();
+  const add = (content: unknown) => {
+    if (!Array.isArray(content)) return;
+    for (const part of content) {
+      if (!isRecord(part) || part.type !== "image" || typeof part.url !== "string") continue;
+      if (part.detail !== "auto" && part.detail !== "low" && part.detail !== "high" && part.detail !== "original") continue;
+      const queue = details.get(part.url) ?? [];
+      queue.push(part.detail);
+      details.set(part.url, queue);
+    }
+  };
+  for (const item of request.items) {
+    if (item.type === "message") add(item.content);
+    if (item.type === "tool_result") add(item.output);
+  }
+  return details;
 }
 
 export function supportedThinkingLevels(
@@ -254,3 +403,4 @@ export function supportedThinkingLevels(
   }
   return ["off"];
 }
+import { isReasoningEffort, isRecord, type ReasoningEffort } from "@dari/router-core";

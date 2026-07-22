@@ -1,8 +1,8 @@
 import { bearerToken, resolveArgs } from "../http/auth";
 import { errorResponse } from "../http/errors";
-import { openAIResponsesResponse } from "../egress/openai_responses";
-import { openAIResponsesSseStream } from "../egress/openai_responses_stream";
-import { openAIResponsesToInteraction } from "../interaction/openai_responses";
+import { openAIResponsesResponse } from "../protocol/output/openai_responses";
+import { openAIResponsesSseStream } from "../protocol/output/openai_responses_stream";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import { modelSupportsImageInput } from "../providers/model_capabilities";

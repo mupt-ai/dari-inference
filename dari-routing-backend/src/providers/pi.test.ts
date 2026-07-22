@@ -11,8 +11,9 @@ import {
   streamSimple as streamPiSimple,
 } from "@mupt-ai/pi-ai/compat";
 
-import { chatCompletionsToInteraction } from "../interaction/chat_completions";
-import { openAIResponsesToInteraction } from "../interaction/openai_responses";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import { buildContext } from "./pi_context";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ResolvedRouterModelConfig } from "../types";
@@ -21,7 +22,8 @@ import type { ResolvedRouterModelConfig } from "../types";
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-const { buildModel, modelContextWindow, modelMetadataLookup } = (await import(piModulePath)) as typeof import("./pi");
+const { buildModel, completeProviderEventStream, modelContextWindow, modelMetadataLookup } =
+  (await import(piModulePath)) as typeof import("./pi");
 
 const modelFixtures: Record<string, Record<string, unknown>> = {
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
@@ -60,6 +62,14 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     reasoning: true,
     thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
     supportedThinkingLevels: ["medium", "high", "xhigh"],
+  },
+  "openai/gpt-5.6-sol": {
+    id: "gpt-5.6-sol",
+    provider: "openai-codex",
+    api: "openai-codex-responses",
+    baseUrl: "https://chatgpt.com/backend-api",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "high"],
   },
   "openai/o3": {
     id: "o3",
@@ -120,6 +130,40 @@ test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
   expect(typeof getCompatSupportedThinkingLevels).toBe("function");
 });
 
+test("rebuilds omitted terminal output from completed provider events", async () => {
+  const search = { type: "web_search_call", id: "ws_1", status: "completed" };
+  const message = {
+    type: "message",
+    id: "msg_1",
+    role: "assistant",
+    status: "completed",
+    content: [{ type: "output_text", text: "Search answer.", annotations: [] }],
+  };
+  const completed = await completeProviderEventStream(providerEvents([
+    {
+      type: "provider_event",
+      event: { type: "response.output_item.done", output_index: 0, item: search },
+    },
+    {
+      type: "provider_event",
+      event: { type: "response.output_item.done", output_index: 1, item: message },
+    },
+    {
+      type: "provider_event",
+      event: {
+        type: "response.completed",
+        response: { id: "resp_1", status: "completed", output: [] },
+      },
+    },
+    {
+      type: "done",
+      message: { content: [{ type: "text", text: "Search answer." }], stopReason: "stop" },
+    },
+  ]));
+
+  expect(completed.providerResponse).toMatchObject({ output: [search, message] });
+});
+
 test("maps developer prompts and data image content without dropping them", () => {
   const context = buildTestContext({
     model: "dari/routing",
@@ -146,6 +190,45 @@ test("maps developer prompts and data image content without dropping them", () =
       ],
     },
   ]);
+});
+
+test("restores canonical image detail after Pi lowers OpenAI image payloads", () => {
+  const imageUrl = "data:image/png;base64,aGVsbG8=";
+  const options = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image_url", image_url: { url: imageUrl, detail: "high" } },
+          { type: "image_url", image_url: { url: imageUrl, detail: "low" } },
+        ],
+      },
+    ],
+  });
+  const payload = (options.onPayload as (payload: unknown) => unknown)({
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_image", image_url: imageUrl, detail: "auto" },
+          { type: "input_image", image_url: imageUrl, detail: "auto" },
+        ],
+      },
+    ],
+  });
+
+  expect(payload).toEqual({
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_image", image_url: imageUrl, detail: "high" },
+          { type: "input_image", image_url: imageUrl, detail: "low" },
+        ],
+      },
+    ],
+  });
 });
 
 test("maps tool results back to the original function name", () => {
@@ -293,6 +376,32 @@ test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it"
     "anthropic/claude-fable-5",
     requestWithReasoning({})
   ).reasoning).toBe("high");
+});
+
+test("preserves disabled Anthropic thinking alongside output effort", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    thinking: { type: "disabled" },
+    output_config: { effort: "high" },
+    messages: [{ role: "user", content: "hello" }],
+  });
+  const options = buildOptions(
+    request,
+    "sk-test",
+    "anthropic/claude-fable-5",
+    modelFixtures["anthropic/claude-fable-5"],
+    piFixture,
+  );
+
+  expect(options.reasoning).toBe("high");
+  expect((options.onPayload as (payload: unknown) => unknown)({
+    thinking: { type: "adaptive", display: "summarized" },
+    output_config: { effort: "high" },
+  })).toEqual({
+    thinking: { type: "disabled" },
+    output_config: { effort: "high" },
+  });
 });
 
 test("defaults OpenAI Responses models without an off mapping to medium", async () => {
@@ -491,6 +600,44 @@ test("injects text.format into OpenAI Responses payloads", async () => {
   });
 });
 
+test("injects output_config.format into Anthropic Messages payloads", async () => {
+  const format = {
+    type: "json_schema" as const,
+    json_schema: {
+      name: "routing_decision",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { selected_model: { type: "string" } },
+        required: ["selected_model"],
+        additionalProperties: false,
+      },
+    },
+  };
+  const options = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    response_format: format,
+  });
+
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "claude-fable-5",
+    messages: [],
+    stream: true,
+    output_config: { effort: "high" },
+  });
+
+  expect(payload).toMatchObject({
+    output_config: {
+      effort: "high",
+      format: {
+        type: "json_schema",
+        schema: format.json_schema.schema,
+      },
+    },
+  });
+});
+
 test("requests OpenAI priority processing without double-applying premium rates", () => {
   const config: ResolvedRouterModelConfig = {
     provider: "openai",
@@ -619,6 +766,16 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
   expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
     tool_choice: { type: "auto", disable_parallel_tool_use: true },
   });
+
+  const anthropicNone = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tool_choice: "none",
+    parallel_tool_calls: false,
+  });
+  expect((anthropicNone.onPayload as (payload: unknown) => unknown)({})).toEqual({
+    tool_choice: { type: "none" },
+  });
 });
 
 test("lowers custom tool choices to the provider-visible emulated function kind", () => {
@@ -644,6 +801,87 @@ test("lowers custom tool choices to the provider-visible emulated function kind"
     tools: [declaredTool],
     tool_choice: { type: "function", name: "apply_patch" },
   });
+});
+
+test("injects hosted web search into API and subscription Responses payloads", async () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "Search the OpenAI docs.",
+    tools: [
+      { type: "function", name: "exec_command", parameters: { type: "object" } },
+      {
+        type: "web_search",
+        search_context_size: "high",
+        filters: { allowed_domains: ["openai.com"] },
+      },
+    ],
+    tool_choice: { type: "web_search" },
+  });
+  for (const selectedModel of ["openai/gpt-4.1-mini", "openai/gpt-5.6-sol"]) {
+    const options = buildOptions(
+      request,
+      "sk-test",
+      selectedModel,
+      modelFixtures[selectedModel],
+      piFixture,
+    );
+
+    expect(options.emitProviderEvents).toBe(true);
+    const payload = await (options.onPayload as (value: unknown) => unknown | Promise<unknown>)({
+      input: [],
+      tools: [{ type: "function", name: "exec_command", parameters: { type: "object" } }],
+    });
+    expect(payload).toEqual({
+      input: [],
+      tools: [
+        { type: "function", name: "exec_command", parameters: { type: "object" } },
+        {
+          type: "web_search",
+          search_context_size: "high",
+          filters: { allowed_domains: ["openai.com"] },
+        },
+      ],
+      tool_choice: { type: "web_search" },
+    });
+  }
+});
+
+test("emits provider events for implicit hosted search requirements", () => {
+  const historyRequest = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [
+      {
+        type: "web_search_call",
+        id: "ws_prior",
+        status: "completed",
+        action: { type: "search", query: "prior result" },
+      },
+      { role: "user", content: [{ type: "input_text", text: "Continue." }] },
+    ],
+  });
+  const choiceRequest = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: "Search now.",
+    tool_choice: { type: "web_search" },
+  });
+
+  const targets = [
+    ["openai/gpt-4.1-mini", modelFixtures["openai/gpt-4.1-mini"]],
+    ["azure/gpt-4.1-mini", {
+      id: "gpt-4.1-mini",
+      provider: "azure",
+      api: "azure-openai-responses",
+      reasoning: false,
+      supportedThinkingLevels: ["off"],
+    }],
+    ["openai/gpt-5.6-sol", modelFixtures["openai/gpt-5.6-sol"]],
+  ] as const;
+  for (const request of [historyRequest, choiceRequest]) {
+    for (const [selectedModel, model] of targets) {
+      const options = buildOptions(request, "sk-test", selectedModel, model, piFixture);
+      expect(options.emitProviderEvents).toBe(true);
+    }
+  }
 });
 
 test("preserves strict tool declarations in OpenAI provider payloads", () => {
@@ -685,6 +923,40 @@ test("preserves strict tool declarations in OpenAI provider payloads", () => {
     tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: false } }],
   })).toEqual({
     tools: [{ type: "function", function: { name: "read_file", parameters: { type: "object" }, strict: true } }],
+  });
+
+  const anthropic = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [
+      {
+        type: "function",
+        function: {
+          name: "read_file",
+          parameters: {
+            type: "object",
+            properties: { path: { type: "string" } },
+            required: ["path"],
+          },
+          strict: true,
+        },
+      },
+    ],
+  });
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({
+    tools: [{ name: "read_file", input_schema: { type: "object" } }],
+  })).toEqual({
+    tools: [
+      {
+        name: "read_file",
+        input_schema: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+        },
+        strict: true,
+      },
+    ],
   });
 });
 
@@ -965,4 +1237,10 @@ function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "re
     messages: [{ role: "user", content: "hello" }],
     ...reasoning,
   };
+}
+
+async function* providerEvents(
+  events: Array<Record<string, unknown>>
+): AsyncIterable<Record<string, unknown>> {
+  yield* events;
 }

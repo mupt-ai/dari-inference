@@ -11,6 +11,10 @@ export type ChatMessage = {
   content?: string | Array<Record<string, unknown>> | null;
   tool_call_id?: string;
   tool_calls?: Array<Record<string, unknown>>;
+  reasoning_content?: string;
+  reasoning?: string;
+  reasoning_text?: string;
+  reasoning_details?: Array<Record<string, unknown>>;
 };
 
 export const REASONING_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -37,7 +41,7 @@ export type ChatCompletionRequest = {
   model?: string;
   messages?: ChatMessage[];
   stream?: boolean;
-  source_protocol?: "openai_chat" | "openai_responses";
+  source_protocol?: "anthropic_messages" | "openai_chat" | "openai_responses";
   prompt_cache_key?: string;
   temperature?: number;
   top_p?: number;
@@ -183,4 +187,4 @@ export type PreviousDecision = {
 };
 
 // Request capabilities that hard-constrain candidate eligibility.
-export type HardCapability = "image_input" | "structured_output";
+export type HardCapability = "image_input" | "structured_output" | "openai_hosted_web_search";
