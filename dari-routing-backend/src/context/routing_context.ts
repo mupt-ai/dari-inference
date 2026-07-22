@@ -38,6 +38,7 @@ export type RoutingContext = {
   previousDecision?: PreviousDecision;
   pricing: PricingLookup;
   conversationId: string;
+  isNewConversation: boolean;
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
@@ -118,6 +119,7 @@ export async function buildRoutingContext(args: {
     console.error("cache cost estimation failed", warning.error);
   }
 
+  const isNewConversation = prepared.conversationId === null;
   return {
     blockDepth: prepared.blockDepth,
     hits: prepared.hits,
@@ -127,6 +129,7 @@ export async function buildRoutingContext(args: {
       : {}),
     pricing,
     conversationId: prepared.conversationId ?? randomUUID(),
+    isNewConversation,
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
     prefix,

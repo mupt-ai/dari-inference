@@ -82,6 +82,7 @@ export class RequestReporter {
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
   private reportPromise: Promise<void> = Promise.resolve();
+  private conversationTitlePromise: Promise<string | null> | null = null;
 
   constructor(
     private readonly args: {
@@ -141,6 +142,10 @@ export class RequestReporter {
 
   attachServingDecision(decision: RoutingDecision): void {
     this.decision = decision;
+  }
+
+  attachConversationTitle(title: Promise<string | null>): void {
+    this.conversationTitlePromise ??= title;
   }
 
   recordProviderAttempt(attempt: ProviderAttemptReport): void {
@@ -309,7 +314,7 @@ export class RequestReporter {
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
-      this.reportPromise = reportRoutingRequest({
+      const requestReport = reportRoutingRequest({
         request_id: this.args.requestId,
         client_request_id: a.clientRequestId,
         organization_id: a.credentials.organization_id,
@@ -392,6 +397,18 @@ export class RequestReporter {
         prefix_entry: prefixEntry,
         touched_prefix_hash: touchedHash,
       });
+      this.reportPromise = requestReport.then(() => undefined);
+      if (this.conversationTitlePromise) {
+        void Promise.all([requestReport, this.conversationTitlePromise])
+          .then(([requestRecordId, title]) =>
+            requestRecordId && title
+              ? reportConversationTitle(requestRecordId, title)
+              : undefined,
+          )
+          .catch(() => {
+            console.error("conversation title report failed");
+          });
+      }
     } catch (error) {
       console.error("routing report assembly failed", error);
     }
@@ -587,15 +604,34 @@ export function boundedIngestBody(
   return JSON.stringify({ ...payload, client_response_json: null, selector });
 }
 
-function reportRoutingRequest(payload: Record<string, unknown>): Promise<void> {
+function reportRoutingRequest(payload: Record<string, unknown>): Promise<string | null> {
   return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
-    .then((response) => {
+    .then(async (response) => {
       if (!response.ok) {
         console.error(`routing log ingest failed with status ${response.status}`);
+        return null;
       }
+      const body: unknown = await response.json().catch(() => null);
+      return isRecord(body) && typeof body.id === "string" ? body.id : null;
     })
     .catch((error) => {
       console.error("routing log ingest failed", error);
+      return null;
+    });
+}
+
+function reportConversationTitle(requestRecordId: string, title: string): Promise<void> {
+  return internalBackendFetch(
+    `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
+    { title },
+  )
+    .then((response) => {
+      if (!response.ok) {
+        console.error(`conversation title ingest failed with status ${response.status}`);
+      }
+    })
+    .catch(() => {
+      console.error("conversation title ingest failed");
     });
 }
 

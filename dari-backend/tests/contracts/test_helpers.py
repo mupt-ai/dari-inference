@@ -20,6 +20,7 @@ from agent_host.contracts.helpers.payload_fields import (
     require_string,
 )
 from agent_host.contracts.helpers.strings import (
+    clip_optional_display_string,
     normalize_optional_string,
     normalize_required_string,
 )
@@ -92,6 +93,20 @@ def test_string_normalization_helpers_trim_and_validate_values() -> None:
         normalize_required_string("abcd", label="Name", max_chars=3)
     with pytest.raises(ValueError, match="Description must be a string"):
         normalize_optional_string(1, label="Description", max_chars=10)
+
+
+def test_display_string_clipping_removes_unsafe_controls_and_truncates() -> None:
+    assert (
+        clip_optional_display_string(
+            "  Review\nRouting\u202e Cache  ",
+            max_chars=80,
+        )
+        == "Review Routing Cache"
+    )
+    assert clip_optional_display_string("\n\t", max_chars=80) is None
+    assert clip_optional_display_string("abcdefgh", max_chars=5) == "abcd…"
+    with pytest.raises(ValueError, match="max_chars must be at least 1"):
+        clip_optional_display_string("title", max_chars=0)
 
 
 def test_number_normalization_helpers_validate_values() -> None:

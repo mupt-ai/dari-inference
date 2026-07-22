@@ -17,7 +17,10 @@ from agent_host.contracts import RoutingRequestIngestPayload
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
-from agent_host.contracts.helpers.strings import clip_optional_string
+from agent_host.contracts.helpers.strings import (
+    clip_optional_display_string,
+    clip_optional_string,
+)
 from agent_host.db import (
     ModelRouter,
     OrganizationApiKey,
@@ -48,6 +51,7 @@ MODEL_NAME_MAX_CHARS = 240
 REASON_MAX_CHARS = 2000
 ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
+CONVERSATION_TITLE_MAX_CHARS = 80
 REASONING_BUCKET_MAX_CHARS = 32
 
 
@@ -158,6 +162,34 @@ class RoutingRequestLogService:
                 raise
             return RoutingRequestLogResult(id=existing_id, created=False)
         return RoutingRequestLogResult(id=request_pk, created=True)
+
+    async def record_conversation_title(
+        self,
+        session: AsyncSession,
+        request_id: str,
+        title: str,
+    ) -> bool:
+        """Store one sanitized title unless retention policy forbids it."""
+        normalized = clip_optional_display_string(
+            title,
+            max_chars=CONVERSATION_TITLE_MAX_CHARS,
+        )
+        if normalized is None:
+            return False
+        result = await session.execute(
+            update(RoutingRequest)
+            .where(
+                RoutingRequest.id == request_id,
+                RoutingRequest.conversation_title.is_(None),
+                RoutingRequest.zdr.is_(False),
+                RoutingRequest.router_id.in_(
+                    select(ModelRouter.id).where(ModelRouter.zdr.is_(False))
+                ),
+            )
+            .values(conversation_title=normalized)
+        )
+        await session.commit()
+        return result.rowcount == 1
 
     async def _write_blobs(
         self,

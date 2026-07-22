@@ -744,6 +744,20 @@ class RoutingRequestIngestResponseBody(BaseModel):
     id: str
 
 
+class RoutingConversationTitleIngestPayload(BaseModel):
+    """Best-effort title update for an already ingested routing request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+
+
+class RoutingConversationTitleIngestResponseBody(BaseModel):
+    """Whether a title was stored on the routing request."""
+
+    updated: bool
+
+
 class RecordRoutingUsagePayload(BaseModel):
     """Internal request to bill one managed-key routed LLM call to an org."""
 

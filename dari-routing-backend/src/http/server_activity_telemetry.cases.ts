@@ -1,6 +1,12 @@
+import { optionsFingerprints, prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
-import { postChat, testState } from "./server_test_fixture";
+import {
+  postChat,
+  routerBase,
+  routerFetchMock,
+  testState,
+} from "./server_test_fixture";
 
 const tools = [
   {
@@ -24,6 +30,81 @@ const tools = [
     },
   },
 ];
+
+test("generates and reports a title only for a new retained conversation", async () => {
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Inspect the routing cache implementation." },
+      { role: "assistant", content: "I will inspect the relevant files." },
+      { role: "user", content: "Focus on switch-back cache behavior." },
+    ],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.titleRequests).toHaveLength(1);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0].messages ?? null);
+  expect(titlePrompt).toContain("Inspect the routing cache implementation.");
+  expect(titlePrompt).toContain("Focus on switch-back cache behavior.");
+  expect(testState.titleUpdates).toEqual([
+    { requestId: "rreq_test", title: "Inspect Repository Files" },
+  ]);
+});
+
+test("does not generate a title for a recovered conversation or ZDR request", async () => {
+  const recovered = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Existing request" },
+      { role: "assistant", content: "Existing response" },
+      { role: "user", content: "Continue" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", recovered);
+  const fingerprints = optionsFingerprints(recovered);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "conversation-existing",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 100,
+          input_tokens: 100,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          tool_choice_fp: fingerprints.tool_choice_fp,
+          response_format_fp: fingerprints.response_format_fp,
+          reasoning_bucket: null,
+          reason: null,
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+  expect((await postChat(recovered)).status).toBe(200);
+  await Bun.sleep(0);
+  expect(testState.titleRequests).toHaveLength(0);
+
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: { ...routerBase, zdr: true, prefix_hits: [] },
+  });
+  expect(
+    (
+      await postChat({
+        model: "dari/routing",
+        messages: [{ role: "user", content: "New private request" }],
+      })
+    ).status,
+  ).toBe(200);
+  await Bun.sleep(0);
+  expect(testState.titleRequests).toHaveLength(0);
+  expect(testState.titleUpdates).toHaveLength(0);
+});
 
 test("classifies a new user message after a completed tool loop as user-initiated", async () => {
   const response = await postChat({

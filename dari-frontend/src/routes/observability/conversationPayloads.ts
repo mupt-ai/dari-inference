@@ -52,14 +52,6 @@ export function conversationOutput(payload: unknown): ConversationOutput | null 
   return { text: contentText(message.content), toolCalls };
 }
 
-export function conversationPreview(input: ConversationInput | null): {
-  title: string;
-} | null {
-  const normalized = input?.text.replace(/\s+/g, " ").trim();
-  if (!normalized) return null;
-  return { title: normalized };
-}
-
 function contentText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";

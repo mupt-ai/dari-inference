@@ -60,6 +60,7 @@ def _summary() -> RoutingConversationSummary:
     return RoutingConversationSummary(
         conversation_ref="rreq_1",
         conversation_id="conversation_1",
+        title="Review Routing Activity",
         router_id="rtr_1",
         router_name="Primary Router",
         api_key_id="oak_1",

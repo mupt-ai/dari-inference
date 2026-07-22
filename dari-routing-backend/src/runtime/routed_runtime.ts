@@ -41,6 +41,7 @@ import {
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
 import { buildCompletedPrefixHit, scrubSecrets } from "../telemetry/report";
+import { generateConversationTitle } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
@@ -433,6 +434,13 @@ async function selectDecision(
       selectorBackend,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
+    if (
+      routing.isNewConversation &&
+      !routing.zdr &&
+      prepared.interaction.sourceProtocol === "openai_chat"
+    ) {
+      reporter.attachConversationTitle(generateConversationTitle(prepared.interaction));
+    }
     if (servingDecision) {
       if (!routed.run) {
         throw new Error("Speculative routing completed without a selector run.");

@@ -81,6 +81,7 @@ def conversation_summary(
     records: list[RoutingRequest],
     *,
     entities: ConversationEntityMaps,
+    title: str | None = None,
 ) -> RoutingConversationSummary:
     first = records[0]
     last = records[-1]
@@ -112,6 +113,15 @@ def conversation_summary(
     return RoutingConversationSummary(
         conversation_ref=first.id,
         conversation_id=first.conversation_id or None,
+        title=title
+        or next(
+            (
+                record.conversation_title
+                for record in records
+                if record.conversation_title
+            ),
+            None,
+        ),
         router_id=first.router_id,
         router_name=router.name if router is not None else None,
         api_key_id=first.api_key_id,

@@ -13,6 +13,7 @@ from sqlalchemy.sql.selectable import Subquery
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from .query import (
+    ACTIVITY_SOURCE_PROTOCOL,
     ActivityCriterion,
     RoutingActivityModelsFilters,
     base_criteria,
@@ -312,6 +313,32 @@ async def load_conversation_group_records(
         .order_by(RoutingRequest.received_at, RoutingRequest.id)
     )
     return list(result.scalars())
+
+
+async def load_conversation_titles(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    keys: tuple[ConversationGroupKey, ...],
+) -> dict[ConversationGroupKey, str]:
+    """Load stable titles even when their first request predates the page window."""
+    if not keys:
+        return {}
+    result = await session.execute(
+        select(RoutingRequest)
+        .where(
+            RoutingRequest.organization_id == organization_id,
+            RoutingRequest.source_protocol == ACTIVITY_SOURCE_PROTOCOL,
+            RoutingRequest.conversation_title.is_not(None),
+            or_(*(group_condition(key) for key in keys)),
+        )
+        .order_by(RoutingRequest.received_at, RoutingRequest.id)
+    )
+    titles: dict[ConversationGroupKey, str] = {}
+    for record in result.scalars():
+        if record.conversation_title:
+            titles.setdefault(record_group_key(record), record.conversation_title)
+    return titles
 
 
 def conversation_criteria(

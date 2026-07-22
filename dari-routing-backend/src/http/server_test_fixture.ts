@@ -18,7 +18,9 @@ export const testState: {
     request?: Record<string, unknown>;
   }>;
   selectorRequests: Array<Record<string, unknown>>;
+  titleRequests: Array<Record<string, unknown>>;
   selectorResponse: Record<string, unknown>;
+  titleResponse: Record<string, unknown>;
   selectorDelayMs: number;
   selectorGate: Promise<void> | null;
   streamGapMsByModel: Record<string, number>;
@@ -35,10 +37,13 @@ export const testState: {
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
   grpoPolicyBackend: SelectorBackend | null;
+  titleUpdates: Array<{ requestId: string; title: string }>;
 } = {
   providerCalls: [],
   selectorRequests: [],
+  titleRequests: [],
   selectorResponse: {},
+  titleResponse: {},
   selectorDelayMs: 0,
   selectorGate: null,
   streamGapMsByModel: {},
@@ -52,6 +57,7 @@ export const testState: {
   modelMetadataById: {},
   ingestPayloads: [],
   grpoPolicyBackend: null,
+  titleUpdates: [],
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -71,6 +77,19 @@ function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRe
 
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
   const request = recordedRequest(args.request);
+  const responseFormat = request.response_format;
+  const jsonSchema = responseFormat?.type === "json_schema"
+    ? responseFormat.json_schema
+    : undefined;
+  const isTitleRequest = jsonSchema?.name === "conversation_title";
+  if (isTitleRequest) {
+    testState.titleRequests.push(request);
+    return {
+      message: testState.titleResponse,
+      source: mockProviderSource(args.model),
+    };
+  }
+
   testState.providerCalls.push({
     model: args.model,
     apiKey: args.apiKey,
@@ -241,6 +260,15 @@ export function routerFetchMock(args: {
     if (url.endsWith("/internal/routing/requests")) {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
+    }
+    const titleMatch = url.match(/\/internal\/routing\/requests\/([^/]+)\/conversation-title$/);
+    if (titleMatch) {
+      const body = JSON.parse(String(init?.body));
+      testState.titleUpdates.push({
+        requestId: decodeURIComponent(titleMatch[1]),
+        title: String(body.title),
+      });
+      return Response.json({ updated: true });
     }
     if (url.endsWith("/internal/routing/usage")) {
       const headers = new Headers(init?.headers);
@@ -435,9 +463,16 @@ export function runtimeRoutingToken(args: {
 beforeEach(() => {
   testState.providerCalls = [];
   testState.selectorRequests = [];
+  testState.titleRequests = [];
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off", reason: "fast" }) }],
+  };
+  testState.titleResponse = {
+    stopReason: "stop",
+    content: [
+      { type: "text", text: JSON.stringify({ title: "Inspect Repository Files" }) },
+    ],
   };
   testState.selectorDelayMs = 0;
   testState.selectorGate = null;
@@ -447,6 +482,7 @@ beforeEach(() => {
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];
+  testState.titleUpdates = [];
   testState.usageCalls = [];
   testState.streamEvents = null;
   testState.completionResponseOverride = null;
@@ -499,7 +535,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Title generation/reporting is intentionally off the response-critical
+  // path. Let its immediate test doubles settle before resetting shared state.
+  await Bun.sleep(0);
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;

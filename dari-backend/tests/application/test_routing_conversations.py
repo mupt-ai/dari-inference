@@ -145,6 +145,7 @@ def _request(
     response_blob: bool = False,
     source_protocol: str = "openai_chat",
     client_request_id: str | None = None,
+    title: str | None = None,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -157,6 +158,7 @@ def _request(
         source_protocol=source_protocol,
         request_kind=kind,
         conversation_id=conversation_id,
+        conversation_title=title,
         stream=False,
         zdr=zdr,
         status=status,
@@ -188,6 +190,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             at=START,
             conversation_id="shared-fingerprint",
             api_key_id=env.primary_key_id,
+            title="Inspect Repository Files",
             request_blob=True,
             response_blob=True,
         ),
@@ -283,6 +286,7 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     assert len(page.conversations) == 3
     first = page.conversations[0]
     assert first.conversation_ref == "rreq_primary-first"
+    assert first.title == "Inspect Repository Files"
     assert first.api_key_id == conversation_env.primary_key_id
     assert first.messages_sent == 2
     assert first.model_steps == 3
@@ -578,6 +582,7 @@ async def test_conversation_list_metrics_match_the_selected_date_range(
                 api_key_id=conversation_env.primary_key_id,
                 cost="0.900",
                 tokens=900,
+                title="Cross Window Conversation",
             ),
             _request(
                 conversation_env,
@@ -604,6 +609,7 @@ async def test_conversation_list_metrics_match_the_selected_date_range(
 
     summary = page.conversations[0]
     assert summary.conversation_ref == "rreq_inside-window"
+    assert summary.title == "Cross Window Conversation"
     assert summary.messages_sent == 1
     assert summary.model_steps == 1
     assert summary.provider_total_tokens == 110
@@ -619,6 +625,7 @@ async def test_conversation_list_metrics_match_the_selected_date_range(
         "rreq_before-window",
         "rreq_inside-window",
     ]
+    assert detail.conversation.title == "Cross Window Conversation"
 
 
 @pytest.mark.asyncio
