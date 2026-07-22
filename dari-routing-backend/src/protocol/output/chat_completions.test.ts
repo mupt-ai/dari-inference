@@ -119,6 +119,38 @@ test("maps hosted search output to a Chat-visible tool call", () => {
   });
 });
 
+test("normalizes hosted search metadata for replayable Chat output", () => {
+  const response = chatCompletionResponse({
+    id: "req_hosted_search_status",
+    model: "openai/gpt-5.5",
+    routing: { ...routing, selectedModel: "openai/gpt-5.5" },
+    output: interactionOutput({
+      items: [{
+        type: "hosted_tool_call",
+        id: "ws_canonical",
+        tool: "web_search",
+        providerType: "web_search_call",
+        payload: {
+          type: "web_search_call",
+          id: "ws_provider_alias",
+          status: null,
+          action: { type: "search", query: "Dari release notes" },
+        },
+      }],
+    }),
+  });
+  const message = (response.choices as Array<Record<string, unknown>>)[0]
+    ?.message as Record<string, unknown>;
+  const toolCall = (message.tool_calls as Array<Record<string, unknown>>)[0];
+  const fn = toolCall.function as Record<string, unknown>;
+
+  expect(JSON.parse(String(fn.arguments))).toEqual({
+    type: "web_search_call",
+    id: "ws_canonical",
+    action: { type: "search", query: "Dari release notes" },
+  });
+});
+
 test("carries provider thinking state beside Chat tool calls", () => {
   const source: ProviderIdentity = {
     provider: "anthropic",

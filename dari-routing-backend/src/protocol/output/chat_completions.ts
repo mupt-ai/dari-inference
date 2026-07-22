@@ -313,12 +313,19 @@ export function assistantMessagePayload(output: InteractionOutput): ChatMessage 
 function hostedToolCallMessage(
   item: Extract<InteractionOutput["items"][number], { type: "hosted_tool_call" }>
 ): Record<string, unknown> {
+  const replayPayload: Record<string, unknown> = {
+    ...item.payload,
+    type: item.providerType,
+    id: item.id,
+  };
+  if (item.status) replayPayload.status = item.status;
+  else delete replayPayload.status;
   return {
     id: item.id,
     type: "function",
     function: {
       name: item.tool,
-      arguments: JSON.stringify(item.payload),
+      arguments: JSON.stringify(replayPayload),
     },
   };
 }

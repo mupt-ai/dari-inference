@@ -438,6 +438,52 @@ test("Responses correlation ignores regenerated hosted search ids", () => {
   );
 });
 
+test("Chat correlation tolerates provider hosted statuses omitted at the wire boundary", () => {
+  const firstRequest = request("openai_chat", [user]);
+  const hostedCall: InteractionOutput["items"][number] = {
+    type: "hosted_tool_call",
+    id: "ws_status",
+    tool: "web_search",
+    providerType: "web_search_call",
+    payload: {
+      type: "web_search_call",
+      id: "ws_status",
+      status: null,
+      action: { type: "search", query: "Dari release notes" },
+    },
+  };
+  const providerOutput = output([hostedCall, calls[0]]);
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: providerOutput,
+    zdr: false,
+  });
+  const replay = internalChatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [assistantMessagePayload(providerOutput)],
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: request("openai_chat", [
+      user,
+      ...replay.items,
+      {
+        type: "tool_result",
+        callId: "call_read",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]),
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
 test("completed historical tool loops followed by a user message are not observed again", () => {
   const interaction = request("openai_chat", [
     user,
