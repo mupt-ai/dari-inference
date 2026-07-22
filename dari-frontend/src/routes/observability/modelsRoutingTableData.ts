@@ -60,27 +60,19 @@ export function sortModels(
   sort: TableSort<ModelSortColumn>,
 ): RoutingActivityModel[] {
   return [...models].sort((left, right) => {
-    let compared: number;
     if (sort.column === "model") {
-      compared = LABEL_COLLATOR.compare(left.model, right.model);
-    } else if (sort.column === "latency") {
-      compared = compareNullableNumber(
-        left.provider_latency_p95_ms,
-        right.provider_latency_p95_ms,
+      return applyDirection(
+        LABEL_COLLATOR.compare(left.model, right.model),
         sort.direction,
       );
-      if (compared !== 0) return compared;
-      return LABEL_COLLATOR.compare(left.model, right.model);
-    } else {
-      compared = compareNumber(
-        modelSortValue(left, sort.column),
-        modelSortValue(right, sort.column),
-      );
     }
-    return (
-      applyDirection(compared, sort.direction) ||
-      LABEL_COLLATOR.compare(left.model, right.model)
+    const compared = compareNullableNumber(
+      modelSortValue(left, sort.column),
+      modelSortValue(right, sort.column),
+      sort.direction,
     );
+    if (compared !== 0) return compared;
+    return LABEL_COLLATOR.compare(left.model, right.model);
   });
 }
 
@@ -103,15 +95,21 @@ export function sortTransitions(
 
 function modelSortValue(
   model: RoutingActivityModel,
-  column: Exclude<ModelSortColumn, "model" | "latency">,
-): number {
-  const spend = Number(model.provider_spend_usd ?? 0);
+  column: Exclude<ModelSortColumn, "model">,
+): number | null {
   if (column === "steps") return model.model_steps;
   if (column === "tokens") return model.provider_total_tokens;
-  if (column === "spend") return spend;
-  if (column === "costPerStep") {
-    return Number(model.provider_cost_per_step_usd ?? 0);
+  if (column === "spend") {
+    return model.provider_spend_usd === null
+      ? null
+      : Number(model.provider_spend_usd);
   }
+  if (column === "costPerStep") {
+    return model.provider_cost_per_step_usd === null
+      ? null
+      : Number(model.provider_cost_per_step_usd);
+  }
+  if (column === "latency") return model.provider_latency_p95_ms;
   return model.non_completion_rate;
 }
 
