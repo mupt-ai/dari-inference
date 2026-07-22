@@ -6,6 +6,8 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../interaction/types";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
 const OPENAI: ProviderIdentity = {
@@ -189,6 +191,100 @@ test("Chat correlation treats empty and null tool-only assistant content as equi
       {
         type: "tool_result",
         callId: "call_empty_content",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]),
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
+test("Chat correlation follows serialized assistant text regrouping", () => {
+  const firstRequest = request("openai_chat", [user]);
+  const providerOutput = output([
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "Checking " }],
+      contentShape: "parts",
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "the file." }],
+      contentShape: "parts",
+    },
+    calls[0],
+  ]);
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: providerOutput,
+    zdr: false,
+  });
+  const replay = internalChatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [assistantMessagePayload(providerOutput)],
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: request("openai_chat", [
+      user,
+      ...replay.items,
+      {
+        type: "tool_result",
+        callId: "call_read",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]),
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
+test("Chat correlation follows serialized reasoning regrouping", () => {
+  const firstRequest = request("openai_chat", [user]);
+  const providerOutput = output([
+    {
+      type: "reasoning",
+      summary: ["Inspect the request."],
+      content: [],
+    },
+    {
+      type: "reasoning",
+      summary: ["Choose the file tool."],
+      content: [],
+    },
+    calls[0],
+  ]);
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: providerOutput,
+    zdr: false,
+  });
+  const replay = internalChatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [assistantMessagePayload(providerOutput)],
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: request("openai_chat", [
+      user,
+      ...replay.items,
+      {
+        type: "tool_result",
+        callId: "call_read",
         kind: "function",
         output: "contents",
         outputShape: "string",

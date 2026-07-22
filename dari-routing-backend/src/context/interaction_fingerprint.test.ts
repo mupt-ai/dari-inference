@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { prefixChain, type ChatMessage } from "@dari/router-core";
+import { prefixChain } from "@dari/router-core";
 
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
@@ -204,7 +204,7 @@ test("Chat reasoning output extension matches the next client-carried turn", () 
     includeItemIds: false,
     sourceProtocol: "openai_chat",
   });
-  const assistant = assistantMessagePayload(output) as ChatMessage;
+  const assistant = assistantMessagePayload(output);
   const next = chatCompletionsToInteraction({
     model: "dari/routing",
     messages: [
@@ -249,7 +249,7 @@ test("Chat hosted-search output extension canonicalizes payload bytes like repla
     model: "dari/routing",
     messages: [
       { role: "user", content: "Find the release notes." },
-      assistantMessagePayload(output) as ChatMessage,
+      assistantMessagePayload(output),
     ],
   });
   const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);

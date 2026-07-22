@@ -9,6 +9,8 @@ import type {
   InteractionToolResult,
 } from "../interaction/types";
 import { isProtocolToolCallId } from "../interaction/tool_identity";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
 
 export type ToolSkillEventReport = {
   event_type: "tool_call";
@@ -109,9 +111,15 @@ function outputExchangeContextHash(
   request: InteractionRequest,
   output: InteractionOutput
 ): string | null {
+  const outputItems = request.sourceProtocol === "openai_chat"
+    ? internalChatCompletionsToInteraction({
+        model: "dari/routing",
+        messages: [assistantMessagePayload(output)],
+      }).items
+    : output.items;
   const completedRequest = normalizeExchangeRequest({
     ...request,
-    items: [...request.items, ...output.items],
+    items: [...request.items, ...outputItems],
   });
   return interactionPrefixChain(routerId, completedRequest, null).at(-1) ?? null;
 }

@@ -1,4 +1,4 @@
-import { isRecord, type RoutingDecision } from "@dari/router-core";
+import { isRecord, type ChatMessage, type RoutingDecision } from "@dari/router-core";
 
 import { piMessageToInteractionOutput } from "../../providers/pi_output";
 import { providerToolCallIdentity } from "../../interaction/tool_identity";
@@ -269,7 +269,7 @@ function errorChunk(args: { completion: string; created: number; model: string; 
   };
 }
 
-export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
+export function assistantMessagePayload(output: InteractionOutput): ChatMessage {
   const textParts: string[] = [];
   const reasoningParts: string[] = [];
   const continuations: ProviderContinuationState[] = [];
