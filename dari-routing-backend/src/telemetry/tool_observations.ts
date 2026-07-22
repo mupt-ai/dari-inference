@@ -36,33 +36,35 @@ export function toolSkillEvents(args: {
   zdr: boolean;
 }): ToolSkillEventReport[] {
   if (!args.output || args.zdr) return [];
+  const toolCalls = args.output.items
+    .flatMap((item, ordinal) =>
+      item.type === "tool_call" && isProtocolToolCallId(item.callId)
+        ? [{ item, ordinal }]
+        : []
+    )
+    .slice(0, 1000);
+  if (toolCalls.length === 0) return [];
+
   const exchangeContextHash = outputExchangeContextHash(
     args.routerId,
     args.request,
     args.output
   );
-  return args.output.items
-    .flatMap((item, ordinal) => {
-      if (item.type !== "tool_call" || !isProtocolToolCallId(item.callId)) {
-        return [];
-      }
-      const observedName = item.namespace
-        ? `${item.namespace}.${item.name}`
-        : item.name;
-      return [
-        {
-          event_type: "tool_call" as const,
-          tool_call_id: item.callId,
-          exchange_context_hash: exchangeContextHash,
-          capability_id: observedName,
-          observed_name: observedName,
-          skill_version: null,
-          evidence_source: "model_tool_call" as const,
-          ordinal,
-        },
-      ];
-    })
-    .slice(0, 1000);
+  return toolCalls.map(({ item, ordinal }) => {
+    const observedName = item.namespace
+      ? `${item.namespace}.${item.name}`
+      : item.name;
+    return {
+      event_type: "tool_call" as const,
+      tool_call_id: item.callId,
+      exchange_context_hash: exchangeContextHash,
+      capability_id: observedName,
+      observed_name: observedName,
+      skill_version: null,
+      evidence_source: "model_tool_call" as const,
+      ordinal,
+    };
+  });
 }
 
 export function toolResultObservations(args: {
