@@ -8,6 +8,7 @@ import { handleAnthropicMessages } from "../ingress/anthropic_messages";
 import { DEFAULT_ROUTER_ALIAS } from "../platform/routing_contract";
 import type { SelectorBackends } from "../strategies/routing";
 import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
+import { drainBackgroundTelemetry } from "../telemetry/background";
 import { errorResponse, HttpError } from "./errors";
 
 const port = Number(process.env.PORT ?? "8080");
@@ -111,6 +112,18 @@ export function startServer(
 }
 
 if (import.meta.main) {
-  startServer();
+  const server = startServer();
+  let stopping = false;
+  const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
+    void (async () => {
+      await server.stop();
+      await drainBackgroundTelemetry();
+      process.exit(0);
+    })();
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
   console.log(`dari-routing-backend listening on ${port}`);
 }

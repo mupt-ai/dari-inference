@@ -34,3 +34,7 @@ constructed at server startup and passed explicitly through the request path;
 missing configuration fails startup instead of silently changing routing
 behavior. The GRPO endpoint may be deployed on Modal, but Modal is deployment
 infrastructure rather than a routing mode.
+
+Conversation-title inference uses the routing service's existing OpenAI
+credential and the code-owned `openai/gpt-5-nano` model, while retaining its
+own prompt and direct provider call.

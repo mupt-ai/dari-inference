@@ -5,12 +5,21 @@ import type {
   InteractionItem,
   InteractionRequest,
 } from "../interaction/types";
-import { completeWithSelectorModel } from "../strategies/selector_provider";
+import { completeInteractionModel } from "../providers/pi";
 
 const EXCERPT_EDGE_CHARACTERS = 512;
 const TITLE_MAX_GRAPHEMES = 80;
+const CONVERSATION_TITLE_MODEL = "openai/gpt-5-nano";
 const BIDI_CONTROL_CHARACTERS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
+const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
+  "openai_chat",
+]);
+
+type ConversationTitleFailure =
+  | "missing_api_key"
+  | "provider_error"
+  | "invalid_structured_output";
 
 const TITLE_SCHEMA = {
   type: "object",
@@ -27,21 +36,51 @@ export async function generateConversationTitle(
   const context = conversationTitleContext(interaction);
   if (context === null) return null;
 
-  try {
-    const completion = await completeWithSelectorModel({
-      request: titleRequest(context),
-    });
-    if (
-      completion.message.stopReason === "error" ||
-      completion.message.stopReason === "aborted"
-    ) {
-      return null;
-    }
-    return parseConversationTitle(assistantText(completion.message));
-  } catch {
-    console.error("conversation title generation failed");
+  const apiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  if (!apiKey) {
+    logConversationTitleFailure("missing_api_key");
     return null;
   }
+
+  let completion;
+  try {
+    completion = await completeInteractionModel({
+      model: CONVERSATION_TITLE_MODEL,
+      request: titleRequest(context),
+      apiKey,
+      selectedReasoningEffort: "minimal",
+    });
+  } catch {
+    logConversationTitleFailure("provider_error");
+    return null;
+  }
+
+  if (
+    completion.message.stopReason === "error" ||
+    completion.message.stopReason === "aborted"
+  ) {
+    logConversationTitleFailure("provider_error");
+    return null;
+  }
+
+  const title = parseConversationTitle(assistantText(completion.message));
+  if (title === null) logConversationTitleFailure("invalid_structured_output");
+  return title;
+}
+
+export function conversationTitleForRequest(args: {
+  interaction: InteractionRequest;
+  isNewConversation: boolean;
+  zdr: boolean;
+}): Promise<string | null> | null {
+  if (
+    !args.isNewConversation ||
+    args.zdr ||
+    !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol)
+  ) {
+    return null;
+  }
+  return generateConversationTitle(args.interaction);
 }
 
 export function conversationTitleContext(
@@ -202,4 +241,8 @@ function removeWrappingQuotes(value: string): string {
     }
   }
   return value;
+}
+
+function logConversationTitleFailure(category: ConversationTitleFailure): void {
+  console.error(`conversation title generation failed: ${category}`);
 }

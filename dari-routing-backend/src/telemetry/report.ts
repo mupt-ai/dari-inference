@@ -29,6 +29,7 @@ import {
   type SelectorTrace,
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
+import { trackBackgroundTelemetry } from "./background";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
 type ReportableProviderOutcome =
@@ -397,17 +398,20 @@ export class RequestReporter {
         prefix_entry: prefixEntry,
         touched_prefix_hash: touchedHash,
       });
+      trackBackgroundTelemetry(requestReport);
       this.reportPromise = requestReport.then(() => undefined);
       if (this.conversationTitlePromise) {
-        void Promise.all([requestReport, this.conversationTitlePromise])
-          .then(([requestRecordId, title]) =>
-            requestRecordId && title
-              ? reportConversationTitle(requestRecordId, title)
-              : undefined,
-          )
-          .catch(() => {
-            console.error("conversation title report failed");
-          });
+        trackBackgroundTelemetry(
+          Promise.all([requestReport, this.conversationTitlePromise])
+            .then(([requestRecordId, title]) =>
+              requestRecordId && title
+                ? reportConversationTitle(requestRecordId, title)
+                : undefined,
+            )
+            .catch(() => {
+              console.error("conversation title report failed");
+            }),
+        );
       }
     } catch (error) {
       console.error("routing report assembly failed", error);

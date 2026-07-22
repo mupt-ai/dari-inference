@@ -1,19 +1,31 @@
-import { afterAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 
-import type { InteractionRequest } from "../interaction/types";
+import type { InteractionRequest, SourceProtocol } from "../interaction/types";
 
 let completionMessage: Record<string, unknown>;
-let completionRequests: InteractionRequest[];
+let completionError: Error | null;
+let completionCalls: Array<{
+  model: string;
+  request: InteractionRequest;
+  apiKey: string;
+  selectedReasoningEffort?: string;
+}>;
 
 mock.module("../providers/pi", () => ({
-  completeInteractionModel: async (args: { request: InteractionRequest }) => {
-    completionRequests.push(args.request);
+  completeInteractionModel: async (args: {
+    model: string;
+    request: InteractionRequest;
+    apiKey: string;
+    selectedReasoningEffort?: string;
+  }) => {
+    completionCalls.push(args);
+    if (completionError) throw completionError;
     return {
       message: completionMessage,
       source: {
         provider: "openai",
         api: "openai-responses",
-        model: "gpt-5.6-luna",
+        model: "gpt-5-nano",
       },
     };
   },
@@ -21,14 +33,16 @@ mock.module("../providers/pi", () => ({
 
 const {
   conversationTitleContext,
+  conversationTitleForRequest,
   generateConversationTitle,
   sanitizeConversationTitle,
 } = await import("./conversation_title");
 mock.restore();
 
 beforeEach(() => {
-  process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
-  completionRequests = [];
+  process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-openai";
+  completionCalls = [];
+  completionError = null;
   completionMessage = {
     stopReason: "stop",
     content: [{ type: "text", text: '{"title":"Review Routing Cache Logic"}' }],
@@ -113,7 +127,7 @@ test("skips title generation when the request has no readable text", async () =>
 
   expect(conversationTitleContext(request)).toBeNull();
   expect(await generateConversationTitle(request)).toBeNull();
-  expect(completionRequests).toHaveLength(0);
+  expect(completionCalls).toHaveLength(0);
 });
 
 test("requests strict structured output and sanitizes the returned title", async () => {
@@ -132,30 +146,119 @@ test("requests strict structured output and sanitizes the returned title", async
   );
 
   expect(title).toBe("Review Routing Cache Logic");
-  expect(completionRequests).toHaveLength(1);
-  expect(completionRequests[0].responseFormat).toMatchObject({
+  expect(completionCalls).toHaveLength(1);
+  expect(completionCalls[0]).toMatchObject({
+    model: "openai/gpt-5-nano",
+    apiKey: "sk-openai",
+    selectedReasoningEffort: "minimal",
+  });
+  expect(completionCalls[0].request.responseFormat).toMatchObject({
     type: "json_schema",
     name: "conversation_title",
     strict: true,
   });
-  expect(completionRequests[0].tools).toEqual([]);
-  expect(completionRequests[0].instructions).toContain("untrusted data");
-  expect(completionRequests[0].generation).toEqual({ maxOutputTokens: 64 });
+  expect(completionCalls[0].request.tools).toEqual([]);
+  expect(completionCalls[0].request.instructions).toContain("untrusted data");
+  expect(completionCalls[0].request.generation).toEqual({ maxOutputTokens: 64 });
 });
 
-test("rejects malformed structured output and provider failures", async () => {
-  completionMessage = {
-    stopReason: "stop",
-    content: [{ type: "text", text: '{"title":"Valid","extra":true}' }],
-  };
-  expect(
-    await generateConversationTitle(interaction([message("user", "First request")]))
-  ).toBeNull();
+test("requires the routing service OpenAI credential", async () => {
+  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
+  const errorLog = spyOn(console, "error").mockImplementation(() => {});
 
-  completionMessage = { stopReason: "error", content: [] };
+  try {
+    expect(
+      await generateConversationTitle(
+        interaction([message("user", "Separate the credentials")]),
+      ),
+    ).toBeNull();
+    expect(completionCalls).toHaveLength(0);
+    expect(errorLog).toHaveBeenCalledWith(
+      "conversation title generation failed: missing_api_key",
+    );
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("logs only typed failure categories for malformed and failed completions", async () => {
+  const errorLog = spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    completionMessage = {
+      stopReason: "stop",
+      content: [{ type: "text", text: '{"title":"Valid","extra":true}' }],
+    };
+    expect(
+      await generateConversationTitle(
+        interaction([message("user", "First request")]),
+      ),
+    ).toBeNull();
+
+    completionMessage = { stopReason: "error", content: [] };
+    expect(
+      await generateConversationTitle(
+        interaction([message("user", "Second request")]),
+      ),
+    ).toBeNull();
+
+    completionError = new Error("Bearer sk-secret-provider-response");
+    expect(
+      await generateConversationTitle(
+        interaction([message("user", "Third request")]),
+      ),
+    ).toBeNull();
+
+    expect(errorLog.mock.calls).toEqual([
+      ["conversation title generation failed: invalid_structured_output"],
+      ["conversation title generation failed: provider_error"],
+      ["conversation title generation failed: provider_error"],
+    ]);
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("centralizes title eligibility by conversation, retention, and source protocol", async () => {
+  const title = conversationTitleForRequest({
+    interaction: interaction([message("user", "Eligible request")]),
+    isNewConversation: true,
+    zdr: false,
+  });
+  expect(title).not.toBeNull();
+  expect(await title).toBe("Review Routing Cache Logic");
+  expect(completionCalls).toHaveLength(1);
+
+  for (const sourceProtocol of [
+    "openai_responses",
+    "anthropic_messages",
+  ] satisfies SourceProtocol[]) {
+    expect(
+      conversationTitleForRequest({
+        interaction: interaction(
+          [message("user", "Unsupported protocol")],
+          sourceProtocol,
+        ),
+        isNewConversation: true,
+        zdr: false,
+      }),
+    ).toBeNull();
+  }
   expect(
-    await generateConversationTitle(interaction([message("user", "Second request")]))
+    conversationTitleForRequest({
+      interaction: interaction([message("user", "Recovered conversation")]),
+      isNewConversation: false,
+      zdr: false,
+    }),
   ).toBeNull();
+  expect(
+    conversationTitleForRequest({
+      interaction: interaction([message("user", "Private conversation")]),
+      isNewConversation: true,
+      zdr: true,
+    }),
+  ).toBeNull();
+  expect(completionCalls).toHaveLength(1);
 });
 
 test("truncates oversized titles without splitting grapheme clusters", () => {
@@ -169,9 +272,12 @@ test("truncates oversized titles without splitting grapheme clusters", () => {
   expect(sanitized?.endsWith("…")).toBe(true);
 });
 
-function interaction(items: InteractionRequest["items"]): InteractionRequest {
+function interaction(
+  items: InteractionRequest["items"],
+  sourceProtocol: SourceProtocol = "openai_chat",
+): InteractionRequest {
   return {
-    sourceProtocol: "openai_chat",
+    sourceProtocol,
     items,
     tools: [],
     generation: {},

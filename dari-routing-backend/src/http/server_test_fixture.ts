@@ -6,6 +6,7 @@ import { interactionToChatCompletions } from "../protocol/output/chat_completion
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
+import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
 export const testState: {
@@ -536,9 +537,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Title generation/reporting is intentionally off the response-critical
-  // path. Let its immediate test doubles settle before resetting shared state.
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
