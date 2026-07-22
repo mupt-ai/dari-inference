@@ -238,6 +238,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             conversation_id=None,
             api_key_id=env.primary_key_id,
             zdr=True,
+            title="Private Conversation Title",
         ),
         _request(
             env,
@@ -312,6 +313,7 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     null_conversation = page.conversations[2]
     assert null_conversation.conversation_id is None
     assert null_conversation.conversation_ref == "rreq_primary-null-conversation"
+    assert null_conversation.title is None
     assert null_conversation.retention == "zdr"
     assert page.conversation_count == 3
     assert page.model_switches == 2
@@ -664,6 +666,14 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert router is not None
     router.zdr = True
     await conversation_env.session.commit()
+    hidden_detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+    )
+    assert hidden_detail.conversation.retention == "zdr"
+    assert hidden_detail.conversation.title is None
     with pytest.raises(OrganizationNotFoundError):
         await conversation_env.service.get_request_payload(
             conversation_env.session,

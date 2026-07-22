@@ -76,13 +76,10 @@ export function conversationTitleContext(
 }
 
 export function sanitizeConversationTitle(value: string): string | null {
-  let normalized = value
-    .normalize("NFC")
-    .replace(CONTROL_CHARACTERS, " ")
-    .replace(BIDI_CONTROL_CHARACTERS, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  normalized = removeWrappingQuotes(normalized);
+  const displayText = normalizeDisplayText(value);
+  if (displayText === null) return null;
+
+  const normalized = removeWrappingQuotes(displayText);
   if (!normalized) return null;
 
   const graphemes = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(normalized)]
@@ -159,19 +156,19 @@ function assistantText(message: Record<string, unknown>): string {
 function fallbackItemText(item: InteractionItem): string | null {
   if (item.type === "message") return contentText(item.content);
   if (item.type !== "tool_result") return null;
-  if (typeof item.output === "string") return normalizedText(item.output);
+  if (typeof item.output === "string") return normalizeDisplayText(item.output);
   return Array.isArray(item.output) ? contentText(item.output) : null;
 }
 
 function contentText(content: InteractionContent[]): string | null {
-  return normalizedText(
+  return normalizeDisplayText(
     content
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join("\n"),
   );
 }
 
-function normalizedText(value: string): string | null {
+function normalizeDisplayText(value: string): string | null {
   const normalized = value
     .normalize("NFC")
     .replace(CONTROL_CHARACTERS, " ")
