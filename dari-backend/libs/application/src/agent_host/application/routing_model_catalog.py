@@ -9,13 +9,14 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 import re
+from types import MappingProxyType
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, StrictInt
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import REASONING_EFFORT_VALUES
+from agent_host.contracts import DEFAULT_ROUTER_ALIAS, REASONING_EFFORT_VALUES
 from agent_host.contracts.helpers.numbers import (
     normalize_nonnegative_float,
     normalize_optional_nonnegative_float,
@@ -93,6 +94,20 @@ class RouterModelExecutionConfig:
     fast_mode_cost: RouterModelCost | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class DefaultRouterConfiguration:
+    """Deploy-versioned configuration for each organization's default router."""
+
+    alias: str
+    name: str
+    enabled_models: tuple[str, ...]
+    model_thinking_levels: Mapping[str, tuple[str, ...]]
+    speculative_routing: bool
+    primary_retries: int
+    model_fallback_enabled: bool
+    fallback_requires_different_provider: bool
+
+
 def normalize_router_model_thinking_level(
     level: str | None,
     *,
@@ -166,10 +181,24 @@ class _CatalogModel(BaseModel):
     fast_mode_cost: _CatalogCost | None = None
 
 
+class _CatalogDefaultRouter(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    alias: str
+    name: str
+    enabled_models: tuple[str, ...]
+    model_thinking_levels: dict[str, tuple[str, ...]]
+    speculative_routing: bool = False
+    primary_retries: StrictInt = 1
+    model_fallback_enabled: bool = False
+    fallback_requires_different_provider: bool = True
+
+
 class _CatalogFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     models: tuple[_CatalogModel, ...]
+    default_router: _CatalogDefaultRouter
 
 
 def provider_label(provider: str) -> str:
@@ -190,14 +219,7 @@ def _short_model_name(model_id: str) -> str:
 @lru_cache(maxsize=1)
 def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...]:
     """Load and validate the deploy-versioned built-in model catalog."""
-    try:
-        document = _CatalogFile.model_validate_json(
-            ROUTER_MODEL_CATALOG_PATH.read_text(encoding="utf-8")
-        )
-    except Exception as exc:
-        raise RuntimeError(
-            f"Invalid router model catalog at {ROUTER_MODEL_CATALOG_PATH}: {exc}"
-        ) from exc
+    document = _catalog_document()
 
     entries = tuple(
         RouterModelCatalogEntry(
@@ -238,6 +260,71 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
     for entry in normalized:
         _validate_platform_execution_metadata(entry)
     return normalized
+
+
+@lru_cache(maxsize=1)
+def default_router_configuration() -> DefaultRouterConfiguration:
+    """Load the candidate set used by the standard `/v1` SLM router."""
+    config = _catalog_document().default_router
+    catalog = {entry.id: entry for entry in default_router_model_catalog_entries()}
+    if config.alias != DEFAULT_ROUTER_ALIAS:
+        raise RuntimeError(
+            f"Default router alias must be {DEFAULT_ROUTER_ALIAS!r}; it is a stable API contract."
+        )
+    if not config.name.strip():
+        raise RuntimeError("Default router name must not be empty.")
+    if not config.enabled_models:
+        raise RuntimeError("Default router must enable at least one model.")
+    if len(set(config.enabled_models)) != len(config.enabled_models):
+        raise RuntimeError("Default router model IDs must be unique.")
+    if set(config.model_thinking_levels) != set(config.enabled_models):
+        raise RuntimeError(
+            "Default router thinking levels must cover exactly the enabled models."
+        )
+    for model_id in config.enabled_models:
+        entry = catalog.get(model_id)
+        if entry is None:
+            raise RuntimeError(
+                f"Default router model {model_id!r} is not in the catalog."
+            )
+        if not entry.supports_managed_key:
+            raise RuntimeError(
+                f"Default router model {model_id!r} does not support managed credentials."
+            )
+        configured_levels = config.model_thinking_levels[model_id]
+        supported_levels = set(entry.supported_thinking_levels or ())
+        if not configured_levels or any(
+            level not in supported_levels for level in configured_levels
+        ):
+            raise RuntimeError(
+                f"Default router thinking levels for {model_id!r} are invalid."
+            )
+    if config.primary_retries < 0:
+        raise RuntimeError("Default router primary retries must be non-negative.")
+    return DefaultRouterConfiguration(
+        alias=config.alias,
+        name=config.name,
+        enabled_models=config.enabled_models,
+        model_thinking_levels=MappingProxyType(dict(config.model_thinking_levels)),
+        speculative_routing=config.speculative_routing,
+        primary_retries=config.primary_retries,
+        model_fallback_enabled=config.model_fallback_enabled,
+        fallback_requires_different_provider=(
+            config.fallback_requires_different_provider
+        ),
+    )
+
+
+@lru_cache(maxsize=1)
+def _catalog_document() -> _CatalogFile:
+    try:
+        return _CatalogFile.model_validate_json(
+            ROUTER_MODEL_CATALOG_PATH.read_text(encoding="utf-8")
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Invalid router model catalog at {ROUTER_MODEL_CATALOG_PATH}: {exc}"
+        ) from exc
 
 
 def provider_for_model(model: str) -> str:

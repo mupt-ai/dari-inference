@@ -12,6 +12,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
@@ -35,6 +36,11 @@ from agent_host.execution import ObjectStore
 
 from .credentials import CredentialCipher, StoredOrganizationCredential
 from .custom_router_config import CustomRouterConfig
+from .default_router import (
+    DefaultRouterState,
+    default_model_router_id,
+    materialize_default_router,
+)
 from .eval_scores import visible_eval_score_count, visible_eval_scores
 from .errors import (
     EvalNotFoundError,
@@ -51,6 +57,7 @@ from .routing_model_catalog import (
     RouterModelCatalogGroup,
     RouterModelCost,
     RouterModelExecutionConfig,
+    default_router_configuration,
     delete_custom_router_model,
     list_router_model_catalog,
     normalize_router_model_thinking_level,
@@ -268,6 +275,7 @@ class ResolvedModelRouter:
     provider_key_sources: dict[str, ProviderKeySource]
     zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
+    router_id: str
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_SLM
     custom_config: CustomRouterConfig | None = None
@@ -726,6 +734,8 @@ class ModelRouterService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
+        if router_id == default_model_router_id(organization_id):
+            raise ValueError("The Dari default router cannot be edited.")
         record = await self._get_active_router(session, organization_id, router_id)
         catalog_model_ids = await router_model_ids(
             session, organization_id=organization_id
@@ -851,6 +861,8 @@ class ModelRouterService:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
+        if router_id == default_model_router_id(organization_id):
+            raise ValueError("The Dari default router cannot be deleted.")
         record = await self._get_active_router(session, organization_id, router_id)
         record.deleted_at = datetime.now(tz=UTC)
         record.updated_at = record.deleted_at
@@ -865,23 +877,37 @@ class ModelRouterService:
         plaintext_api_key: str,
         prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter | None:
-        result = await session.execute(
-            select(ModelRouter).where(
-                ModelRouter.id == router_id,
-                ModelRouter.deleted_at.is_(None),
+        is_default = router_id == DEFAULT_ROUTER_ALIAS
+        router: ModelRouter | None = None
+        if is_default:
+            auth = await self._organization_service.authenticate_api_key(
+                session,
+                plaintext_key=plaintext_api_key,
+                required_key_type=None,
             )
-        )
-        router = result.scalar_one_or_none()
-        if router is None:
-            return None
-        auth = await self._organization_service.authenticate_api_key(
-            session,
-            plaintext_key=plaintext_api_key,
-            required_key_type=API_KEY_TYPE_ROUTING,
-            organization_id=router.organization_id,
-        )
+        else:
+            router = await session.get(ModelRouter, router_id)
+            if router is None:
+                return None
+            is_default = router.id == default_model_router_id(router.organization_id)
+            if router.deleted_at is not None and not is_default:
+                return None
+            auth = await self._organization_service.authenticate_api_key(
+                session,
+                plaintext_key=plaintext_api_key,
+                required_key_type=(None if is_default else API_KEY_TYPE_ROUTING),
+                organization_id=router.organization_id,
+            )
         if auth is None:
             return None
+        if is_default:
+            router = await self._ensure_default_router(
+                session,
+                organization_id=auth.organization_id,
+                created_by_user_id=auth.created_by_user_id,
+            )
+        if router is None:
+            raise RuntimeError("Resolved router unexpectedly disappeared.")
         return await self._resolved_router(
             session,
             router,
@@ -889,6 +915,66 @@ class ModelRouterService:
             attributed_user_id=auth.credential_user_id,
             credential_user_id=auth.credential_user_id,
             prefix_hashes=prefix_hashes,
+        )
+
+    async def _ensure_default_router(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        created_by_user_id: str | None,
+    ) -> ModelRouter:
+        config = default_router_configuration()
+        model_configs = await router_model_execution_configs(
+            session,
+            config.enabled_models,
+            organization_id=organization_id,
+        )
+        if set(model_configs) != set(config.enabled_models):
+            missing = sorted(set(config.enabled_models) - set(model_configs))[0]
+            raise RuntimeError(
+                f"Default router model {missing!r} has no execution configuration."
+            )
+        model_thinking_levels = _normalize_model_thinking_levels(
+            {
+                model: list(thinking_levels)
+                for model, thinking_levels in config.model_thinking_levels.items()
+            },
+            models=config.enabled_models,
+            model_configs=model_configs,
+        )
+        providers = tuple(sorted(_providers_for_models(config.enabled_models)))
+        credentials = {
+            provider: _StoredProviderCredential(source="managed")
+            for provider in providers
+        }
+        _validate_managed_key_sources_supported(credentials, model_configs)
+        for provider in providers:
+            self._require_managed_provider_key(provider)
+
+        return await materialize_default_router(
+            session,
+            organization_id=organization_id,
+            created_by_user_id=created_by_user_id,
+            state=DefaultRouterState(
+                name=config.name,
+                enabled_models=config.enabled_models,
+                provider_names=providers,
+                model_thinking_levels={
+                    model: tuple(thinking_levels)
+                    for model, thinking_levels in model_thinking_levels.items()
+                },
+                speculative_routing=config.speculative_routing,
+                primary_retries=config.primary_retries,
+                model_fallback_enabled=config.model_fallback_enabled,
+                fallback_requires_different_provider=(
+                    config.fallback_requires_different_provider
+                ),
+            ),
+            encrypt_managed_credentials=lambda: self._encrypt_provider_credentials(
+                credentials
+            ),
+            credentials_kms_key_name=self._cipher.key_name,
         )
 
     async def resolve_router_for_organization(
@@ -900,10 +986,22 @@ class ModelRouterService:
         user_id: str | None = None,
         prefix_hashes: list[str] | None = None,
     ) -> ResolvedModelRouter | None:
-        try:
-            router = await self._get_active_router(session, organization_id, router_id)
-        except OrganizationNotFoundError:
-            return None
+        if router_id in {
+            DEFAULT_ROUTER_ALIAS,
+            default_model_router_id(organization_id),
+        }:
+            router = await self._ensure_default_router(
+                session,
+                organization_id=organization_id,
+                created_by_user_id=user_id,
+            )
+        else:
+            try:
+                router = await self._get_active_router(
+                    session, organization_id, router_id
+                )
+            except OrganizationNotFoundError:
+                return None
         return await self._resolved_router(
             session,
             router,
@@ -994,6 +1092,7 @@ class ModelRouterService:
                     model_configs=model_configs,
                 )
             ),
+            router_id=router.id,
             prefix_hits=await self._fresh_prefix_hits(
                 session,
                 router_id=router.id,

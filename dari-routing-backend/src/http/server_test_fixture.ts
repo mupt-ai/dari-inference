@@ -1,9 +1,11 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
+import { HttpError } from "./errors";
 import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
+import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
 
 export const originalFetch = globalThis.fetch;
 export const testState: {
@@ -32,6 +34,7 @@ export const testState: {
     supportedThinkingLevels: string[];
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
+  grpoPolicyBackend: SelectorBackend | null;
 } = {
   providerCalls: [],
   selectorRequests: [],
@@ -48,6 +51,7 @@ export const testState: {
   completionResponseOverride: null,
   modelMetadataById: {},
   ingestPayloads: [],
+  grpoPolicyBackend: null,
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -187,10 +191,48 @@ mock.module("../providers/pi", () => ({
   },
 }));
 
-export const { handleRequest, startServer } = await import("./server");
+const { createLlmSelectorBackend } = await import("../strategies/routing");
+const {
+  createRequestHandler,
+  startServer: startServerWithBackends,
+} = await import("./server");
 mock.restore();
 
+export function handleRequest(request: Request): Promise<Response> {
+  return createRequestHandler(selectorBackendsForTest())(request);
+}
+
+export function startServer(listenPort: number) {
+  return startServerWithBackends(listenPort, selectorBackendsForTest());
+}
+
+function selectorBackendsForTest(): SelectorBackends {
+  const llm = process.env.DARI_ROUTING_SELECTOR_API_KEY
+    ? createLlmSelectorBackend({
+        model: process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna",
+        apiKey: process.env.DARI_ROUTING_SELECTOR_API_KEY,
+      })
+    : missingLlmSelectorBackend();
+  return {
+    llm,
+    grpoPolicy: testState.grpoPolicyBackend ?? llm,
+  };
+}
+
+function missingLlmSelectorBackend(): SelectorBackend {
+  return {
+    selectorModel: "unconfigured-llm-selector",
+    contextWindowChars: async () => {
+      throw new HttpError(500, "LLM selector API key is not configured.", "configuration_error");
+    },
+    select: async () => {
+      throw new Error("LLM selector API key is not configured.");
+    },
+  };
+}
+
 export function routerFetchMock(args: {
+  expectedRouterId?: string;
   resolveBodyCheck?: (body: Record<string, unknown>) => void;
   resolveResponse: Record<string, unknown>;
 }): typeof fetch {
@@ -205,10 +247,13 @@ export function routerFetchMock(args: {
       testState.usageCalls.push({ token: headers.get("x-dari-internal-token"), body: JSON.parse(String(init?.body)) });
       return Response.json({ event_id: "cost_1" });
     }
-    expect(url).toBe("https://api.internal/internal/routing/routers/rtr_managed/resolve");
+    expect(url).toBe(
+      `https://api.internal/internal/routing/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
+    );
     expect(init?.method).toBe("POST");
     args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
     return Response.json({
+      router_id: args.expectedRouterId ?? "rtr_managed",
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
@@ -220,6 +265,7 @@ export function routerFetchMock(args: {
 // The router envelope every resolve response shares; tests spread this and
 // override only the field under test.
 export const routerBase = {
+  router_id: "rtr_managed",
   organization_id: "org_1",
   api_key_id: "oak_1",
   attributed_user_id: "usr_attributed",
@@ -274,6 +320,23 @@ export function postChat(body: Record<string, unknown>, headers?: Record<string,
     new Request("https://routing.test/rtr_managed/chat/completions", {
       method: "POST",
       headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function postDefaultChat(
+  body: Record<string, unknown>,
+  headers?: Record<string, string>,
+): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer dak_router",
+        "Content-Type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify(body),
     }),
   );
@@ -423,6 +486,7 @@ beforeEach(() => {
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.api_key).toBe("dak_router");

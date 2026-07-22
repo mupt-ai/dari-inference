@@ -45,6 +45,7 @@ export type ResolvedRouterModelConfig = {
 };
 
 export type ResolvedRouter = {
+  router_id: string;
   organization_id: string;
   api_key_id: string | null;
   attributed_user_id: string | null;

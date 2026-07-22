@@ -34,6 +34,33 @@ variable "routing_cloud_run_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "routing_grpo_policy_endpoint" {
+  description = "HTTPS endpoint for the prod GRPO routing policy service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[^[:space:]]+$", var.routing_grpo_policy_endpoint))
+    error_message = "routing_grpo_policy_endpoint must be a non-empty HTTPS URL."
+  }
+}
+
+variable "routing_grpo_policy_model" {
+  description = "Model identifier served by the prod GRPO routing policy endpoint."
+  type        = string
+
+  validation {
+    condition     = trimspace(var.routing_grpo_policy_model) != ""
+    error_message = "routing_grpo_policy_model must be non-empty."
+  }
+}
+
+variable "routing_grpo_policy_token" {
+  description = "Bearer token for the prod GRPO routing policy service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "session_worker_pool_image" {
   description = "Cloud Run TypeScript Flue worker pool image for prod."
   type        = string

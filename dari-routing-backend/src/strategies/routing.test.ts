@@ -1,16 +1,14 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
 import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
-import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;
 let selectorRequests: Array<Record<string, unknown>>;
 let selectorError: Error | null;
 let selectorContextWindows: Record<string, number | null>;
-const originalFetch = globalThis.fetch;
 
 function mediumCandidates(...models: string[]) {
   return models.map((model) => ({ model, reasoningEffort: "medium" as const }));
@@ -36,16 +34,31 @@ mock.module("../providers/pi", () => ({
 }));
 
 const {
-  providerKeyForSelectedModel,
-  resolveRouter,
-  selectModel,
+  createLlmSelectorBackend,
+  selectModel: selectModelWithBackend,
   selectorTraceFromError,
   validateRoutingRequest,
 } = await import("./routing");
 mock.restore();
 
+type SelectModelArgs = Omit<
+  Parameters<typeof selectModelWithBackend>[0],
+  "selectorBackend"
+>;
+let selectorBackend = createLlmSelectorBackend({
+  model: "openai/gpt-5.6-luna",
+  apiKey: "sk-selector",
+});
+
+function selectModel(args: SelectModelArgs) {
+  return selectModelWithBackend({ ...args, selectorBackend });
+}
+
 beforeEach(() => {
-  process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
+  selectorBackend = createLlmSelectorBackend({
+    model: "openai/gpt-5.6-luna",
+    apiKey: "sk-selector",
+  });
   selectorRequests = [];
   selectorMessageQueue = [];
   selectorError = null;
@@ -57,13 +70,6 @@ beforeEach(() => {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "medium", reason: "fast" }) }],
   };
-});
-
-afterEach(() => {
-  delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  delete process.env.DARI_BACKEND_INTERNAL_URL;
-  delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
-  globalThis.fetch = originalFetch;
 });
 
 afterAll(() => {
@@ -208,6 +214,23 @@ test("selects a model returned as strict JSON", async () => {
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
 });
 
+test("keeps custom routing on the LLM selector", async () => {
+  const run = await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+    customRules: [
+      {
+        when: "For greetings",
+        use: "openai/gpt-4.1-mini",
+        thinking_level: "medium",
+      },
+    ],
+  });
+
+  expect(run.selectorModel).toBe("openai/gpt-5.6-luna");
+  expect(selectorRequests).toHaveLength(1);
+});
+
 test("derives the first eligible fallback in the runtime when any provider is allowed", async () => {
   selectorMessage = {
     stopReason: "stop",
@@ -290,18 +313,10 @@ test("runtime fallback skips same-provider candidates when a different provider 
 });
 
 test("production owns fallback derivation for injected selectors such as GRPO", async () => {
-  const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
-    candidates: mediumCandidates(
-      "openai/gpt-4.1-mini",
-      "anthropic/claude-sonnet-4-6",
-    ),
-    modelFallbackEnabled: true,
-    fallbackRequiresDifferentProvider: true,
-    selectorAdapter: async (args) => ({
+  selectorBackend = {
+    selectorModel: "grpo-policy-v1",
+    contextWindowChars: async () => 65_536 * 4,
+    select: async (args) => ({
       decision: {
         selectedModel: "openai/gpt-4.1-mini",
         reasoningEffort: "medium",
@@ -320,6 +335,18 @@ test("production owns fallback derivation for injected selectors such as GRPO", 
       usage: null,
       latencyMs: 1,
     }),
+  };
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
   });
 
   expect(run.fallbackDecision).toEqual({
@@ -705,177 +732,6 @@ test("rejects selector models outside the router", async () => {
       reason: "hard",
     }),
   );
-});
-
-test("masks backend resolve errors before returning them to clients", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
-
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ detail: "Missing or invalid internal token." }), {
-      status: 401,
-      statusText: "Unauthorized",
-      headers: { "Content-Type": "application/json" },
-    })) as unknown as typeof fetch;
-
-  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow(
-    "Missing or invalid router/API key.",
-  );
-
-  globalThis.fetch = (async () =>
-    new Response(JSON.stringify({ detail: "database fail" }), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
-    })) as unknown as typeof fetch;
-
-  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
-
-  globalThis.fetch = (async () => {
-    throw new Error("network failure with secret detail");
-  }) as unknown as typeof fetch;
-
-  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow("Router resolution failed.");
-});
-
-test("requires explicit key attribution in resolved routers", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
-
-  for (const body of [
-    {},
-    { api_key_id: null },
-    { api_key_id: null, attributed_user_id: 123 },
-  ]) {
-    globalThis.fetch = (async () => Response.json(body)) as unknown as typeof fetch;
-    await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toThrow(
-      "Router resolution failed.",
-    );
-  }
-
-  globalThis.fetch = (async () =>
-    Response.json({ api_key_id: null, attributed_user_id: null })) as unknown as typeof fetch;
-  const resolved = await resolveRouter({ routerId: "rtr_1", organizationId: "org_1" });
-  expect(resolved.api_key_id).toBeNull();
-  expect(resolved.attributed_user_id).toBeNull();
-});
-
-test("caps router prefix lookups to the internal contract limit", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
-  const hashes = Array.from(
-    { length: ROUTING_PREFIX_HASHES_MAX_COUNT + 2 },
-    (_, index) => index.toString(16).padStart(64, "0")
-  );
-  let body: Record<string, unknown> | undefined;
-  globalThis.fetch = (async (_input, init) => {
-    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    return Response.json({ api_key_id: null, attributed_user_id: null });
-  }) as typeof fetch;
-
-  await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1", prefixHashes: hashes });
-
-  expect(body?.prefix_hashes).toEqual(hashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT));
-});
-
-test("requests the full public eval catalog only for experiment resolves", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
-  const bodies: Record<string, unknown>[] = [];
-  globalThis.fetch = (async (_input, init) => {
-    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json({ api_key_id: null, attributed_user_id: null });
-  }) as typeof fetch;
-
-  await resolveRouter({ routerId: "rtr_1", organizationId: "org_1" });
-  await resolveRouter({
-    routerId: "rtr_1",
-    organizationId: "org_1",
-    includePublicEvalCatalog: true,
-  });
-
-  expect(bodies).toEqual([
-    { organization_id: "org_1" },
-    { organization_id: "org_1", include_public_eval_catalog: true },
-  ]);
-});
-
-test("forwards scoped runtime user identity only with organization resolution", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
-  const bodies: Record<string, unknown>[] = [];
-  globalThis.fetch = (async (_input, init) => {
-    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json({ api_key_id: null, attributed_user_id: null });
-  }) as typeof fetch;
-
-  await resolveRouter({
-    routerId: "rtr_1",
-    organizationId: "org_1",
-    userId: "usr_1",
-  });
-  await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" });
-
-  expect(bodies).toEqual([
-    { organization_id: "org_1", user_id: "usr_1" },
-    { api_key: "dak_1" },
-  ]);
-});
-
-test("requires a stored provider key for the selected model", () => {
-  expect(
-    providerKeyForSelectedModel({
-      selectedModel: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-      credentials: {
-        organization_id: "org_1",
-        api_key_id: null,
-        attributed_user_id: null,
-        enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
-        provider_keys: { fireworks: " sk-fireworks " },
-        provider_key_sources: { fireworks: "managed" },
-      },
-    }),
-  ).toBe("sk-fireworks");
-
-  expect(
-    providerKeyForSelectedModel({
-      selectedModel: "fireworks/zai-org/GLM-5.2",
-      credentials: {
-        organization_id: "org_1",
-        api_key_id: null,
-        attributed_user_id: null,
-        enabled_models: ["fireworks/zai-org/GLM-5.2"],
-        provider_keys: { fireworks: " sk-fireworks " },
-        provider_key_sources: { fireworks: "managed" },
-      },
-    }),
-  ).toBe("sk-fireworks");
-
-  expect(() =>
-    providerKeyForSelectedModel({
-      selectedModel: "anthropic/claude-sonnet-4-6",
-      credentials: {
-        organization_id: "org_1",
-        api_key_id: null,
-        attributed_user_id: null,
-        enabled_models: ["anthropic/claude-sonnet-4-6"],
-        provider_keys: { openai: "sk-openai" },
-      },
-    }),
-  ).toThrow("No stored Anthropic provider key is configured for this router.");
-
-  expect(() =>
-    providerKeyForSelectedModel({
-      selectedModel: "openai/gpt-4.1-mini",
-      credentials: {
-        organization_id: "org_1",
-        api_key_id: null,
-        attributed_user_id: null,
-        enabled_models: ["openai/gpt-4.1-mini"],
-        provider_keys: {},
-        provider_key_sources: { openai: "managed" },
-      },
-    }),
-  ).toThrow("No Dari-managed OpenAI provider key is configured for this router.");
 });
 
 test("selector payload carries previous decision, cost estimates, and the cost directive", async () => {

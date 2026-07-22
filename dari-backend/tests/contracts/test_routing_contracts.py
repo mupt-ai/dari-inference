@@ -192,6 +192,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
 
 def test_resolve_router_response_defaults_to_slm_routing() -> None:
     response = ResolveRouterResponseBody(
+        router_id="rtr_1",
         organization_id="org_1",
         api_key_id=None,
         attributed_user_id=None,
@@ -219,6 +220,7 @@ def test_resolve_router_accepts_full_public_eval_catalog() -> None:
         include_public_eval_catalog=True,
     )
     response = ResolveRouterResponseBody(
+        router_id="rtr_1",
         organization_id="org_1",
         api_key_id=None,
         attributed_user_id=None,

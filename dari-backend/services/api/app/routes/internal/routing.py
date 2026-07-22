@@ -12,6 +12,7 @@ from agent_host.application import (
     EvalService,
     ModelRouterService,
     OrganizationCredentialNotFoundError,
+    OrganizationNotFoundError,
     RoutingRequestLogService,
 )
 from agent_host.contracts import (
@@ -90,6 +91,7 @@ async def resolve_model_router(
             )
     except (
         OrganizationCredentialNotFoundError,
+        OrganizationNotFoundError,
         RuntimeError,
         SubscriptionOAuthProviderError,
         ValueError,
@@ -116,6 +118,7 @@ async def resolve_model_router(
             model_configs=resolved.model_configs,
         )
     return ResolveRouterResponseBody(
+        router_id=resolved.router_id,
         organization_id=resolved.organization_id,
         api_key_id=resolved.api_key_id,
         attributed_user_id=resolved.attributed_user_id,

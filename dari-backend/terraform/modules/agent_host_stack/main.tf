@@ -95,6 +95,8 @@ locals {
   fireworks_runtime_uses_api_key         = var.fireworks_api_key != null && var.fireworks_api_key != ""
   openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
   routing_selector_uses_openai_secret    = contains(var.secret_names, "OPENAI_API_KEY")
+  routing_grpo_policy_uses_token         = contains(var.secret_names, "DARI_ROUTING_GRPO_POLICY_TOKEN")
+  routing_grpo_policy_token_configured   = var.routing_grpo_policy_token != null && var.routing_grpo_policy_token != ""
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
   posthog_runtime_uses_api_key           = var.posthog_api_key != null && var.posthog_api_key != ""
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
@@ -539,6 +541,13 @@ resource "google_secret_manager_secret_version" "openai_api_key" {
 
   secret      = google_secret_manager_secret.runtime["OPENAI_API_KEY"].id
   secret_data = var.openai_api_key
+}
+
+resource "google_secret_manager_secret_version" "routing_grpo_policy_token" {
+  count = var.manage_runtime_secret_versions && local.routing_grpo_policy_uses_token && local.routing_grpo_policy_token_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["DARI_ROUTING_GRPO_POLICY_TOKEN"].id
+  secret_data = var.routing_grpo_policy_token
 }
 
 resource "google_secret_manager_secret_version" "anthropic_api_key" {

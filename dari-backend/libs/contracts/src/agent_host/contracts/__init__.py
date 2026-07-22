@@ -176,6 +176,7 @@ from .routing_conversation_api import (
 from .routing_api import (
     CreateCustomRouterModelPayload,
     CreateRouterPayload,
+    DEFAULT_ROUTER_ALIAS,
     ProviderKeySource,
     ProviderKeySources,
     RecordRoutingUsagePayload,
@@ -551,6 +552,7 @@ __all__ = [
     "REASONING_EFFORT_VALUES",
     "ReasoningEffort",
     "CreateCustomRouterModelPayload",
+    "DEFAULT_ROUTER_ALIAS",
     "RecordRoutingUsagePayload",
     "RecordRoutingUsageResponseBody",
     "ResolvePublicEvalCatalogCardBody",

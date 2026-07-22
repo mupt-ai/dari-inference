@@ -33,6 +33,7 @@ class RouterGrpoTest(unittest.TestCase):
 
     def test_action_completion_is_minimal_json(self) -> None:
         self.assertEqual(action_completion("A"), '{"action":"A"}')
+        self.assertEqual(action_completion("AA"), '{"action":"AA"}')
         with self.assertRaises(ValueError):
             action_completion("model-a")
 

@@ -50,9 +50,11 @@ class FakeRouterService:
     def __init__(self, *, result: Any = None, exc: Exception | None = None) -> None:
         self.result = result
         self.exc = exc
+        self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def __getattr__(self, name: str) -> Any:
         async def method(*args: Any, **kwargs: Any) -> Any:
+            self.calls.append((name, kwargs))
             if self.exc is not None:
                 raise self.exc
             return self.result
@@ -430,6 +432,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     payload = ResolveRouterPayload(api_key="dak_router")
     settings = SimpleNamespace(routing_internal_token="internal-token")
     resolved = ResolvedModelRouter(
+        router_id="rtr_123",
         organization_id="org_123",
         api_key_id="oak_123",
         attributed_user_id="usr_attributed",
@@ -516,6 +519,32 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     )
     assert worker_resolve.credit_exhausted is False
     assert worker_cost_service.calls == 0
+
+    default_worker_service = FakeRouterService(result=resolved)
+    default_worker_resolve = await internal_routing_views.resolve_model_router(
+        "default",
+        ResolveRouterPayload(
+            organization_id="org_123",
+            user_id="usr_attributed",
+        ),
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=default_worker_service,
+        cost_event_service=FakeCostEventService(),
+    )
+    assert default_worker_resolve.router_id == resolved.router_id
+    assert default_worker_service.calls == [
+        (
+            "resolve_router_for_organization",
+            {
+                "router_id": "default",
+                "organization_id": "org_123",
+                "user_id": "usr_attributed",
+                "prefix_hashes": None,
+            },
+        )
+    ]
 
     catalog_service = FakeEvalService(
         (
@@ -613,6 +642,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     for exc in (
         ValueError("managed key missing"),
         OrganizationCredentialNotFoundError("selected credential missing"),
+        OrganizationNotFoundError("organization missing"),
         RuntimeError("OAuth refresh is not configured"),
         SubscriptionOAuthProviderError("OAuth provider unavailable"),
     ):

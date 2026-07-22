@@ -6,6 +6,7 @@ import {
   RoutedRuntimeProviderSettledError,
   runExplicitRoutedInteraction,
   type SelectorAdapter,
+  type SelectorBackend,
 } from "../runtime/routed_runtime";
 import type { ResolvedRouter } from "../types";
 import {
@@ -69,7 +70,7 @@ test("injected selector drives the shared routed runtime and provider output nor
       messages: [{ role: "user", content: "debug this" }],
     }),
     credentials: twoModelCredentials({ model_fallback_enabled: false }),
-    selectorAdapter,
+    selectorBackend: testSelectorBackend(selectorAdapter),
     reporter: createExperimentRoutedRuntimeReporter(),
   });
 
@@ -124,7 +125,7 @@ test("shared runtime speculatively serves the compatible previous decision while
       reasoningEffort: "off",
       reason: "prior turn",
     },
-    selectorAdapter,
+    selectorBackend: testSelectorBackend(selectorAdapter),
     reporter,
   });
   await Bun.sleep(0);
@@ -165,7 +166,7 @@ test("in-process speculative runtime surfaces injected selector failures", async
         reasoningEffort: "off",
         reason: "prior turn",
       },
-      selectorAdapter,
+      selectorBackend: testSelectorBackend(selectorAdapter),
       reporter,
     }),
   ).rejects.toThrow("policy unavailable");
@@ -211,7 +212,7 @@ test("in-process speculative selector failures preserve settled provider usage",
         reasoningEffort: "off",
         reason: "prior turn",
       },
-      selectorAdapter,
+      selectorBackend: testSelectorBackend(selectorAdapter),
       reporter: createExperimentRoutedRuntimeReporter(),
     });
     throw new Error("expected routed runtime to fail");
@@ -252,4 +253,12 @@ function twoModelCredentials(
     evals: [],
     ...overrides,
   } as ResolvedRouter;
+}
+
+function testSelectorBackend(select: SelectorAdapter): SelectorBackend {
+  return {
+    selectorModel: "grpo-test-selector",
+    contextWindowChars: async () => 262_144,
+    select,
+  };
 }

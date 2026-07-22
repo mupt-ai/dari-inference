@@ -10,6 +10,8 @@ import re
 from typing import Any
 
 UPLOAD_FILES = ("adapter_config.json", "adapter_model.safetensors")
+# The control plane permits 100 enabled models and seven thinking levels.
+MAX_ROUTER_ACTIONS = 700
 _SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 _REPO_ID_PATTERN = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$"
@@ -160,7 +162,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             service["maxPromptTokens"], "service.maxPromptTokens"
         ),
         max_actions=_bounded_integer(
-            service["maxActions"], "service.maxActions", 2, 26
+            service["maxActions"], "service.maxActions", 2, MAX_ROUTER_ACTIONS
         ),
     )
 

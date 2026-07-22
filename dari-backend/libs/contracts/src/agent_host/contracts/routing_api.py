@@ -36,6 +36,7 @@ ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
 ROUTER_PRIMARY_RETRIES_DEFAULT = 1
 ROUTER_PRIMARY_RETRIES_MAX = 5
+DEFAULT_ROUTER_ALIAS = "default"
 ROUTING_PREFIX_HASHES_MAX_COUNT = 200
 RoutingPrefixHash = Annotated[
     str,
@@ -505,6 +506,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
 class ResolveRouterResponseBody(BaseModel):
     """Internal response containing router config and decrypted provider keys."""
 
+    router_id: str
     organization_id: str
     api_key_id: str | None
     attributed_user_id: str | None

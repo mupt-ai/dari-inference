@@ -59,6 +59,12 @@ export type ProductionSelectorAdapter = (
   args: ProductionSelectorAdapterArgs,
 ) => Promise<ProductionSelectorRun>;
 
+export interface ProductionSelectorBackend {
+  selectorModel: string;
+  contextWindowChars: () => Promise<number>;
+  select: ProductionSelectorAdapter;
+}
+
 export interface ProductionRoutedInteractionResult {
   routing: {
     selectedModel: string;
@@ -82,7 +88,7 @@ export interface ProductionRoutingExperiment {
   runRoutedChatCompletion(args: {
     request: JsonObject;
     evals: JsonObject[];
-    selectorAdapter: ProductionSelectorAdapter;
+    selectorBackend: ProductionSelectorBackend;
     candidates?: ProductionRoutingCandidate[];
     prefixHits?: JsonObject[];
     previousDecision?: ProductionRoutingPreviousDecision;

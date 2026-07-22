@@ -126,6 +126,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert listed.json()["routers"][0]["id"] == created.json()["id"]
     assert resolved.status_code == 200
     assert resolved.json() == {
+        "router_id": created.json()["id"],
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
         "attributed_user_id": api_key.json()["attributed_to_user_id"],
@@ -524,6 +525,7 @@ def test_router_can_use_managed_provider_keys() -> None:
     assert created.json()["provider_key_sources"] == {"openai": "managed"}
     assert resolved.status_code == 200
     assert resolved.json() == {
+        "router_id": created.json()["id"],
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
         "attributed_user_id": api_key.json()["attributed_to_user_id"],

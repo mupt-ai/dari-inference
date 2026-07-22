@@ -10,7 +10,7 @@ import torch
 
 
 def action_completion(action: str) -> str:
-    if not action or len(action) != 1 or not action.isascii() or not action.isalpha():
+    if not action or not action.isascii() or not action.isalpha() or not action.isupper():
         raise ValueError(f"invalid anonymous GRPO action {action!r}")
     return json.dumps({"action": action}, separators=(",", ":"))
 

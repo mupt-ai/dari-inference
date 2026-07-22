@@ -4,6 +4,7 @@ import { anthropicToken } from "../http/auth";
 import { HttpError } from "../http/errors";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
+import type { SelectorBackends } from "../strategies/routing";
 import { parseJsonRequest } from "./json";
 
 type AnthropicErrorType =
@@ -14,7 +15,11 @@ type AnthropicErrorType =
   | "api_error"
   | "invalid_request_error";
 
-export async function handleAnthropicMessages(request: Request, routerId: string): Promise<Response> {
+export async function handleAnthropicMessages(
+  request: Request,
+  routerId: string,
+  selectorBackends: SelectorBackends,
+): Promise<Response> {
   try {
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
@@ -26,6 +31,7 @@ export async function handleAnthropicMessages(request: Request, routerId: string
       payload,
       responseBody: anthropicMessagesResponse,
       streamBody: anthropicMessagesSseStream,
+      selectorBackends,
     });
   } catch (error) {
     return anthropicErrorResponse(error);

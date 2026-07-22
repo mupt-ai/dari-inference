@@ -4,9 +4,14 @@ import { errorResponse } from "../http/errors";
 import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/output/chat_completions";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
+import type { SelectorBackends } from "../strategies/routing";
 import { parseJsonRequest } from "./json";
 
-export async function handleChatCompletions(request: Request, routerId: string): Promise<Response> {
+export async function handleChatCompletions(
+  request: Request,
+  routerId: string,
+  selectorBackends: SelectorBackends,
+): Promise<Response> {
   try {
     const apiKey = bearerToken(request.headers);
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
@@ -17,6 +22,7 @@ export async function handleChatCompletions(request: Request, routerId: string):
       payload: chatCompletionsToInteraction({ ...payload, source_protocol: "openai_chat" }),
       responseBody: chatCompletionResponse,
       streamBody: chatCompletionsSseStream,
+      selectorBackends,
     });
   } catch (error) {
     return errorResponse(error);

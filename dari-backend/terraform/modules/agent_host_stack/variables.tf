@@ -58,6 +58,33 @@ variable "routing_cloud_run_image" {
   type        = string
 }
 
+variable "routing_grpo_policy_endpoint" {
+  description = "HTTPS endpoint for the GRPO routing policy service."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://[^[:space:]]+$", var.routing_grpo_policy_endpoint))
+    error_message = "routing_grpo_policy_endpoint must be a non-empty HTTPS URL."
+  }
+}
+
+variable "routing_grpo_policy_model" {
+  description = "Model identifier served by the GRPO routing policy endpoint."
+  type        = string
+
+  validation {
+    condition     = trimspace(var.routing_grpo_policy_model) != ""
+    error_message = "routing_grpo_policy_model must be non-empty."
+  }
+}
+
+variable "routing_grpo_policy_token" {
+  description = "Bearer token used by the routing service to authenticate to the GRPO policy endpoint."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "session_worker_pool_image" {
   description = "Container image for the Cloud Run TypeScript Flue worker pool."
   type        = string

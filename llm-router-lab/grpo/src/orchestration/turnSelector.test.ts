@@ -50,7 +50,7 @@ function productionExperiment(
     buildRoutingState: async () => productionState(),
     runRoutedChatCompletion: async (args) => {
       const state = productionState();
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: state.routing.candidates,
         evals: args.evals,
@@ -320,7 +320,7 @@ describe("GRPO trajectory turn selector", () => {
     const runtimePreviousDecisions: unknown[] = [];
     const runRoutedChatCompletion = vi.fn(async (args) => {
       runtimePreviousDecisions.push(args.previousDecision);
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates,
         evals: args.evals,
@@ -413,7 +413,7 @@ describe("GRPO trajectory turn selector", () => {
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: productionState().routing.candidates,
         evals: args.evals,
@@ -480,7 +480,7 @@ describe("GRPO trajectory turn selector", () => {
       policyVersion: 7,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: productionState().routing.candidates,
         evals: args.evals,
@@ -517,7 +517,9 @@ describe("GRPO trajectory turn selector", () => {
     expect(selector.decisions).toHaveLength(1);
     expect(selector.decisions[0]?.sample.policyVersion).toBe(7);
     expect(runRoutedChatCompletion).toHaveBeenCalledWith(
-      expect.objectContaining({ selectorAdapter: expect.any(Function) }),
+      expect.objectContaining({
+        selectorBackend: expect.objectContaining({ select: expect.any(Function) }),
+      }),
     );
     expect(selection.resolvedModelRef?.()).toMatchObject({
       provider: selector.decisions[0]?.candidate.model.split("/", 1)[0],
@@ -536,7 +538,7 @@ describe("GRPO trajectory turn selector", () => {
     });
     const runRoutedChatCompletion = vi.fn(async (args) => {
       runRequests.push(args.request);
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: productionState().routing.candidates,
         evals: args.evals,
@@ -625,7 +627,7 @@ describe("GRPO trajectory turn selector", () => {
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
-      const selectorRun = await args.selectorAdapter({
+      const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: [
           { model: "openai/primary", reasoningEffort: "off" },
@@ -692,8 +694,8 @@ describe("GRPO trajectory turn selector", () => {
       modelFallbackEnabled: false,
     };
     const runRoutedChatCompletion = vi.fn(async (args) => {
-      await expect(args.selectorAdapter(selectorArgs)).rejects.toThrow("policy unavailable");
-      const selectorRun = await args.selectorAdapter(selectorArgs);
+      await expect(args.selectorBackend.select(selectorArgs)).rejects.toThrow("policy unavailable");
+      const selectorRun = await args.selectorBackend.select(selectorArgs);
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
     const selector = new GrpoTrajectoryTurnSelector({

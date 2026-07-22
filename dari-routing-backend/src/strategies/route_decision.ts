@@ -5,7 +5,7 @@ import type {
   StrategyCandidateResolution,
 } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { selectModel, type SelectorAdapter, type SelectorRun } from "./routing";
+import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";
 import type { ResolvedRouter } from "../types";
 
 export type RoutedDecision = {
@@ -21,7 +21,7 @@ type RouteDecisionArgs = {
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   conversationId: string;
-  selectorAdapter?: SelectorAdapter;
+  selectorBackend: SelectorBackend;
 };
 
 export async function routeDecision(
@@ -58,7 +58,7 @@ export async function routeDecision(
     ...(custom
       ? { customRules: custom.rules, defaultTarget: custom.defaultTarget }
       : {}),
-    ...(args.selectorAdapter ? { selectorAdapter: args.selectorAdapter } : {}),
+    selectorBackend: args.selectorBackend,
     modelFallbackEnabled: credentials.model_fallback_enabled !== false,
     fallbackRequiresDifferentProvider:
       credentials.fallback_requires_different_provider !== false,

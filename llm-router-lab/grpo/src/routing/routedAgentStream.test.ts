@@ -60,7 +60,7 @@ describe("routed agent stream", () => {
     const stream = createRoutedAgentStream({
       experiment: experiment(async (args) => {
         received = args;
-        const selectorRun = await args.selectorAdapter({
+        const selectorRun = await args.selectorBackend.select({
           request: args.request,
           candidates: [{ model: "openai/gpt-4.1-mini", reasoningEffort: "off" }],
           evals: args.evals,

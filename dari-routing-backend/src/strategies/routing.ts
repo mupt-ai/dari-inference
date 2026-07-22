@@ -78,6 +78,8 @@ export async function resolveRouter(args: {
   }
   if (
     !isRecord(resolved) ||
+    typeof resolved.router_id !== "string" ||
+    resolved.router_id.length === 0 ||
     !("api_key_id" in resolved) ||
     !("attributed_user_id" in resolved) ||
     (resolved.api_key_id !== null && typeof resolved.api_key_id !== "string") ||
@@ -126,6 +128,30 @@ export type SelectorAdapterArgs = SelectModelArgs & {
 
 export type SelectorAdapter = (args: SelectorAdapterArgs) => Promise<SelectorRun>;
 
+export type SelectorBackend = {
+  selectorModel: string;
+  contextWindowChars: () => Promise<number>;
+  select: SelectorAdapter;
+};
+
+export type SelectorBackends = {
+  llm: SelectorBackend;
+  grpoPolicy: SelectorBackend;
+};
+
+export function createLlmSelectorBackend(config: {
+  model: string;
+  apiKey: string;
+}): SelectorBackend {
+  const model = requiredSelectorConfig(config.model, "LLM selector model");
+  const apiKey = requiredSelectorConfig(config.apiKey, "LLM selector API key");
+  return {
+    selectorModel: model,
+    contextWindowChars: () => selectorContextWindowChars(model),
+    select: (args) => callLlmSelector(args, apiKey),
+  };
+}
+
 const SELECTOR_OUTPUT_ATTEMPTS = 2;
 
 class SelectorOutputError extends HttpError {
@@ -142,11 +168,12 @@ export function selectorTraceFromError(error: unknown): SelectorTrace | null {
 }
 
 export async function selectModel(
-  args: SelectModelArgs & { selectorAdapter?: SelectorAdapter },
+  args: SelectModelArgs & { selectorBackend: SelectorBackend },
 ): Promise<SelectorRun> {
-  const selectorModel = process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna";
+  const { selectorBackend } = args;
+  const selectorModel = selectorBackend.selectorModel;
   const startedAt = Date.now();
-  const contextWindowChars = await selectorContextWindowChars(selectorModel);
+  const contextWindowChars = await selectorBackend.contextWindowChars();
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,
@@ -167,9 +194,7 @@ export async function selectModel(
     selectorRequest,
     startedAt,
   };
-  const run = args.selectorAdapter
-    ? await args.selectorAdapter(runArgs)
-    : await callProductionSelector(runArgs);
+  const run = await selectorBackend.select(runArgs);
   return validateSelectorRun(run, args);
 }
 
@@ -185,11 +210,10 @@ async function selectorContextWindowChars(selectorModel: string): Promise<number
   return contextWindow * CHARS_PER_TOKEN;
 }
 
-async function callProductionSelector(args: SelectorAdapterArgs): Promise<SelectorRun> {
-  const selectorApiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  if (!selectorApiKey) {
-    throw new HttpError(500, "DARI_ROUTING_SELECTOR_API_KEY is not configured.", "configuration_error");
-  }
+async function callLlmSelector(
+  args: SelectorAdapterArgs,
+  selectorApiKey: string,
+): Promise<SelectorRun> {
   const rejectedOutputTexts: string[] = [];
   const usages: Array<Record<string, unknown> | null> = [];
 
@@ -284,6 +308,14 @@ function validateSelectorRun(run: SelectorRun, args: SelectModelArgs): SelectorR
       reason: "Runtime-selected fallback for the routed primary decision.",
     },
   };
+}
+
+function requiredSelectorConfig(value: string, label: string): string {
+  const normalized = value.trim();
+  if (!normalized) {
+    throw new HttpError(500, `${label} is not configured.`, "configuration_error");
+  }
+  return normalized;
 }
 
 export function providerKeyForSelectedModel(args: {
