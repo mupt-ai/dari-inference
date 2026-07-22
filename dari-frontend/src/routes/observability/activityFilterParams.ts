@@ -70,7 +70,9 @@ export function activityFiltersFromSearchParams(
     rangeStart: customRangeValid ? rangeStart : null,
     rangeEnd: customRangeValid ? rangeEnd : null,
     routerId: params.get("router") || DEFAULT_FILTERS.routerId,
-    peopleOrKeys: uniqueNonEmpty(params.getAll("identity")),
+    peopleOrKeys: uniqueNonEmpty(params.getAll("identity")).filter(
+      isSupportedIdentity,
+    ),
     models: uniqueNonEmpty(params.getAll("model")),
     provider: params.get("provider") || DEFAULT_FILTERS.provider,
     status:
@@ -100,12 +102,8 @@ export function routingQueryFilters(
     start: new Date(timeRange.startMs),
     end: new Date(timeRange.endMs),
     routerId: filters.routerId === "all" ? undefined : filters.routerId,
-    apiKeyIds: filters.peopleOrKeys
-      .filter((identity) => identity.startsWith("key:"))
-      .map((identity) => identity.slice("key:".length)),
-    userIds: filters.peopleOrKeys
-      .filter((identity) => identity.startsWith("person:"))
-      .map((identity) => identity.slice("person:".length)),
+    apiKeyIds: identityIds(filters.peopleOrKeys, "key"),
+    userIds: identityIds(filters.peopleOrKeys, "person"),
     models: filters.models,
     provider: filters.provider === "all" ? undefined : filters.provider,
     status:
@@ -113,6 +111,22 @@ export function routingQueryFilters(
         ? undefined
         : (filters.status as RoutingActivityStatus),
   };
+}
+
+export function replaceIdentityKindSelection(
+  current: string[],
+  kind: "person" | "key",
+  next: string[],
+): string[] {
+  const otherKind = current.filter(
+    (identity) => !identity.startsWith(`${kind}:`),
+  );
+  const nextForKind = uniqueNonEmpty(next).filter((identity) =>
+    isIdentityOfKind(identity, kind),
+  );
+  return kind === "person"
+    ? [...nextForKind, ...otherKind]
+    : [...otherKind, ...nextForKind];
 }
 
 export function replaceActivityFilterParams(
@@ -147,6 +161,24 @@ export function replaceActivityFilterParams(
 
 function uniqueNonEmpty(values: string[]): string[] {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
+}
+
+function isSupportedIdentity(value: string): boolean {
+  return isIdentityOfKind(value, "person") || isIdentityOfKind(value, "key");
+}
+
+function isIdentityOfKind(value: string, kind: "person" | "key"): boolean {
+  const prefix = `${kind}:`;
+  return value.startsWith(prefix) && value.slice(prefix.length).trim().length > 0;
+}
+
+function identityIds(values: string[], kind: "person" | "key"): string[] {
+  const prefix = `${kind}:`;
+  return uniqueNonEmpty(
+    values
+      .filter((identity) => identity.startsWith(prefix))
+      .map((identity) => identity.slice(prefix.length)),
+  );
 }
 
 function validIsoDate(value: string | null): string | null {
