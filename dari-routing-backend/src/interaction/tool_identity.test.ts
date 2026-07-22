@@ -30,3 +30,12 @@ test("does not add Responses item IDs to other provider APIs", () => {
   expect(providerToolCallId("call_123", "fc_123", anthropic.api)).toBe("call_123");
   expect(providerToolCallId("call_123", "fc_123", null)).toBe("call_123");
 });
+
+test("allows the maximum protocol call ID inside a longer Responses provider ID", () => {
+  const callId = "c".repeat(512);
+
+  expect(providerToolCallIdentity(`${callId}|fc_123`, OPENAI_RESPONSES)).toEqual({
+    callId,
+    itemId: "fc_123",
+  });
+});

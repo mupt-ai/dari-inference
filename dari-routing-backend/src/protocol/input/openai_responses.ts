@@ -5,7 +5,11 @@ import { isReasoningEffort, isRecord, type ReasoningEffort } from "@dari/router-
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
-import { toolsByWireName } from "../../interaction/tool_identity";
+import {
+  isProtocolToolCallId,
+  TOOL_CALL_ID_MAX_LENGTH,
+  toolsByWireName,
+} from "../../interaction/tool_identity";
 import type {
   InteractionContent,
   InteractionItem,
@@ -319,7 +323,7 @@ function toolCallItem(value: Record<string, unknown>, kind: ToolKind): Interacti
   return {
     type: "tool_call",
     id: optionalString(value.id, `${prefix}.id`),
-    callId: requiredString(value.call_id, `${prefix}.call_id`),
+    callId: requiredToolCallId(value.call_id, `${prefix}.call_id`),
     kind,
     name: requiredString(value.name, `${prefix}.name`),
     namespace: optionalString(value.namespace, `${prefix}.namespace`),
@@ -336,7 +340,7 @@ function toolResultItem(value: Record<string, unknown>, kind: ToolKind): Interac
   return {
     type: "tool_result",
     id: optionalString(value.id, `${prefix}.id`),
-    callId: requiredString(value.call_id, `${prefix}.call_id`),
+    callId: requiredToolCallId(value.call_id, `${prefix}.call_id`),
     kind,
     name: optionalString(value.name, `${prefix}.name`),
     output: responseToolOutput(value.output, `${prefix}.output`),
@@ -613,6 +617,16 @@ function optionalString(value: unknown, param: string): string | undefined {
 function requiredString(value: unknown, param: string): string {
   if (typeof value === "string" && value.trim()) return value;
   throw new HttpError(400, `${param} must be a non-empty string.`, "invalid_request_error", param);
+}
+
+function requiredToolCallId(value: unknown, param: string): string {
+  if (isProtocolToolCallId(value)) return value;
+  throw new HttpError(
+    400,
+    `${param} must be a non-empty string no longer than ${TOOL_CALL_ID_MAX_LENGTH} characters.`,
+    "invalid_request_error",
+    param
+  );
 }
 
 function requiredStringAllowEmpty(value: unknown, param: string): string {

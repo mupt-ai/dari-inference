@@ -428,6 +428,27 @@ test("streams canonical Chat tool-call IDs from OpenAI Responses provider events
   expect(JSON.stringify(deltas)).not.toContain("|fc_");
 });
 
+test("rejects oversized provider tool-call IDs before streaming them to the client", async () => {
+  const oversizedId = "c".repeat(513);
+  async function* events() {
+    yield {
+      type: "toolcall_start",
+      contentIndex: 0,
+      toolCallId: `${oversizedId}|fc_oversized`,
+      toolName: "read_file",
+    };
+  }
+
+  const frames = await sseFrames(
+    streamResponse("req_oversized_tool_id", events()),
+  );
+
+  expect(JSON.stringify(frames)).not.toContain(oversizedId);
+  expect(JSON.stringify(frames)).toContain(
+    '"code":"provider_execution_failed"',
+  );
+});
+
 test("streams hosted search output from the terminal provider response", async () => {
   const hostedSearch = {
     type: "web_search_call",

@@ -27,6 +27,7 @@ import {
   type SelectorTrace,
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
+import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
 type ReportableProviderOutcome =
   | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
@@ -43,16 +44,6 @@ export type ProviderAttemptReport = {
   role: "primary" | "fallback";
   attempt: number;
   outcome: "completed" | "retryable_error" | "terminal_error";
-};
-
-type ToolSkillEventReport = {
-  event_type: "tool_call";
-  tool_call_id: string;
-  capability_id: string;
-  observed_name: string;
-  skill_version: null;
-  evidence_source: "model_tool_call";
-  ordinal: number;
 };
 
 export function scrubSecrets(text: string): string {
@@ -400,7 +391,17 @@ export class RequestReporter {
                 usage: usageIngest(usage, this.pricingKnown(selectedModel)),
               }
             : null,
-        tool_skill_events: toolSkillEvents(outcome.interactionOutput, a.zdr),
+        tool_skill_events: toolSkillEvents({
+          routerId: a.routerId,
+          request: a.interaction,
+          output: outcome.interactionOutput,
+          zdr: a.zdr,
+        }),
+        tool_result_observations: toolResultObservations({
+          routerId: a.routerId,
+          request: a.interaction,
+          zdr: a.zdr,
+        }),
         prefix_entry: prefixEntry,
         touched_prefix_hash: touchedHash,
       });
@@ -408,31 +409,6 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
-}
-
-function toolSkillEvents(
-  output: InteractionOutput | undefined,
-  zdr: boolean,
-): ToolSkillEventReport[] {
-  if (!output || zdr) return [];
-  return output.items
-    .flatMap((item, ordinal) => {
-      if (item.type !== "tool_call") return [];
-      const observedName = item.namespace
-        ? `${item.namespace}.${item.name}`
-        : item.name;
-      const event: ToolSkillEventReport = {
-        event_type: "tool_call",
-        tool_call_id: item.callId,
-        capability_id: observedName,
-        observed_name: observedName,
-        skill_version: null,
-        evidence_source: "model_tool_call",
-        ordinal,
-      };
-      return [event];
-    })
-    .slice(0, 1000);
 }
 
 function requestKind(interaction: InteractionRequest): "user_message" | "tool_continuation" | "other" {

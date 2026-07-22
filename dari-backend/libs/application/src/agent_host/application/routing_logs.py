@@ -24,6 +24,7 @@ from agent_host.db import (
     RoutingPrefixEntry,
     RoutingRequest,
     RoutingToolSkillEvent,
+    RoutingToolResultObservation,
 )
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
@@ -111,6 +112,7 @@ class RoutingRequestLogService:
                     routing_request_id=request_pk,
                     event_type=event.event_type,
                     tool_call_id=event.tool_call_id,
+                    exchange_context_hash=event.exchange_context_hash,
                     capability_id=event.capability_id,
                     observed_name=event.observed_name,
                     skill_version=event.skill_version,
@@ -118,6 +120,16 @@ class RoutingRequestLogService:
                     ordinal=event.ordinal,
                 )
                 for event in payload.tool_skill_events
+            )
+            session.add_all(
+                RoutingToolResultObservation(
+                    id=generate_prefixed_id("rtro"),
+                    routing_request_id=request_pk,
+                    tool_call_id=observation.tool_call_id,
+                    exchange_context_hash=observation.exchange_context_hash,
+                    ordinal=observation.ordinal,
+                )
+                for observation in payload.tool_result_observations
             )
         # Everything from here to commit can raise IntegrityError: the
         # prefix-state queries autoflush the pending row, so a violation may

@@ -12,6 +12,7 @@ from agent_host.contracts import (
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     RoutingRequestIngestPayload,
+    RoutingToolResultObservationIngest,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
@@ -289,6 +290,70 @@ def test_routing_request_attribution_requires_an_api_key() -> None:
     )
     assert attributed.api_key_id == "key_1"
     assert attributed.attributed_user_id == "usr_1"
+
+
+def test_routing_request_accepts_content_free_tool_result_observations() -> None:
+    observation = RoutingToolResultObservationIngest(
+        tool_call_id="call_read_1",
+        exchange_context_hash="a" * 64,
+        ordinal=3,
+    )
+
+    assert observation.model_dump() == {
+        "tool_call_id": "call_read_1",
+        "exchange_context_hash": "a" * 64,
+        "ordinal": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("tool_call_id", ""),
+        ("tool_call_id", "c" * 513),
+        ("exchange_context_hash", "not-a-sha256"),
+        ("ordinal", -1),
+    ],
+)
+def test_tool_result_observation_rejects_malformed_identifiers(
+    field: str,
+    value: str | int,
+) -> None:
+    values: dict[str, object] = {
+        "tool_call_id": "call_read_1",
+        "exchange_context_hash": "a" * 64,
+        "ordinal": 3,
+    }
+    values[field] = value
+
+    with pytest.raises(ValidationError):
+        RoutingToolResultObservationIngest.model_validate(values)
+
+
+def test_routing_request_rejects_duplicate_tool_result_ordinals() -> None:
+    required = {
+        "request_id": "request_1",
+        "organization_id": "org_1",
+        "router_id": "router_1",
+        "api_key_id": "key_1",
+        "attributed_user_id": "usr_1",
+        "received_at": datetime.now(tz=UTC),
+        "stream": False,
+        "zdr": False,
+        "status": "completed",
+        "message_count": 3,
+        "has_tools": True,
+        "tool_result_observations": [
+            {"tool_call_id": "call_1", "ordinal": 2},
+            {"tool_call_id": "call_2", "ordinal": 2},
+        ],
+    }
+
+    with pytest.raises(
+        ValidationError,
+        match="tool_result_observations ordinals must be unique per request",
+    ):
+        RoutingRequestIngestPayload.model_validate(required)
 
 
 def test_resolve_router_payload_limits_prefix_hashes() -> None:

@@ -409,6 +409,34 @@ test("rejects Chat tool fields on incompatible message roles", () => {
       messages: [{ role: "tool", content: "result" }],
     })
   ).toThrow("tool_call_id is required for tool messages");
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        { role: "tool", tool_call_id: "c".repeat(513), content: "result" },
+      ],
+    })
+  ).toThrow("must not exceed 512 characters");
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              id: "c".repeat(513),
+              type: "function",
+              function: { name: "read_file", arguments: "{}" },
+            },
+          ],
+        },
+      ],
+    })
+  ).toThrow("no longer than 512 characters");
 });
 
 test("rejects non-boolean Chat function strict mode", () => {
