@@ -515,8 +515,22 @@ async def test_activity_models_maps_filters_and_response() -> None:
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
     assert response.summary.model_switches == 2
+    assert response.summary.switched_conversation_rate == 0.5
+    assert response.summary.cross_provider_switch_rate == 0.5
     assert response.models[0].provider_latency_p95_ms == 1200
+    assert response.models[0].provider_cost_per_step_usd == (
+        "0.0004166666666666666666666666667"
+    )
+    assert response.models[0].non_completion_rate == 0
     assert response.transitions[0].tool_continuations == 1
+    assert response.transitions[0].switch_share == 1
+    payload = response.model_dump()
+    assert payload["models"][0]["provider_cost_per_step_usd"] == (
+        "0.0004166666666666666666666666667"
+    )
+    assert payload["models"][0]["non_completion_rate"] == 0
+    assert payload["transitions"][0]["switch_share"] == 1
+    assert payload["transitions_truncated"] is False
 
 
 @pytest.mark.asyncio
@@ -664,6 +678,23 @@ def test_activity_models_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["summary"]["model_switches"] == 0
+    assert response.json()["summary"]["switched_conversation_rate"] == 0
+    assert response.json()["summary"]["cross_provider_switch_rate"] == 0
+    assert response.json()["transitions_truncated"] is False
+
+
+def test_activity_models_requires_authentication() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/models",
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+            },
+        )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Missing or invalid API key"
 
 
 def test_activity_people_keys_is_wired_in_full_app() -> None:

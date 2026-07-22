@@ -109,13 +109,6 @@ export function ModelsRoutingView({
   const transitionRows = showAllTransitions
     ? sortedTransitions
     : sortedTransitions.slice(0, INITIAL_TRANSITION_ROWS);
-  const switchShare = summary.observed_conversations
-    ? summary.switched_conversations / summary.observed_conversations
-    : 0;
-  const crossProviderShare = summary.model_switches
-    ? summary.cross_provider_switches / summary.model_switches
-    : 0;
-
   return (
     <div className="space-y-6">
       <MetricBand
@@ -129,13 +122,13 @@ export function ModelsRoutingView({
           },
           {
             label: "Conversations With Switches",
-            value: formatPercent(switchShare),
+            value: formatPercent(summary.switched_conversation_rate),
             detail: `${formatNumber(summary.switched_conversations)} of ${formatNumber(summary.observed_conversations)} Observed Conversations`,
             icon: Split,
           },
           {
             label: "Cross-Provider Switches",
-            value: formatPercent(crossProviderShare),
+            value: formatPercent(summary.cross_provider_switch_rate),
             detail: `${formatNumber(summary.cross_provider_switches)} of ${formatNumber(summary.model_switches)} Observed Switches`,
             icon: ArrowRightLeft,
           },
@@ -334,10 +327,10 @@ function ModelPerformanceRow({
   model: RoutingActivityModel;
   color: string;
 }) {
-  const spend = Number(model.provider_spend_usd ?? 0);
-  const nonCompletion = model.model_steps
-    ? model.non_completed_steps / model.model_steps
-    : 0;
+  const spend =
+    model.provider_spend_usd === null
+      ? null
+      : Number(model.provider_spend_usd);
   return (
     <tr className="hover:bg-muted/20">
       <th scope="row" className="max-w-72 px-4 py-3 font-normal">
@@ -364,10 +357,12 @@ function ModelPerformanceRow({
         {formatNumber(model.provider_total_tokens)}
       </td>
       <td className="px-4 py-3 text-right tabular-nums">
-        {formatUsd(spend, true)}
+        {spend === null ? "—" : formatUsd(spend, true)}
       </td>
       <td className="px-4 py-3 text-right tabular-nums">
-        {model.model_steps ? formatUsd(spend / model.model_steps, true) : "—"}
+        {model.provider_cost_per_step_usd === null
+          ? "—"
+          : formatUsd(Number(model.provider_cost_per_step_usd), true)}
       </td>
       <td className="px-4 py-3 text-right tabular-nums">
         {model.provider_latency_p95_ms === null
@@ -381,7 +376,7 @@ function ModelPerformanceRow({
             : "px-4 py-3 text-right tabular-nums"
         }
       >
-        {formatPercent(nonCompletion)}
+        {formatPercent(model.non_completion_rate)}
       </td>
     </tr>
   );
@@ -430,9 +425,7 @@ function TransitionTableRow({
           {formatNumber(transition.occurrences)}
           <span className="text-[10px] text-muted-foreground">
             (
-            {totalSwitches
-              ? formatPercent(transition.occurrences / totalSwitches)
-              : "—"}
+            {totalSwitches ? formatPercent(transition.switch_share) : "—"}
             )
           </span>
         </span>

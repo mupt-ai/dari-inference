@@ -96,6 +96,14 @@ def models_response(
             RoutingActivityModelTransitionResponseBody.model_validate(
                 item,
                 from_attributes=True,
+            ).model_copy(
+                update={
+                    "switch_share": (
+                        item.occurrences / activity.summary.model_switches
+                        if activity.summary.model_switches
+                        else 0.0
+                    )
+                }
             )
             for item in activity.transitions
         ],

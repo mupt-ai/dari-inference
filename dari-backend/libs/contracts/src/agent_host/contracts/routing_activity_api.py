@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 
 class RoutingActivitySummaryResponseBody(BaseModel):
@@ -131,6 +132,18 @@ class RoutingActivityModelsSummaryResponseBody(BaseModel):
     model_switches: int
     cross_provider_switches: int
 
+    @computed_field
+    @property
+    def switched_conversation_rate(self) -> float:
+        """Share of observed conversations containing a route switch."""
+        return _ratio(self.switched_conversations, self.observed_conversations)
+
+    @computed_field
+    @property
+    def cross_provider_switch_rate(self) -> float:
+        """Share of observed switches that changed providers."""
+        return _ratio(self.cross_provider_switches, self.model_switches)
+
 
 class RoutingActivityModelResponseBody(BaseModel):
     """Usage and execution outcomes for one selected model and provider."""
@@ -149,6 +162,20 @@ class RoutingActivityModelResponseBody(BaseModel):
     provider_latency_p95_ms: int | None
     non_completed_steps: int
 
+    @computed_field
+    @property
+    def provider_cost_per_step_usd(self) -> str | None:
+        """Known provider spend divided by model steps, or null when unpriced."""
+        if self.provider_spend_usd is None or self.model_steps == 0:
+            return None
+        return format(Decimal(self.provider_spend_usd) / self.model_steps, "f")
+
+    @computed_field
+    @property
+    def non_completion_rate(self) -> float:
+        """Share of model steps whose persisted status was not completed."""
+        return _ratio(self.non_completed_steps, self.model_steps)
+
 
 class RoutingActivityModelTransitionResponseBody(BaseModel):
     """One adjacent model change within an observed conversation."""
@@ -160,6 +187,7 @@ class RoutingActivityModelTransitionResponseBody(BaseModel):
     occurrences: int
     conversations: int
     tool_continuations: int
+    switch_share: float = 0.0
 
 
 class RoutingActivityModelsResponseBody(BaseModel):
@@ -170,6 +198,19 @@ class RoutingActivityModelsResponseBody(BaseModel):
     summary: RoutingActivityModelsSummaryResponseBody
     models: list[RoutingActivityModelResponseBody]
     transitions: list[RoutingActivityModelTransitionResponseBody]
+
+    @computed_field
+    @property
+    def transitions_truncated(self) -> bool:
+        """Whether exact transition rows omit switches included in the summary."""
+        returned_occurrences = sum(item.occurrences for item in self.transitions)
+        return returned_occurrences < self.summary.model_switches
+
+
+def _ratio(numerator: int, denominator: int) -> float:
+    if denominator == 0:
+        return 0.0
+    return numerator / denominator
 
 
 class RoutingActivityIdentityApiKeyResponseBody(BaseModel):

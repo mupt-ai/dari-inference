@@ -110,9 +110,9 @@ function modelSortValue(
   if (column === "tokens") return model.provider_total_tokens;
   if (column === "spend") return spend;
   if (column === "costPerStep") {
-    return model.model_steps ? spend / model.model_steps : 0;
+    return Number(model.provider_cost_per_step_usd ?? 0);
   }
-  return model.model_steps ? model.non_completed_steps / model.model_steps : 0;
+  return model.non_completion_rate;
 }
 
 function transitionSortValue(

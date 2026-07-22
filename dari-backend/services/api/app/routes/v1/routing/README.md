@@ -129,12 +129,22 @@ plus observed route changes. It does not read request or response bodies.
 - **Conversations With Switches** counts observed conversations containing at
   least one such adjacent route change.
 - **Cross-Provider Switches** is the subset whose selected provider changed.
+- **Conversations With Switches Rate** divides conversations with at least one
+  switch by observed conversations. **Cross-Provider Switch Rate** divides
+  cross-provider switches by all observed switches.
 - **Tool Continuations** on a transition count switches whose destination
   request has `request_kind = tool_continuation`.
 - **Provider Latency P95** is the discrete 95th percentile of positive,
   persisted `provider_latency_ms` values for the selected model/provider route.
 - **Non-Completion** counts route rows whose persisted status is not
-  `completed`. It is an execution outcome, not an output-quality score.
+  `completed`. The response also returns this count divided by model steps as
+  `non_completion_rate`. It is an execution outcome, not an output-quality
+  score.
+- **Provider Cost Per Step** divides known provider spend by all model steps,
+  including unpriced steps. It is null when no step has known pricing; callers
+  should inspect the priced and unpriced step counts for partial coverage.
+- **Switch Share** divides one exact transition pair's occurrences by the
+  summary's complete switch count.
 
 Transition detection first orders protocol-visible selected routes by
 `(received_at, id)` within each observed conversation, then compares adjacent
@@ -144,7 +154,9 @@ destination request after adjacency is computed; this preserves the actual
 previous route instead of inventing transitions across filtered-out steps.
 
 The response returns at most the 200 highest-volume exact transition pairs for
-display, while summary switch counts cover every matching transition. The
+display, while summary switch counts cover every matching transition.
+`transitions_truncated` reports whether the returned detail rows omit switches
+included in that summary. The
 frontend may group low-volume models into an explicitly labeled `Other Models`
 node for a readable flow chart; the exact transition table remains ungrouped.
 

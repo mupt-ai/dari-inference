@@ -32,6 +32,7 @@
               "router/configure-models",
               "router/configure-provider-keys",
               "evals/overview",
+              "router/model-activity",
               "router/send-chat-completions",
               "router/stream-responses",
               "router/use-tool-calls"

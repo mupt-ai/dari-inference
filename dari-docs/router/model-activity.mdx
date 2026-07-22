@@ -1,0 +1,125 @@
+---
+title: "Model Activity"
+description: "Read model usage, spend, latency, outcomes, and routing transitions from the CLI or Platform API."
+---
+
+Model Activity exposes the same statistics shown under **Activity → Models & Routing** in the Dari dashboard. The command returns JSON, so you can inspect it directly or pipe it into tools such as `jq`. [Sign in with the CLI](/authentication#dashboard-and-cli-login) before running it interactively.
+
+```bash
+dari activity models \
+  --from 2026-07-01T00:00:00Z \
+  --to 2026-07-08T00:00:00Z
+```
+
+Authenticate first with `dari auth login`, or set `DARI_API_KEY` to a [Management API key](/api-keys#create-a-management-key). A per-user CLI key authorizes as the user it was created for; a manually created Management key authorizes as its creator. That user must have the owner or admin role in the organization. Routing API keys cannot access activity data.
+
+## Filter Activity
+
+`--from` is inclusive and `--to` is exclusive. Both are required RFC3339 timestamps with a timezone offset, and the range cannot exceed 366 days.
+
+The CLI supports the same filters as the dashboard:
+
+```bash
+dari activity models \
+  --from 2026-07-01T00:00:00Z \
+  --to 2026-07-08T00:00:00Z \
+  --router-id rtr_123 \
+  --user-id usr_123 \
+  --api-key-id oak_123 \
+  --model openai/gpt-5.5 \
+  --provider openai \
+  --status completed
+```
+
+Repeat `--user-id`, `--api-key-id`, or `--model` to include more than one value. Repeated values use OR within that dimension. When user IDs and API-key IDs are both present, a row may match either set. The router, identity, model, provider, and status dimensions otherwise combine with AND. `--router-id` and `--provider` each accept one value, and provider values are lowercase slugs such as `openai`, `anthropic`, or `fireworks`. `--status` accepts `completed`, `provider_error`, `selector_error`, or `aborted`.
+
+Use `dari router list`, `dari org members`, and `dari api-keys list` to find router, user, and API-key IDs for the current organization.
+
+For model totals, every filter applies directly to routing requests. For transitions, router, API-key, and user filters constrain each conversation before adjacent requests are compared. Model, provider, and status filters apply to the destination request after the comparison; they do not remove an intermediate request and create a transition that did not occur.
+
+## Call The API
+
+The CLI calls this authenticated Platform API endpoint for the current organization:
+
+```http
+GET https://api.dari.dev/v1/organizations/current/routing/activity/models
+```
+
+Use a Management API key as a Bearer token and pass the same filters as query parameters:
+
+```bash
+curl --get \
+  "https://api.dari.dev/v1/organizations/current/routing/activity/models" \
+  -H "Authorization: Bearer $DARI_API_KEY" \
+  --data-urlencode "from=2026-07-01T00:00:00Z" \
+  --data-urlencode "to=2026-07-08T00:00:00Z" \
+  --data-urlencode "model=openai/gpt-5.5"
+```
+
+Dashboard clients authenticated with a user session can replace `current` with an explicit organization ID. Management API keys must use `current`; the server derives the organization from the key and does not accept a key for an arbitrary organization ID.
+
+## Response
+
+The response has this shape (values are illustrative):
+
+```json
+{
+  "from_at": "2026-07-01T00:00:00Z",
+  "to_at": "2026-07-08T00:00:00Z",
+  "summary": {
+    "model_steps": 40,
+    "observed_conversations": 12,
+    "switched_conversations": 3,
+    "model_switches": 5,
+    "cross_provider_switches": 2,
+    "switched_conversation_rate": 0.25,
+    "cross_provider_switch_rate": 0.4
+  },
+  "models": [
+    {
+      "model": "openai/gpt-5.5",
+      "provider": "openai",
+      "model_steps": 25,
+      "provider_input_tokens": 12000,
+      "provider_cache_read_tokens": 8000,
+      "provider_cache_write_tokens": 1000,
+      "provider_output_tokens": 4000,
+      "provider_total_tokens": 25000,
+      "provider_spend_usd": "0.125",
+      "provider_cost_per_step_usd": "0.005",
+      "priced_model_steps": 25,
+      "unpriced_model_steps": 0,
+      "provider_latency_p95_ms": 1800,
+      "non_completed_steps": 1,
+      "non_completion_rate": 0.04
+    }
+  ],
+  "transitions": [
+    {
+      "from_model": "openai/gpt-5.5",
+      "from_provider": "openai",
+      "to_model": "anthropic/claude-opus-4-6",
+      "to_provider": "anthropic",
+      "occurrences": 2,
+      "conversations": 2,
+      "tool_continuations": 1,
+      "switch_share": 0.4
+    }
+  ],
+  "transitions_truncated": false
+}
+```
+
+The three aggregate sections mean:
+
+- `summary` reports model steps, observed conversations, conversations containing switches, route switches, cross-provider switches, and the corresponding rates. A model step is one persisted downstream model inference. An observed conversation has a nonempty conversation identifier and is grouped by router, API key, attributed user, and that identifier.
+- `models` reports one exact `(model, provider)` pair per row: model steps, input/cache-read/cache-write/output/total tokens, provider spend, priced and unpriced step counts, cost per step, provider latency p95, non-completed steps, and non-completion rate. Provider latency measures time spent executing downstream provider attempts; p95 is the discrete 95th percentile of positive persisted durations.
+- `transitions` reports adjacent requests in one observed conversation where the model or provider changed. Every occurrence counts, including provider-only changes and repeated switches in the same conversation. `cross_provider_switches` counts only occurrences where the provider changed. `tool_continuations` counts transitions whose destination inference continued after a tool result. Requests are ordered by receipt time and then request ID; retries and provider attempts within one routing request do not become separate transition rows.
+
+`switched_conversation_rate` divides switched conversations by observed conversations. `cross_provider_switch_rate` divides cross-provider switches by all model switches. Each transition's `switch_share` divides its occurrences by all model switches. These fields are numbers from `0` to `1` and return `0` when the denominator is zero. `provider_latency_p95_ms` is `null` when the row has no positive persisted provider duration.
+
+Money values are decimal strings. `provider_spend_usd` uses Dari's configured model catalog rates. It is the sum of steps with known pricing, and `provider_cost_per_step_usd` divides that known spend by all model steps in the row, including unpriced steps. Check `priced_model_steps` and `unpriced_model_steps` before comparing partially priced rows. Both money fields are `null` when no step has known pricing; unknown pricing is not reported as free usage. `non_completed_steps` includes every persisted status other than `completed`, and its rate uses all model steps as the denominator.
+
+The endpoint reads persisted Chat Completions routing telemetry. It does not return prompts, responses, tool arguments, secrets, or provider credentials. Rows whose telemetry has no nonempty conversation identifier still contribute to model totals but cannot contribute to conversation or transition statistics. The response is not paginated; exact transition rows are limited to the highest-volume pairs, while summary switch counts include every matching transition. `transitions_truncated` is `true` when those detail rows omit switches included in the summary. Telemetry is reported separately from the client response, so very recent or failed telemetry deliveries may not appear immediately.
+
+The API returns `400` for invalid timestamps, ranges longer than 366 days, or unsupported status values; `401` for missing, invalid, or wrong-type credentials; and `403` when the authenticated user lacks owner/admin access. For scripts, use a Management API key with the `current` route. The explicit organization route is intended for the dashboard and the browser-authenticated CLI flow rather than direct user-session scripting.
