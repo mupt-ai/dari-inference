@@ -41,9 +41,9 @@ dari activity models \
 | `--provider` | One lowercase slug such as `openai` or `anthropic` | — |
 | `--status` | `completed`, `provider_error`, `selector_error`, or `aborted` | — |
 
-Repeated flags combine with OR inside their dimension, and a row matches when it hits either the user set or the API-key set. The other dimensions combine with AND.
+Repeated flags combine with OR inside their dimension, and a row matches either the user set or the API-key set. The other dimensions combine with AND.
 
-For transitions, the identity filters (router, API key, user) constrain each conversation before adjacent requests are compared. Model, provider, and status apply to the destination request afterward, so filtering never invents a transition that did not occur.
+For transitions, the identity filters (router, API key, user) constrain each conversation before adjacent requests are compared. Model, provider, and status apply to the destination request afterward, so filtering never invents transitions.
 
 ## Call The API
 
