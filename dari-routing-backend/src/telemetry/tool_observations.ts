@@ -161,10 +161,14 @@ function normalizeExchangeItem(item: InteractionItem): InteractionItem {
     const {
       id: _id,
       source: _source,
-      payload: { id: _payloadId, ...payload },
+      payload: { id: _payloadId, status: _payloadStatus, ...payload },
       ...rest
     } = item;
-    return { ...rest, id: "", payload };
+    return {
+      ...rest,
+      id: "",
+      payload: item.status ? { ...payload, status: item.status } : payload,
+    };
   }
   return item;
 }

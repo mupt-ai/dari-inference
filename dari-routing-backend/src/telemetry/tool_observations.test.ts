@@ -381,18 +381,17 @@ test("Responses correlation treats string and text-part content as equivalent", 
   );
 });
 
-test("Responses correlation ignores regenerated hosted search ids", () => {
+test("Responses correlation normalizes regenerated hosted search metadata", () => {
   const firstRequest = request("openai_responses", [user]);
   const hostedCall: InteractionOutput["items"][number] = {
     type: "hosted_tool_call",
     id: "ws_provider",
     tool: "web_search",
     providerType: "web_search_call",
-    status: "completed",
     payload: {
       type: "web_search_call",
       id: "ws_provider",
-      status: "completed",
+      status: null,
       action: { type: "search", query: "Dari release notes" },
     },
     source: OPENAI,
@@ -418,7 +417,11 @@ test("Responses correlation ignores regenerated hosted search ids", () => {
       {
         ...hostedCall,
         id: "ws_dari_regenerated",
-        payload: { ...hostedCall.payload, id: "ws_dari_regenerated" },
+        payload: {
+          type: "web_search_call",
+          id: "ws_dari_regenerated",
+          action: { type: "search", query: "Dari release notes" },
+        },
         source: undefined,
       },
       functionCall,
