@@ -129,7 +129,10 @@ function normalizeExchangeItem(item: InteractionItem): InteractionItem {
   }
   if (item.type === "message") {
     const { id: _id, phase: _phase, ...rest } = item;
-    return { ...rest, ...normalizeContent(item.content, item.contentShape) };
+    return {
+      ...rest,
+      ...normalizeContent(item.content, item.contentShape, item.role === "assistant"),
+    };
   }
   if (item.type === "tool_call") {
     const { id: _id, ...rest } = item;
@@ -144,13 +147,31 @@ function normalizeExchangeItem(item: InteractionItem): InteractionItem {
     const normalized = normalizeContent(item.output, item.outputShape);
     return { ...rest, output: normalized.content, outputShape: normalized.contentShape };
   }
+  if (item.type === "hosted_tool_call") {
+    const {
+      id: _id,
+      source: _source,
+      payload: { id: _payloadId, ...payload },
+      ...rest
+    } = item;
+    return { ...rest, id: "", payload };
+  }
   return item;
 }
 
 function normalizeContent(
   content: InteractionContent[],
-  contentShape: "string" | "parts" | "null" | "absent"
+  contentShape: "string" | "parts" | "null" | "absent",
+  collapseEmpty = false,
 ): { content: InteractionContent[]; contentShape: "string" | "parts" | "null" | "absent" } {
+  if (
+    collapseEmpty
+    && content.every(
+      (part) => part.type === "text" && part.text.length === 0 && !part.annotations?.length,
+    )
+  ) {
+    return { content: [], contentShape: "null" };
+  }
   if (contentShape === "null" || contentShape === "absent") {
     return { content, contentShape };
   }

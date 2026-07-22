@@ -160,6 +160,48 @@ test("Chat correlation canonicalizes function argument key order", () => {
   );
 });
 
+test("Chat correlation treats empty and null tool-only assistant content as equivalent", () => {
+  const firstRequest = request("openai_chat", [user]);
+  const call: InteractionOutput["items"][number] = {
+    type: "tool_call",
+    callId: "call_empty_content",
+    kind: "function",
+    name: "read_file",
+    input: { path: "README.md" },
+  };
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: output([call]),
+    zdr: false,
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: request("openai_chat", [
+      user,
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "text", text: "" }],
+        contentShape: "string",
+      },
+      call,
+      {
+        type: "tool_result",
+        callId: "call_empty_content",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]),
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
 test("Responses correlation ignores replayed provider item ids", () => {
   const firstRequest = request("openai_responses", [user]);
   const reasoning: InteractionOutput["items"][number] = {
@@ -230,6 +272,63 @@ test("Responses correlation treats string and text-part content as equivalent", 
       {
         type: "tool_result",
         callId: "call_shape",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]),
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
+test("Responses correlation ignores regenerated hosted search ids", () => {
+  const firstRequest = request("openai_responses", [user]);
+  const hostedCall: InteractionOutput["items"][number] = {
+    type: "hosted_tool_call",
+    id: "ws_provider",
+    tool: "web_search",
+    providerType: "web_search_call",
+    status: "completed",
+    payload: {
+      type: "web_search_call",
+      id: "ws_provider",
+      status: "completed",
+      action: { type: "search", query: "Dari release notes" },
+    },
+    source: OPENAI,
+  };
+  const functionCall: InteractionOutput["items"][number] = {
+    type: "tool_call",
+    id: "fc_after_search",
+    callId: "call_after_search",
+    kind: "function",
+    name: "read_file",
+    input: { path: "README.md" },
+  };
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: output([hostedCall, functionCall]),
+    zdr: false,
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: request("openai_responses", [
+      user,
+      {
+        ...hostedCall,
+        id: "ws_dari_regenerated",
+        payload: { ...hostedCall.payload, id: "ws_dari_regenerated" },
+        source: undefined,
+      },
+      functionCall,
+      {
+        type: "tool_result",
+        callId: "call_after_search",
         kind: "function",
         output: "contents",
         outputShape: "string",
