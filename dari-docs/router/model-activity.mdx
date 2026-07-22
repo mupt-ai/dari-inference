@@ -47,14 +47,15 @@ For transitions, the identity filters (router, API key, user) constrain each con
 
 ## Call The API
 
-The CLI wraps this Platform API endpoint. Pass the same filters as query parameters:
+The CLI wraps this Platform API endpoint. Pass the same filters as the query parameters `router_id`, `api_key_id`, `user_id`, `model`, `provider`, and `status`:
 
 ```bash
 curl --get \
   "https://api.dari.dev/v1/organizations/current/routing/activity/models" \
   -H "Authorization: Bearer $DARI_API_KEY" \
   --data-urlencode "from=2026-07-01T00:00:00Z" \
-  --data-urlencode "to=2026-07-08T00:00:00Z"
+  --data-urlencode "to=2026-07-08T00:00:00Z" \
+  --data-urlencode "model=openai/gpt-5.5"
 ```
 
 Management keys must use the `current` route; the server derives the organization from the key. Dashboard clients authenticated with a user session can replace `current` with an explicit organization ID.
@@ -85,11 +86,11 @@ Management keys must use the `current` route; the server derives the organizatio
       "provider_output_tokens": 4000,
       "provider_total_tokens": 25000,
       "provider_spend_usd": "0.125",
-      "provider_cost_per_step_usd": "0.005",
       "priced_model_steps": 25,
       "unpriced_model_steps": 0,
       "provider_latency_p95_ms": 1800,
       "non_completed_steps": 1,
+      "provider_cost_per_step_usd": "0.005",
       "non_completion_rate": 0.04
     }
   ],
@@ -149,7 +150,7 @@ One row per exact route change, ordered by volume. Requests are ordered by recei
 
 ## Semantics And Limits
 
-- Money values are decimal strings. Spend is computed from Dari's configured model catalog rates.
+- Money values are decimal strings with no fixed precision; parse them numerically before comparing or sorting. Spend is computed from Dari's configured model catalog rates.
 - Unknown pricing is never reported as free usage: both money fields are `null` when no step has known pricing. Check the priced and unpriced step counts before comparing partially priced rows.
 - Rates are numbers from `0` to `1` and return `0` when the denominator is zero.
 - The response is not paginated. Transitions are limited to the highest-volume pairs; `transitions_truncated` is `true` when those rows omit switches that summary counts still include.
@@ -165,4 +166,4 @@ One row per exact route change, ordered by volume. Requests are ordered by recei
 | `401` | Missing, invalid, or wrong-type credentials. |
 | `403` | The authenticated user lacks owner or admin access. |
 
-The CLI validates timestamps, range order, and status values before sending a request, so it reports those mistakes locally instead of returning `422`.
+The CLI validates timestamps, range order, and status values before sending a request, so it reports those mistakes locally.
