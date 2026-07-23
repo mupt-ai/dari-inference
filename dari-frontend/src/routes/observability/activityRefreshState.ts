@@ -14,8 +14,8 @@ type TrackedRequest = {
 };
 
 type RefreshGeneration = {
-  key: string;
   requests: Map<string, TrackedRequest>;
+  completed: boolean;
 };
 
 export function useActivityRefreshState(
@@ -27,9 +27,10 @@ export function useActivityRefreshState(
   trackActivityRequest: TrackActivityRequest;
 } {
   const generationRef = useRef<RefreshGeneration>({
-    key: generationKey,
     requests: new Map(),
+    completed: false,
   });
+  const timestampScopeKeyRef = useRef(timestampScopeKey);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<{
     scopeKey: string;
@@ -37,25 +38,25 @@ export function useActivityRefreshState(
   } | null>(null);
 
   useLayoutEffect(() => {
-    generationRef.current = {
-      key: generationKey,
+    const generation: RefreshGeneration = {
       requests: new Map(),
+      completed: false,
     };
+    generationRef.current = generation;
+    timestampScopeKeyRef.current = timestampScopeKey;
     setIsRefreshing(false);
-  }, [generationKey]);
+  }, [generationKey, timestampScopeKey]);
 
   const trackActivityRequest = useCallback<TrackActivityRequest>(
     (requestSlot, requestScopeKey, request, options) => {
       const token = Symbol(requestSlot);
-      let generation = generationRef.current;
-      if (generation.key !== generationKey) {
-        generation = {
-          key: generationKey,
-          requests: new Map(),
-        };
-        generationRef.current = generation;
-      }
-      if (options?.joinOnly && !hasPendingRequests(generation)) {
+      const generation = generationRef.current;
+      // Pagination, sorting, and search reuse the current generation. Once its
+      // dashboard requests settle, those local requests must not reopen it.
+      if (
+        generation.completed ||
+        (options?.joinOnly && generation.requests.size === 0)
+      ) {
         return request;
       }
       generation.requests.set(requestSlot, {
@@ -69,7 +70,7 @@ export function useActivityRefreshState(
         const currentGeneration = generationRef.current;
         const tracked = currentGeneration.requests.get(requestSlot);
         if (
-          currentGeneration.key !== generationKey ||
+          currentGeneration !== generation ||
           tracked?.scopeKey !== requestScopeKey ||
           tracked.token !== token
         ) {
@@ -86,7 +87,7 @@ export function useActivityRefreshState(
           current.tracked.status = "succeeded";
           finishGeneration(current.generation, setIsRefreshing, () =>
             setLastUpdated({
-              scopeKey: timestampScopeKey,
+              scopeKey: timestampScopeKeyRef.current,
               value: Date.now(),
             }),
           );
@@ -99,7 +100,7 @@ export function useActivityRefreshState(
               current.generation.requests.delete(requestSlot);
               finishGeneration(current.generation, setIsRefreshing, () =>
                 setLastUpdated({
-                  scopeKey: timestampScopeKey,
+                  scopeKey: timestampScopeKeyRef.current,
                   value: Date.now(),
                 }),
               );
@@ -116,7 +117,7 @@ export function useActivityRefreshState(
         },
       );
     },
-    [generationKey, timestampScopeKey],
+    [],
   );
 
   return {
@@ -134,6 +135,7 @@ function finishGeneration(
 ): void {
   if (hasPendingRequests(generation)) return;
 
+  generation.completed = true;
   setIsRefreshing(false);
   const requests = Array.from(generation.requests.values());
   if (

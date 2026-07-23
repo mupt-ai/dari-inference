@@ -3,6 +3,7 @@ import { Outlet, useLocation, useOutletContext } from "react-router-dom";
 
 import type { RoutingActivitySourceScope } from "@/lib/routingActivity";
 import type { AppContext } from "@/routes/AppLayout";
+import { ActivityErrorBanner } from "@/routes/observability/activityComponents";
 import { ActivityHeader } from "@/routes/observability/ActivityHeader";
 import {
   useActivityFilters,
@@ -33,6 +34,7 @@ export function ActivityLayout({
       setFilters,
       timeRange,
       filterOptions,
+      filterOptionsError: activityFilters.filterOptionsError,
       refreshVersion: activityFilters.refreshVersion,
       refresh: activityFilters.refresh,
       isRefreshing: activityFilters.isRefreshing,
@@ -44,6 +46,7 @@ export function ActivityLayout({
       ctx.currentOrg.id,
       filterOptions,
       filters,
+      activityFilters.filterOptionsError,
       activityFilters.isRefreshing,
       activityFilters.lastUpdatedAt,
       activityFilters.refresh,
@@ -66,6 +69,13 @@ export function ActivityLayout({
           isRefreshing={activityFilters.isRefreshing}
           onRefresh={activityFilters.refresh}
         />
+        {activityFilters.filterOptionsError ? (
+          <div className="mt-4">
+            <ActivityErrorBanner
+              message={activityFilters.filterOptionsError}
+            />
+          </div>
+        ) : null}
         <div key={ctx.currentOrg.id} className="mt-6">
           <Outlet context={outletContext} />
         </div>

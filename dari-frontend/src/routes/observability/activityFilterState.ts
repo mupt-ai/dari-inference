@@ -47,6 +47,7 @@ export type ActivityFilterState = {
   setFilters: (filters: DashboardFilters) => void;
   timeRange: TimeRange;
   filterOptions: ObservabilityFilterOptions;
+  filterOptionsError: string | null;
   refreshVersion: number;
   refresh: () => void;
   isRefreshing: boolean;
@@ -176,19 +177,24 @@ export function useActivityFilters(
   useEffect(() => {
     const controller = new AbortController();
     const update = filterOptionsResource.begin();
-    void getRoutingActivityFilterOptions(
-      organizationId,
-      {
-        start: new Date(timeRange.startMs),
-        end: new Date(timeRange.endMs),
-        sourceScope,
-      },
-      controller.signal,
-    )
+    void refreshState
+      .trackActivityRequest(
+        "filter-options",
+        filterOptionsScopeKey,
+        getRoutingActivityFilterOptions(
+          organizationId,
+          {
+            start: new Date(timeRange.startMs),
+            end: new Date(timeRange.endMs),
+            sourceScope,
+          },
+          controller.signal,
+        ),
+      )
       .then(update.succeed)
       .catch((error: unknown) => {
         if (isAbortError(error)) return;
-        update.fail("Activity filters could not be loaded.");
+        update.fail("Filter options could not be loaded. Refresh to retry.");
         console.error("Activity filter options could not be refreshed.", error);
       });
     return () => controller.abort();
@@ -197,6 +203,7 @@ export function useActivityFilters(
     organizationId,
     filterOptionsResource.begin,
     refreshVersion,
+    refreshState.trackActivityRequest,
     sourceScope,
     timeRange.endMs,
     timeRange.startMs,
@@ -212,6 +219,7 @@ export function useActivityFilters(
     setFilters,
     timeRange,
     filterOptions,
+    filterOptionsError: filterOptionsResource.error,
     refreshVersion,
     refresh,
     isRefreshing: refreshState.isRefreshing,
