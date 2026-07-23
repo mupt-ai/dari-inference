@@ -11,3 +11,4 @@ services:
       FIREWORKS_API_KEY: ${FIREWORKS_API_KEY:-e2e-fireworks-key}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-e2e-openai-key}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-e2e-anthropic-key}
+      META_AI_API_KEY: ${META_AI_API_KEY:-e2e-meta-ai-key}

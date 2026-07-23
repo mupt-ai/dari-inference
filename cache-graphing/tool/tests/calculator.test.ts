@@ -4,6 +4,7 @@ import routerModelCatalog from "../../../dari-backend/config/router-model-catalo
 import { calculateScenario, costForTurn, DEFAULT_SCENARIO, estimateCachedTokens } from "../src/core/calculator";
 import {
   clonePreset,
+  defaultCacheHitProbabilityForModel,
   defaultModelIdForProvider,
   modelById,
   modelsForProvider,
@@ -36,7 +37,7 @@ function scenario(overrides: Partial<ScenarioInput> = {}): ScenarioInput {
   };
 }
 
-describe("Fireworks cache calculus", () => {
+describe("cache calculator", () => {
   test("estimates Fireworks cached tokens without a documented minimum or rounding increment", () => {
     const model = clonePreset("fireworks/glm-5p2");
 
@@ -189,6 +190,7 @@ describe("Fireworks cache calculus", () => {
     expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.6-sol");
     expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5");
     expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/zai-org/GLM-5.2");
+    expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.1");
     expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.6-sol");
     expect(DEFAULT_SCENARIO.candidateModelId).toBe("fireworks/zai-org/GLM-5.2");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
@@ -226,6 +228,18 @@ describe("Fireworks cache calculus", () => {
       output: 0.28
     });
     expect(flash.contextWindow).toBe(1_000_000);
+  });
+
+  test("includes Meta Muse Spark pricing with its benchmark-derived cache prior", () => {
+    const muse = modelById("meta/muse-spark-1.1");
+
+    expect(muse.pricing).toEqual({
+      input: 1.25,
+      cachedInput: 0.15,
+      output: 4.25
+    });
+    expect(muse.contextWindow).toBe(1_048_576);
+    expect(defaultCacheHitProbabilityForModel(muse.id)).toBe(0.96);
   });
 
   test("maps every router catalog model and its calculator-relevant metadata", () => {

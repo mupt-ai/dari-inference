@@ -11,6 +11,7 @@ const SONNET = "anthropic/claude-sonnet-4-6";
 
 const METADATA: Record<string, CandidateModelMetadata> = {
   [MINI]: {
+    provider: "openai",
     api: "openai-responses",
     supportsImageInput: true,
     supportsHostedWebSearch: true,
@@ -18,6 +19,7 @@ const METADATA: Record<string, CandidateModelMetadata> = {
     supportedThinkingLevels: ["medium"],
   },
   [SONNET]: {
+    provider: "anthropic",
     api: "anthropic-messages",
     supportsImageInput: true,
     supportsHostedWebSearch: false,

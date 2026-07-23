@@ -27,6 +27,7 @@ const PRICING: Record<string, { input: number; output: number; cacheRead: number
   "openai/gpt-5.2": { input: 1.75, output: 14, cacheRead: 0.175, cacheWrite: 0 },
   "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": { input: 0.435, output: 0.87, cacheRead: 0, cacheWrite: 0 },
+  "meta/muse-spark-1.1": { input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0 },
 };
 
 const pricing: PricingLookup = (model) => PRICING[model] ?? null;
@@ -367,6 +368,45 @@ test("fireworks fixed-turn estimates use cached-input pricing without write fees
     assumed_reasoning_effort: "off",
   });
   expect(fireworks.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(0);
+});
+
+test("meta fixed-turn estimates use the measured follow-up cache probability", () => {
+  const model = "meta/muse-spark-1.1";
+  const outputTokens = 1024;
+  const [meta] = estimates({
+    candidates: [model],
+    hits: [],
+    chain: ["h1"],
+    newTailChars: 80_000,
+    reasoningEffort: "minimal",
+    averageOutputTokensByModel: { [model]: { minimal: outputTokens } },
+  });
+
+  const price = PRICING[model];
+  const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.meta;
+  let expected = 0;
+  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+    const inputTokens = 20_000 + (turn - 1) * outputTokens;
+    const outputCost = (outputTokens * price.output) / 1e6;
+    if (turn === 1) {
+      expected += (inputTokens * price.input) / 1e6 + outputCost;
+      continue;
+    }
+    const cachedTokens = 20_000 + (turn - 2) * outputTokens;
+    const hitCost =
+      (cachedTokens * price.cacheRead) / 1e6 +
+      ((inputTokens - cachedTokens) * price.input) / 1e6 +
+      outputCost;
+    const missCost = (inputTokens * price.input) / 1e6 + outputCost;
+    expected += hitCost * hitProbability + missCost * (1 - hitProbability);
+  }
+
+  expect(meta.fixed_turn_cost_estimate).toMatchObject({
+    projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+    output_tokens_per_turn: outputTokens,
+    assumed_reasoning_effort: "minimal",
+  });
+  expect(meta.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(expected, 10);
 });
 
 test("switch-back uses per-model deepest hits", () => {

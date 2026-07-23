@@ -166,6 +166,7 @@ GitHub Actions should be configured with:
   - `FIREWORKS_API_KEY`
   - `OPENAI_API_KEY`
   - `ANTHROPIC_API_KEY`
+  - `META_AI_API_KEY` (Meta AI API)
   - `RESEND_API_KEY` (for organization invitation emails)
   - `POSTHOG_API_KEY` (prod only)
   - `STRIPE_SECRET_KEY`

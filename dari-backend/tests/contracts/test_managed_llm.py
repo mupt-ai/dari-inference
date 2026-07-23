@@ -1,5 +1,6 @@
 from agent_host.contracts.managed_llm import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
+    MANAGED_META_CREDENTIAL_NAME,
     MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_FIREWORKS_CREDENTIAL_NAME,
     is_managed_native_llm,
@@ -27,6 +28,13 @@ def test_fireworks_model_slugs_use_managed_fireworks_credentials() -> None:
     assert (
         managed_llm_credential_for_model("fireworks/deepseek-ai/DeepSeek-V4-Pro").name
         == MANAGED_FIREWORKS_CREDENTIAL_NAME
+    )
+
+
+def test_meta_model_slugs_use_managed_meta_credentials() -> None:
+    assert (
+        managed_llm_credential_for_model("meta/muse-spark-1.1").name
+        == MANAGED_META_CREDENTIAL_NAME
     )
 
 
@@ -58,6 +66,10 @@ def test_explicit_native_providers_select_native_managed_credentials() -> None:
     assert (
         managed_llm_credential_for("anthropic", "claude-sonnet-4-6").name
         == MANAGED_ANTHROPIC_CREDENTIAL_NAME
+    )
+    assert (
+        managed_llm_credential_for("meta", "muse-spark-1.1").name
+        == MANAGED_META_CREDENTIAL_NAME
     )
 
 

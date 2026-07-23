@@ -1,6 +1,6 @@
-export type Provider = "openai" | "anthropic" | "fireworks";
+export type Provider = "openai" | "anthropic" | "fireworks" | "meta";
 
-export type CachePolicy = "openai-auto" | "anthropic-5m" | "anthropic-1h" | "fireworks-auto";
+export type CachePolicy = "openai-auto" | "anthropic-5m" | "anthropic-1h" | "fireworks-auto" | "meta-unknown";
 
 export type ChartBasis = "turns" | "tokens";
 

@@ -103,11 +103,13 @@ async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
         fireworks_api_key="  ",
         openai_api_key="",
         anthropic_api_key="  ",
+        meta_ai_api_key="",
         e2b_api_key="",
     )
     assert config.managed_key_for("FIREWORKS_API_KEY") is None
     assert config.managed_key_for("OPENAI_API_KEY") is None
     assert config.managed_key_for("ANTHROPIC_API_KEY") is None
+    assert config.managed_key_for("META_AI_API_KEY") is None
     assert config.managed_key_for("E2B_API_KEY") is None
 
     resolver = ManagedCredentialResolver(
@@ -126,12 +128,19 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
             fireworks_api_key="managed-fireworks",
             openai_api_key="managed-openai",
             anthropic_api_key="managed-anthropic",
+            meta_ai_api_key="managed-meta",
             e2b_api_key="managed-e2b",
         ),
     )
     resolved = await resolver.resolve_many(
         "org_1",
-        ["FIREWORKS_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "E2B_API_KEY"],
+        [
+            "FIREWORKS_API_KEY",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "META_AI_API_KEY",
+            "E2B_API_KEY",
+        ],
     )
     assert resolved["FIREWORKS_API_KEY"].value == "managed-fireworks"
     assert resolved["FIREWORKS_API_KEY"].managed is True
@@ -139,5 +148,7 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
     assert resolved["OPENAI_API_KEY"].managed is True
     assert resolved["ANTHROPIC_API_KEY"].value == "managed-anthropic"
     assert resolved["ANTHROPIC_API_KEY"].managed is True
+    assert resolved["META_AI_API_KEY"].value == "managed-meta"
+    assert resolved["META_AI_API_KEY"].managed is True
     assert resolved["E2B_API_KEY"].value == "user-e2b"
     assert resolved["E2B_API_KEY"].managed is False

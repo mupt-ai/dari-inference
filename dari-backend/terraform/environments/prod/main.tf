@@ -59,7 +59,7 @@ module "agent_host_stack" {
   resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
     ["E2B_API_KEY", "MODAL_TOKEN", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["POSTHOG_API_KEY"],
@@ -74,6 +74,7 @@ module "agent_host_stack" {
   fireworks_api_key                    = var.fireworks_api_key
   openai_api_key                       = var.openai_api_key
   anthropic_api_key                    = var.anthropic_api_key
+  meta_ai_api_key                      = var.meta_ai_api_key
   posthog_api_key                      = var.posthog_api_key
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret

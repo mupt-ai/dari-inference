@@ -1012,6 +1012,37 @@ test("resolved model config overrides Pi registry execution metadata", () => {
   expect(model.contextWindow).toBe(131_000);
 });
 
+test("builds Meta Muse Spark from resolved catalog metadata without Pi registry support", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "meta",
+    native_model_id: "muse-spark-1.1",
+    api: "openai-completions",
+    base_url: "https://api.meta.ai/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["minimal", "low", "medium", "high", "xhigh"],
+    default_thinking_level: "medium",
+    supports_managed_key: true,
+    cost: { input: 1.25, output: 4.25, cached_input: 0.15, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "meta/muse-spark-1.1", null, config);
+
+  expect(model).toMatchObject({
+    id: "muse-spark-1.1",
+    name: "muse-spark-1.1",
+    provider: "meta",
+    api: "openai-completions",
+    baseUrl: "https://api.meta.ai/v1",
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "medium",
+    supportedThinkingLevels: ["minimal", "low", "medium", "high", "xhigh"],
+    cost: { input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0 },
+  });
+});
+
 test("fireworks models get session affinity and system-role compat defaults", () => {
   // Fireworks prompt caching is on by default but serverless cache hits ride
   // on the affinity headers pi-ai sends only when compat requests them, and

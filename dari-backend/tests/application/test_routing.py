@@ -2186,6 +2186,7 @@ def test_provider_for_model() -> None:
     assert provider_for_model("anthropic/claude-fable-5") == "anthropic"
     assert provider_for_model("anthropic/claude-sonnet-4-6") == "anthropic"
     assert provider_for_model("fireworks/deepseek-ai/DeepSeek-V4-Pro") == "fireworks"
+    assert provider_for_model("meta/muse-spark-1.1") == "meta"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")
 
@@ -2492,6 +2493,41 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
         "xhigh": 465,
         "max": 465,
     }
+
+
+def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
+    muse_spark = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "meta/muse-spark-1.1"
+    ]
+
+    assert muse_spark.provider == "meta"
+    assert muse_spark.provider_label == "Meta"
+    assert muse_spark.native_model_id == "muse-spark-1.1"
+    assert muse_spark.base_url == "https://api.meta.ai/v1"
+    assert muse_spark.api == "openai-completions"
+    assert muse_spark.context_window == 1_048_576
+    assert muse_spark.max_output_tokens == 131_072
+    assert muse_spark.supported_thinking_levels == (
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+    )
+    assert muse_spark.default_thinking_level == "medium"
+    assert muse_spark.average_output_tokens == {
+        "minimal": 1024,
+        "low": 1024,
+        "medium": 1024,
+        "high": 1024,
+        "xhigh": 1024,
+    }
+    assert muse_spark.cost == RouterModelCost(
+        input=1.25,
+        output=4.25,
+        cached_input=0.15,
+        cache_write=0,
+    )
 
 
 def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:

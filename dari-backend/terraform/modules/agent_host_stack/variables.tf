@@ -227,6 +227,13 @@ variable "anthropic_api_key" {
   sensitive   = true
 }
 
+variable "meta_ai_api_key" {
+  description = "Meta AI API key exposed to the app as the Dari-managed Meta fallback key."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "posthog_api_key" {
   description = "PostHog project API key made available to the API and session worker for product-analytics emission. Setting this enables emission; leave null to keep telemetry off."
   type        = string

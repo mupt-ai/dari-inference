@@ -109,6 +109,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             fireworks_api_key=settings.fireworks_api_key,
             openai_api_key=settings.openai_api_key,
             anthropic_api_key=settings.anthropic_api_key,
+            meta_ai_api_key=settings.meta_ai_api_key,
             e2b_api_key=settings.e2b_api_key,
             modal_token=settings.modal_token,
         ),

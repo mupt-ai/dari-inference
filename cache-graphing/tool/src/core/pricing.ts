@@ -29,25 +29,30 @@ type Catalog = {
 const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
   openai: 0.95,
   anthropic: 0.99,
-  fireworks: 0.88
+  fireworks: 0.88,
+  // 48/50 follow-up requests hit in the July 2026 25-agent Pi benchmark.
+  meta: 0.96
 };
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
   openai: "openai/gpt-5.6-sol",
   anthropic: "anthropic/claude-fable-5",
-  fireworks: "fireworks/zai-org/GLM-5.2"
+  fireworks: "fireworks/zai-org/GLM-5.2",
+  meta: "meta/muse-spark-1.1"
 };
 
 const PROVIDER_LABELS: Record<Provider, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
-  fireworks: "Fireworks"
+  fireworks: "Fireworks",
+  meta: "Meta"
 };
 
 const CACHE_POLICY_BY_PROVIDER: Record<Provider, CachePolicy> = {
   openai: "openai-auto",
   anthropic: "anthropic-5m",
-  fireworks: "fireworks-auto"
+  fireworks: "fireworks-auto",
+  meta: "meta-unknown"
 };
 
 const ANTHROPIC_CACHE_MINIMUMS: Record<string, number> = {
@@ -222,7 +227,9 @@ function catalogOutputTokens(
 }
 
 function catalogProvider(provider: string, modelId: string): Provider {
-  if (provider === "openai" || provider === "anthropic" || provider === "fireworks") return provider;
+  if (provider === "openai" || provider === "anthropic" || provider === "fireworks" || provider === "meta") {
+    return provider;
+  }
   throw new Error(`Catalog model ${modelId} uses unsupported provider ${provider}.`);
 }
 

@@ -18,6 +18,7 @@ const GLM = "fireworks/zai-org/GLM-5.2";
 
 const metadata: Record<string, CandidateModelMetadata> = {
   [FABLE]: {
+    provider: "anthropic",
     api: "anthropic-messages",
     supportsImageInput: true,
     supportsHostedWebSearch: false,
@@ -25,6 +26,7 @@ const metadata: Record<string, CandidateModelMetadata> = {
     supportedThinkingLevels: ["medium", "high", "max"],
   },
   [SOL]: {
+    provider: "openai",
     api: "openai-responses",
     supportsImageInput: true,
     supportsHostedWebSearch: true,
@@ -32,6 +34,7 @@ const metadata: Record<string, CandidateModelMetadata> = {
     supportedThinkingLevels: ["low", "medium", "high", "xhigh"],
   },
   [GLM]: {
+    provider: "fireworks",
     api: "openai-completions",
     supportsImageInput: false,
     supportsHostedWebSearch: false,

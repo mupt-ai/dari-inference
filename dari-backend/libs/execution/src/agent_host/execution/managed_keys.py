@@ -20,8 +20,9 @@ from agent_host.application import (
 )
 from agent_host.contracts.managed_llm import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
-    MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_FIREWORKS_CREDENTIAL_NAME,
+    MANAGED_META_CREDENTIAL_NAME,
+    MANAGED_OPENAI_CREDENTIAL_NAME,
 )
 from agent_host.domain import ExecutionBackendProvider
 
@@ -69,6 +70,7 @@ class ManagedKeyConfig:
     fireworks_api_key: str | None = None
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
+    meta_ai_api_key: str | None = None
     e2b_api_key: str | None = None
     modal_token: str | None = None
 
@@ -81,6 +83,9 @@ class ManagedKeyConfig:
         object.__setattr__(
             self, "anthropic_api_key", _strip_or_none(self.anthropic_api_key)
         )
+        object.__setattr__(
+            self, "meta_ai_api_key", _strip_or_none(self.meta_ai_api_key)
+        )
         object.__setattr__(self, "e2b_api_key", _strip_or_none(self.e2b_api_key))
         object.__setattr__(self, "modal_token", _strip_or_none(self.modal_token))
 
@@ -91,6 +96,7 @@ class ManagedKeyConfig:
             fireworks_api_key=_strip_or_none(os.environ.get("FIREWORKS_API_KEY")),
             openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
             anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
+            meta_ai_api_key=_strip_or_none(os.environ.get("META_AI_API_KEY")),
             e2b_api_key=_strip_or_none(os.environ.get("E2B_API_KEY")),
             modal_token=_strip_or_none(os.environ.get("MODAL_TOKEN")),
         )
@@ -104,6 +110,8 @@ class ManagedKeyConfig:
             return self.openai_api_key
         if normalized == MANAGED_ANTHROPIC_CREDENTIAL_NAME:
             return self.anthropic_api_key
+        if normalized == MANAGED_META_CREDENTIAL_NAME:
+            return self.meta_ai_api_key
         if normalized == MANAGED_E2B_CREDENTIAL_NAME:
             return self.e2b_api_key
         if normalized == MANAGED_MODAL_CREDENTIAL_NAME:

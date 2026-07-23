@@ -243,6 +243,13 @@ variable "anthropic_api_key" {
   sensitive   = true
 }
 
+variable "meta_ai_api_key" {
+  description = "Meta AI API key for prod managed Meta fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "stripe_secret_key" {
   description = "Stripe secret key for prod credit purchases."
   type        = string

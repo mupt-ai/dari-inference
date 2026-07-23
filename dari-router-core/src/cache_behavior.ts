@@ -9,7 +9,7 @@ export const CROSS_TOKENIZER_RATIO = 1.1;
 const OPENAI_MIN_CACHE_TOKENS = 1024;
 const OPENAI_CACHE_INCREMENT_TOKENS = 128;
 
-export type PromptCacheProvider = "openai" | "anthropic" | "fireworks";
+export type PromptCacheProvider = "openai" | "anthropic" | "fireworks" | "meta";
 
 // providerForModel() lowercases the provider prefix, so family checks must
 // compare case-insensitively too. Unlike providerForModel this never throws;
@@ -31,10 +31,15 @@ function isFireworksFamily(model: string): boolean {
   return providerPrefix(model) === "fireworks";
 }
 
+function isMetaFamily(model: string): boolean {
+  return providerPrefix(model) === "meta";
+}
+
 export function promptCacheProviderForModel(model: string): PromptCacheProvider | null {
   if (isOpenAiFamily(model)) return "openai";
   if (isAnthropicFamily(model)) return "anthropic";
   if (isFireworksFamily(model)) return "fireworks";
+  if (isMetaFamily(model)) return "meta";
   return null;
 }
 
@@ -97,7 +102,7 @@ export function tokenizerFamily(model: string): string {
 
 export function providerMinCacheTokens(model: string): number {
   if (isAnthropicFamily(model)) return anthropicMinCacheTokens(model);
-  if (isFireworksFamily(model)) return 0;
+  if (isFireworksFamily(model) || isMetaFamily(model)) return 0;
   return OPENAI_MIN_CACHE_TOKENS;
 }
 

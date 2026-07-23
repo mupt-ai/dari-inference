@@ -8,6 +8,7 @@ from dataclasses import dataclass
 MANAGED_FIREWORKS_CREDENTIAL_NAME = "FIREWORKS_API_KEY"
 MANAGED_OPENAI_CREDENTIAL_NAME = "OPENAI_API_KEY"
 MANAGED_ANTHROPIC_CREDENTIAL_NAME = "ANTHROPIC_API_KEY"
+MANAGED_META_CREDENTIAL_NAME = "META_AI_API_KEY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ _MANAGED_PROVIDER_CREDENTIALS: dict[str, ManagedLlmCredential] = {
     "openai": ManagedLlmCredential(MANAGED_OPENAI_CREDENTIAL_NAME, "OpenAI"),
     "anthropic": ManagedLlmCredential(MANAGED_ANTHROPIC_CREDENTIAL_NAME, "Anthropic"),
     "fireworks": ManagedLlmCredential(MANAGED_FIREWORKS_CREDENTIAL_NAME, "Fireworks"),
+    "meta": ManagedLlmCredential(MANAGED_META_CREDENTIAL_NAME, "Meta"),
 }
 
 

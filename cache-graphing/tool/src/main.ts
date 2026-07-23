@@ -35,7 +35,8 @@ const CONTROL_TABS: Array<{ id: ControlTab; label: string }> = [
 const PROVIDER_OPTIONS: Array<{ id: Provider; label: string }> = [
   { id: "openai", label: "OpenAI" },
   { id: "anthropic", label: "Anthropic" },
-  { id: "fireworks", label: "Fireworks" }
+  { id: "fireworks", label: "Fireworks" },
+  { id: "meta", label: "Meta" }
 ];
 
 type AppState = ScenarioInput & {

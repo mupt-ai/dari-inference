@@ -187,6 +187,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="ANTHROPIC_API_KEY",
     )
+    meta_ai_api_key: str | None = Field(
+        default=None,
+        validation_alias="META_AI_API_KEY",
+    )
     e2b_api_key: str | None = Field(
         default=None,
         validation_alias="E2B_API_KEY",

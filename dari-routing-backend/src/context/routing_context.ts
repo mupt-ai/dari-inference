@@ -72,6 +72,7 @@ export async function buildRoutingContext(args: {
   const capabilityLookup = (modelId: string): CandidateModelMetadata => {
     const metadata = metadataLookup(modelId);
     return {
+      provider: typeof metadata.model.provider === "string" ? metadata.model.provider : "",
       api: typeof metadata.model.api === "string" ? metadata.model.api : "",
       supportsImageInput: modelSupportsImageInput(metadata),
       supportsHostedWebSearch: modelSupportsHostedWebSearch(metadata),

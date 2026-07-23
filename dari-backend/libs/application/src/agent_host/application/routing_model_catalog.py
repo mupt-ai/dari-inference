@@ -56,6 +56,7 @@ class RouterModelCatalogEntry:
     credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
     default_thinking_level: str | None = None
     thinking_level_aliases: dict[str, str] | None = None
@@ -89,6 +90,7 @@ class RouterModelExecutionConfig:
     cost: RouterModelCost
     supported_thinking_levels: tuple[str, ...] | None
     supports_managed_key: bool
+    max_output_tokens: int | None = None
     average_output_tokens: dict[str, int] | None = None
     default_thinking_level: str | None = None
     thinking_level_aliases: dict[str, str] | None = None
@@ -148,6 +150,7 @@ KNOWN_PROVIDER_LABELS: dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
     "fireworks": "Fireworks",
+    "meta": "Meta",
 }
 OPENAI_BASE_URL = "https://api.openai.com/v1"
 ANTHROPIC_BASE_URL = "https://api.anthropic.com"
@@ -178,6 +181,7 @@ class _CatalogModel(BaseModel):
     base_url: str | None = None
     api: str | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
     default_thinking_level: str | None = None
     thinking_level_aliases: dict[str, str] | None = None
@@ -241,6 +245,7 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
             base_url=model.base_url,
             api=model.api,
             context_window=model.context_window,
+            max_output_tokens=model.max_output_tokens,
             supported_thinking_levels=model.supported_thinking_levels,
             default_thinking_level=model.default_thinking_level,
             thinking_level_aliases=model.thinking_level_aliases,
@@ -868,6 +873,20 @@ def _normalize_catalog_entries(
             supported_levels=supported_levels,
             label=f"models[{index}].default_thinking_level",
         )
+        context_window = normalize_optional_positive_int(
+            item.context_window, label=f"models[{index}].context_window"
+        )
+        max_output_tokens = normalize_optional_positive_int(
+            item.max_output_tokens, label=f"models[{index}].max_output_tokens"
+        )
+        if (
+            context_window is not None
+            and max_output_tokens is not None
+            and max_output_tokens > context_window
+        ):
+            raise ValueError(
+                f"models[{index}].max_output_tokens must not exceed context_window."
+            )
         supports_fast_mode = (
             item.supports_fast_mode if organization_id is None else False
         )
@@ -897,9 +916,8 @@ def _normalize_catalog_entries(
                 base_url=base_url,
                 credential_id=credential_id,
                 api=api,
-                context_window=normalize_optional_positive_int(
-                    item.context_window, label=f"models[{index}].context_window"
-                ),
+                context_window=context_window,
+                max_output_tokens=max_output_tokens,
                 supported_thinking_levels=supported_levels,
                 default_thinking_level=default_thinking_level,
                 thinking_level_aliases=thinking_level_aliases,
@@ -1088,6 +1106,7 @@ def _execution_config_from_entry(
         api=entry.api or _default_api(entry.provider),
         base_url=entry.base_url or _default_base_url(entry.provider),
         context_window=entry.context_window,
+        max_output_tokens=entry.max_output_tokens,
         cost=entry.cost,
         supported_thinking_levels=entry.supported_thinking_levels,
         average_output_tokens=entry.average_output_tokens,

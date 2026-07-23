@@ -146,6 +146,22 @@ Fireworks does not publish a guaranteed hit rate. Local 400-request-per-model te
 
 Because Fireworks does not document a minimum or rounding rule, the calculator intentionally does not invent one. If Fireworks later documents minimums or increments, update both the presets and this file.
 
+## Meta
+
+### Documented Mechanics
+
+Meta's Muse Spark 1.1 announcement introduces the public-preview Meta Model API and its OpenAI-compatible surface, but it does not document prompt-cache matching, minimums, rounding, retention, routing affinity, or cache-write pricing. [M1]
+
+### Calculator Mapping
+
+The Meta preset uses the router catalog's input, cached-input, and output prices and defaults the request hit probability to `0.96`. That prior comes from 48 cache reads across 50 follow-up requests in a local 25-agent Pi benchmark. The first request in each projected switched conversation remains cold; the probability applies only after a reusable prefix exists. [B3]
+
+The calculator applies the generic longest-prefix cost path with no assumed minimum, rounding increment, or write surcharge. Those are modeling assumptions, not documented Meta behavior, and the hit-probability slider remains editable.
+
+### Known Uncertainty
+
+The Meta Model API is in public preview and the public launch material does not currently provide cache mechanics or a hit-rate guarantee. The `0.96` default is a workload-specific prior from large, stable prompts at minimal thinking; remeasure for materially different prompt sizes, cadence, or reasoning levels.
+
 ## References
 
 ### OpenAI
@@ -170,10 +186,15 @@ Because Fireworks does not document a minimum or rounding rule, the calculator i
 - [F5] Fireworks serverless pricing: <https://docs.fireworks.ai/serverless/pricing>
 - [F6] Fireworks docs, Batch inference: <https://docs.fireworks.ai/guides/batch-inference>
 
+### Meta
+
+- [M1] Meta, Introducing Muse Spark 1.1: <https://ai.meta.com/blog/introducing-muse-spark-meta-model-api/>
+
 ### Local Benchmarks
 
 - [B1] OpenAI and Anthropic local benchmark notes: [benchmarks/cache-benchmark.md](./benchmarks/cache-benchmark.md)
 - [B2] Fireworks local benchmark notes: [benchmarks/fireworks-cache-benchmark.md](./benchmarks/fireworks-cache-benchmark.md)
+- [B3] Meta Muse Spark local benchmark notes: [benchmarks/meta-muse-spark-cache-benchmark.md](./benchmarks/meta-muse-spark-cache-benchmark.md)
 
 ### Public Reports And Implementation Issues
 

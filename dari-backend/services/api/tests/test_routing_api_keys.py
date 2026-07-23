@@ -576,6 +576,78 @@ def test_router_can_use_managed_provider_keys() -> None:
     }
 
 
+def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.managed_meta_user",
+            subject="sup_routing_managed_meta_user",
+            email="routing-managed-meta@example.test",
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Meta router client", "key_type": "routing"},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Muse Spark router",
+                "enabled_models": ["meta/muse-spark-1.1"],
+                "provider_keys": {},
+                "provider_key_sources": {"meta": "managed"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+
+    assert created.status_code == 201
+    assert created.json()["providers"] == ["meta"]
+    assert created.json()["provider_key_sources"] == {"meta": "managed"}
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {"meta": "test-managed-meta-ai-key"}
+    assert resolved.json()["provider_key_sources"] == {"meta": "managed"}
+    assert resolved.json()["model_thinking_levels"] == {
+        "meta/muse-spark-1.1": ["minimal", "low", "medium", "high", "xhigh"]
+    }
+    assert resolved.json()["model_configs"]["meta/muse-spark-1.1"] == {
+        "provider": "meta",
+        "native_model_id": "muse-spark-1.1",
+        "api": "openai-completions",
+        "base_url": "https://api.meta.ai/v1",
+        "context_window": 1_048_576,
+        "max_output_tokens": 131_072,
+        "supported_thinking_levels": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        ],
+        "default_thinking_level": "medium",
+        "average_output_tokens": {
+            "minimal": 1024,
+            "low": 1024,
+            "medium": 1024,
+            "high": 1024,
+            "xhigh": 1024,
+        },
+        "cost": {
+            "input": 1.25,
+            "output": 4.25,
+            "cached_input": 0.15,
+            "cache_write": 0.0,
+        },
+        "supports_managed_key": True,
+        "fast_mode": False,
+        "fast_mode_cost": None,
+    }
+
+
 def test_router_rejects_managed_source_with_provider_key() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(

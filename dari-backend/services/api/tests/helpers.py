@@ -85,6 +85,7 @@ def build_settings(**overrides: Any) -> Settings:
         "fireworks_api_key": "test-managed-fireworks-key",
         "openai_api_key": "test-managed-openai-key",
         "anthropic_api_key": "test-managed-anthropic-key",
+        "meta_ai_api_key": "test-managed-meta-ai-key",
         "e2b_api_key": "test-managed-e2b-key",
         "routing_internal_token": "test-routing-internal-token",
     }

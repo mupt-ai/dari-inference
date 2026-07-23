@@ -10,6 +10,8 @@ import {
 // from their model registry/catalog; the core only applies the eligibility
 // rules and never inspects provider metadata records directly.
 export type CandidateModelMetadata = {
+  // Provider identifier, e.g. "meta" or "anthropic".
+  provider: string;
   // Provider API identifier, e.g. "anthropic-messages" or "openai-responses".
   api: string;
   supportsImageInput: boolean;
@@ -43,6 +45,7 @@ export function resolveCompatibleCandidates(args: {
 }): CompatibleCandidates {
   const compatible: RoutingCandidate[] = [];
   let anthropicToolChoiceRejected = false;
+  let metaToolChoiceRejected = false;
   let candidates = args.candidateModels.map((model) => ({
     model,
     metadata: args.metadataLookup(model),
@@ -85,6 +88,14 @@ export function resolveCompatibleCandidates(args: {
 
   const requested = args.requestedReasoningEffort;
   for (const { model, metadata } of candidates) {
+    if (
+      metadata.provider === "meta" &&
+      args.toolChoice !== undefined &&
+      args.toolChoice !== "auto"
+    ) {
+      metaToolChoiceRejected = true;
+      continue;
+    }
     const supportedLevels = metadata.supportedThinkingLevels.filter(
       isReasoningEffort,
     );
@@ -118,6 +129,15 @@ export function resolveCompatibleCandidates(args: {
     throw new RouterCoreError(
       "invalid_request",
       "Forced tool choice is not supported by any enabled model at the requested reasoning setting.",
+      "unsupported_tool_choice",
+      "tool_choice",
+    );
+  }
+
+  if (metaToolChoiceRejected) {
+    throw new RouterCoreError(
+      "invalid_request",
+      "Meta models currently support only omitted or 'auto' tool_choice.",
       "unsupported_tool_choice",
       "tool_choice",
     );

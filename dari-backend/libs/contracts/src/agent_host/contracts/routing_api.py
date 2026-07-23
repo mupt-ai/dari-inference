@@ -201,6 +201,7 @@ class RouterModelResponseBody(BaseModel):
     credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = None
     supported_thinking_levels: list[ReasoningEffort] | None = None
     default_thinking_level: ReasoningEffort | None = None
     average_output_tokens: dict[ReasoningEffort, int] | None = None
@@ -475,6 +476,10 @@ class ResolveRouterModelConfigBody(BaseModel):
     api: str
     base_url: str | None = None
     context_window: int | None = None
+    max_output_tokens: int | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     supported_thinking_levels: list[ReasoningEffort] | None = None
     default_thinking_level: ReasoningEffort | None = None
     average_output_tokens: dict[ReasoningEffort, int] | None = None

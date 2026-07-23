@@ -4,6 +4,8 @@ import {
   anthropicMinCacheTokens,
   isAnthropicFamily,
   openAiCachedPrefixTokens,
+  promptCacheProviderForModel,
+  providerMinCacheTokens,
 } from "../src/cache_behavior.js";
 
 test("classifies anthropic family for direct Anthropic only", () => {
@@ -26,4 +28,10 @@ test("tracks provider-specific cache token minimums", () => {
   expect(openAiCachedPrefixTokens(1023)).toBe(0);
   expect(openAiCachedPrefixTokens(1024)).toBe(1024);
   expect(openAiCachedPrefixTokens(2006)).toBe(1920);
+});
+
+test("classifies Meta as an automatic prompt-cache provider", () => {
+  expect(promptCacheProviderForModel("meta/muse-spark-1.1")).toBe("meta");
+  expect(promptCacheProviderForModel("Meta/muse-spark-1.1")).toBe("meta");
+  expect(providerMinCacheTokens("meta/muse-spark-1.1")).toBe(0);
 });

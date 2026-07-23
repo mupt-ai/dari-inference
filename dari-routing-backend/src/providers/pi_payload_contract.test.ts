@@ -151,6 +151,24 @@ const cases: PayloadCase[] = [
     level,
     expected: { reasoning_effort: level === "off" ? "none" : level },
   })),
+  ...(["minimal", "low", "medium", "high", "xhigh"] as const).map((level) => ({
+    model: "meta/muse-spark-1.1",
+    config: modelConfig(
+      "meta",
+      "muse-spark-1.1",
+      "openai-completions",
+      1_048_576,
+      ["minimal", "low", "medium", "high", "xhigh"],
+      "medium",
+      131_072,
+    ),
+    level,
+    expected: {
+      model: "muse-spark-1.1",
+      max_completion_tokens: 131_072,
+      reasoning_effort: level,
+    },
+  })),
 ];
 
 const defaultExpectations: Record<
@@ -195,6 +213,13 @@ const defaultExpectations: Record<
   },
   "fireworks/zai-org/GLM-5.2": {
     expected: { reasoning_effort: "max" },
+  },
+  "meta/muse-spark-1.1": {
+    expected: {
+      model: "muse-spark-1.1",
+      max_completion_tokens: 131_072,
+      reasoning_effort: "medium",
+    },
   },
 };
 
@@ -392,19 +417,25 @@ function modelConfig(
   contextWindow: number,
   supportedThinkingLevels: ReasoningEffort[],
   defaultThinkingLevel: ReasoningEffort,
+  maxOutputTokens?: number,
 ): ResolvedRouterModelConfig {
   const baseUrl =
     provider === "openai"
       ? "https://api.openai.com/v1"
       : provider === "anthropic"
         ? "https://api.anthropic.com"
-        : "https://api.fireworks.ai/inference/v1";
+        : provider === "meta"
+          ? "https://api.meta.ai/v1"
+          : "https://api.fireworks.ai/inference/v1";
   return {
     provider,
     native_model_id: nativeModelId,
     api,
     base_url: baseUrl,
     context_window: contextWindow,
+    ...(maxOutputTokens !== undefined
+      ? { max_output_tokens: maxOutputTokens }
+      : {}),
     supported_thinking_levels: supportedThinkingLevels,
     default_thinking_level: defaultThinkingLevel,
     cost: { input: 0, output: 0 },

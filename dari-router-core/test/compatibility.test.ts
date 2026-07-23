@@ -142,6 +142,83 @@ test("fails when only non-off Anthropic pairs can serve forced tool choice", () 
   ).toThrow("Forced tool choice is not supported");
 });
 
+test("keeps Meta candidates for automatic tool choice", () => {
+  const compatible = resolveCompatibleCandidates({
+    toolChoice: "auto",
+    requiredCapabilities: [],
+    candidateModels: ["meta/muse-spark-1.1"],
+    metadataLookup: metadataLookup({
+      "meta/muse-spark-1.1": metadata(
+        ["minimal", "medium"],
+        { provider: "meta", api: "openai-completions" },
+      ),
+    }),
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "meta/muse-spark-1.1", reasoningEffort: "minimal" },
+    { model: "meta/muse-spark-1.1", reasoningEffort: "medium" },
+  ]);
+});
+
+test("filters Meta candidates when another model can serve forced tool choice", () => {
+  const compatible = resolveCompatibleCandidates({
+    toolChoice: "required",
+    requiredCapabilities: [],
+    candidateModels: ["meta/muse-spark-1.1", "openai/gpt-5.5"],
+    metadataLookup: metadataLookup({
+      "meta/muse-spark-1.1": metadata(["minimal"], {
+        provider: "meta",
+        api: "openai-completions",
+      }),
+      "openai/gpt-5.5": metadata(["medium"], {
+        provider: "openai",
+        api: "openai-responses",
+      }),
+    }),
+  });
+
+  expect(compatible.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "medium" },
+  ]);
+});
+
+test("fails clearly when a Meta-only router receives named tool choice", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      toolChoice: { kind: "function", name: "echo" },
+      requiredCapabilities: [],
+      candidateModels: ["meta/muse-spark-1.1"],
+      metadataLookup: metadataLookup({
+        "meta/muse-spark-1.1": metadata(["minimal"], {
+          provider: "meta",
+          api: "openai-completions",
+        }),
+      }),
+    })
+  ).toThrow("Meta models currently support only omitted or 'auto' tool_choice");
+});
+
+test("preserves the forced-tool error when Meta and Anthropic both reject", () => {
+  expect(() =>
+    resolveCompatibleCandidates({
+      toolChoice: { kind: "function", name: "echo" },
+      requiredCapabilities: [],
+      candidateModels: ["meta/muse-spark-1.1", "anthropic/claude-sonnet-4-6"],
+      metadataLookup: metadataLookup({
+        "meta/muse-spark-1.1": metadata(["minimal"], {
+          provider: "meta",
+          api: "openai-completions",
+        }),
+        "anthropic/claude-sonnet-4-6": metadata(["medium"], {
+          provider: "anthropic",
+          api: "anthropic-messages",
+        }),
+      }),
+    })
+  ).toThrow("Forced tool choice is not supported");
+});
+
 test("filters text-only candidates when image input is required", () => {
   const compatible = resolveCompatibleCandidates({
     requiredCapabilities: ["image_input"],
@@ -241,6 +318,7 @@ function metadata(
   overrides: Partial<CandidateModelMetadata> = {},
 ): CandidateModelMetadata {
   return {
+    provider: "openai",
     api: "openai-responses",
     supportsImageInput: true,
     supportsHostedWebSearch: false,

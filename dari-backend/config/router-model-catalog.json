@@ -267,6 +267,32 @@
       }
     },
     {
+      "id": "meta/muse-spark-1.1",
+      "provider": "meta",
+      "display_name": "Muse Spark 1.1",
+      "native_model_id": "muse-spark-1.1",
+      "base_url": "https://api.meta.ai/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": ["minimal", "low", "medium", "high", "xhigh"],
+      "default_thinking_level": "medium",
+      "average_output_tokens": {
+        "minimal": 1024,
+        "low": 1024,
+        "medium": 1024,
+        "high": 1024,
+        "xhigh": 1024
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 1.25,
+        "output": 4.25,
+        "cached_input": 0.15,
+        "cache_write": 0
+      }
+    },
+    {
       "id": "fireworks/deepseek-ai/DeepSeek-V4-Pro",
       "provider": "fireworks",
       "display_name": "DeepSeek V4 Pro",

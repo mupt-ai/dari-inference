@@ -72,6 +72,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
         "anthropic/claude-fable-5",
+        "meta/muse-spark-1.1",
     } <= model_ids
     assert {
         "openai/gpt-5.5-pro",
@@ -89,6 +90,43 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     assert (
         catalog_models["fireworks/zai-org/GLM-5.2"]["default_thinking_level"] == "max"
     )
+    assert catalog_models["meta/muse-spark-1.1"] == {
+        "id": "meta/muse-spark-1.1",
+        "provider": "meta",
+        "provider_label": "Meta",
+        "display_name": "Muse Spark 1.1",
+        "native_model_id": "muse-spark-1.1",
+        "base_url": "https://api.meta.ai/v1",
+        "credential_id": None,
+        "api": "openai-completions",
+        "context_window": 1_048_576,
+        "max_output_tokens": 131_072,
+        "supported_thinking_levels": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+        ],
+        "default_thinking_level": "medium",
+        "average_output_tokens": {
+            "minimal": 1024,
+            "low": 1024,
+            "medium": 1024,
+            "high": 1024,
+            "xhigh": 1024,
+        },
+        "supports_fast_mode": False,
+        "supports_managed_key": True,
+        "cost": {
+            "input": 1.25,
+            "output": 4.25,
+            "cached_input": 0.15,
+            "cache_write": 0.0,
+        },
+        "fast_mode_cost": None,
+        "custom": False,
+    }
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
         "low": 236,
