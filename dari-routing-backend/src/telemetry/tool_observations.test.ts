@@ -126,6 +126,50 @@ test.each(["openai_chat", "openai_responses"] as const)(
   }
 );
 
+test("exchange correlation ignores request-level instructions and tools", () => {
+  const firstRequest: InteractionRequest = {
+    ...request("openai_responses", [user]),
+    instructions: "Use repository tools.",
+    tools: [{
+      kind: "function",
+      name: "read_file",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+      },
+    }],
+  };
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: firstRequest,
+    output: output([calls[0]]),
+    zdr: false,
+  });
+  const observed = toolResultObservations({
+    routerId: "rtr_1",
+    request: {
+      ...request("openai_responses", [
+        user,
+        calls[0],
+        {
+          type: "tool_result",
+          callId: "call_read",
+          kind: "function",
+          output: "contents",
+          outputShape: "string",
+        },
+      ]),
+      instructions: "Different request-level instructions.",
+      tools: [],
+    },
+    zdr: false,
+  });
+
+  expect(observed[0]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+});
+
 test("Chat correlation canonicalizes function argument key order", () => {
   const firstRequest = request("openai_chat", [user]);
   const call: InteractionOutput["items"][number] = {

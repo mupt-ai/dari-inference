@@ -258,6 +258,44 @@ test("Chat hosted-search output extension canonicalizes payload bytes like repla
   expect(nextChain[initialChain.length]).toBe(extension[0]);
 });
 
+test("Chat hosted-search output extension omits a null provider status like replay", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Find the release notes." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "hosted_tool_call",
+      id: "ws_1",
+      tool: "web_search",
+      providerType: "web_search_call",
+      payload: {
+        type: "web_search_call",
+        status: null,
+        id: "ws_1",
+        action: { query: "Dari release notes", type: "search" },
+      },
+      source: OPENAI,
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Find the release notes." },
+      assistantMessagePayload(output),
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+});
+
 test("image detail stays aligned with Chat-shaped prefix hashes", () => {
   const withDetail = (detail: "low" | "high") => openAIResponsesToInteraction({
     model: "dari/routing",

@@ -127,7 +127,12 @@ function outputExchangeContextHash(
 }
 
 function normalizeExchangeRequest(request: InteractionRequest): InteractionRequest {
-  return { ...request, items: request.items.map(normalizeExchangeItem) };
+  return {
+    ...request,
+    instructions: undefined,
+    tools: [],
+    items: request.items.map(normalizeExchangeItem),
+  };
 }
 
 // Correlation follows semantic tool history, not wire-only item IDs, message
