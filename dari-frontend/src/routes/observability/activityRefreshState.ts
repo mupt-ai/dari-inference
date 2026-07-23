@@ -4,6 +4,7 @@ export type TrackActivityRequest = <T>(
   requestSlot: string,
   requestScopeKey: string,
   request: Promise<T>,
+  options?: { joinOnly?: boolean },
 ) => Promise<T>;
 
 type TrackedRequest = {
@@ -44,7 +45,7 @@ export function useActivityRefreshState(
   }, [generationKey]);
 
   const trackActivityRequest = useCallback<TrackActivityRequest>(
-    (requestSlot, requestScopeKey, request) => {
+    (requestSlot, requestScopeKey, request, options) => {
       const token = Symbol(requestSlot);
       let generation = generationRef.current;
       if (generation.key !== generationKey) {
@@ -53,6 +54,9 @@ export function useActivityRefreshState(
           requests: new Map(),
         };
         generationRef.current = generation;
+      }
+      if (options?.joinOnly && !hasPendingRequests(generation)) {
+        return request;
       }
       generation.requests.set(requestSlot, {
         scopeKey: requestScopeKey,
