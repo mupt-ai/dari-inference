@@ -197,6 +197,13 @@ export function PeopleKeysView({
   const selected = rows.find((row) => row.id === selectedId) ?? null;
 
   useEffect(() => {
+    if (!identityPage || requestedPage <= pageCount) return;
+    setRequestedPage(pageCount);
+    setSelectedId(null);
+    setDetailOpen(false);
+  }, [identityPage, pageCount, requestedPage]);
+
+  useEffect(() => {
     if (
       !focusedApiKeyId ||
       openedIdentityRef.current === focusedApiKeyId
