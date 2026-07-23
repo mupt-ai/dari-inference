@@ -20,6 +20,7 @@ import {
   activityFilterSearchFromParams,
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  hasOrganizationActivitySearchParams,
   removeOrganizationActivitySearchParams,
   replaceActivityFilterParams,
   withoutOrganizationActivityFilters,
@@ -61,8 +62,10 @@ export function useActivityFilters(
   viewScope: string,
 ): ActivityFilterState {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filterOrganizationId, setFilterOrganizationId] =
-    useState(organizationId);
+  const [filterOrganization, setFilterOrganization] = useState({
+    id: organizationId,
+    resetPending: false,
+  });
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshVersion, setRefreshVersion] = useState(0);
   const filterSearch = activityFilterSearchFromParams(searchParams);
@@ -70,13 +73,17 @@ export function useActivityFilters(
     () => activityFiltersFromSearchParams(new URLSearchParams(filterSearch)),
     [filterSearch],
   );
-  const organizationChanged = filterOrganizationId !== organizationId;
+  const organizationChanged = filterOrganization.id !== organizationId;
+  const organizationFilterResetPending =
+    organizationChanged ||
+    (filterOrganization.id === organizationId &&
+      filterOrganization.resetPending);
   const filters = useMemo(
     () =>
-      organizationChanged
+      organizationFilterResetPending
         ? withoutOrganizationActivityFilters(parsedFilters)
         : parsedFilters,
-    [organizationChanged, parsedFilters],
+    [organizationFilterResetPending, parsedFilters],
   );
   const filterOptionsScopeKey = JSON.stringify([
     organizationId,
@@ -111,19 +118,29 @@ export function useActivityFilters(
   );
 
   useLayoutEffect(() => {
-    if (!organizationChanged) return;
-    setFilterOrganizationId(organizationId);
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        removeOrganizationActivitySearchParams(next);
-        return next;
-      },
-      { replace: true },
-    );
+    if (organizationChanged) {
+      setFilterOrganization({ id: organizationId, resetPending: true });
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          removeOrganizationActivitySearchParams(next);
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+    if (
+      filterOrganization.resetPending &&
+      !hasOrganizationActivitySearchParams(searchParams)
+    ) {
+      setFilterOrganization({ id: organizationId, resetPending: false });
+    }
   }, [
+    filterOrganization.resetPending,
     organizationChanged,
     organizationId,
+    searchParams,
     setSearchParams,
   ]);
 

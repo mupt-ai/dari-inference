@@ -178,6 +178,14 @@ export function removeOrganizationActivitySearchParams(
   params.delete("focus_key");
 }
 
+export function hasOrganizationActivitySearchParams(
+  params: URLSearchParams,
+): boolean {
+  return ["router", "identity", "page", "focus_key"].some((key) =>
+    params.has(key),
+  );
+}
+
 function uniqueNonEmpty(values: string[]): string[] {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
 }

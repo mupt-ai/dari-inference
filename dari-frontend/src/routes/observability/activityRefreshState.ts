@@ -93,7 +93,12 @@ export function useActivityRefreshState(
           if (current) {
             if (isAbortError(error)) {
               current.generation.requests.delete(requestSlot);
-              setIsRefreshing(hasPendingRequests(current.generation));
+              finishGeneration(current.generation, setIsRefreshing, () =>
+                setLastUpdated({
+                  scopeKey: timestampScopeKey,
+                  value: Date.now(),
+                }),
+              );
             } else {
               current.tracked.status = "failed";
               finishGeneration(

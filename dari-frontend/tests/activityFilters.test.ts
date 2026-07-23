@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  hasOrganizationActivitySearchParams,
   replaceIdentityKindSelection,
   removeOrganizationActivitySearchParams,
   routingQueryFilters,
@@ -168,8 +169,10 @@ test("clears organization-owned filters while preserving global filters", () => 
     ["focus_key", "oak_previous_org"],
     ["q", "customer support"],
   ]);
+  expect(hasOrganizationActivitySearchParams(params)).toBe(true);
   removeOrganizationActivitySearchParams(params);
 
+  expect(hasOrganizationActivitySearchParams(params)).toBe(false);
   expect(params.get("router")).toBeNull();
   expect(params.getAll("identity")).toEqual([]);
   expect(params.get("page")).toBeNull();
