@@ -106,6 +106,8 @@ class DefaultRouterConfiguration:
     primary_retries: int
     model_fallback_enabled: bool
     fallback_requires_different_provider: bool
+    personal_oauth_enabled: bool
+    personal_oauth_fallback_enabled: bool
 
 
 def normalize_router_model_thinking_level(
@@ -192,6 +194,8 @@ class _CatalogDefaultRouter(BaseModel):
     primary_retries: StrictInt = 1
     model_fallback_enabled: bool = False
     fallback_requires_different_provider: bool = True
+    personal_oauth_enabled: bool = True
+    personal_oauth_fallback_enabled: bool = True
 
 
 class _CatalogFile(BaseModel):
@@ -312,6 +316,8 @@ def default_router_configuration() -> DefaultRouterConfiguration:
         fallback_requires_different_provider=(
             config.fallback_requires_different_provider
         ),
+        personal_oauth_enabled=config.personal_oauth_enabled,
+        personal_oauth_fallback_enabled=config.personal_oauth_fallback_enabled,
     )
 
 

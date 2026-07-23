@@ -44,6 +44,8 @@ def test_default_router_configuration_uses_the_slm_policy_candidate_family() -> 
     }
     assert config.speculative_routing is True
     assert config.model_fallback_enabled is False
+    assert config.personal_oauth_enabled is True
+    assert config.personal_oauth_fallback_enabled is True
 
 
 def test_default_router_configuration_rejects_invalid_policy_catalogs(

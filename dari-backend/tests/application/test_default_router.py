@@ -5,15 +5,30 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import OrganizationService
+from agent_host.application import (
+    OrganizationCredentialNotFoundError,
+    OrganizationService,
+)
+from agent_host.application.credentials import StoredOrganizationCredential
+from agent_host.application.public_benchmark_evals import AA_APEX_AGENTS_EVAL_ID
 from agent_host.application.routing import (
     ModelRouterService,
     ResolvedModelRouter,
     default_model_router_id,
 )
 from agent_host.application.routing_model_catalog import default_router_configuration
-from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
-from agent_host.db import ModelRouter, ModelRouterEnabledModel, metadata
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
+    SubscriptionOAuthProvider,
+)
+from agent_host.db import (
+    Eval,
+    ModelRouter,
+    ModelRouterEnabledModel,
+    ModelRouterEvalImport,
+    metadata,
+)
 from agent_host.execution import InsecureTestCredentialCipher
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -30,6 +45,30 @@ class FakeManagedKeyResolver:
 class UnexpectedInvitationEmailSender:
     async def send_organization_invitation(self, invitation: object) -> None:
         raise AssertionError("this test should not send invitation emails")
+
+
+class MissingUserOAuthResolver:
+    async def resolve_user_oauth(self, *args: object, **kwargs: object) -> object:
+        raise OrganizationCredentialNotFoundError("No user OAuth credential.")
+
+
+class UserOAuthResolver:
+    def __init__(self, user_id: str) -> None:
+        self._user_id = user_id
+
+    async def resolve_user_oauth(
+        self, user_id: str, provider: SubscriptionOAuthProvider, **kwargs: object
+    ) -> StoredOrganizationCredential:
+        assert user_id == self._user_id
+        assert provider == SubscriptionOAuthProvider.OPENAI_CODEX
+        return StoredOrganizationCredential(
+            name="OPENAI_CODEX_OAUTH_TOKEN",
+            value="personal-openai-oauth",
+            credential_kind="oauth",
+            credential_scope="user",
+            owner_user_id=user_id,
+            oauth_provider=provider,
+        )
 
 
 @pytest.mark.asyncio
@@ -65,6 +104,21 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
+            session.add(
+                Eval(
+                    id=AA_APEX_AGENTS_EVAL_ID,
+                    organization_id=None,
+                    name="APEX-Agents-AA",
+                    description="Public routing benchmark.",
+                    min_score=0,
+                    max_score=100,
+                    created_by_user_id=None,
+                    created_at=NOW,
+                    updated_at=NOW,
+                    deleted_at=None,
+                )
+            )
+            await session.commit()
             created_for_organization = (
                 await router_service.resolve_router_for_organization(
                     session,
@@ -89,6 +143,31 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
             unchanged = await resolve_default(
                 router_service, session, routing_key.api_key
             )
+            personal_oauth = await resolve_default(
+                router_service_with_keys(
+                    organization_service,
+                    {
+                        "ANTHROPIC_API_KEY": "managed-anthropic",
+                        "FIREWORKS_API_KEY": "managed-fireworks",
+                        "OPENAI_API_KEY": "managed-openai",
+                    },
+                    organization_credential_resolver=UserOAuthResolver(
+                        bootstrapped.user_id
+                    ),
+                ),
+                session,
+                routing_key.api_key,
+            )
+            assert personal_oauth.provider_keys == {
+                "anthropic": "managed-anthropic",
+                "fireworks": "managed-fireworks",
+                "openai": "personal-openai-oauth",
+            }
+            assert personal_oauth.provider_key_sources == {
+                "anthropic": "managed",
+                "fireworks": "managed",
+                "openai": "user",
+            }
 
             async def unexpected_lock(
                 self: AsyncSession, *args: object, **kwargs: object
@@ -169,9 +248,14 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
             assert reconciled.routing_strategy == "slm"
             assert reconciled.speculative_routing is True
             assert reconciled.model_fallback_enabled is False
+            assert tuple(eval_summary.id for eval_summary in reconciled.evals) == (
+                AA_APEX_AGENTS_EVAL_ID,
+            )
 
             record = await session.get(ModelRouter, created.router_id)
             assert record is not None
+            assert record.personal_oauth_enabled is True
+            assert record.personal_oauth_fallback_enabled is True
             record.speculative_routing = False
             await session.commit()
             reconciled_for_organization = (
@@ -216,11 +300,16 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
 def router_service_with_keys(
     organization_service: OrganizationService,
     keys: dict[str, str],
+    *,
+    organization_credential_resolver: object | None = None,
 ) -> ModelRouterService:
     return ModelRouterService(
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
         managed_key_resolver=FakeManagedKeyResolver(keys),
+        organization_credential_resolver=(
+            organization_credential_resolver or MissingUserOAuthResolver()
+        ),
     )
 
 
@@ -249,8 +338,8 @@ async def introduce_drift(session: AsyncSession, router: ModelRouter) -> None:
     router.primary_retries = 3
     router.model_fallback_enabled = True
     router.fallback_requires_different_provider = False
-    router.personal_oauth_enabled = True
-    router.personal_oauth_fallback_enabled = True
+    router.personal_oauth_enabled = False
+    router.personal_oauth_fallback_enabled = False
     router.zdr = True
     links = list(
         await session.scalars(
@@ -260,6 +349,15 @@ async def introduce_drift(session: AsyncSession, router: ModelRouter) -> None:
         )
     )
     for link in links:
+        await session.delete(link)
+    eval_links = list(
+        await session.scalars(
+            select(ModelRouterEvalImport).where(
+                ModelRouterEvalImport.router_id == router.id
+            )
+        )
+    )
+    for link in eval_links:
         await session.delete(link)
     await session.flush()
     session.add(

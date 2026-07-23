@@ -52,6 +52,7 @@ from .organizations import (
     OrganizationService,
     _require_admin_membership,
 )
+from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -925,6 +926,7 @@ class ModelRouterService:
         created_by_user_id: str | None,
     ) -> ModelRouter:
         config = default_router_configuration()
+        eval_ids = await self._available_default_eval_ids(session)
         model_configs = await router_model_execution_configs(
             session,
             config.enabled_models,
@@ -959,6 +961,7 @@ class ModelRouterService:
             state=DefaultRouterState(
                 name=config.name,
                 enabled_models=config.enabled_models,
+                eval_ids=eval_ids,
                 provider_names=providers,
                 model_thinking_levels={
                     model: tuple(thinking_levels)
@@ -970,12 +973,36 @@ class ModelRouterService:
                 fallback_requires_different_provider=(
                     config.fallback_requires_different_provider
                 ),
+                personal_oauth_enabled=config.personal_oauth_enabled,
+                personal_oauth_fallback_enabled=(
+                    config.personal_oauth_fallback_enabled
+                ),
             ),
             encrypt_managed_credentials=lambda: self._encrypt_provider_credentials(
                 credentials
             ),
             credentials_kms_key_name=self._cipher.key_name,
         )
+
+    async def _available_default_eval_ids(
+        self, session: AsyncSession
+    ) -> tuple[str, ...]:
+        configured_ids = tuple(
+            eval_id
+            for eval_id, config in PUBLIC_BENCHMARK_EVALS.items()
+            if config.enabled
+        )
+        if not configured_ids:
+            return ()
+        result = await session.scalars(
+            select(Eval.id).where(
+                Eval.id.in_(configured_ids),
+                Eval.organization_id.is_(None),
+                Eval.deleted_at.is_(None),
+            )
+        )
+        available_ids = set(result)
+        return tuple(eval_id for eval_id in configured_ids if eval_id in available_ids)
 
     async def resolve_router_for_organization(
         self,

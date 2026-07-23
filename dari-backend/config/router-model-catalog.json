@@ -17,7 +17,9 @@
     "speculative_routing": true,
     "primary_retries": 1,
     "model_fallback_enabled": false,
-    "fallback_requires_different_provider": true
+    "fallback_requires_different_provider": true,
+    "personal_oauth_enabled": true,
+    "personal_oauth_fallback_enabled": true
   },
   "models": [
     {

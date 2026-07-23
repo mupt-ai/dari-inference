@@ -111,6 +111,8 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
     assert [router["name"] for router in routers_b.json()["routers"]] == [
         "Dari Default"
     ]
+    assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is True
+    assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is True
     assert protected_update.status_code == 400
     assert protected_delete.status_code == 400
 

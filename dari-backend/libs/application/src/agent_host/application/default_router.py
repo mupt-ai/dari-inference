@@ -11,7 +11,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import DEFAULT_ROUTER_ALIAS
-from agent_host.db import ModelRouter, ModelRouterEnabledModel, Organization
+from agent_host.db import (
+    ModelRouter,
+    ModelRouterEnabledModel,
+    ModelRouterEvalImport,
+    Organization,
+)
 
 from .errors import OrganizationNotFoundError
 
@@ -20,12 +25,15 @@ from .errors import OrganizationNotFoundError
 class DefaultRouterState:
     name: str
     enabled_models: tuple[str, ...]
+    eval_ids: tuple[str, ...]
     provider_names: tuple[str, ...]
     model_thinking_levels: Mapping[str, tuple[str, ...]]
     speculative_routing: bool
     primary_retries: int
     model_fallback_enabled: bool
     fallback_requires_different_provider: bool
+    personal_oauth_enabled: bool
+    personal_oauth_fallback_enabled: bool
 
 
 def default_model_router_id(organization_id: str) -> str:
@@ -64,7 +72,8 @@ async def materialize_default_router(
             raise RuntimeError("Default router disappeared after concurrent creation.")
 
     current_models = await _enabled_models(session, router_id)
-    if _matches(router, current_models, state):
+    current_eval_ids = await _eval_ids(session, router_id)
+    if _matches(router, current_models, current_eval_ids, state):
         return router
 
     locked_router = await session.scalar(
@@ -73,7 +82,8 @@ async def materialize_default_router(
     if locked_router is None:
         raise RuntimeError("Default router disappeared during reconciliation.")
     current_models = await _enabled_models(session, router_id)
-    if _matches(locked_router, current_models, state):
+    current_eval_ids = await _eval_ids(session, router_id)
+    if _matches(locked_router, current_models, current_eval_ids, state):
         return locked_router
 
     providers_changed = tuple(locked_router.provider_names) != state.provider_names
@@ -83,6 +93,13 @@ async def materialize_default_router(
         locked_router.provider_keys_kms_key_name = credentials_kms_key_name
     if current_models != state.enabled_models:
         await _replace_enabled_models(session, router_id, state.enabled_models)
+    if current_eval_ids != state.eval_ids:
+        await _replace_eval_ids(
+            session,
+            router_id,
+            state.eval_ids,
+            created_at=datetime.now(tz=UTC),
+        )
     await session.commit()
     return locked_router
 
@@ -122,8 +139,8 @@ async def _create_default_router(
         primary_retries=state.primary_retries,
         model_fallback_enabled=state.model_fallback_enabled,
         fallback_requires_different_provider=state.fallback_requires_different_provider,
-        personal_oauth_enabled=False,
-        personal_oauth_fallback_enabled=False,
+        personal_oauth_enabled=state.personal_oauth_enabled,
+        personal_oauth_fallback_enabled=state.personal_oauth_fallback_enabled,
         zdr=False,
         created_by_user_id=created_by_user_id or organization.created_by_user_id,
         created_at=now,
@@ -133,6 +150,7 @@ async def _create_default_router(
     session.add(router)
     await session.flush()
     await _replace_enabled_models(session, router_id, state.enabled_models)
+    await _replace_eval_ids(session, router_id, state.eval_ids, created_at=now)
     await session.commit()
     return router
 
@@ -140,6 +158,7 @@ async def _create_default_router(
 def _matches(
     router: ModelRouter,
     enabled_models: tuple[str, ...],
+    eval_ids: tuple[str, ...],
     state: DefaultRouterState,
 ) -> bool:
     return (
@@ -154,10 +173,12 @@ def _matches(
         and router.model_fallback_enabled == state.model_fallback_enabled
         and router.fallback_requires_different_provider
         == state.fallback_requires_different_provider
-        and not router.personal_oauth_enabled
-        and not router.personal_oauth_fallback_enabled
+        and router.personal_oauth_enabled == state.personal_oauth_enabled
+        and router.personal_oauth_fallback_enabled
+        == state.personal_oauth_fallback_enabled
         and not router.zdr
         and enabled_models == state.enabled_models
+        and eval_ids == state.eval_ids
     )
 
 
@@ -174,8 +195,8 @@ def _apply_state(router: ModelRouter, state: DefaultRouterState) -> None:
     router.fallback_requires_different_provider = (
         state.fallback_requires_different_provider
     )
-    router.personal_oauth_enabled = False
-    router.personal_oauth_fallback_enabled = False
+    router.personal_oauth_enabled = state.personal_oauth_enabled
+    router.personal_oauth_fallback_enabled = state.personal_oauth_fallback_enabled
     router.zdr = False
     router.updated_at = datetime.now(tz=UTC)
 
@@ -217,4 +238,39 @@ async def _replace_enabled_models(
             fast_mode=False,
         )
         for index, model_id in enumerate(model_ids)
+    )
+
+
+async def _eval_ids(session: AsyncSession, router_id: str) -> tuple[str, ...]:
+    result = await session.execute(
+        select(ModelRouterEvalImport.eval_id)
+        .where(ModelRouterEvalImport.router_id == router_id)
+        .order_by(
+            ModelRouterEvalImport.row_index.asc(),
+            ModelRouterEvalImport.eval_id.asc(),
+        )
+    )
+    return tuple(result.scalars())
+
+
+async def _replace_eval_ids(
+    session: AsyncSession,
+    router_id: str,
+    eval_ids: tuple[str, ...],
+    *,
+    created_at: datetime,
+) -> None:
+    await session.execute(
+        delete(ModelRouterEvalImport).where(
+            ModelRouterEvalImport.router_id == router_id
+        )
+    )
+    session.add_all(
+        ModelRouterEvalImport(
+            router_id=router_id,
+            eval_id=eval_id,
+            row_index=index,
+            created_at=created_at,
+        )
+        for index, eval_id in enumerate(eval_ids)
     )

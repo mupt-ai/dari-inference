@@ -22,7 +22,11 @@ ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
-RoutingSourceProtocol = Literal["openai_chat", "openai_responses"]
+RoutingSourceProtocol = Literal[
+    "openai_chat",
+    "openai_responses",
+    "anthropic_messages",
+]
 RoutingRequestKind = Literal["user_message", "tool_continuation", "other"]
 RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
 RoutingToolSkillEvidenceSource = Literal[
