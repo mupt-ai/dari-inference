@@ -77,6 +77,53 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
   }
 });
 
+test("compacts long policy history exactly like GRPO training", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let policyBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    policyBody = JSON.parse(String(init?.body));
+    const actions = policyActions(policyBody);
+    return Response.json(
+      policyResponse(JSON.stringify({ action: actions[0] })),
+    );
+  }) as typeof fetch;
+
+  const request = {
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "coding-agent-instructions" },
+      { role: "user", content: `old-context-${"a".repeat(200_000)}` },
+      { role: "assistant", content: `middle-context-${"b".repeat(200_000)}` },
+      { role: "user", content: `latest-start-${"c".repeat(20_000)}-latest-end` },
+    ],
+  };
+  const run = await selectModel({
+    request,
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+
+  const serializedPrompt = JSON.stringify(policyBody?.messages);
+  expect(serializedPrompt).toContain("coding-agent-instructions");
+  expect(serializedPrompt).toContain("Router-only compaction");
+  expect(serializedPrompt).not.toContain("old-context-aaa");
+  expect(serializedPrompt).not.toContain("middle-context-bbb");
+  expect(serializedPrompt).toContain("latest-start");
+  expect(serializedPrompt).toContain("latest-end");
+  expect(serializedPrompt).toContain("router history truncated");
+  expect(JSON.stringify(run.selectorInput.messages).length).toBeLessThan(
+    17_000,
+  );
+  expect(JSON.stringify(request.messages).length).toBeGreaterThan(420_000);
+});
+
 test("requires complete configuration for both production selector backends", () => {
   expect(() => selectorBackendsFromEnvironment({})).toThrow(
     "DARI_ROUTING_SELECTOR_API_KEY is required.",

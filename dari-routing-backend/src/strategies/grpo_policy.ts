@@ -3,6 +3,7 @@ import {
   anonymizeSelectorInput,
   assignAnonymousActions,
   buildAnonymousPolicyPrompt,
+  compactRoutingHistory,
   parseAnonymousActionSelection,
   type ChatCompletionRequest,
   type JsonObject,
@@ -23,6 +24,7 @@ import type {
 
 const DEFAULT_MAX_PROMPT_TOKENS = 65_536;
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+const ROUTER_HISTORY_CHAR_BUDGET = 16_000;
 const UINT32_RANGE = 0x1_0000_0000;
 
 export type GrpoPolicyConfig = {
@@ -68,6 +70,8 @@ export function createGrpoPolicySelectorBackend(
   return {
     selectorModel: "grpo-policy",
     contextWindowChars: async () => config.maxPromptTokens * CHARS_PER_TOKEN,
+    prepareMessages: (messages) =>
+      compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
     select: (args) => callGrpoPolicy(args, config),
   };
 }

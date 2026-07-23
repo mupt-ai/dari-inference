@@ -9,6 +9,7 @@ import {
   selectorSafeMessages,
   type CandidateCostEstimate,
   type ChatCompletionRequest,
+  type ChatMessage,
   type CustomDefaultTarget,
   type CustomRouterRule,
   type CustomSelectorInput,
@@ -131,6 +132,7 @@ export type SelectorAdapter = (args: SelectorAdapterArgs) => Promise<SelectorRun
 export type SelectorBackend = {
   selectorModel: string;
   contextWindowChars: () => Promise<number>;
+  prepareMessages?: (messages: ChatMessage[]) => ChatMessage[];
   select: SelectorAdapter;
 };
 
@@ -174,6 +176,7 @@ export async function selectModel(
   const selectorModel = selectorBackend.selectorModel;
   const startedAt = Date.now();
   const contextWindowChars = await selectorBackend.contextWindowChars();
+  const safeMessages = selectorSafeMessages(args.request.messages ?? []);
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,
@@ -183,7 +186,7 @@ export async function selectModel(
     defaultTarget: args.defaultTarget,
     selectorModel,
     contextWindowChars,
-    messages: selectorSafeMessages(args.request.messages ?? []),
+    messages: selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages,
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
   });
