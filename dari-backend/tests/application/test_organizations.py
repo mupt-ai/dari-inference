@@ -1127,3 +1127,91 @@ async def test_bootstrap_user_handles_parallel_calls_for_same_supabase_user() ->
                 )
                 await session.commit()
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_ensure_test_api_key_never_adopts_existing_real_keys() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_shim_guard",
+                    email="shim-guard@example.test",
+                    display_name="Shim Guard",
+                ),
+            )
+            organization_id = response.organizations[0].id
+            routing = await service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="Routing", key_type="routing"),
+                user_id=response.user_id,
+            )
+
+            assert (
+                await service.ensure_test_api_key(
+                    session,
+                    plaintext_key=routing.api_key,
+                )
+                is None
+            )
+
+            stored = (
+                await session.execute(
+                    select(OrganizationApiKey).where(
+                        OrganizationApiKey.id == routing.metadata.id
+                    )
+                )
+            ).scalar_one()
+            assert stored.key_type == "routing"
+            assert stored.organization_id == organization_id
+            suffix = hashlib.sha256(routing.api_key.encode("utf-8")).hexdigest()[:12]
+            assert await session.get(Organization, f"org_test_{suffix}") is None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_ensure_test_api_key_survives_prefix_collisions_and_revives_own_keys() -> (
+    None
+):
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            first = await service.ensure_test_api_key(
+                session,
+                plaintext_key="local-pr-shared-prefix-owner",
+            )
+            second = await service.ensure_test_api_key(
+                session,
+                plaintext_key="local-pr-shared-prefix-other-org",
+            )
+            assert first is not None
+            assert second is not None
+            assert first.organization_id != second.organization_id
+
+            suffix = hashlib.sha256(b"local-pr-shared-prefix-owner").hexdigest()[:12]
+            record = (
+                await session.execute(
+                    select(OrganizationApiKey).where(
+                        OrganizationApiKey.id == f"oak_test_{suffix}"
+                    )
+                )
+            ).scalar_one()
+            record.revoked_at = datetime.now(tz=UTC)
+            await session.commit()
+
+            revived = await service.ensure_test_api_key(
+                session,
+                plaintext_key="local-pr-shared-prefix-owner",
+            )
+            assert revived is not None
+            assert revived.organization_id == first.organization_id
+            await session.refresh(record)
+            assert record.revoked_at is None
+    finally:
+        await engine.dispose()

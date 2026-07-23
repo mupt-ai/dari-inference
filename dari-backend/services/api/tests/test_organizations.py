@@ -483,11 +483,6 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(user_token),
         )
-        revoked = client.delete(
-            f"/v1/organizations/{organization_id}/api-keys/{manual.json()['id']}",
-            headers=_auth_headers(user_token),
-        )
-
         user_on_public_route = client.post(
             "/v1/source-snapshots",
             headers=_auth_headers(user_token),
@@ -498,6 +493,16 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
             headers=_auth_headers(manual.json()["api_key"]),
         )
         key_on_public_route = client.post(
+            "/v1/source-snapshots",
+            headers=_auth_headers(manual.json()["api_key"]),
+            json=build_reserve_payload(archive_bytes),
+        )
+
+        revoked = client.delete(
+            f"/v1/organizations/{organization_id}/api-keys/{manual.json()['id']}",
+            headers=_auth_headers(user_token),
+        )
+        revoked_key_on_public_route = client.post(
             "/v1/source-snapshots",
             headers=_auth_headers(manual.json()["api_key"]),
             json=build_reserve_payload(archive_bytes),
@@ -533,6 +538,9 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
 
     assert key_on_public_route.status_code == 201
     assert key_on_public_route.json()["source_snapshot_id"].startswith("src_")
+
+    assert revoked_key_on_public_route.status_code == 401
+    assert revoked_key_on_public_route.json()["detail"] == "Missing or invalid API key"
 
 
 def test_invitation_requires_explicit_accept() -> None:
@@ -839,16 +847,15 @@ def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
         )
         assert deleted.status_code == 200
 
-        # In the test harness, ALLOW_TEST_API_KEYS falls back to auto-provisioning
-        # a fresh org for the unresolved key. That fresh org is NOT the deleted
-        # one, so listing agents must not return anything from the deleted org.
+        # The test-key fallback refuses to adopt real keys, so the key of a
+        # deleted organization fails authentication the same way it does in
+        # production.
         listed = client.get(
             "/v1/agents",
             headers=_auth_headers(managed_key),
         )
-        assert listed.status_code == 200
-        # No agents were ever created in the fresh fallback org.
-        assert listed.json()["agents"] == []
+        assert listed.status_code == 401
+        assert listed.json()["detail"] == "Missing or invalid API key"
 
 
 def test_delete_organization_forbidden_for_non_owner_admin() -> None:

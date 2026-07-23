@@ -741,9 +741,22 @@ class OrganizationService:
         session: AsyncSession,
         *,
         plaintext_key: str,
-    ) -> AuthenticatedOrganizationApiKey:
-        """Provision a synthetic org/API key for hermetic API tests."""
-        suffix = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()[:12]
+    ) -> AuthenticatedOrganizationApiKey | None:
+        """Provision a synthetic org/API key for hermetic API tests.
+
+        Returns None when the presented key already exists but was not
+        created by this helper. Real keys that upstream authentication
+        rejected (wrong type, revoked, expired) must never be adopted,
+        mutated, or bound to a hash-derived synthetic organization.
+        """
+        key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
+        suffix = key_hash[:12]
+        result = await session.execute(
+            select(OrganizationApiKey).where(OrganizationApiKey.key_hash == key_hash)
+        )
+        record = result.scalar_one_or_none()
+        if record is not None and record.id != f"oak_test_{suffix}":
+            return None
         email = f"{suffix}@example.test"
         user = await self._get_user_by_email(session, email)
         if user is None:
@@ -779,17 +792,12 @@ class OrganizationService:
             )
             await session.flush()
 
-        key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
-        result = await session.execute(
-            select(OrganizationApiKey).where(OrganizationApiKey.key_hash == key_hash)
-        )
-        record = result.scalar_one_or_none()
         if record is None:
             record = OrganizationApiKey(
                 id=f"oak_test_{suffix}",
                 organization_id=organization.id,
                 label=f"Test Key {suffix}",
-                key_prefix=plaintext_key[: min(len(plaintext_key), 16)],
+                key_prefix=f"test_{suffix}",
                 key_hash=key_hash,
                 key_kind=OrganizationApiKeyKind.MANUAL,
                 key_type=API_KEY_TYPE_MANAGEMENT,
