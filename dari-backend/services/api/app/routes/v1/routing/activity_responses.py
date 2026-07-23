@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from agent_host.application import (
     RoutingActivityFilterOptions,
     RoutingActivityModels,
@@ -94,8 +96,14 @@ def models_response(
         ],
         transitions=[
             RoutingActivityModelTransitionResponseBody.model_validate(
-                item,
-                from_attributes=True,
+                {
+                    **dataclasses.asdict(item),
+                    "switch_share": (
+                        item.occurrences / activity.summary.model_switches
+                        if activity.summary.model_switches
+                        else 0.0
+                    ),
+                }
             )
             for item in activity.transitions
         ],
