@@ -4,10 +4,10 @@ description: "Route each model request across configured models."
 icon: "route"
 ---
 
-Dari Router gives your application one endpoint. For each request, it chooses an enabled model and reasoning level using the request, model capabilities, your routing strategy, and optional eval scores.
+Dari Router gives your application one model endpoint. For each request, it chooses a model and reasoning level using the request and model capabilities.
 
 ```bash
-curl https://routing.dari.dev/rtr_123/chat/completions \
+curl https://routing.dari.dev/v1/chat/completions \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -18,9 +18,16 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
 
 The response is OpenAI-compatible. `dari_routing.selected_model` identifies the selected model, and `dari_routing.reasoning_effort` identifies its reasoning level.
 
-## Setup
+## Default Router
+
+The default `/v1` router is ready to use with a [Routing API key](/api-keys#create-a-routing-key) and Dari-managed provider credentials. It currently routes across Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash.
+
+Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
+
+## Custom Routers
+
+Create a custom router when you want to choose the public models, add [custom models](/router/configure-models#custom-models), select provider credentials, or configure routing behavior and evals. Custom routers use an `rtr_...` endpoint instead of `/v1`.
 
 1. [Create a router](/router/create-a-router).
 2. [Choose models](/router/configure-models) and [provider keys](/router/configure-provider-keys).
-3. [Create a Routing API key](/api-keys#create-a-routing-key).
-4. Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
+3. Use a Routing API key from the same organization as the router.

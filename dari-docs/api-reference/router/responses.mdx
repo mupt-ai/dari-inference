@@ -1,13 +1,9 @@
 ---
 title: "Responses API"
-api: "POST https://routing.dari.dev/{router_id}/v1/responses"
+api: "POST https://routing.dari.dev/v1/responses"
 icon: "comments"
 description: "Send a routed OpenAI Responses request"
 ---
-
-<ParamField path="router_id" type="string" required>
-  Router ID.
-</ParamField>
 
 <ParamField header="Authorization" type="string" required>
   `Bearer` plus a Routing API key.
@@ -34,7 +30,7 @@ description: "Send a routed OpenAI Responses request"
 </ParamField>
 
 <ParamField body="reasoning.effort" type="string">
-  Restrict selection to `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
+  Require the selected model to use exactly `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Models that do not support that level are ineligible. Responses uses `none` where Chat Completions uses `off`.
 </ParamField>
 
 <ParamField body="max_output_tokens" type="number">
@@ -43,7 +39,7 @@ description: "Send a routed OpenAI Responses request"
 
 <RequestExample>
 ```bash cURL
-curl https://routing.dari.dev/rtr_123/v1/responses \
+curl https://routing.dari.dev/v1/responses \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -54,5 +50,7 @@ curl https://routing.dari.dev/rtr_123/v1/responses \
 </RequestExample>
 
 The response follows the OpenAI Responses shape. `dari_routing` adds `selected_model`, `reasoning_effort`, `reason`, and `conversation_id`.
+
+The default `/v1` endpoint uses Dari's managed model set. For a custom router, send the same request to `https://routing.dari.dev/{router_id}/v1/responses`.
 
 This endpoint uses HTTP, not WebSockets. `previous_response_id` is unsupported; resend the full input history.

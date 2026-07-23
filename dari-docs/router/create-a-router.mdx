@@ -4,7 +4,7 @@ description: "Create an endpoint that routes across your enabled models."
 icon: "circle-plus"
 ---
 
-A router has a stable `rtr_...` ID, a model set, provider keys, and a routing strategy.
+The default `/v1` router works without setup. Create a custom router when you need a different public model set, organization-registered custom models, provider keys, routing rules, or evals. A custom router has a stable `rtr_...` ID.
 
 ## Dashboard
 
@@ -19,6 +19,8 @@ After creation, copy the endpoint from the router detail page:
 ```text
 https://routing.dari.dev/rtr_123/chat/completions
 ```
+
+Public catalog models and organization-registered [custom models](/router/configure-models#custom-models) can be used together in the same router.
 
 ## YAML
 

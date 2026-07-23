@@ -4,21 +4,22 @@ description: "Run Codex through a Dari Router."
 icon: "terminal"
 ---
 
-[Create a router](/router/create-a-router) and export a [Routing API key](/api-keys#create-a-routing-key):
+Create a [Routing API key](/api-keys#create-a-routing-key):
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
 ```
 
-With Codex 0.134.0 or later, create `~/.codex/dari.config.toml`. Replace `base_url` with your router endpoint minus `/chat/completions` or `/responses`.
+With Codex 0.134.0 or later, create `~/.codex/dari.config.toml`. The `dari` filename matches the profile name used below:
 
 ```toml
 model = "dari/routing"
 model_provider = "dari"
+model_reasoning_summary = "none"
 
 [model_providers.dari]
 name = "Dari"
-base_url = "https://routing.dari.dev/rtr_123"
+base_url = "https://routing.dari.dev/v1"
 env_key = "DARI_ROUTING_API_KEY"
 wire_api = "responses"
 ```
@@ -27,4 +28,6 @@ wire_api = "responses"
 codex --profile dari
 ```
 
-Omit `model_reasoning_effort` to let Dari choose it. Check the router's **Requests** tab to see each selection.
+Codex sends Responses requests through the default `/v1` router. `model_reasoning_summary = "none"` prevents Codex from requesting a summary that the router does not expose. The router chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash. Omit `model_reasoning_effort` to let Dari choose the reasoning level, then check **Activity** in the dashboard to see each selection.
+
+To use a different model set, [create a custom router](/router/create-a-router) with public or [custom models](/router/configure-models#custom-models), then set `base_url` to `https://routing.dari.dev/{router_id}/v1`.

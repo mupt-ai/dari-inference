@@ -4,10 +4,10 @@ description: "Send routed model traffic over HTTP."
 icon: "book"
 ---
 
-Send requests to `https://routing.dari.dev/{router_id}` with a Routing API key and `model: "dari/routing"`.
+Send requests to `https://routing.dari.dev/v1` with a Routing API key and `model: "dari/routing"`. This default router uses Dari's managed model set and does not require router setup.
 
 ```bash
-curl https://routing.dari.dev/rtr_123/chat/completions \
+curl https://routing.dari.dev/v1/chat/completions \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -15,6 +15,16 @@ curl https://routing.dari.dev/rtr_123/chat/completions \
     "messages": [{"role": "user", "content": "Hello from Dari"}]
   }'
 ```
+
+To choose public or organization-registered custom models, [create a custom router](/router/create-a-router). Endpoint paths vary by protocol:
+
+| Protocol | Default Router | Custom Router |
+| --- | --- | --- |
+| Chat Completions | `/v1/chat/completions` | `/{router_id}/chat/completions` |
+| Responses | `/v1/responses` | `/{router_id}/v1/responses` |
+| Anthropic Messages | `/v1/messages` | `/{router_id}/v1/messages` |
+
+Claude Code, Codex, and Pi take base URLs and append their protocol-specific paths, so use the base URL shown in each coding-agent guide.
 
 <CardGroup cols={2}>
   <Card title="Chat Completions API" icon="comment-dots" href="/api-reference/router/chat-completions">

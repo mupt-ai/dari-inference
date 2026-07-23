@@ -35,6 +35,7 @@ MODAL = CONFIG["modal"]
 RUNTIME = CONFIG["runtime"]
 RESOLVED = CONFIG["resolved"]
 ADAPTER_ROOT = Path(RESOLVED["adapter_dir"])
+OPENAI_CONTRACT_PATH = Path(__file__).with_name("openai_contract.py")
 UPLOAD_FILES = ("adapter_config.json", "adapter_model.safetensors")
 CHAT_COMPLETION_FIELDS = {
     "logprobs",
@@ -75,6 +76,7 @@ gpu_image = (
         {
             "HF_HOME": "/model-cache/huggingface",
             "HF_HUB_OFFLINE": "1",
+            "PYTHONPATH": "/root",
             "TRANSFORMERS_OFFLINE": "1",
             "TOKENIZERS_PARALLELISM": "false",
             "GRPO_MODAL_DEPLOY_CONFIG_JSON": DEPLOY_CONFIG_JSON,
@@ -90,6 +92,11 @@ gpu_image = (
         f"/adapter/{UPLOAD_FILES[1]}",
         copy=True,
     )
+    .add_local_file(
+        str(OPENAI_CONTRACT_PATH),
+        "/root/openai_contract.py",
+        copy=True,
+    )
 )
 gateway_image = (
     modal.Image.debian_slim(python_version=RUNTIME["python"])
@@ -102,9 +109,15 @@ gateway_image = (
             "GRPO_MODAL_DEPLOY_CONFIG_JSON": DEPLOY_CONFIG_JSON,
             "HF_HOME": "/model-cache/huggingface",
             "HF_HUB_OFFLINE": "1",
+            "PYTHONPATH": "/root",
             "TRANSFORMERS_OFFLINE": "1",
             "TOKENIZERS_PARALLELISM": "false",
         }
+    )
+    .add_local_file(
+        str(OPENAI_CONTRACT_PATH),
+        "/root/openai_contract.py",
+        copy=True,
     )
 )
 

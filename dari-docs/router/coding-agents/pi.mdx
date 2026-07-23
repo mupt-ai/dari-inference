@@ -4,21 +4,21 @@ description: "Run Pi through a Dari Router."
 icon: "terminal"
 ---
 
-[Create a router](/router/create-a-router) and export a [Routing API key](/api-keys#create-a-routing-key):
+Create a [Routing API key](/api-keys#create-a-routing-key):
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
 ```
 
-Add this provider to `~/.pi/agent/models.json`. Replace `baseUrl` with your router endpoint minus `/chat/completions` or `/responses`.
+Add this provider to `~/.pi/agent/models.json`:
 
 ```json
 {
   "providers": {
     "dari": {
-      "baseUrl": "https://routing.dari.dev/rtr_123",
+      "baseUrl": "https://routing.dari.dev/v1",
       "api": "openai-completions",
-      "apiKey": "DARI_ROUTING_API_KEY",
+      "apiKey": "$DARI_ROUTING_API_KEY",
       "models": [
         {
           "id": "dari/routing",
@@ -31,8 +31,12 @@ Add this provider to `~/.pi/agent/models.json`. Replace `baseUrl` with your rout
 }
 ```
 
+`"reasoning": false` keeps Pi from sending a fixed reasoning level; Dari still chooses the model's reasoning level for each request.
+
 ```bash
 pi --provider dari --model dari/routing
 ```
 
-Check the router's **Requests** tab to see each selection.
+Pi sends Chat Completions requests through the default `/v1` router. It chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash. Check **Activity** in the dashboard to see each selection.
+
+To use a different model set, [create a custom router](/router/create-a-router) with public or [custom models](/router/configure-models#custom-models), then set `baseUrl` to `https://routing.dari.dev/{router_id}/v1`.
