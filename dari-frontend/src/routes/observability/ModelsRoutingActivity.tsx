@@ -1,12 +1,22 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import {
   getRoutingActivityModels,
   type RoutingActivityModels,
 } from "@/lib/routingActivity";
 import { ModelsRoutingView } from "@/routes/observability/ModelsRoutingView";
-import { EmptyState } from "@/routes/observability/activityComponents";
-import { routingQueryFilters } from "@/routes/observability/activityFilterState";
+import {
+  ActivityErrorBanner,
+  EmptyState,
+} from "@/routes/observability/activityComponents";
+import {
+  routingQueryFilters,
+  type TrackActivityRequest,
+} from "@/routes/observability/activityFilterState";
+import {
+  activityFilterScopeKey,
+  useScopedActivityResource,
+} from "@/routes/observability/activityDataState";
 import type {
   DashboardFilters,
   TimeRange,
@@ -17,54 +27,64 @@ export function ModelsRoutingActivity({
   organizationId,
   filters,
   timeRange,
+  refreshVersion,
+  trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   timeRange: TimeRange;
+  refreshVersion: number;
+  trackActivityRequest: TrackActivityRequest;
 }) {
-  const [activity, setActivity] = useState<RoutingActivityModels | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const activityScopeKey = activityFilterScopeKey(organizationId, filters);
+  const activity =
+    useScopedActivityResource<RoutingActivityModels>(activityScopeKey);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setLoadError(null);
-    void getRoutingActivityModels(
-      organizationId,
-      routingQueryFilters(filters, timeRange),
-      controller.signal,
+    const update = activity.begin();
+    void trackActivityRequest(
+      "models-routing",
+      activityScopeKey,
+      getRoutingActivityModels(
+        organizationId,
+        routingQueryFilters(filters, timeRange),
+        controller.signal,
+      ),
     )
-      .then(setActivity)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError")
           return;
-        setLoadError(errorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    organizationId,
+    activityScopeKey,
+    activity.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   return (
-    <div aria-busy={loading}>
-      {loadError ? (
+    <div aria-busy={activity.isLoading}>
+      {activity.error && !activity.data ? (
         <EmptyState
           title="Models & Routing Could Not Be Loaded"
-          description={loadError}
+          description={activity.error}
         />
       ) : (
-        <ModelsRoutingView activity={activity} loading={loading} />
+        <div className="space-y-4">
+          {activity.error ? (
+            <ActivityErrorBanner message={activity.error} />
+          ) : null}
+          <ModelsRoutingView
+            activity={activity.data}
+            loading={activity.isLoading && !activity.data}
+          />
+        </div>
       )}
     </div>
   );

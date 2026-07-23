@@ -24,11 +24,19 @@ import { cn, errorMessage } from "@/lib/utils";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
 import {
+  ActivityErrorBanner,
   EmptyState,
   MetricBand,
   Panel,
 } from "@/routes/observability/activityComponents";
-import { routingQueryFilters } from "@/routes/observability/activityFilterState";
+import {
+  routingQueryFilters,
+  type TrackActivityRequest,
+} from "@/routes/observability/activityFilterState";
+import {
+  activityFilterScopeKey,
+  useScopedActivityResource,
+} from "@/routes/observability/activityDataState";
 import { SortableTableHeader } from "@/routes/observability/SortableTableHeader";
 import {
   formatNumber,
@@ -60,21 +68,18 @@ export function ConversationsView({
   organizationId,
   filters,
   timeRange,
+  refreshVersion,
+  trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   timeRange: TimeRange;
+  refreshVersion: number;
+  trackActivityRequest: TrackActivityRequest;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activity, setActivity] = useState<RoutingActivitySeries | null>(null);
-  const [page, setPage] = useState<RoutingConversationsPage | null>(null);
-  const [activityError, setActivityError] = useState<string | null>(null);
-  const [conversationsError, setConversationsError] = useState<string | null>(
-    null,
-  );
-
   const urlConversationQuery = searchParams.get("q") ?? "";
   const [conversationQuery, setConversationQuery] = useState(
     urlConversationQuery,
@@ -84,6 +89,22 @@ export function ConversationsView({
   );
   const sort = readSort(searchParams);
   const requestedPage = readPage(searchParams.get("page"));
+  const filterScopeKey = activityFilterScopeKey(organizationId, filters);
+  const activityScopeKey = JSON.stringify([filterScopeKey, "series"]);
+  const pageScopeKey = JSON.stringify([
+    filterScopeKey,
+    "conversations",
+    settledConversationQuery,
+    sort.column,
+    sort.direction,
+    requestedPage,
+  ]);
+  const activityResource =
+    useScopedActivityResource<RoutingActivitySeries>(activityScopeKey);
+  const pageResource =
+    useScopedActivityResource<RoutingConversationsPage>(pageScopeKey);
+  const activity = activityResource.data;
+  const page = pageResource.data;
 
   useEffect(() => {
     setConversationQuery(urlConversationQuery);
@@ -105,67 +126,65 @@ export function ConversationsView({
 
   useEffect(() => {
     const controller = new AbortController();
-    setActivity(null);
-    setActivityError(null);
-    void getRoutingActivitySeries(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        bucketSeconds: activityBucketSeconds(timeRange),
-      },
-      controller.signal,
+    const update = activityResource.begin();
+    void trackActivityRequest(
+      "conversation-series",
+      activityScopeKey,
+      getRoutingActivitySeries(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          bucketSeconds: activityBucketSeconds(timeRange),
+        },
+        controller.signal,
+      ),
     )
-      .then(setActivity)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (isAbort(error)) return;
-        setActivityError(errorMessage(error));
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    organizationId,
+    activityScopeKey,
+    activityResource.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setPage(null);
-    setConversationsError(null);
-    void getRoutingConversations(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        search: settledConversationQuery.trim() || undefined,
-        sort,
-        limit: CONVERSATIONS_PAGE_SIZE,
-        offset: (requestedPage - 1) * CONVERSATIONS_PAGE_SIZE,
-      },
-      controller.signal,
+    const update = pageResource.begin();
+    void trackActivityRequest(
+      "conversation-page",
+      pageScopeKey,
+      getRoutingConversations(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          search: settledConversationQuery.trim() || undefined,
+          sort,
+          limit: CONVERSATIONS_PAGE_SIZE,
+          offset: (requestedPage - 1) * CONVERSATIONS_PAGE_SIZE,
+        },
+        controller.signal,
+      ),
     )
-      .then(setPage)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (isAbort(error)) return;
-        setConversationsError(errorMessage(error));
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
-    organizationId,
-    requestedPage,
-    settledConversationQuery,
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    sort.column,
-    sort.direction,
+    pageScopeKey,
+    pageResource.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   useEffect(() => {
@@ -210,21 +229,26 @@ export function ConversationsView({
     <div className="space-y-5">
       <ConversationMetrics activity={activity} page={page} />
 
-      {activityError ? (
+      {activityResource.error && !activity ? (
         <Panel>
           <div className="p-4">
             <EmptyState
               title="Conversation Activity Could Not Be Loaded"
-              description={activityError}
+              description={activityResource.error}
             />
           </div>
         </Panel>
       ) : activity ? (
-        <ActivityModelMixPanel
-          series={activity.series}
-          timeRange={timeRange}
-          title="Activity Over Time"
-        />
+        <>
+          {activityResource.error ? (
+            <ActivityErrorBanner message={activityResource.error} />
+          ) : null}
+          <ActivityModelMixPanel
+            series={activity.series}
+            timeRange={timeRange}
+            title="Activity Over Time"
+          />
+        </>
       ) : (
         <Panel className="p-4">
           <div className="h-[22rem] min-w-0">
@@ -251,11 +275,15 @@ export function ConversationsView({
           </p>
         </div>
 
+        {pageResource.error && page ? (
+          <ActivityErrorBanner message={pageResource.error} />
+        ) : null}
+
         <ConversationTable
           page={page}
           conversations={page?.conversations ?? []}
           sort={sort}
-          error={conversationsError}
+          error={page ? null : pageResource.error}
           onSort={handleSort}
           onOpen={(conversation) =>
             navigate(

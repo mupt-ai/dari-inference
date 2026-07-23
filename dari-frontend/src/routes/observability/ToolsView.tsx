@@ -10,13 +10,21 @@ import {
 } from "@/lib/routingToolSkills";
 import { errorMessage } from "@/lib/utils";
 import {
+  ActivityErrorBanner,
   EmptyState,
   MetricBand,
   Panel,
   SectionHeader,
 } from "@/routes/observability/activityComponents";
 import { formatPercent } from "@/routes/observability/activityMetrics";
-import { routingQueryFilters } from "@/routes/observability/activityFilterState";
+import {
+  routingQueryFilters,
+  type TrackActivityRequest,
+} from "@/routes/observability/activityFilterState";
+import {
+  activityFilterScopeKey,
+  useScopedActivityResource,
+} from "@/routes/observability/activityDataState";
 import { ToolSkillDetailSheet } from "@/routes/observability/ToolSkillDetailSheet";
 import {
   ToolSkillInventory,
@@ -47,105 +55,106 @@ export function ToolsView({
   filters,
   timeRange,
   mode,
+  refreshVersion,
+  trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   timeRange: TimeRange;
   mode: RoutingToolSkillMode;
+  refreshVersion: number;
+  trackActivityRequest: TrackActivityRequest;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
-  const [activity, setActivity] = useState<RoutingToolSkillActivity | null>(null);
-  const [activityError, setActivityError] = useState<string | null>(null);
-  const [activityLoading, setActivityLoading] = useState(true);
+  const filterScopeKey = activityFilterScopeKey(organizationId, filters);
+  const activityScopeKey = JSON.stringify([
+    filterScopeKey,
+    mode,
+    seriesIds,
+  ]);
+  const activityResource =
+    useScopedActivityResource<RoutingToolSkillActivity>(activityScopeKey);
+  const activity = activityResource.data;
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<RoutingToolSkillDetail | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const detailScopeKey = JSON.stringify([
+    filterScopeKey,
+    mode,
+    selectedId,
+  ]);
+  const detailResource =
+    useScopedActivityResource<RoutingToolSkillDetail>(detailScopeKey);
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const bucketSeconds = activityBucketSeconds(timeRange);
 
   useEffect(() => {
     const controller = new AbortController();
-    setActivityLoading(true);
-    setActivityError(null);
-    void getRoutingToolSkillActivity(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        mode,
-        bucketSeconds,
-        seriesIds: seriesIds ?? undefined,
-      },
-      controller.signal
+    const update = activityResource.begin();
+    void trackActivityRequest(
+      `${mode}-activity`,
+      activityScopeKey,
+      getRoutingToolSkillActivity(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          mode,
+          bucketSeconds,
+          seriesIds: seriesIds ?? undefined,
+        },
+        controller.signal,
+      ),
     )
-      .then(setActivity)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setActivityError(errorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setActivityLoading(false);
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
+    activityScopeKey,
+    activityResource.begin,
     bucketSeconds,
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    mode,
-    organizationId,
-    seriesIds,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailLoading(false);
-      return;
-    }
+    if (!selectedId) return;
     const controller = new AbortController();
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    void getRoutingToolSkillDetail(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        mode,
-        capabilityId: selectedId,
-        bucketSeconds,
-      },
-      controller.signal
+    const update = detailResource.begin();
+    void trackActivityRequest(
+      `${mode}-detail`,
+      detailScopeKey,
+      getRoutingToolSkillDetail(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          mode,
+          capabilityId: selectedId,
+          bucketSeconds,
+        },
+        controller.signal,
+      ),
+      { optional: true },
     )
-      .then(setDetail)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setDetailError(errorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setDetailLoading(false);
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
     bucketSeconds,
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    mode,
-    organizationId,
-    selectedId,
+    detailScopeKey,
+    detailResource.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   const rows = useMemo(() => {
@@ -170,21 +179,12 @@ export function ToolsView({
   const closeDetail = () => setSelectedId(null);
   const resetScope = () => {
     setSeriesIds(null);
-    setActivity(null);
     closeDetail();
   };
 
   useEffect(() => {
     resetScope();
-  }, [
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    timeRange.endMs,
-    timeRange.startMs,
-  ]);
+  }, [filterScopeKey]);
   const handleSort = (column: InventorySortColumn) => {
     setSort((current) =>
       current.column === column
@@ -198,17 +198,15 @@ export function ToolsView({
 
   return (
     <div className="space-y-6">
-      {activityError && !activity ? (
+      {activityResource.error && !activity ? (
         <EmptyState
           title={`${isTools ? "Tool" : "Skill"} Activity Could Not Be Loaded`}
-          description={activityError}
+          description={activityResource.error}
         />
       ) : (
         <>
-          {activityError ? (
-            <div className="border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {activityError}
-            </div>
+          {activityResource.error ? (
+            <ActivityErrorBanner message={activityResource.error} />
           ) : null}
           <MetricBand
             className="xl:w-3/4"
@@ -258,7 +256,7 @@ export function ToolsView({
                 items={activity?.items ?? []}
                 selectedIds={selectedSeriesIds}
                 timeRange={timeRange}
-                loading={activityLoading && !activity}
+                loading={activityResource.isLoading && !activity}
                 onSelectedIdsChange={setSeriesIds}
               />
             </div>
@@ -268,7 +266,7 @@ export function ToolsView({
             mode={mode}
             rows={rows}
             totalCount={activity?.items.length ?? 0}
-            loading={activityLoading && !activity}
+            loading={activityResource.isLoading && !activity}
             sort={sort}
             searchQuery={searchQuery}
             onSearchQueryChange={(query) => {
@@ -287,11 +285,15 @@ export function ToolsView({
       <ToolSkillDetailSheet
         mode={mode}
         item={selectedItem}
-        detail={detail}
+        detail={detailResource.data}
         totalUses={activity?.total_uses ?? 0}
         timeRange={timeRange}
-        loading={detailLoading}
-        error={detailError}
+        loading={
+          selectedId !== null &&
+          detailResource.isLoading &&
+          !detailResource.data
+        }
+        error={detailResource.error}
         open={selectedId !== null}
         onOpenChange={(open) => {
           if (!open) closeDetail();

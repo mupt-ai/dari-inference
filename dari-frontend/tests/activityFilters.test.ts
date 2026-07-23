@@ -3,8 +3,11 @@ import { expect, test } from "bun:test";
 import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  hasOrganizationActivitySearchParams,
   replaceIdentityKindSelection,
+  removeOrganizationActivitySearchParams,
   routingQueryFilters,
+  withoutOrganizationActivityFilters,
 } from "../src/routes/observability/activityFilterParams";
 
 test("round-trips Activity filters and removes duplicate selections", () => {
@@ -129,4 +132,54 @@ test("clears only one identity kind and normalizes replacement values", () => {
       "key:",
     ]),
   ).toEqual(["person:usr_1", "future:value", "key:oak_2"]);
+});
+
+test("clears organization-owned filters while preserving global filters", () => {
+  const filters = withoutOrganizationActivityFilters({
+    range: "1mo",
+    rangeStart: null,
+    rangeEnd: null,
+    routerId: "rtr_previous_org",
+    peopleOrKeys: ["person:usr_previous_org", "key:oak_previous_org"],
+    models: ["openai/gpt-5.5"],
+    provider: "openai",
+    status: "completed",
+  });
+
+  expect(filters).toEqual({
+    range: "1mo",
+    rangeStart: null,
+    rangeEnd: null,
+    routerId: "all",
+    peopleOrKeys: [],
+    models: ["openai/gpt-5.5"],
+    provider: "openai",
+    status: "completed",
+  });
+
+  const params = new URLSearchParams([
+    ["router", "rtr_previous_org"],
+    ["identity", "person:usr_previous_org"],
+    ["identity", "key:oak_previous_org"],
+    ["model", "openai/gpt-5.5"],
+    ["provider", "openai"],
+    ["status", "completed"],
+    ["range", "1mo"],
+    ["page", "3"],
+    ["focus_key", "oak_previous_org"],
+    ["q", "customer support"],
+  ]);
+  expect(hasOrganizationActivitySearchParams(params)).toBe(true);
+  removeOrganizationActivitySearchParams(params);
+
+  expect(hasOrganizationActivitySearchParams(params)).toBe(false);
+  expect(params.get("router")).toBeNull();
+  expect(params.getAll("identity")).toEqual([]);
+  expect(params.get("page")).toBeNull();
+  expect(params.get("focus_key")).toBeNull();
+  expect(params.getAll("model")).toEqual(["openai/gpt-5.5"]);
+  expect(params.get("provider")).toBe("openai");
+  expect(params.get("status")).toBe("completed");
+  expect(params.get("range")).toBe("1mo");
+  expect(params.get("q")).toBe("customer support");
 });
