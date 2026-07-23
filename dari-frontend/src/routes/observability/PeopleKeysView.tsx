@@ -34,7 +34,12 @@ import type { MultiSelectOption } from "@/routes/observability/SearchableMultiSe
 import {
   activityFilterSearchParams,
   routingQueryFilters,
+  type TrackActivityRequest,
 } from "@/routes/observability/activityFilterState";
+import {
+  activityFilterScopeKey,
+  useScopedActivityResource,
+} from "@/routes/observability/activityDataState";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
 import type {
   DashboardFilters,
@@ -46,11 +51,15 @@ export function PeopleKeysView({
   filters,
   peopleOptions,
   timeRange,
+  refreshVersion,
+  trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   peopleOptions: MultiSelectOption[];
   timeRange: TimeRange;
+  refreshVersion: number;
+  trackActivityRequest: TrackActivityRequest;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -68,12 +77,29 @@ export function PeopleKeysView({
   const [comparisonPersonIds, setComparisonPersonIds] = useState<
     string[] | null
   >(null);
-  const [identityPage, setIdentityPage] =
-    useState<RoutingActivityPeopleKeys | null>(null);
-  const [identityError, setIdentityError] = useState<string | null>(null);
-  const [peopleSeries, setPeopleSeries] =
-    useState<RoutingActivityPeopleSeries | null>(null);
-  const [peopleSeriesError, setPeopleSeriesError] = useState<string | null>(null);
+  const filterScopeKey = activityFilterScopeKey(organizationId, filters);
+  const identityPageScopeKey = JSON.stringify([
+    filterScopeKey,
+    "identities",
+    deferredSearchQuery,
+    identityScope,
+    sort.column,
+    sort.direction,
+    requestedPage,
+  ]);
+  const peopleSeriesScopeKey = JSON.stringify([
+    filterScopeKey,
+    "people-series",
+    comparisonPersonIds,
+  ]);
+  const identityResource =
+    useScopedActivityResource<RoutingActivityPeopleKeys>(identityPageScopeKey);
+  const peopleSeriesResource =
+    useScopedActivityResource<RoutingActivityPeopleSeries>(
+      peopleSeriesScopeKey,
+    );
+  const identityPage = identityResource.data;
+  const peopleSeries = peopleSeriesResource.data;
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openedIdentityRef = useRef<string | null>(null);
 
@@ -81,87 +107,74 @@ export function PeopleKeysView({
     setRequestedPage(1);
     setSelectedId(null);
     setDetailOpen(false);
+  }, [filterScopeKey]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const update = identityResource.begin();
+    void trackActivityRequest(
+      "people-identities",
+      identityPageScopeKey,
+      getRoutingActivityPeopleKeys(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          search: deferredSearchQuery,
+          identityScope,
+          sortBy: sort.column === "lastActive" ? "last_active" : sort.column,
+          sortDirection: sort.direction,
+          limit: PEOPLE_KEYS_PAGE_SIZE,
+          offset: (requestedPage - 1) * PEOPLE_KEYS_PAGE_SIZE,
+        },
+        controller.signal,
+      ),
+    )
+      .then(update.succeed)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError")
+          return;
+        update.fail(errorMessage(error));
+      });
+    return () => controller.abort();
   }, [
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    organizationId,
+    identityPageScopeKey,
+    identityResource.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   useEffect(() => {
     const controller = new AbortController();
-    setIdentityPage(null);
-    setIdentityError(null);
-    void getRoutingActivityPeopleKeys(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        search: deferredSearchQuery,
-        identityScope,
-        sortBy: sort.column === "lastActive" ? "last_active" : sort.column,
-        sortDirection: sort.direction,
-        limit: PEOPLE_KEYS_PAGE_SIZE,
-        offset: (requestedPage - 1) * PEOPLE_KEYS_PAGE_SIZE,
-      },
-      controller.signal,
+    const update = peopleSeriesResource.begin();
+    void trackActivityRequest(
+      "people-series",
+      peopleSeriesScopeKey,
+      getRoutingActivityPeopleSeries(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          bucketSeconds: activityBucketSeconds(timeRange),
+          comparisonUserIds: comparisonPersonIds ?? [],
+        },
+        controller.signal,
+      ),
     )
-      .then(setIdentityPage)
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError")
           return;
-        setIdentityError(errorMessage(error));
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    deferredSearchQuery,
-    identityScope,
-    organizationId,
-    requestedPage,
-    sort.column,
-    sort.direction,
+    peopleSeriesScopeKey,
+    peopleSeriesResource.begin,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
-  ]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setPeopleSeries(null);
-    setPeopleSeriesError(null);
-    void getRoutingActivityPeopleSeries(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        bucketSeconds: activityBucketSeconds(timeRange),
-        comparisonUserIds: comparisonPersonIds ?? [],
-      },
-      controller.signal,
-    )
-      .then(setPeopleSeries)
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError")
-          return;
-        setPeopleSeriesError(errorMessage(error));
-      });
-    return () => controller.abort();
-  }, [
-    comparisonPersonIds,
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    organizationId,
-    timeRange.endMs,
-    timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   const selectedPersonIds =
@@ -221,7 +234,7 @@ export function PeopleKeysView({
             timeRange={timeRange}
           />
         ) : (
-          <PeopleActivitySkeleton error={peopleSeriesError} />
+          <PeopleActivitySkeleton error={peopleSeriesResource.error} />
         )}
       </Panel>
 
@@ -356,14 +369,14 @@ export function PeopleKeysView({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {identityError ? (
+            {identityResource.error ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center">
                   <p className="text-sm text-foreground">
                     People & Keys Could Not Be Loaded
                   </p>
                   <p className="mt-1 text-pretty text-xs text-muted-foreground">
-                    {identityError}
+                    {identityResource.error}
                   </p>
                 </td>
               </tr>

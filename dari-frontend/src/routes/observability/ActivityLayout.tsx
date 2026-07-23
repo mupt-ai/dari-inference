@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Outlet, useLocation, useOutletContext } from "react-router-dom";
 
 import type { RoutingActivitySourceScope } from "@/lib/routingActivity";
@@ -11,7 +11,6 @@ import {
 
 export type ActivityOutletContext = ActivityFilterState & {
   organizationId: string;
-  setStatusText: (statusText: string | undefined) => void;
 };
 
 export function ActivityLayout({
@@ -21,13 +20,12 @@ export function ActivityLayout({
 }) {
   const ctx = useOutletContext<AppContext>();
   const location = useLocation();
-  const { filters, setFilters, timeRange, filterOptions } = useActivityFilters(
+  const activityFilters = useActivityFilters(
     ctx.currentOrg.id,
     sourceScope,
+    location.pathname,
   );
-  const [statusText, setStatusText] = useState<string>();
-
-  useEffect(() => setStatusText(undefined), [location.pathname]);
+  const { filters, setFilters, timeRange, filterOptions } = activityFilters;
 
   const outletContext = useMemo<ActivityOutletContext>(
     () => ({
@@ -35,13 +33,22 @@ export function ActivityLayout({
       setFilters,
       timeRange,
       filterOptions,
+      refreshVersion: activityFilters.refreshVersion,
+      refresh: activityFilters.refresh,
+      isRefreshing: activityFilters.isRefreshing,
+      lastUpdatedAt: activityFilters.lastUpdatedAt,
+      trackActivityRequest: activityFilters.trackActivityRequest,
       organizationId: ctx.currentOrg.id,
-      setStatusText,
     }),
     [
       ctx.currentOrg.id,
       filterOptions,
       filters,
+      activityFilters.isRefreshing,
+      activityFilters.lastUpdatedAt,
+      activityFilters.refresh,
+      activityFilters.refreshVersion,
+      activityFilters.trackActivityRequest,
       setFilters,
       timeRange,
     ],
@@ -52,10 +59,12 @@ export function ActivityLayout({
       <div className="mx-auto w-full max-w-[1600px]">
         <ActivityHeader
           organizationName={ctx.currentOrg.name}
-          statusText={statusText}
+          lastUpdatedAt={activityFilters.lastUpdatedAt}
           filters={filters}
           filterOptions={filterOptions}
           onFiltersChange={setFilters}
+          isRefreshing={activityFilters.isRefreshing}
+          onRefresh={activityFilters.refresh}
         />
         <div key={ctx.currentOrg.id} className="mt-6">
           <Outlet context={outletContext} />

@@ -21,6 +21,8 @@ export default function ActivitySectionPage({
     filters,
     timeRange,
     filterOptions,
+    refreshVersion,
+    trackActivityRequest,
   } = useActivityOutletContext();
 
   switch (section) {
@@ -31,6 +33,8 @@ export default function ActivitySectionPage({
           filters={filters}
           peopleOptions={filterOptions.people}
           timeRange={timeRange}
+          refreshVersion={refreshVersion}
+          trackActivityRequest={trackActivityRequest}
         />
       );
     case "conversations":
@@ -39,6 +43,8 @@ export default function ActivitySectionPage({
           organizationId={organizationId}
           filters={filters}
           timeRange={timeRange}
+          refreshVersion={refreshVersion}
+          trackActivityRequest={trackActivityRequest}
         />
       );
     case "routing":
@@ -47,6 +53,8 @@ export default function ActivitySectionPage({
           organizationId={organizationId}
           filters={filters}
           timeRange={timeRange}
+          refreshVersion={refreshVersion}
+          trackActivityRequest={trackActivityRequest}
         />
       );
     case "tools":
@@ -58,6 +66,8 @@ export default function ActivitySectionPage({
           filters={filters}
           timeRange={timeRange}
           mode={section}
+          refreshVersion={refreshVersion}
+          trackActivityRequest={trackActivityRequest}
         />
       );
   }

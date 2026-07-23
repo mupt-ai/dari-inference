@@ -159,6 +159,25 @@ export function replaceActivityFilterParams(
   }
 }
 
+export function withoutOrganizationActivityFilters(
+  filters: DashboardFilters,
+): DashboardFilters {
+  return {
+    ...filters,
+    routerId: DEFAULT_FILTERS.routerId,
+    peopleOrKeys: [],
+  };
+}
+
+export function removeOrganizationActivitySearchParams(
+  params: URLSearchParams,
+): void {
+  params.delete("router");
+  params.delete("identity");
+  params.delete("page");
+  params.delete("focus_key");
+}
+
 function uniqueNonEmpty(values: string[]): string[] {
   return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
 }

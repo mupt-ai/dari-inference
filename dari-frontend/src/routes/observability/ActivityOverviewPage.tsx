@@ -1,15 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
-import { formatDateTime } from "@/lib/format";
 import {
   getRoutingActivityOverview,
   type RoutingActivityOverview,
 } from "@/lib/routingActivity";
 import { errorMessage } from "@/lib/utils";
 import { EmptyState } from "@/routes/observability/activityComponents";
+import { routingQueryFilters } from "@/routes/observability/activityFilterState";
 import {
-  routingQueryFilters,
-} from "@/routes/observability/activityFilterState";
+  activityFilterScopeKey,
+  useScopedActivityResource,
+} from "@/routes/observability/activityDataState";
 import { useActivityOutletContext } from "@/routes/observability/ActivityLayout";
 import { OverviewView } from "@/routes/observability/OverviewView";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
@@ -19,58 +20,57 @@ export default function ActivityOverviewPage() {
     organizationId,
     filters,
     timeRange,
-    setStatusText,
+    refreshVersion,
+    trackActivityRequest,
   } = useActivityOutletContext();
-  const [overview, setOverview] = useState<RoutingActivityOverview | null>(null);
-  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const overviewScopeKey = activityFilterScopeKey(organizationId, filters);
+  const overview = useScopedActivityResource<RoutingActivityOverview>(
+    overviewScopeKey,
+  );
 
   useEffect(() => {
     const controller = new AbortController();
-    setOverviewError(null);
+    const update = overview.begin();
 
-    void getRoutingActivityOverview(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        bucketSeconds: activityBucketSeconds(timeRange),
-      },
-      controller.signal,
+    void trackActivityRequest(
+      "overview",
+      overviewScopeKey,
+      getRoutingActivityOverview(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          bucketSeconds: activityBucketSeconds(timeRange),
+        },
+        controller.signal,
+      ),
     )
-      .then((result) => {
-        setOverview(result);
-        setStatusText(
-          `Updated ${formatDateTime(new Date().toISOString(), { seconds: true })}`,
-        );
-      })
+      .then(update.succeed)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setOverviewError(errorMessage(error));
-        setStatusText(undefined);
+        update.fail(errorMessage(error));
       });
     return () => controller.abort();
   }, [
+    overviewScopeKey,
+    overview.begin,
     organizationId,
-    filters.models,
-    filters.peopleOrKeys,
-    filters.provider,
-    filters.routerId,
-    filters.status,
-    setStatusText,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
-  if (overviewError) {
+  if (overview.error) {
     return (
       <EmptyState
         title="Activity Could Not Be Loaded"
-        description={overviewError}
+        description={overview.error}
       />
     );
   }
   return (
     <OverviewView
-      overview={overview}
+      overview={overview.data}
       timeRange={timeRange}
       filters={filters}
     />

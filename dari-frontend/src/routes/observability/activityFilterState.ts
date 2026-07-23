@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 
 import {
@@ -12,11 +18,21 @@ import {
 } from "@/routes/observability/Filters";
 import {
   activityFilterSearchFromParams,
+  activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  removeOrganizationActivitySearchParams,
   replaceActivityFilterParams,
+  withoutOrganizationActivityFilters,
 } from "@/routes/observability/activityFilterParams";
+import { useScopedActivityResource } from "@/routes/observability/activityDataState";
 import { resolveTimeRange } from "@/routes/observability/activityMetrics";
+import {
+  useActivityRefreshState,
+  type TrackActivityRequest,
+} from "@/routes/observability/activityRefreshState";
 import type { DashboardFilters, TimeRange } from "@/routes/observability/types";
+
+const ACTIVITY_REFRESH_INTERVAL_MS = 60_000;
 
 export {
   activityFilterSearchFromParams,
@@ -30,26 +46,94 @@ export type ActivityFilterState = {
   setFilters: (filters: DashboardFilters) => void;
   timeRange: TimeRange;
   filterOptions: ObservabilityFilterOptions;
+  refreshVersion: number;
+  refresh: () => void;
+  isRefreshing: boolean;
+  lastUpdatedAt: number | null;
+  trackActivityRequest: TrackActivityRequest;
 };
+
+export type { TrackActivityRequest } from "@/routes/observability/activityRefreshState";
 
 export function useActivityFilters(
   organizationId: string,
   sourceScope: RoutingActivitySourceScope,
+  viewScope: string,
 ): ActivityFilterState {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [filterOrganizationId, setFilterOrganizationId] =
+    useState(organizationId);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [rawFilterOptions, setRawFilterOptions] =
-    useState<RoutingActivityFilterOptions | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const filterSearch = activityFilterSearchFromParams(searchParams);
-  const filters = useMemo(
+  const parsedFilters = useMemo(
     () => activityFiltersFromSearchParams(new URLSearchParams(filterSearch)),
     [filterSearch],
   );
+  const organizationChanged = filterOrganizationId !== organizationId;
+  const filters = useMemo(
+    () =>
+      organizationChanged
+        ? withoutOrganizationActivityFilters(parsedFilters)
+        : parsedFilters,
+    [organizationChanged, parsedFilters],
+  );
+  const filterOptionsScopeKey = JSON.stringify([
+    organizationId,
+    sourceScope,
+    filters.range,
+    filters.rangeStart,
+    filters.rangeEnd,
+  ]);
+  const filterOptionsResource =
+    useScopedActivityResource<RoutingActivityFilterOptions>(
+      filterOptionsScopeKey,
+    );
+  const refreshScopeKey = JSON.stringify([
+    organizationId,
+    sourceScope,
+    viewScope,
+  ]);
+  const timeRange = useMemo(
+    () => resolveTimeRange(filters, nowMs),
+    [filters.range, filters.rangeEnd, filters.rangeStart, nowMs],
+  );
+  const requestGenerationKey = JSON.stringify([
+    refreshScopeKey,
+    activityFilterSearchParams(filters).toString(),
+    timeRange.startMs,
+    timeRange.endMs,
+    refreshVersion,
+  ]);
+  const refreshState = useActivityRefreshState(
+    requestGenerationKey,
+    refreshScopeKey,
+  );
+
+  useLayoutEffect(() => {
+    if (!organizationChanged) return;
+    setFilterOrganizationId(organizationId);
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        removeOrganizationActivitySearchParams(next);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [
+    organizationChanged,
+    organizationId,
+    setSearchParams,
+  ]);
 
   useEffect(() => {
     if (filters.range === "custom") return;
     setNowMs(Date.now());
-    const interval = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    const interval = window.setInterval(
+      () => setNowMs(Date.now()),
+      ACTIVITY_REFRESH_INTERVAL_MS,
+    );
     return () => window.clearInterval(interval);
   }, [filters.range]);
 
@@ -68,14 +152,13 @@ export function useActivityFilters(
     },
     [setSearchParams],
   );
-  const timeRange = useMemo(
-    () => resolveTimeRange(filters, nowMs),
-    [filters.range, filters.rangeEnd, filters.rangeStart, nowMs],
-  );
-
+  const refresh = useCallback(() => {
+    setNowMs(Date.now());
+    setRefreshVersion((current) => current + 1);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
-    setRawFilterOptions(null);
+    const update = filterOptionsResource.begin();
     void getRoutingActivityFilterOptions(
       organizationId,
       {
@@ -85,17 +168,26 @@ export function useActivityFilters(
       },
       controller.signal,
     )
-      .then(setRawFilterOptions)
+      .then(update.succeed)
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        setRawFilterOptions(null);
+        if (isAbortError(error)) return;
+        update.fail("Activity filters could not be loaded.");
+        console.error("Activity filter options could not be refreshed.", error);
       });
     return () => controller.abort();
-  }, [organizationId, sourceScope, timeRange.endMs, timeRange.startMs]);
+  }, [
+    filterOptionsScopeKey,
+    organizationId,
+    filterOptionsResource.begin,
+    refreshVersion,
+    sourceScope,
+    timeRange.endMs,
+    timeRange.startMs,
+  ]);
 
   const filterOptions = useMemo(
-    () => activityFilterOptions(rawFilterOptions, filters),
-    [filters, rawFilterOptions],
+    () => activityFilterOptions(filterOptionsResource.data, filters),
+    [filterOptionsResource.data, filters],
   );
 
   return {
@@ -103,5 +195,14 @@ export function useActivityFilters(
     setFilters,
     timeRange,
     filterOptions,
+    refreshVersion,
+    refresh,
+    isRefreshing: refreshState.isRefreshing,
+    lastUpdatedAt: refreshState.lastUpdatedAt,
+    trackActivityRequest: refreshState.trackActivityRequest,
   };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }

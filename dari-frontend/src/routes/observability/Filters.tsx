@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { FilterX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
@@ -148,7 +148,7 @@ export function Filters({
         "flex gap-2",
         placement === "bar"
           ? "flex-col border-y border-border bg-card/40 px-4 py-3 lg:flex-row lg:items-center lg:justify-between"
-          : "min-w-max items-center py-2",
+          : "w-full min-w-max items-center py-2",
       )}
     >
       <div
@@ -157,21 +157,21 @@ export function Filters({
           placement === "bar" ? "flex-wrap" : "flex-nowrap",
         )}
       >
-        <div className="flex shrink-0 items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!canReset}
-            onClick={() =>
-              onChange({ ...DEFAULT_FILTERS, peopleOrKeys: [], models: [] })
-            }
-            aria-label="Reset Activity Filters"
-            title="Reset Activity Filters"
-            className="size-8 shrink-0 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
-          >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
-          </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!canReset}
+          onClick={() =>
+            onChange({ ...DEFAULT_FILTERS, peopleOrKeys: [], models: [] })
+          }
+          aria-label="Reset Activity Filters"
+          title="Reset Activity Filters"
+          className="size-8 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+        >
+          <FilterX className="size-3.5" aria-hidden="true" />
+        </Button>
+        <div className="shrink-0">
           <DropdownSelect
             value={value.routerId}
             onValueChange={(next) => update("routerId", next)}
@@ -258,9 +258,6 @@ export function Filters({
           )}
           selectedOptionStyle="accent"
         />
-      </div>
-
-      <div className="shrink-0">
         <DateRangeFilter
           value={{
             range: value.range,
