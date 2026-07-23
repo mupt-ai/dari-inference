@@ -10,6 +10,7 @@ import {
 } from "@/lib/routingToolSkills";
 import { errorMessage } from "@/lib/utils";
 import {
+  ActivityErrorBanner,
   EmptyState,
   MetricBand,
   Panel,
@@ -125,15 +126,19 @@ export function ToolsView({
     if (!selectedId) return;
     const controller = new AbortController();
     const update = detailResource.begin();
-    void getRoutingToolSkillDetail(
-      organizationId,
-      {
-        ...routingQueryFilters(filters, timeRange),
-        mode,
-        capabilityId: selectedId,
-        bucketSeconds,
-      },
-      controller.signal
+    void trackActivityRequest(
+      `${mode}-detail`,
+      detailScopeKey,
+      getRoutingToolSkillDetail(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          mode,
+          capabilityId: selectedId,
+          bucketSeconds,
+        },
+        controller.signal,
+      ),
     )
       .then(update.succeed)
       .catch((error: unknown) => {
@@ -143,12 +148,12 @@ export function ToolsView({
     return () => controller.abort();
   }, [
     bucketSeconds,
+    detailScopeKey,
     detailResource.begin,
-    mode,
-    organizationId,
-    selectedId,
+    refreshVersion,
     timeRange.endMs,
     timeRange.startMs,
+    trackActivityRequest,
   ]);
 
   const rows = useMemo(() => {
@@ -200,9 +205,7 @@ export function ToolsView({
       ) : (
         <>
           {activityResource.error ? (
-            <div className="border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              {activityResource.error}
-            </div>
+            <ActivityErrorBanner message={activityResource.error} />
           ) : null}
           <MetricBand
             className="xl:w-3/4"
@@ -252,7 +255,7 @@ export function ToolsView({
                 items={activity?.items ?? []}
                 selectedIds={selectedSeriesIds}
                 timeRange={timeRange}
-                loading={activityResource.isLoading || !activity}
+                loading={activityResource.isLoading && !activity}
                 onSelectedIdsChange={setSeriesIds}
               />
             </div>
@@ -262,7 +265,7 @@ export function ToolsView({
             mode={mode}
             rows={rows}
             totalCount={activity?.items.length ?? 0}
-            loading={activityResource.isLoading || !activity}
+            loading={activityResource.isLoading && !activity}
             sort={sort}
             searchQuery={searchQuery}
             onSearchQueryChange={(query) => {
@@ -284,7 +287,11 @@ export function ToolsView({
         detail={detailResource.data}
         totalUses={activity?.total_uses ?? 0}
         timeRange={timeRange}
-        loading={selectedId !== null && detailResource.isLoading}
+        loading={
+          selectedId !== null &&
+          detailResource.isLoading &&
+          !detailResource.data
+        }
         error={detailResource.error}
         open={selectedId !== null}
         onOpenChange={(open) => {

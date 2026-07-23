@@ -24,6 +24,7 @@ import { cn, errorMessage } from "@/lib/utils";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
 import {
+  ActivityErrorBanner,
   EmptyState,
   MetricBand,
   Panel,
@@ -228,7 +229,7 @@ export function ConversationsView({
     <div className="space-y-5">
       <ConversationMetrics activity={activity} page={page} />
 
-      {activityResource.error ? (
+      {activityResource.error && !activity ? (
         <Panel>
           <div className="p-4">
             <EmptyState
@@ -238,11 +239,16 @@ export function ConversationsView({
           </div>
         </Panel>
       ) : activity ? (
-        <ActivityModelMixPanel
-          series={activity.series}
-          timeRange={timeRange}
-          title="Activity Over Time"
-        />
+        <>
+          {activityResource.error ? (
+            <ActivityErrorBanner message={activityResource.error} />
+          ) : null}
+          <ActivityModelMixPanel
+            series={activity.series}
+            timeRange={timeRange}
+            title="Activity Over Time"
+          />
+        </>
       ) : (
         <Panel className="p-4">
           <div className="h-[22rem] min-w-0">
@@ -269,11 +275,15 @@ export function ConversationsView({
           </p>
         </div>
 
+        {pageResource.error && page ? (
+          <ActivityErrorBanner message={pageResource.error} />
+        ) : null}
+
         <ConversationTable
           page={page}
           conversations={page?.conversations ?? []}
           sort={sort}
-          error={pageResource.error}
+          error={page ? null : pageResource.error}
           onSort={handleSort}
           onOpen={(conversation) =>
             navigate(

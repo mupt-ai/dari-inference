@@ -10,7 +10,10 @@ import {
   type RoutingActivityPeopleKeys,
   type RoutingActivityPeopleSeries,
 } from "@/lib/routingPeopleActivity";
-import { Panel } from "@/routes/observability/activityComponents";
+import {
+  ActivityErrorBanner,
+  Panel,
+} from "@/routes/observability/activityComponents";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
 import { PeopleActivityCharts } from "@/routes/observability/PeopleActivityCharts";
 import { PeopleKeysDetail } from "@/routes/observability/PeopleKeysDetail";
@@ -221,6 +224,9 @@ export function PeopleKeysView({
   return (
     <div className="space-y-6">
       <Panel>
+        {peopleSeriesResource.error && peopleSeries ? (
+          <ActivityErrorBanner message={peopleSeriesResource.error} />
+        ) : null}
         {peopleSeries ? (
           <PeopleActivityCharts
             activeSeries={peopleSeries.active_people_series}
@@ -289,6 +295,10 @@ export function PeopleKeysView({
               : "Loading…"}
           </p>
         </div>
+
+        {identityResource.error && identityPage ? (
+          <ActivityErrorBanner message={identityResource.error} />
+        ) : null}
 
         <table
           id="people-keys-table"
@@ -369,7 +379,7 @@ export function PeopleKeysView({
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {identityResource.error ? (
+            {identityResource.error && !identityPage ? (
               <tr>
                 <td colSpan={7} className="px-4 py-10 text-center">
                   <p className="text-sm text-foreground">

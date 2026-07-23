@@ -100,6 +100,17 @@ export function Panel({
   );
 }
 
+export function ActivityErrorBanner({ message }: { message: string }) {
+  return (
+    <div
+      role="alert"
+      className="border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+    >
+      {message}
+    </div>
+  );
+}
+
 export function HorizontalBars({
   rows,
   valueFormatter = formatNumber,

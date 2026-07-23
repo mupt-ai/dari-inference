@@ -5,7 +5,10 @@ import {
   type RoutingActivityOverview,
 } from "@/lib/routingActivity";
 import { errorMessage } from "@/lib/utils";
-import { EmptyState } from "@/routes/observability/activityComponents";
+import {
+  ActivityErrorBanner,
+  EmptyState,
+} from "@/routes/observability/activityComponents";
 import { routingQueryFilters } from "@/routes/observability/activityFilterState";
 import {
   activityFilterScopeKey,
@@ -60,7 +63,7 @@ export default function ActivityOverviewPage() {
     trackActivityRequest,
   ]);
 
-  if (overview.error) {
+  if (overview.error && !overview.data) {
     return (
       <EmptyState
         title="Activity Could Not Be Loaded"
@@ -69,10 +72,13 @@ export default function ActivityOverviewPage() {
     );
   }
   return (
-    <OverviewView
-      overview={overview.data}
-      timeRange={timeRange}
-      filters={filters}
-    />
+    <div className="space-y-4">
+      {overview.error ? <ActivityErrorBanner message={overview.error} /> : null}
+      <OverviewView
+        overview={overview.data}
+        timeRange={timeRange}
+        filters={filters}
+      />
+    </div>
   );
 }

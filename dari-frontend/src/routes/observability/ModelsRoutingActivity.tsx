@@ -5,7 +5,10 @@ import {
   type RoutingActivityModels,
 } from "@/lib/routingActivity";
 import { ModelsRoutingView } from "@/routes/observability/ModelsRoutingView";
-import { EmptyState } from "@/routes/observability/activityComponents";
+import {
+  ActivityErrorBanner,
+  EmptyState,
+} from "@/routes/observability/activityComponents";
 import {
   routingQueryFilters,
   type TrackActivityRequest,
@@ -67,16 +70,21 @@ export function ModelsRoutingActivity({
 
   return (
     <div aria-busy={activity.isLoading}>
-      {activity.error ? (
+      {activity.error && !activity.data ? (
         <EmptyState
           title="Models & Routing Could Not Be Loaded"
           description={activity.error}
         />
       ) : (
-        <ModelsRoutingView
-          activity={activity.data}
-          loading={activity.isLoading || !activity.data}
-        />
+        <div className="space-y-4">
+          {activity.error ? (
+            <ActivityErrorBanner message={activity.error} />
+          ) : null}
+          <ModelsRoutingView
+            activity={activity.data}
+            loading={activity.isLoading && !activity.data}
+          />
+        </div>
       )}
     </div>
   );
