@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRootNodeState } from "../agent/nodeState.js";
 import type { ProductionRoutingExperiment } from "../routing/productionRouting.js";
 import type { GrpoPolicyClient } from "./policyClient.js";
-import { GrpoTrajectoryTurnSelector, type GrpoTurnDecision } from "./turnSelector.js";
+import {
+  GrpoTrajectoryTurnSelector,
+  grpoTrajectoryPromptCacheKey,
+  type GrpoTurnDecision,
+} from "./turnSelector.js";
 
 const roots: string[] = [];
 
@@ -73,6 +77,15 @@ function productionExperiment(
 }
 
 describe("GRPO trajectory turn selector", () => {
+  it("derives stable cache keys scoped to the group and trajectory", () => {
+    const first = grpoTrajectoryPromptCacheKey("group-1", "trajectory-1");
+
+    expect(first).toBe(grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"));
+    expect(first).not.toBe(grpoTrajectoryPromptCacheKey("group-1", "trajectory-2"));
+    expect(first).not.toBe(grpoTrajectoryPromptCacheKey("group-2", "trajectory-1"));
+    expect(first).toHaveLength(64);
+  });
+
   it("shares action permutations but uses distinct trajectory sampling seeds", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
@@ -97,6 +110,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment,
       evals: [],
       policyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -105,6 +119,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment,
       evals: [],
       policyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-2",
       artifactsRoot: root,
@@ -149,6 +164,7 @@ describe("GRPO trajectory turn selector", () => {
           policyVersion: policyVersion++,
         }),
       } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -179,6 +195,7 @@ describe("GRPO trajectory turn selector", () => {
           policyVersion: 4,
         }),
       } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -211,6 +228,7 @@ describe("GRPO trajectory turn selector", () => {
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -240,6 +258,78 @@ describe("GRPO trajectory turn selector", () => {
     );
   });
 
+  it("feeds a completed prefix hit into the next routing state and provider call", async () => {
+    const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
+    roots.push(root);
+    const prefixHit = { hash: "a".repeat(64), conversation_id: "conversation-1" };
+    const buildRoutingState = vi.fn(async () => productionState());
+    let callCount = 0;
+    const runRoutedChatCompletion = vi.fn(async (args) => {
+      const selectorRun = await args.selectorBackend.select({
+        request: args.request,
+        candidates: productionState().routing.candidates,
+        evals: args.evals,
+        selectorModel: "production-selector",
+        selectorInput: productionState().selectorInput,
+        selectorRequest: { model: "production-selector", messages: [] },
+        startedAt: Date.now(),
+        modelFallbackEnabled: false,
+      });
+      const result = productionRuntimeResult(
+        selectorRun.decision.selectedModel,
+        selectorRun.decision.reasoningEffort,
+      );
+      callCount += 1;
+      return callCount === 1 ? { ...result, prefixHit } : result;
+    });
+    const selector = new GrpoTrajectoryTurnSelector({
+      experiment: productionExperiment({ buildRoutingState, runRoutedChatCompletion }),
+      evals: [],
+      policyClient: {
+        sample: async () => ({
+          schemaVersion: 1,
+          kind: "grpo_policy_sample",
+          completion: '{"action":"A"}',
+          completionTokenIds: [1],
+          tokenLogprobs: [-0.1],
+          policyVersion: 0,
+        }),
+      } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
+      groupSeed: 42,
+      trajectoryId: "trajectory-1",
+      artifactsRoot: root,
+    });
+    const state = createRootNodeState({
+      task: { environment: "swebench_verified", taskId: "task-1" },
+      message: "Fix the test.",
+      instructions: "You are a coding agent.",
+    });
+
+    await routedModelForTurn(selector, 0, state);
+    await routedModelForTurn(selector, 1, state);
+
+    expect(buildRoutingState).toHaveBeenNthCalledWith(
+      1,
+      expect.not.objectContaining({ prefixHits: expect.anything() }),
+    );
+    expect(buildRoutingState).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ prefixHits: [prefixHit] }),
+    );
+    expect(runRoutedChatCompletion).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ prefixHits: [prefixHit] }),
+    );
+    const promptCacheKeys = runRoutedChatCompletion.mock.calls.map(
+      ([args]) => args.request["prompt_cache_key"],
+    );
+    expect(promptCacheKeys).toEqual([
+      grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"),
+      grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"),
+    ]);
+  });
+
   it("uses the first current candidate as placeholder when speculation drops the prior candidate", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
@@ -262,6 +352,7 @@ describe("GRPO trajectory turn selector", () => {
       }),
       evals: [],
       policyClient: {} as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -353,6 +444,7 @@ describe("GRPO trajectory turn selector", () => {
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -429,6 +521,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({ runRoutedChatCompletion }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -499,6 +592,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({ runRoutedChatCompletion }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -527,23 +621,28 @@ describe("GRPO trajectory turn selector", () => {
     });
   });
 
-  it("passes the same compacted multimodal request to placeholder state and runtime", async () => {
+  it("keeps the provider request full while compacting only the policy selector view", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
     const buildRequests: unknown[] = [];
     const runRequests: unknown[] = [];
+    const sampledPrompts: unknown[] = [];
     const buildRoutingState = vi.fn(async (args) => {
       buildRequests.push(args.request);
       return productionState();
     });
     const runRoutedChatCompletion = vi.fn(async (args) => {
       runRequests.push(args.request);
+      const request = args.request as { messages?: unknown };
       const selectorRun = await args.selectorBackend.select({
         request: args.request,
         candidates: productionState().routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
-        selectorInput: productionState().selectorInput,
+        selectorInput: {
+          ...productionState().selectorInput,
+          messages: request.messages,
+        },
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
         modelFallbackEnabled: false,
@@ -554,15 +653,19 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({ buildRoutingState, runRoutedChatCompletion }),
       evals: [],
       policyClient: {
-        sample: async () => ({
-          schemaVersion: 1,
-          kind: "grpo_policy_sample",
-          completion: '{"action":"A"}',
-          completionTokenIds: [1],
-          tokenLogprobs: [-0.1],
-          policyVersion: 0,
-        }),
+        sample: async (args: unknown) => {
+          sampledPrompts.push(args);
+          return {
+            schemaVersion: 1,
+            kind: "grpo_policy_sample",
+            completion: '{"action":"A"}',
+            completionTokenIds: [1],
+            tokenLogprobs: [-0.1],
+            policyVersion: 0,
+          };
+        },
       } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -606,13 +709,21 @@ describe("GRPO trajectory turn selector", () => {
     await stream.result();
 
     expect(runRequests[0]).toEqual(buildRequests[0]);
+    expect((runRequests[0] as Record<string, unknown>)["prompt_cache_key"]).toBe(
+      grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"),
+    );
     const serializedRequest = JSON.stringify(runRequests[0]);
-    expect(serializedRequest).toContain("Router-only compaction");
+    expect(serializedRequest).not.toContain("Router-only compaction");
+    expect(serializedRequest).not.toContain("[router history truncated]");
+    expect(serializedRequest).toContain(`old-${"a".repeat(900)}`);
     expect(serializedRequest).toContain("data:image/png;base64,visible-image");
     expect(serializedRequest).toContain("latest result");
-    expect(serializedRequest).toContain("[router history truncated]");
-    expect(serializedRequest).not.toContain(`old-${"a".repeat(900)}`);
     expect(serializedRequest).not.toContain("placeholder-cache-key");
+
+    const serializedPolicyPrompt = JSON.stringify(sampledPrompts[0]);
+    expect(serializedPolicyPrompt).toContain("Router-only compaction");
+    expect(serializedPolicyPrompt).toContain("latest result");
+    expect(serializedPolicyPrompt).not.toContain(`old-${"a".repeat(900)}`);
   });
 
   it("returns only the trained primary action and leaves fallback ownership to production", async () => {
@@ -657,6 +768,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({ runRoutedChatCompletion }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -702,6 +814,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({ runRoutedChatCompletion }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -746,6 +859,7 @@ describe("GRPO trajectory turn selector", () => {
         }),
         evals: [],
         policyClient: {} as GrpoPolicyClient,
+        groupId: "group-1",
         groupSeed: 42,
         trajectoryId: `trajectory-${message.replaceAll(" ", "-")}`,
         artifactsRoot: root,
@@ -770,6 +884,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment(),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -785,6 +900,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment(),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
@@ -801,6 +917,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment(),
       evals: [],
       policyClient: {} as GrpoPolicyClient,
+      groupId: "group-1",
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: "/tmp/grpo-selector-test",

@@ -19,6 +19,12 @@ import type { JsonObject } from "../types.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
 import { nowIso } from "../utils/time.js";
 import {
+  auditCandidateEvalCoverage,
+  constrainProductionRoutingExperiment,
+  requireEligibleCandidates,
+} from "./candidateCoverage.js";
+import { createEvalCatalogSnapshot } from "./evalPermutation.js";
+import {
   combineTrajectoryContinuation,
   createGroupManifestSpec,
   readCompletedGroup,
@@ -40,6 +46,7 @@ interface GroupContext {
   run: SandboxRunOptions;
   artifacts: TrajectoryArtifacts;
   rootSnapshotId: string;
+  experiment: RunGrpoTaskGroupOptions["experiment"];
 }
 
 interface TrajectoryProgress {
@@ -56,8 +63,17 @@ export async function runGrpoTaskGroup(
   if (completedGroup !== undefined) return completedGroup;
 
   const context = await prepareGroup(options);
-  const progress = await loadTrajectoryProgress(options, context.run.maxTurns);
-  const selectors = await createTurnSelectors(options, context.artifacts, progress.existing);
+  const progress = await loadTrajectoryProgress(
+    options,
+    context.run.maxTurns,
+    context.artifacts.artifactsRoot,
+  );
+  const selectors = await createTurnSelectors(
+    options,
+    context.experiment,
+    context.artifacts,
+    progress.existing,
+  );
   await assertResumePolicyVersion(options.policyClient, selectors, progress.existing);
 
   const trajectories = await runTrajectories(options, context, progress, selectors);
@@ -75,6 +91,9 @@ export async function runGrpoTaskGroup(
     outcomes,
     policyClient: options.policyClient,
     updatePolicy: options.updatePolicy ?? true,
+    ...(options.agentStepPenaltyWeight === undefined
+      ? {}
+      : { agentStepPenaltyWeight: options.agentStepPenaltyWeight }),
     ...(options.preferenceBonusWeight === undefined
       ? {}
       : { preferenceBonusWeight: options.preferenceBonusWeight }),
@@ -100,23 +119,47 @@ export async function runGrpoTaskGroup(
 
 async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupContext> {
   const run = normalizeRunOptions(options.run);
-  const resuming = await pathExists(options.outDir);
+  const existingOutDir = await pathExists(options.outDir);
   const artifacts = await initializeTrajectoryArtifacts({
     outDir: options.outDir,
-    preserveExisting: resuming,
+    preserveExisting: existingOutDir,
   });
   const rootState = createRootNodeState({
     task: run.task,
     message: run.message,
     instructions: DEFAULT_AGENT_INSTRUCTIONS,
   });
-  const initialRoutingState = await options.experiment.buildRoutingState({
-    request: routingRequestForNodeState(rootState),
+  const request = routingRequestForNodeState(rootState);
+  const availableRoutingState = await options.experiment.buildRoutingState({
+    request,
+    evals: options.evalPermutation.evals,
+  });
+  const availableCandidates = routingCandidates(availableRoutingState.routing);
+  const candidateEvalCoverage = auditCandidateEvalCoverage({
+    cards: createEvalCatalogSnapshot({
+      routerId: "grpo_candidate_coverage",
+      capturedAt: nowIso(),
+      catalog: options.experiment.publicEvalCatalog,
+    }).cards,
+    candidates: availableCandidates,
+  });
+  const eligibleCandidates = requireEligibleCandidates(candidateEvalCoverage);
+  const experiment = constrainProductionRoutingExperiment(
+    options.experiment,
+    eligibleCandidates,
+  );
+  const initialRoutingState = await experiment.buildRoutingState({
+    request,
     evals: options.evalPermutation.evals,
   });
   const initialCandidates = routingCandidates(initialRoutingState.routing);
-  const manifestSpec = createGroupManifestSpec(options, run.task, initialCandidates);
-  const existingManifest = resuming
+  const manifestSpec = createGroupManifestSpec(
+    options,
+    run.task,
+    initialCandidates,
+    candidateEvalCoverage,
+  );
+  const existingManifest = await pathExists(artifacts.runPath)
     ? await readGroupManifest(artifacts.runPath, manifestSpec)
     : undefined;
 
@@ -136,36 +179,72 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     rootSnapshotId,
     createdAt: existingManifest?.createdAt ?? nowIso(),
   });
-  return { run, artifacts, rootSnapshotId };
+  return { run, artifacts, rootSnapshotId, experiment };
 }
 
 async function loadTrajectoryProgress(
   options: RunGrpoTaskGroupOptions,
   maxTurns: number,
+  artifactsRoot: string,
 ): Promise<TrajectoryProgress> {
   const stored = await Promise.all(
     Array.from({ length: options.trajectoryCount }, async (_, index) =>
       await readStoredTrajectoryResult(options.outDir, trajectoryId(index)),
     ),
   );
-  const completed = stored.map((result) =>
-    result?.record.testsPassed === true || result?.record.testsPassed === false
-      ? result
-      : undefined,
+  const completed = await Promise.all(
+    stored.map(async (result, index) =>
+      (result?.record.testsPassed === true || result?.record.testsPassed === false) &&
+        await hasRecordedDecisionPrefix(
+          artifactsRoot,
+          trajectoryId(index),
+          result.record.turns,
+        )
+        ? result
+        : undefined
+    ),
   );
   const resumable = await Promise.all(
-    stored.map(async (result, index) =>
-      completed[index] === undefined
-        ? await resumableTrajectoryResult(result, maxTurns, options.manager)
-        : undefined,
-    ),
+    stored.map(async (result, index) => {
+      if (completed[index] !== undefined) return undefined;
+      const resumable = await resumableTrajectoryResult(result, maxTurns, options.manager);
+      if (resumable === undefined) return undefined;
+      return await hasRecordedDecisionPrefix(
+        artifactsRoot,
+        trajectoryId(index),
+        resumable.record.turns,
+      )
+        ? resumable
+        : undefined;
+    }),
   );
   const existing = completed.map((result, index) => result ?? resumable[index]);
   return { completed, resumable, existing };
 }
 
+async function hasRecordedDecisionPrefix(
+  artifactsRoot: string,
+  trajectoryId: string,
+  turnCount: number,
+): Promise<boolean> {
+  if (turnCount <= 0) return false;
+  try {
+    return (await readRecordedDecisions(artifactsRoot, trajectoryId)).length >= turnCount;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message ===
+        `Completed GRPO trajectory ${trajectoryId} has no recorded policy decisions`
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 async function createTurnSelectors(
   options: RunGrpoTaskGroupOptions,
+  experiment: RunGrpoTaskGroupOptions["experiment"],
   artifacts: TrajectoryArtifacts,
   existingResults: Array<RunTrajectoryResult | undefined>,
 ): Promise<GrpoTrajectoryTurnSelector[]> {
@@ -180,9 +259,10 @@ async function createTurnSelectors(
             existing.record.turns,
           );
       return new GrpoTrajectoryTurnSelector({
-        experiment: options.experiment,
+        experiment,
         evals: options.evalPermutation.evals,
         policyClient: options.policyClient,
+        groupId: options.groupId,
         groupSeed: options.evalPermutation.seed,
         trajectoryId: id,
         artifactsRoot: artifacts.artifactsRoot,
@@ -262,6 +342,8 @@ function trajectoryOutcomes(
       trajectoryId: result.record.trajectoryId,
       testsPassed: result.record.testsPassed,
       costUsd: trajectoryCostUsd(result.steps.map((step) => step.turn)),
+      turnCount: result.record.turns,
+      modelCallCount: result.record.modelCalls,
       ...(preferenceBonusWeight === 0
         ? {}
         : {
@@ -314,6 +396,14 @@ function validateOptions(options: RunGrpoTaskGroupOptions): void {
       `GRPO trajectory count must be an integer of at least ${minimumTrajectoryCount}`,
     );
   }
+  const agentStepPenaltyWeight = options.agentStepPenaltyWeight ?? 0;
+  if (
+    !Number.isFinite(agentStepPenaltyWeight) ||
+    agentStepPenaltyWeight < 0 ||
+    agentStepPenaltyWeight >= 0.95
+  ) {
+    throw new Error("GRPO agent step penalty weight must be finite and in [0, 0.95)");
+  }
   const preferenceBonusWeight = options.preferenceBonusWeight ?? 0;
   if (
     !Number.isFinite(preferenceBonusWeight) ||
@@ -321,6 +411,9 @@ function validateOptions(options: RunGrpoTaskGroupOptions): void {
     preferenceBonusWeight >= 0.95
   ) {
     throw new Error("GRPO preference bonus weight must be finite and in [0, 0.95)");
+  }
+  if (agentStepPenaltyWeight + preferenceBonusWeight >= 0.95) {
+    throw new Error("GRPO agent step penalty and preference bonus weights must sum to less than 0.95");
   }
   if (preferenceBonusWeight > 0 && (options.preferredModels?.length ?? 0) === 0) {
     throw new Error("GRPO preference bonus requires at least one preferred model");

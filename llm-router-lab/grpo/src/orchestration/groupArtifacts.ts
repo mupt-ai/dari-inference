@@ -4,12 +4,13 @@ import type { RunTrajectoryResult } from "../agent/trajectoryTypes.js";
 import type { SandboxRunOptions } from "../agent/types.js";
 import type { TrajectoryRunManager } from "../sandbox/runtime.js";
 import { pathExists, readJson } from "../storage/json.js";
+import type { GrpoCandidateCoverageAudit } from "./candidateCoverage.js";
 import type { GrpoEvalPermutation } from "./evalPermutation.js";
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
 import type { GrpoTurnDecision } from "./turnSelector.js";
 
 export interface GrpoGroupManifestSpec {
-  schemaVersion: 1;
+  schemaVersion: 2;
   kind: "grpo_group_manifest";
   groupId: string;
   task: SandboxRunOptions["task"];
@@ -21,6 +22,7 @@ export interface GrpoGroupManifestSpec {
   preferredModels: string[];
   routerHistoryCharBudget: number | null;
   initialCandidates: Array<{ model: string; reasoningEffort: string }>;
+  candidateEvalCoverage: GrpoCandidateCoverageAudit;
   evalPermutation: GrpoEvalPermutation;
 }
 
@@ -33,9 +35,10 @@ export function createGroupManifestSpec(
   options: RunGrpoTaskGroupOptions,
   task: SandboxRunOptions["task"],
   initialCandidates: Array<{ model: string; reasoningEffort: string }>,
+  candidateEvalCoverage: GrpoCandidateCoverageAudit,
 ): GrpoGroupManifestSpec {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "grpo_group_manifest",
     groupId: options.groupId,
     task,
@@ -47,6 +50,7 @@ export function createGroupManifestSpec(
     preferredModels: options.preferredModels ?? [],
     routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,
     initialCandidates,
+    candidateEvalCoverage,
     evalPermutation: options.evalPermutation,
   };
 }

@@ -83,6 +83,9 @@ describe("GRPO action permutation", () => {
     const [systemMessage, userMessage] = first.policyPrompt.messages;
     const promptInput = JSON.parse(userMessage.content);
     expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT });
+    expect(systemMessage.content).toContain(
+      "A missing benchmark score means that action was not evaluated",
+    );
     expect(promptInput["candidate_actions"]).toEqual([
       { action: "A" },
       { action: "B" },

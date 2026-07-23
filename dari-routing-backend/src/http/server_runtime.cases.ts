@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { buildProductionRoutingState } from "../context/routing_state";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import {
   createExperimentRoutedRuntimeReporter,
@@ -31,11 +32,11 @@ test("production handler continues through the default production selector", asy
 
 test("injected selector drives the shared routed runtime and provider output normalization", async () => {
   testState.providerUsageOverride = {
-    input: 11,
+    input: 1100,
     output: 7,
-    cacheRead: 3,
+    cacheRead: 200,
     cacheWrite: 5,
-    totalTokens: 26,
+    totalTokens: 1312,
     cost: {
       input: 0.011,
       output: 0.021,
@@ -68,6 +69,7 @@ test("injected selector drives the shared routed runtime and provider output nor
     interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user", content: "debug this" }],
+      prompt_cache_key: "grpo-cache-key",
     }),
     credentials: twoModelCredentials({ model_fallback_enabled: false }),
     selectorBackend: testSelectorBackend(selectorAdapter),
@@ -83,6 +85,39 @@ test("injected selector drives the shared routed runtime and provider output nor
     reasoningEffort: "medium",
   });
   expect(result.output.usage.cost.total).toBe(0.039);
+  expect(testState.providerCalls[0]?.sessionId).toBe("grpo-cache-key");
+  const prefixHit = result.prefixHit;
+  expect(prefixHit).toBeDefined();
+  if (prefixHit === undefined) throw new Error("expected completed prefix hit");
+  expect(prefixHit).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+    reasoning_bucket: "medium",
+    message_depth: 2,
+    block_depth: 1,
+    prompt_tokens: 1305,
+    input_tokens: 1100,
+    cache_read_tokens: 200,
+    cache_write_tokens: 5,
+  });
+  expect(prefixHit.hash).toHaveLength(64);
+  const nextState = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    request: {
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "debug this" },
+        { role: "assistant", content: "hello" },
+        { role: "user", content: "keep going" },
+      ],
+    },
+    credentials: twoModelCredentials({ prefix_hits: [prefixHit] }),
+  });
+  expect(nextState.routing.conversationId).toBe(prefixHit.conversation_id);
+  expect(nextState.routing.costEstimates.find(
+    (estimate) => estimate.model === "anthropic/claude-sonnet-4-6",
+  )?.warm_tokens).toBeGreaterThan(0);
   expect(JSON.stringify(result)).not.toContain("sk-anthropic");
 });
 
@@ -232,6 +267,73 @@ test("in-process speculative selector failures preserve settled provider usage",
       },
     });
   }
+});
+
+
+test("slm routing feeds public catalog evals into the selector input; custom does not", async () => {
+  const catalogCard = {
+    id: "eval_tb21",
+    name: "Terminal-Bench 2.1",
+    description: "Sandboxed terminal tasks.",
+    min_score: 0,
+    max_score: 100,
+    source_id: "src_vals",
+    source_name: "Vals AI",
+    source_url: "https://example.invalid/tb21",
+    harness: "leaderboard",
+    updated_at: "2026-07-17T00:00:00Z",
+    scores: [
+      {
+        model_id: "anthropic/claude-sonnet-4-6",
+        score: 80.5,
+        notes: null,
+        thinking_level: "medium",
+      },
+    ],
+  };
+  const staleCard = {
+    ...catalogCard,
+    id: "eval_stale",
+    name: "Stale Card",
+    updated_at: null,
+  };
+  const seenEvalNames: string[] = [];
+  const selectorAdapter: SelectorAdapter = async (args) => {
+    const input = args.selectorInput as {
+      imported_evals?: Array<Record<string, unknown>>;
+    };
+    seenEvalNames.push(
+      ...(input.imported_evals ?? []).map((entry) => String(entry.name ?? entry.eval_name ?? "")),
+    );
+    return {
+      decision: {
+        selectedModel: "anthropic/claude-sonnet-4-6",
+        reasoningEffort: "medium",
+        reason: "test injected selector",
+      },
+      selectorModel: "grpo-test-selector",
+      candidates: args.candidates,
+      selectorInput: args.selectorInput,
+      selectorRequest: args.selectorRequest,
+      outputText: '{"action":"A"}',
+      usage: null,
+      latencyMs: Date.now() - args.startedAt,
+    };
+  };
+  const result = await runExplicitRoutedInteraction({
+    routerId: "rtr_managed",
+    interaction: internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello catalog" }],
+    }),
+    credentials: twoModelCredentials({
+      public_eval_catalog: [catalogCard, staleCard],
+    } as Partial<ResolvedRouter>),
+    selectorBackend: testSelectorBackend(selectorAdapter),
+  });
+  expect(result.routing.selectedModel).toBe("anthropic/claude-sonnet-4-6");
+  expect(seenEvalNames).toContain("Terminal-Bench 2.1");
+  expect(seenEvalNames).not.toContain("Stale Card");
 });
 
 function twoModelCredentials(

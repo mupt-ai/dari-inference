@@ -74,6 +74,7 @@ describe("routed agent stream", () => {
         return result;
       }),
       evals: [{ id: "eval" }],
+      prefixHits: [{ hash: "a".repeat(64), conversation_id: "conversation-1" }],
       selectorAdapter: async (args) => ({
         decision: {
           selectedModel: args.candidates[0]!.model,
@@ -132,6 +133,7 @@ describe("routed agent stream", () => {
 
     expect(received).toMatchObject({
       evals: [{ id: "eval" }],
+      prefixHits: [{ hash: "a".repeat(64), conversation_id: "conversation-1" }],
       previousDecision: {
         model: "openai/gpt-4.1-mini",
         reasoningEffort: "off",

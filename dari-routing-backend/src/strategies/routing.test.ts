@@ -766,6 +766,9 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   expect(selectorRequests[0].temperature).toBeUndefined();
   const systemText = String((selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
   expect(systemText).toContain("capability is never traded away for cost");
+  expect(systemText).toContain(
+    "A missing benchmark score means that candidate pair was not evaluated",
+  );
   expect(systemText).toContain("Prefer the previous_decision pair");
   expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
   expect(systemText).toContain("preferred cost-comparison pool");
@@ -875,7 +878,7 @@ test("single-message selector trim still shrinks when the prompt is barely over 
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
-  selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
+  selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 128) / 4);
   const run = await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");

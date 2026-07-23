@@ -25,7 +25,7 @@ import {
 } from "./actionPermutation.js";
 import { GrpoPolicyClient } from "./policyClient.js";
 import type { GrpoPolicySample } from "./policyProtocol.js";
-import { routingRequestForNodeState } from "./routingRequest.js";
+import { compactRoutingHistory, routingRequestForNodeState } from "./routingRequest.js";
 
 export interface GrpoTurnDecision extends JsonObject {
   schemaVersion: 1;
@@ -50,6 +50,8 @@ export interface GrpoTurnDecision extends JsonObject {
 
 export class GrpoTrajectoryTurnSelector {
   readonly decisions: GrpoTurnDecision[];
+  private readonly promptCacheKey: string;
+  private readonly prefixHits: JsonObject[] = [];
   private policyVersion: number | undefined;
 
   constructor(
@@ -57,6 +59,7 @@ export class GrpoTrajectoryTurnSelector {
       experiment: ProductionRoutingExperiment;
       evals: JsonObject[];
       policyClient: GrpoPolicyClient;
+      groupId: string;
       groupSeed: number;
       trajectoryId: string;
       artifactsRoot: string;
@@ -65,6 +68,10 @@ export class GrpoTrajectoryTurnSelector {
     },
   ) {
     this.decisions = [...(options.existingDecisions ?? [])];
+    this.promptCacheKey = grpoTrajectoryPromptCacheKey(
+      options.groupId,
+      options.trajectoryId,
+    );
     const versions = new Set(this.decisions.map((decision) => decision.sample.policyVersion));
     if (versions.size > 1) {
       throw new Error(
@@ -86,8 +93,9 @@ export class GrpoTrajectoryTurnSelector {
     nodeState: SandboxNodeState,
   ): Promise<ModelTurnSelection> {
     const request = this.routingRequestForTurn(nodeState);
+    const prefixHits = [...this.prefixHits];
     const previousCandidate = this.previousCandidate();
-    const routingState = await this.routingStateForRequest(request);
+    const routingState = await this.routingStateForRequest(request, prefixHits);
     const candidates = routingCandidates(routingState);
     const placeholderCandidate =
       this.options.experiment.speculativeRouting &&
@@ -122,6 +130,7 @@ export class GrpoTrajectoryTurnSelector {
       evals: this.options.evals,
       selectorAdapter,
       request,
+      ...(prefixHits.length === 0 ? {} : { prefixHits }),
       ...(previousCandidate === undefined
         ? {}
         : { previousDecision: previousDecision(previousCandidate) }),
@@ -133,7 +142,11 @@ export class GrpoTrajectoryTurnSelector {
           throw new Error("GRPO routed runtime completed without a selector decision");
         }
         recordDecisionPromise ??= sampledDecisionPromise.then(async (decision) =>
-          await this.recordDecision(decision, servedCandidateFromRuntimeResult(result))
+          await this.recordDecision(
+            decision,
+            servedCandidateFromRuntimeResult(result),
+            result.prefixHit,
+          )
         ).catch((error: unknown) => {
           recordDecisionPromise = undefined;
           throw error;
@@ -149,19 +162,37 @@ export class GrpoTrajectoryTurnSelector {
   }
 
   private routingRequestForTurn(nodeState: SandboxNodeState): JsonObject {
-    return routingRequestForNodeState(
-      nodeState,
-      this.options.routerHistoryCharBudget === undefined
-        ? {}
-        : { historyCharBudget: this.options.routerHistoryCharBudget },
-    );
+    // The provider-bound request always carries the full conversation; the
+    // router history budget applies only to the policy's selector view in
+    // sampleDecisionForState.
+    return routingRequestForNodeState(nodeState, {
+      promptCacheKey: this.promptCacheKey,
+    });
   }
 
-  private async routingStateForRequest(request: JsonObject): Promise<ProductionRoutingState> {
+  private compactedSelectorState(state: ProductionRoutingState): ProductionRoutingState {
+    const budget = this.options.routerHistoryCharBudget;
+    if (budget === undefined) return state;
+    const messages = state.selectorInput["messages"];
+    if (!Array.isArray(messages)) return state;
+    return {
+      ...state,
+      selectorInput: {
+        ...state.selectorInput,
+        messages: compactRoutingHistory(messages as JsonObject[], budget),
+      },
+    };
+  }
+
+  private async routingStateForRequest(
+    request: JsonObject,
+    prefixHits: JsonObject[],
+  ): Promise<ProductionRoutingState> {
     const previousCandidate = this.previousCandidate();
     return this.options.experiment.buildRoutingState({
       request,
       evals: this.options.evals,
+      ...(prefixHits.length === 0 ? {} : { prefixHits }),
       ...(previousCandidate === undefined
         ? {}
         : { previousDecision: previousDecision(previousCandidate) }),
@@ -179,7 +210,7 @@ export class GrpoTrajectoryTurnSelector {
   ): Promise<GrpoTurnDecision> {
     const actionSeed = deriveSeed(this.options.groupSeed, `action-turn-${turnIndex}`);
     const anonymousState = createGrpoAnonymousRoutingState({
-      state: routingState,
+      state: this.compactedSelectorState(routingState),
       seed: actionSeed,
     });
     const sampleSeed = deriveSeed(
@@ -224,10 +255,12 @@ export class GrpoTrajectoryTurnSelector {
   private async recordDecision(
     decision: GrpoTurnDecision,
     servedCandidate: ProductionRoutingCandidate,
+    prefixHit: JsonObject | undefined,
   ): Promise<void> {
     const recorded = { ...decision, servedCandidate };
     await writeJson(recorded.artifactPath, recorded);
     this.decisions.push(recorded);
+    if (prefixHit !== undefined) this.prefixHits.push(prefixHit);
     this.policyVersion = recorded.sample.policyVersion;
   }
 
@@ -237,6 +270,21 @@ export class GrpoTrajectoryTurnSelector {
     }
     return this.policyVersion;
   }
+}
+
+export function grpoTrajectoryPromptCacheKey(
+  groupId: string,
+  trajectoryId: string,
+): string {
+  if (groupId.length === 0) throw new Error("GRPO group id must not be empty");
+  if (trajectoryId.length === 0) throw new Error("GRPO trajectory id must not be empty");
+  const digest = createHash("sha256")
+    .update("grpo-trajectory-cache-v1\u0000")
+    .update(groupId)
+    .update("\u0000")
+    .update(trajectoryId)
+    .digest("hex");
+  return `grpo-${digest.slice(0, 59)}`;
 }
 
 function previousDecision(

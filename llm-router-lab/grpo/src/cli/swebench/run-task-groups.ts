@@ -61,6 +61,9 @@ export interface GrpoRunSummary {
   totalProviderCostUsd: number;
   budgetUsd: number;
   budgetScope: "model_provider_cost";
+  agentStepPenaltyWeight: number;
+  agentStepPenaltyBasis: "extra_model_calls";
+  preferenceBonusWeight: number;
   lastPolicyVersion: number;
   groups: GrpoGroupResult[];
   error?: string | undefined;
@@ -124,6 +127,9 @@ export async function runTaskGroups(args: {
       phase: "group completed",
       lastEvent: `${taskId}: $${group.totalCostUsd.toFixed(2)}, policy v${group.nextPolicyVersion}`,
     });
+    if (options.stopAfterTaskCount !== undefined && groups.length >= options.stopAfterTaskCount) {
+      return await stopAfterTaskGate(options, state.rows.length, groups, statusPath, taskId, index);
+    }
   }
 
   return createRunSummary(options, state.rows.length, groups, "completed");
@@ -198,6 +204,7 @@ function createGroupOptions(
     trajectoryCount: args.options.trajectoryCount,
     trajectoryConcurrency: args.options.trajectoryConcurrency,
     updatePolicy: args.options.mode === "train",
+    agentStepPenaltyWeight: args.options.agentStepPenaltyWeight,
     preferenceBonusWeight: args.options.preferenceBonusWeight,
     preferredModels: args.options.preferredModels,
     ...(args.options.routerHistoryCharBudget === undefined
@@ -374,6 +381,34 @@ async function stopForBudget(
   return summary;
 }
 
+async function stopAfterTaskGate(
+  options: RunGrpoOptions,
+  selectedTaskCount: number,
+  groups: GrpoGroupResult[],
+  statusPath: string,
+  taskId: string,
+  index: number,
+): Promise<GrpoRunSummary> {
+  const summary = createRunSummary(
+    options,
+    selectedTaskCount,
+    groups,
+    "running",
+  );
+  await writeRunSummary(options.outDir, summary);
+  await appendJsonl(statusPath, {
+    event: "task_count_gate_stopped_after_group",
+    taskId,
+    index,
+    completedTaskCount: groups.length,
+    stopAfterTaskCount: options.stopAfterTaskCount,
+    totalProviderCostUsd: summary.totalProviderCostUsd,
+    budgetUsd: options.budgetUsd,
+    createdAt: nowIso(),
+  });
+  return summary;
+}
+
 function budgetWouldBeExceeded(groups: GrpoGroupResult[], budgetUsd: number): boolean {
   if (groups.length === 0) return false;
   const spent = groups.reduce((total, group) => total + group.totalCostUsd, 0);
@@ -402,6 +437,9 @@ export function createRunSummary(
     totalProviderCostUsd: groups.reduce((total, group) => total + group.totalCostUsd, 0),
     budgetUsd: options.budgetUsd,
     budgetScope: "model_provider_cost",
+    agentStepPenaltyWeight: options.agentStepPenaltyWeight,
+    agentStepPenaltyBasis: "extra_model_calls",
+    preferenceBonusWeight: options.preferenceBonusWeight,
     lastPolicyVersion: groups.at(-1)?.nextPolicyVersion ?? 0,
     groups,
     ...(error === undefined ? {} : { error }),

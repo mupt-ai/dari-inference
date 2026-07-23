@@ -4,6 +4,7 @@ import type {
   RoutingDecision,
   StrategyCandidateResolution,
 } from "@dari/router-core";
+import { publicCatalogSelectorEvals } from "../context/eval_catalog";
 import { HttpError } from "../http/errors";
 import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";
 import type { ResolvedRouter } from "../types";
@@ -51,7 +52,12 @@ export async function routeDecision(
   const run = await selectModel({
     request: args.payload,
     candidates: resolution.candidates,
-    evals: credentials.evals ?? [],
+    evals: custom
+      ? credentials.evals ?? []
+      : [
+          ...(credentials.evals ?? []),
+          ...publicCatalogSelectorEvals(credentials.public_eval_catalog),
+        ],
     previousDecision: args.previousDecision,
     costEstimates: resolution.costEstimates,
     sessionId: args.conversationId,

@@ -51,6 +51,7 @@ describe("production routing experiment validation", () => {
           reason: "test",
         },
         output: { usage },
+        prefixHit: { hash: "a".repeat(64), conversation_id: "conversation-1" },
       }),
     });
 
@@ -80,6 +81,7 @@ describe("production routing experiment validation", () => {
         reason: "test",
       },
       output: { usage },
+      prefixHit: { hash: "a".repeat(64), conversation_id: "conversation-1" },
     });
 
     const badState = await loadWithExperiment({

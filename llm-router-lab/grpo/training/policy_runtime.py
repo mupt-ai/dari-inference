@@ -14,6 +14,7 @@ import torch
 
 from policy_requests import SampleRequest, UpdateDecision, UpdateRequest
 from router_grpo import (
+    batched_constrained_completion_logprobs,
     clipped_grpo_loss,
     constrained_choices,
     constrained_completion_logprobs,
@@ -34,6 +35,8 @@ class GrpoPolicyConfig:
     clip_epsilon: float = 0.2
     temperature: float = 1.0
     max_prompt_tokens: int = 32_768
+    update_batch_size: int = 1
+    update_batch_token_budget: int = 0
     max_update_prompt_tokens: int = 16_384
     max_grad_norm: float = 1.0
     seed: int = 7
@@ -158,12 +161,56 @@ class GrpoPolicyRuntime:
         self.optimizer.zero_grad(set_to_none=True)
         weighted_loss = 0.0
         weighted_clip = 0.0
-        for decision in decisions:
-            loss, clipped = self._decision_loss(decision)
-            normalized_weight = decision.weight / total_weight
-            (loss * normalized_weight).backward()
-            weighted_loss += float(loss.detach()) * normalized_weight
-            weighted_clip += float(clipped.detach()) * normalized_weight
+        batch_size = max(1, self.config.update_batch_size)
+        if batch_size == 1:
+            for decision in decisions:
+                loss, clipped = self._decision_loss(decision)
+                normalized_weight = decision.weight / total_weight
+                (loss * normalized_weight).backward()
+                weighted_loss += float(loss.detach()) * normalized_weight
+                weighted_clip += float(clipped.detach()) * normalized_weight
+        else:
+            # Length-sorted chunks keep padding waste low; the per-decision
+            # clipped-loss math is unchanged, only the forward is batched.
+            ordered = sorted(
+                decisions,
+                key=lambda decision: len(decision.prompt_ids) + len(decision.completion_token_ids),
+            )
+            for chunk in _pack_decision_chunks(
+                ordered, batch_size, self.config.update_batch_token_budget
+            ):
+                logprob_rows = batched_constrained_completion_logprobs(
+                    self.model,
+                    [
+                        (
+                            decision.prompt_ids,
+                            decision.completion_token_ids,
+                            constrained_choices(self.tokenizer, decision.actions),
+                        )
+                        for decision in chunk
+                    ],
+                    self.config.temperature,
+                )
+                chunk_loss = None
+                for decision, new_logprobs in zip(chunk, logprob_rows):
+                    old_logprobs = torch.tensor(
+                        decision.old_token_logprobs,
+                        dtype=new_logprobs.dtype,
+                        device=new_logprobs.device,
+                    )
+                    loss, clipped = clipped_grpo_loss(
+                        new_logprobs,
+                        old_logprobs,
+                        decision.advantage,
+                        self.config.clip_epsilon,
+                    )
+                    normalized_weight = decision.weight / total_weight
+                    weighted = loss * normalized_weight
+                    chunk_loss = weighted if chunk_loss is None else chunk_loss + weighted
+                    weighted_loss += float(loss.detach()) * normalized_weight
+                    weighted_clip += float(clipped.detach()) * normalized_weight
+                if chunk_loss is not None:
+                    chunk_loss.backward()
 
         torch.nn.utils.clip_grad_norm_(
             [parameter for parameter in self.model.parameters() if parameter.requires_grad],
@@ -315,6 +362,34 @@ class GrpoPolicyRuntime:
         self.applied_updates = dict(state.get("appliedUpdates", {}))
         torch.set_rng_state(state["torchRng"])
         torch.cuda.set_rng_state_all(state["cudaRng"])
+
+
+def _pack_decision_chunks(
+    ordered: list[PreparedDecision],
+    max_count: int,
+    token_budget: int,
+) -> list[list[PreparedDecision]]:
+    """Greedy chunks bounded by decision count and, when set, total tokens.
+
+    The token budget keeps activation memory bounded when length-sorted long
+    decisions land in the same chunk; a decision larger than the budget still
+    runs alone rather than being dropped.
+    """
+    chunks: list[list[PreparedDecision]] = []
+    current: list[PreparedDecision] = []
+    current_tokens = 0
+    for decision in ordered:
+        tokens = len(decision.prompt_ids) + len(decision.completion_token_ids)
+        over_budget = token_budget > 0 and current and current_tokens + tokens > token_budget
+        if len(current) >= max_count or over_budget:
+            chunks.append(current)
+            current = []
+            current_tokens = 0
+        current.append(decision)
+        current_tokens += tokens
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def optimizer_for(model: Any, learning_rate: float) -> torch.optim.Optimizer:

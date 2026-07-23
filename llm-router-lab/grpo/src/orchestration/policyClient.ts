@@ -102,6 +102,10 @@ export class GrpoPolicyClient {
         },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeoutMs),
+        // Bun's fetch enforces its own ~5-minute idle timeout when the server
+        // streams no response bytes, which kills long synchronous policy
+        // updates; the AbortSignal above remains the real deadline.
+        ...({ timeout: false } as unknown as Record<string, never>),
       });
     } catch (error) {
       throw new Error(`GRPO policy server request failed for ${path}: ${errorMessage(error)}`);

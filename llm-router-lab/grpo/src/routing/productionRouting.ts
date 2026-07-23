@@ -72,6 +72,7 @@ export interface ProductionRoutedInteractionResult {
     reason: string;
   };
   output: JsonObject;
+  prefixHit?: JsonObject;
 }
 
 export interface ProductionRoutingExperiment {
@@ -174,6 +175,14 @@ function productionRoutedInteractionResult(value: unknown): ProductionRoutedInte
   return {
     routing: routingDecision(parsed["routing"], "production routed interaction result routing"),
     output: jsonRecord(parsed["output"], "production routed interaction result output"),
+    ...(parsed["prefixHit"] === undefined
+      ? {}
+      : {
+          prefixHit: jsonRecord(
+            parsed["prefixHit"],
+            "production routed interaction result prefixHit",
+          ),
+        }),
   };
 }
 

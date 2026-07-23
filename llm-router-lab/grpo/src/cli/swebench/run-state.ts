@@ -41,7 +41,7 @@ export interface GrpoRunState {
 }
 
 interface GrpoRunManifest {
-  schemaVersion: 2;
+  schemaVersion: 1 | 2;
   kind: "swebench_grpo_run";
   mode: "train" | "evaluation";
   continueGrpoCheckpoint: boolean;
@@ -59,6 +59,8 @@ interface GrpoRunManifest {
   budgetScope: "model_provider_cost";
   seed: number;
   groupSeeds: number[];
+  agentStepPenaltyWeight: number;
+  agentStepPenaltyBasis: "extra_model_calls";
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | null;
@@ -178,6 +180,8 @@ function createRunManifest(
     budgetScope: "model_provider_cost",
     seed: options.seed,
     groupSeeds: options.groupSeeds,
+    agentStepPenaltyWeight: options.agentStepPenaltyWeight,
+    agentStepPenaltyBasis: "extra_model_calls",
     preferenceBonusWeight: options.preferenceBonusWeight,
     preferredModels: options.preferredModels,
     routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,
@@ -194,8 +198,16 @@ function assertRunManifest(
   options: RunGrpoOptions,
   experiment: ProductionRoutingExperiment,
 ): void {
+  if (manifest.schemaVersion !== 1 && manifest.schemaVersion !== 2) {
+    throw new Error("Existing GRPO run manifest has an unsupported schema version");
+  }
   const expected = createRunManifest(options, experiment, manifest.policyAtLaunch);
-  const stableExpected = { ...expected, createdAt: manifest.createdAt };
+  const stableExpected = {
+    ...expected,
+    schemaVersion: manifest.schemaVersion,
+    budgetUsd: manifest.budgetUsd,
+    createdAt: manifest.createdAt,
+  };
   if (JSON.stringify(manifest) !== JSON.stringify(stableExpected)) {
     throw new Error("Existing GRPO run manifest does not match requested options");
   }

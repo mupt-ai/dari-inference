@@ -6,8 +6,11 @@ import type { JsonObject, JsonValue } from "../types.js";
 
 export function routingRequestForNodeState(
   state: SandboxNodeState,
-  options: { historyCharBudget?: number } = {},
+  options: { historyCharBudget?: number; promptCacheKey?: string } = {},
 ): JsonObject {
+  if (options.promptCacheKey !== undefined && options.promptCacheKey.trim().length === 0) {
+    throw new Error("GRPO prompt cache key must not be empty");
+  }
   const messages = state.messages.map((message, index) => routingMessage(message, index));
   return {
     model: "dari/routing",
@@ -24,10 +27,16 @@ export function routingRequestForNodeState(
       },
     })),
     parallel_tool_calls: false,
+    ...(options.promptCacheKey === undefined
+      ? {}
+      : { prompt_cache_key: options.promptCacheKey }),
   };
 }
 
-function compactRoutingHistory(messages: JsonObject[], historyCharBudget: number | undefined): JsonObject[] {
+export function compactRoutingHistory(
+  messages: JsonObject[],
+  historyCharBudget: number | undefined,
+): JsonObject[] {
   if (historyCharBudget === undefined || messages.length <= 1) return messages;
   if (!Number.isSafeInteger(historyCharBudget) || historyCharBudget < 512) {
     throw new Error("GRPO routing history character budget must be an integer of at least 512");
@@ -37,11 +46,16 @@ function compactRoutingHistory(messages: JsonObject[], historyCharBudget: number
   const totalChars = history.reduce((total, message) => total + JSON.stringify(message).length, 0);
   if (totalChars <= historyCharBudget) return messages;
 
-  const marker: JsonObject = {
+  // The final marker embeds omission counts, so budget the tail against a
+  // worst-case-width placeholder to keep the result within the char budget.
+  const markerContent = (omittedMessages: number, omittedChars: number): string =>
+    `[Router-only compaction omitted ${omittedMessages} earlier messages (~${omittedChars} chars); ` +
+    "retained the task and most recent context.]";
+  const markerReserve = JSON.stringify({
     role: "system",
-    content: "[Router-only compaction omitted earlier agent history; retained the task and most recent context.]",
-  };
-  let remainingChars = historyCharBudget - JSON.stringify(marker).length;
+    content: markerContent(99_999_999, 999_999_999),
+  }).length;
+  let remainingChars = historyCharBudget - markerReserve;
   const tail: JsonObject[] = [];
   for (let index = history.length - 1; index >= 0 && remainingChars > 0; index -= 1) {
     const message = history[index] as JsonObject;
@@ -55,6 +69,22 @@ function compactRoutingHistory(messages: JsonObject[], historyCharBudget: number
     if (compacted !== undefined) tail.unshift(compacted);
     break;
   }
+  // Providers reject tool results whose originating assistant tool_calls
+  // message was compacted away, so the retained tail must never lead with one.
+  while (tail.length > 0 && (tail[0] as JsonObject)["role"] === "tool") {
+    tail.shift();
+  }
+  const retainedChars = tail.reduce(
+    (total, message) => total + JSON.stringify(message).length,
+    0,
+  );
+  const marker: JsonObject = {
+    role: "system",
+    content: markerContent(
+      history.length - tail.length,
+      Math.max(totalChars - retainedChars, 0),
+    ),
+  };
   return [first, marker, ...tail];
 }
 

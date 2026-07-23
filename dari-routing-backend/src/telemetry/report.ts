@@ -12,6 +12,8 @@ import {
   type ChainHits,
   type ChatCompletionRequest,
   type PricingLookup,
+  type ReasoningEffort,
+  type RouterPrefixHit,
   type RoutingDecision,
   type RoutingStrategy,
 } from "@dari/router-core";
@@ -276,49 +278,34 @@ export class RequestReporter {
           item.reasoning_effort === reasoningBucket,
       );
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
-      const inputTokens = tokenCount(usage?.input) ?? 0;
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
-      const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
-      const outputExtension =
-        outcome.status === "completed" &&
-        outcome.interactionOutput &&
-        selectedChain?.length &&
-        selectedTarget
-          ? extendOutputPrefix({
-              request: a.interaction,
-              output: outcome.interactionOutput,
-              chain: selectedChain,
-              target: selectedTarget,
-            })
-          : [];
-      const prefixEntry =
+      const completedPrefix =
         outcome.status === "completed" &&
         outcome.interactionOutput &&
         selectedModel &&
-        selectedChain?.length &&
-        outputExtension.length > 0
-          ? {
-              prefix_hash: outputExtension[outputExtension.length - 1],
-              conversation_id: a.conversationId,
+        selectedChain &&
+        selectedTarget
+          ? buildCompletedPrefixHit({
+              request: a.interaction,
+              output: outcome.interactionOutput,
               model: selectedModel,
-              next_model: nextModel,
-              next_reasoning_effort: nextReasoningEffort,
-              message_depth: selectedChain.length + outputExtension.length,
-              block_depth: a.blockDepth,
-              input_tokens: inputTokens,
-              cache_read_tokens: cacheReadTokens,
-              cache_write_tokens: cacheWriteTokens,
-              prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
-              tool_choice_fp: a.fingerprints.tool_choice_fp,
-              response_format_fp: a.fingerprints.response_format_fp,
-              reasoning_bucket: reasoningBucket,
-              // Selector reasons routinely paraphrase user content; ZDR
-              // reports must not carry them.
+              nextModel,
+              nextReasoningEffort,
+              reasoningBucket,
               reason: a.zdr ? null : (this.nextDecision?.reason ?? decision?.reason ?? null),
-            }
+              chain: selectedChain,
+              target: selectedTarget,
+              conversationId: a.conversationId,
+              blockDepth: a.blockDepth,
+              fingerprints: a.fingerprints,
+              usage,
+            })
           : null;
+      const prefixEntry = completedPrefix === null
+        ? null
+        : prefixEntryForIngest(completedPrefix);
 
       // Touch the SELECTED model's hit whose provider cache was just read (on
       // a switch-back it is shallower than the global deepest hit), so its
@@ -408,6 +395,59 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
+}
+
+export type CompletedPrefixHit = Omit<RouterPrefixHit, "updated_at">;
+
+export function buildCompletedPrefixHit(args: {
+  request: InteractionRequest;
+  output: InteractionOutput;
+  model: string;
+  nextModel: string | null;
+  nextReasoningEffort: ReasoningEffort | null;
+  reasoningBucket: ReasoningEffort | null;
+  reason: string | null;
+  chain: string[];
+  target: ProviderIdentity;
+  conversationId: string;
+  blockDepth: number;
+  fingerprints: { tool_choice_fp: string; response_format_fp: string };
+  usage: Record<string, unknown> | null;
+}): CompletedPrefixHit | null {
+  if (args.chain.length === 0) return null;
+  const outputExtension = extendOutputPrefix({
+    request: args.request,
+    output: args.output,
+    chain: args.chain,
+    target: args.target,
+  });
+  const hash = outputExtension.at(-1);
+  if (hash === undefined) return null;
+  const inputTokens = tokenCount(args.usage?.input) ?? 0;
+  const cacheReadTokens = tokenCount(args.usage?.cacheRead) ?? 0;
+  const cacheWriteTokens = tokenCount(args.usage?.cacheWrite) ?? 0;
+  return {
+    hash,
+    conversation_id: args.conversationId,
+    model: args.model,
+    next_model: args.nextModel,
+    next_reasoning_effort: args.nextReasoningEffort,
+    message_depth: args.chain.length + outputExtension.length,
+    block_depth: args.blockDepth,
+    input_tokens: inputTokens,
+    cache_read_tokens: cacheReadTokens,
+    cache_write_tokens: cacheWriteTokens,
+    prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+    tool_choice_fp: args.fingerprints.tool_choice_fp,
+    response_format_fp: args.fingerprints.response_format_fp,
+    reasoning_bucket: args.reasoningBucket,
+    reason: args.reason,
+  };
+}
+
+function prefixEntryForIngest(hit: CompletedPrefixHit): Record<string, unknown> {
+  const { hash, ...entry } = hit;
+  return { prefix_hash: hash, ...entry };
 }
 
 function toolSkillEvents(

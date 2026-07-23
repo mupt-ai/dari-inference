@@ -24,6 +24,7 @@ describe("SWE-bench GRPO options", () => {
       trajectoryCount: 6,
       trajectoryConcurrency: 6,
       groupSeeds: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
+      agentStepPenaltyWeight: 0,
     });
   });
 
@@ -95,6 +96,35 @@ describe("SWE-bench GRPO options", () => {
     });
     expect(() => options("--preference-bonus-weight", "0.15")).toThrow(
       "requires --preferred-models",
+    );
+  });
+
+  it("accepts an explicit agent-step penalty for executor model-call pressure", () => {
+    expect(options("--agent-step-penalty-weight", "0.005")).toMatchObject({
+      agentStepPenaltyWeight: 0.005,
+    });
+    expect(() => options("--agent-step-penalty-weight", "-0.1")).toThrow(
+      "--agent-step-penalty-weight must be finite and non-negative",
+    );
+    expect(() =>
+      options(
+        "--agent-step-penalty-weight",
+        "0.9",
+        "--preference-bonus-weight",
+        "0.05",
+        "--preferred-models",
+        "openai/gpt-5.6-sol",
+      ),
+    ).toThrow("sum to less than 0.95");
+  });
+
+  it("accepts a runtime stop gate before the next task group starts", () => {
+    expect(options("--tasks", "40", "--stop-after-tasks", "20")).toMatchObject({
+      taskCount: 40,
+      stopAfterTaskCount: 20,
+    });
+    expect(() => options("--tasks", "8", "--stop-after-tasks", "9")).toThrow(
+      "--stop-after-tasks cannot exceed --tasks",
     );
   });
 

@@ -28,6 +28,7 @@ export interface RoutedAgentStreamOptions {
   evals: JsonObject[];
   selectorAdapter: ProductionSelectorAdapter;
   request?: JsonObject;
+  prefixHits?: JsonObject[];
   previousDecision?: ProductionRoutingPreviousDecision;
   onRoutedModelRef?: (modelRef: ModelRef) => void;
   onResult?: (result: ProductionRoutedInteractionResult) => void | Promise<void>;
@@ -50,6 +51,7 @@ export function createRoutedAgentStream(
             contextWindowChars: async () => GRPO_POLICY_CONTEXT_WINDOW_CHARS,
             select: options.selectorAdapter,
           },
+          ...(options.prefixHits === undefined ? {} : { prefixHits: options.prefixHits }),
           ...(options.previousDecision === undefined
             ? {}
             : { previousDecision: options.previousDecision }),

@@ -40,7 +40,7 @@ import {
   type SelectorBackends,
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
-import { scrubSecrets } from "../telemetry/report";
+import { buildCompletedPrefixHit, scrubSecrets } from "../telemetry/report";
 import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
@@ -76,6 +76,7 @@ type RuntimeExecutionPlan = {
 export type RoutedRuntimeResult = {
   routing: RoutingDecision;
   output: CompletedNonStreamingExecution["output"];
+  prefixHit?: RouterPrefixHit;
 };
 
 export class RoutedRuntimeProviderSettledError extends Error {
@@ -198,7 +199,7 @@ export async function runPreparedRoutedInteraction(args: {
     startedCompletion: plan.startedCompletion,
     reportBarrier: plan.reportBarrier,
   });
-  const routedResult = runtimeResult(result);
+  const routedResult = runtimeResult(result, args.prepared);
   if (result.reportBarrierError !== undefined) {
     throw new RoutedRuntimeProviderSettledError(
       errorMessage(result.reportBarrierError),
@@ -536,10 +537,37 @@ function providerExecution(
   });
 }
 
-function runtimeResult(result: CompletedNonStreamingExecution): RoutedRuntimeResult {
+function runtimeResult(
+  result: CompletedNonStreamingExecution,
+  prepared: PreparedRoutedCompletion,
+): RoutedRuntimeResult {
+  const decision = result.choice.decision;
+  const chain = prepared.routing.prefix.chainByModel.get(decision.selectedModel);
+  const target = prepared.routing.prefix.targetByModel.get(decision.selectedModel);
+  const usage = isRecord(result.output.usage) ? result.output.usage : null;
+  const completedPrefix = chain === undefined || target === undefined
+    ? null
+    : buildCompletedPrefixHit({
+        request: prepared.interaction,
+        output: result.output,
+        model: decision.selectedModel,
+        nextModel: decision.selectedModel,
+        nextReasoningEffort: decision.reasoningEffort,
+        reasoningBucket: decision.reasoningEffort,
+        reason: decision.reason,
+        chain,
+        target,
+        conversationId: prepared.routing.conversationId,
+        blockDepth: prepared.routing.blockDepth,
+        fingerprints: prepared.routing.prefix.fingerprints,
+        usage,
+      });
   return {
-    routing: result.choice.decision,
+    routing: decision,
     output: result.output,
+    ...(completedPrefix === null
+      ? {}
+      : { prefixHit: { ...completedPrefix, updated_at: new Date().toISOString() } }),
   };
 }
 

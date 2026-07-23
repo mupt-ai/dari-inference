@@ -179,6 +179,60 @@ def constrained_completion_logprobs(
     return torch.stack(token_logprobs)
 
 
+def batched_constrained_completion_logprobs(
+    model: Any,
+    decisions: Sequence[tuple[Sequence[int], Sequence[int], ConstrainedChoices]],
+    temperature: float,
+) -> list[torch.Tensor]:
+    """Batched forward for constrained completion logprobs.
+
+    Left-pads to a shared length with explicit position ids so every row's
+    completion ends at the final position, then reuses the exact per-token
+    constrained log-softmax of the sequential path. Returns one logprob tensor
+    per decision, in input order.
+    """
+    if not decisions:
+        return []
+    for prompt_ids, completion_ids, choices in decisions:
+        if tuple(completion_ids) not in choices.token_ids:
+            raise ValueError("GRPO update completion is outside constrained choices")
+        if not prompt_ids:
+            raise ValueError("GRPO update prompt must not be empty")
+    device = next(model.parameters()).device
+    totals = [len(p) + len(c) for p, c, _ in decisions]
+    padded_length = max(totals)
+    keep = max(len(c) for _, c, _ in decisions) + 1
+    rows = []
+    masks = []
+    for (prompt_ids, completion_ids, _), total in zip(decisions, totals):
+        pad = padded_length - total
+        rows.append([0] * pad + list(prompt_ids) + list(completion_ids))
+        masks.append([0] * pad + [1] * total)
+    input_ids = torch.tensor(rows, dtype=torch.long, device=device)
+    attention_mask = torch.tensor(masks, dtype=torch.long, device=device)
+    position_ids = (attention_mask.cumsum(dim=1) - 1).clamp(min=0)
+    outputs = model(
+        input_ids=input_ids,
+        attention_mask=attention_mask,
+        position_ids=position_ids,
+        use_cache=False,
+        logits_to_keep=keep,
+    )
+    results: list[torch.Tensor] = []
+    for row, (prompt_ids, completion_ids, choices) in enumerate(decisions):
+        completion_length = len(completion_ids)
+        token_logprobs: list[torch.Tensor] = []
+        for index, token_id in enumerate(completion_ids):
+            window_index = keep - completion_length - 1 + index
+            logits = outputs.logits[row, window_index].float() / temperature
+            allowed = choices.allowed_tokens(list(completion_ids[:index]), eos_token_id=-1)
+            mask = torch.full_like(logits, -torch.inf)
+            mask[allowed] = logits[allowed]
+            token_logprobs.append(torch.log_softmax(mask, dim=-1)[token_id])
+        results.append(torch.stack(token_logprobs))
+    return results
+
+
 def clipped_grpo_loss(
     new_token_logprobs: torch.Tensor,
     old_token_logprobs: torch.Tensor,
