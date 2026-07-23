@@ -187,7 +187,7 @@ class RoutingActivityModelTransitionResponseBody(BaseModel):
     occurrences: int
     conversations: int
     tool_continuations: int
-    switch_share: float = 0.0
+    switch_share: float
 
 
 class RoutingActivityModelsResponseBody(BaseModel):
