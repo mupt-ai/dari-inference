@@ -119,24 +119,29 @@ export function useActivityFilters(
   );
 
   useLayoutEffect(() => {
+    const hasOrganizationFilters =
+      hasOrganizationActivitySearchParams(searchParams);
     if (organizationChanged) {
-      setFilterOrganization({ id: organizationId, resetPending: true });
-      setSearchParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          removeOrganizationActivitySearchParams(next);
-          return next;
-        },
-        { replace: true },
-      );
+      setFilterOrganization({
+        id: organizationId,
+        resetPending: hasOrganizationFilters,
+      });
+    } else if (!filterOrganization.resetPending) {
       return;
     }
-    if (
-      filterOrganization.resetPending &&
-      !hasOrganizationActivitySearchParams(searchParams)
-    ) {
+    if (!hasOrganizationFilters) {
+      if (!filterOrganization.resetPending) return;
       setFilterOrganization({ id: organizationId, resetPending: false });
+      return;
     }
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        removeOrganizationActivitySearchParams(next);
+        return next;
+      },
+      { replace: true },
+    );
   }, [
     filterOrganization.resetPending,
     organizationChanged,

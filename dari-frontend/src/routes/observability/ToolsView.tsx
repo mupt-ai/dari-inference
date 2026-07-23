@@ -139,7 +139,7 @@ export function ToolsView({
         },
         controller.signal,
       ),
-      { joinOnly: true },
+      { optional: true },
     )
       .then(update.succeed)
       .catch((error: unknown) => {

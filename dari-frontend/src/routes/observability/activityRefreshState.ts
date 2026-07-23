@@ -4,13 +4,14 @@ export type TrackActivityRequest = <T>(
   requestSlot: string,
   requestScopeKey: string,
   request: Promise<T>,
-  options?: { joinOnly?: boolean },
+  options?: { optional?: boolean },
 ) => Promise<T>;
 
 type TrackedRequest = {
   scopeKey: string;
   token: symbol;
   status: "pending" | "succeeded" | "failed";
+  required: boolean;
 };
 
 type RefreshGeneration = {
@@ -55,7 +56,7 @@ export function useActivityRefreshState(
       // dashboard requests settle, those local requests must not reopen it.
       if (
         generation.completed ||
-        (options?.joinOnly && generation.requests.size === 0)
+        (options?.optional && generation.requests.size === 0)
       ) {
         return request;
       }
@@ -63,8 +64,14 @@ export function useActivityRefreshState(
         scopeKey: requestScopeKey,
         token,
         status: "pending",
+        required: !options?.optional,
       });
       setIsRefreshing(true);
+      const markUpdated = () =>
+        setLastUpdated({
+          scopeKey: timestampScopeKeyRef.current,
+          value: Date.now(),
+        });
 
       const trackedRequest = () => {
         const currentGeneration = generationRef.current;
@@ -85,12 +92,7 @@ export function useActivityRefreshState(
           if (!current) return value;
 
           current.tracked.status = "succeeded";
-          finishGeneration(current.generation, setIsRefreshing, () =>
-            setLastUpdated({
-              scopeKey: timestampScopeKeyRef.current,
-              value: Date.now(),
-            }),
-          );
+          finishGeneration(current.generation, setIsRefreshing, markUpdated);
           return value;
         },
         (error: unknown) => {
@@ -98,18 +100,17 @@ export function useActivityRefreshState(
           if (current) {
             if (isAbortError(error)) {
               current.generation.requests.delete(requestSlot);
-              finishGeneration(current.generation, setIsRefreshing, () =>
-                setLastUpdated({
-                  scopeKey: timestampScopeKeyRef.current,
-                  value: Date.now(),
-                }),
+              finishGeneration(
+                current.generation,
+                setIsRefreshing,
+                markUpdated,
               );
             } else {
               current.tracked.status = "failed";
               finishGeneration(
                 current.generation,
                 setIsRefreshing,
-                () => undefined,
+                markUpdated,
               );
             }
           }
@@ -138,9 +139,10 @@ function finishGeneration(
   generation.completed = true;
   setIsRefreshing(false);
   const requests = Array.from(generation.requests.values());
+  const requiredRequests = requests.filter((request) => request.required);
   if (
-    requests.length > 0 &&
-    requests.every((request) => request.status === "succeeded")
+    requiredRequests.length > 0 &&
+    requiredRequests.every((request) => request.status === "succeeded")
   ) {
     markUpdated();
   }
