@@ -646,11 +646,22 @@ class RoutingToolSkillEventIngest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_type: RoutingToolSkillEventType
-    tool_call_id: str | None = Field(default=None, min_length=1)
+    tool_call_id: str | None = Field(default=None, min_length=1, max_length=512)
+    exchange_context_hash: RoutingPrefixHash | None = None
     capability_id: str = Field(min_length=1, max_length=512)
     observed_name: str = Field(min_length=1, max_length=512)
     skill_version: str | None = Field(default=None, max_length=256)
     evidence_source: RoutingToolSkillEvidenceSource
+    ordinal: int = Field(ge=0)
+
+
+class RoutingToolResultObservationIngest(BaseModel):
+    """One newly submitted tool result, without its arguments or output."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool_call_id: str = Field(min_length=1, max_length=512)
+    exchange_context_hash: RoutingPrefixHash | None = None
     ordinal: int = Field(ge=0)
 
 
@@ -703,6 +714,10 @@ class RoutingRequestIngestPayload(BaseModel):
         default_factory=list,
         max_length=1000,
     )
+    tool_result_observations: list[RoutingToolResultObservationIngest] = Field(
+        default_factory=list,
+        max_length=1000,
+    )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
 
@@ -713,6 +728,13 @@ class RoutingRequestIngestPayload(BaseModel):
         ordinals = [event.ordinal for event in self.tool_skill_events]
         if len(ordinals) != len(set(ordinals)):
             raise ValueError("tool_skill_events ordinals must be unique per request.")
+        result_ordinals = [
+            observation.ordinal for observation in self.tool_result_observations
+        ]
+        if len(result_ordinals) != len(set(result_ordinals)):
+            raise ValueError(
+                "tool_result_observations ordinals must be unique per request."
+            )
         return self
 
 

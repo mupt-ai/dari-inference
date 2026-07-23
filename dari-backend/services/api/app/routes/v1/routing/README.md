@@ -217,6 +217,32 @@ proves which call the model emitted; it does not prove that a harness executed
 the tool or returned a result. The child row does not store arguments, results,
 request bodies, or response bodies.
 
+For non-ZDR Chat Completions and Responses requests, emitted tool-call rows
+also carry a provider-neutral `exchange_context_hash`. A continuation request
+creates one append-only `routing_tool_result_observations` row for each newly
+submitted trailing tool result. An observation contains only the protocol
+`tool_call_id`, the same exchange-context hash, and the normalized IR ordinal;
+it never stores the tool result or arguments. Historical calls/results replayed
+earlier in a full-context request are not observed again.
+
+An emitted call and returned-result observation correlate only when both the
+exchange-context hash and protocol call ID match and their parent requests have
+the same organization, router, null-safe API-key identity, and source protocol.
+The call must also have completed no later than the result request was received.
+If multiple eligible calls have the same exact tuple, use the most recently
+completed call; this deterministically handles a client reusing an ID without
+turning the match into a fuzzy one. Do not join on a tool-call ID alone: clients
+can reuse IDs in unrelated conversations and organizations. Missing hashes and
+unknown IDs remain uncorrelated rather than falling back to fuzzy matching.
+
+The observation table is intentionally append-only. A repeated result submission
+produces another observation under its distinct request, while a retry of the
+same telemetry report remains idempotent through `routing_requests.request_id`.
+Because requests and reports are asynchronous, result telemetry may be inserted
+before call telemetry without preventing later query-time correlation. A match
+means only that Dari observed the harness submit a result; it is not evidence
+that the tool executed or succeeded.
+
 The list endpoint returns:
 
 - exact tool or skill identities ranked by use count;
@@ -239,9 +265,10 @@ loader, Codex explicit injection, or Anthropic skill activation. Future
 extractors must preserve this evidence distinction and deduplicate replayed
 full-context history before ingest.
 
-Under effective ZDR, the runtime sends no named tool/skill child events because
-names can reveal workflow intent. The parent request and its content-free
-usage/cost metadata are still recorded under the existing ZDR policy.
+Under effective ZDR, the runtime sends no named tool/skill child events and no
+tool-result observations because protocol call IDs can reveal workflow intent.
+The parent request and its content-free usage/cost metadata are still recorded
+under the existing ZDR policy. Anonymous ZDR-safe correlation is deferred.
 
 ## Persistence And Failure Semantics
 

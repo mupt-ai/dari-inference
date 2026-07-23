@@ -2,6 +2,10 @@ import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@dari/r
 
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";
+import {
+  isProtocolToolCallId,
+  TOOL_CALL_ID_MAX_LENGTH,
+} from "../../interaction/tool_identity";
 
 export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {
   if (request.model !== "dari/routing") {
@@ -30,8 +34,8 @@ function validateMessages(messages: unknown[]): void {
     validateMessageContent(message.content, messageIndex);
     validateMessageToolCalls(message.tool_calls, messageIndex, message.role);
     validateMessageReasoning(message, messageIndex);
-    if (message.role === "tool" && (typeof message.tool_call_id !== "string" || message.tool_call_id.trim() === "")) {
-      throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
+    if (message.role === "tool" && !isProtocolToolCallId(message.tool_call_id)) {
+      throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages and must not exceed ${TOOL_CALL_ID_MAX_LENGTH} characters.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
     }
     if (message.role !== "tool" && message.tool_call_id !== undefined) {
       throw new HttpError(400, `messages[${messageIndex}].tool_call_id is only supported for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
@@ -133,8 +137,8 @@ function validateMessageToolCalls(toolCalls: unknown, messageIndex: number, role
     if (toolCall.type !== undefined && toolCall.type !== "function") {
       throw new HttpError(400, `Unsupported tool call type at messages[${messageIndex}].tool_calls[${toolCallIndex}].type.`, "invalid_request_error", `messages.${messageIndex}.tool_calls.${toolCallIndex}.type`);
     }
-    if (typeof toolCall.id !== "string" || toolCall.id.trim() === "") {
-      throw new HttpError(400, `messages[${messageIndex}].tool_calls[${toolCallIndex}].id must be a non-empty string.`, "invalid_request_error", `messages.${messageIndex}.tool_calls.${toolCallIndex}.id`);
+    if (!isProtocolToolCallId(toolCall.id)) {
+      throw new HttpError(400, `messages[${messageIndex}].tool_calls[${toolCallIndex}].id must be a non-empty string no longer than ${TOOL_CALL_ID_MAX_LENGTH} characters.`, "invalid_request_error", `messages.${messageIndex}.tool_calls.${toolCallIndex}.id`);
     }
     const fn = toolCall.function;
     if (!isRecord(fn) || typeof fn.name !== "string" || fn.name.trim() === "") {

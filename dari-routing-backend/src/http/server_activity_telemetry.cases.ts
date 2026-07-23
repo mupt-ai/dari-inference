@@ -55,6 +55,7 @@ test("classifies a new user message after a completed tool loop as user-initiate
     source_protocol: "openai_chat",
     request_kind: "user_message",
     tool_skill_events: [],
+    tool_result_observations: [],
   });
 });
 
@@ -94,6 +95,96 @@ test("classifies parallel tool results as one tool continuation without replayin
     request_kind: "tool_continuation",
     tool_skill_events: [],
   });
+  const observations = testState.ingestPayloads[0]
+    .tool_result_observations as Array<Record<string, unknown>>;
+  expect(observations).toEqual([
+    {
+      tool_call_id: "call_read_parallel",
+      exchange_context_hash: expect.any(String),
+      ordinal: 4,
+    },
+    {
+      tool_call_id: "call_list_parallel",
+      exchange_context_hash: expect.any(String),
+      ordinal: 5,
+    },
+  ]);
+  expect(observations[1].exchange_context_hash).toBe(
+    observations[0].exchange_context_hash
+  );
+});
+
+test("correlates a Chat tool result with the preceding emitted call context", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_call_read",
+    usage: { input: 5, output: 2, totalTokens: 7 },
+    content: [
+      {
+        type: "toolCall",
+        id: "call_read_round_trip",
+        name: "read_file",
+        arguments: { path: "README.md" },
+      },
+    ],
+  };
+  const first = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Read README." }],
+    tools,
+  });
+  await Bun.sleep(0);
+  expect(first.status).toBe(200);
+  const emitted = testState.ingestPayloads[0].tool_skill_events as Array<
+    Record<string, unknown>
+  >;
+
+  testState.completionResponseOverride = {
+    stopReason: "stop",
+    timestamp: 1_700_000_000_001,
+    responseId: "resp_after_read",
+    usage: { input: 7, output: 2, totalTokens: 9 },
+    content: [{ type: "text", text: "README is readable." }],
+  };
+  const second = await postChat({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Read README." },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_read_round_trip",
+            type: "function",
+            function: {
+              name: "read_file",
+              arguments: '{"path":"README.md"}',
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call_read_round_trip",
+        content: "contents",
+      },
+    ],
+    tools,
+  });
+  await Bun.sleep(0);
+
+  expect(second.status).toBe(200);
+  const observed = testState.ingestPayloads[1]
+    .tool_result_observations as Array<Record<string, unknown>>;
+  expect(observed).toEqual([
+    {
+      tool_call_id: "call_read_round_trip",
+      exchange_context_hash: emitted[0].exchange_context_hash,
+      ordinal: 3,
+    },
+  ]);
 });
 
 test("records a new tool call emitted by a tool continuation", async () => {
@@ -137,6 +228,13 @@ test("records a new tool call emitted by a tool continuation", async () => {
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({
     request_kind: "tool_continuation",
+    tool_result_observations: [
+      {
+        tool_call_id: "call_read_first",
+        exchange_context_hash: expect.any(String),
+        ordinal: 3,
+      },
+    ],
     tool_skill_events: [
       {
         event_type: "tool_call",

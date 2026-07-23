@@ -2610,6 +2610,11 @@ class RoutingToolSkillEvent(Base):
             "event_type",
             "capability_id",
         ),
+        Index(
+            "ix_routing_tool_skill_events_exchange_context_call",
+            "exchange_context_hash",
+            "tool_call_id",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -2625,8 +2630,46 @@ class RoutingToolSkillEvent(Base):
     )
     event_type: Mapped[str] = mapped_column(Text, nullable=False)
     tool_call_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    exchange_context_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     capability_id: Mapped[str] = mapped_column(Text, nullable=False)
     observed_name: Mapped[str] = mapped_column(Text, nullable=False)
     skill_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     evidence_source: Mapped[str] = mapped_column(Text, nullable=False)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class RoutingToolResultObservation(Base):
+    """One result returned by a harness for a protocol-visible tool call."""
+
+    __tablename__ = "routing_tool_result_observations"
+    __table_args__ = (
+        CheckConstraint(
+            "ordinal >= 0",
+            name="ck_routing_tool_result_observations_ordinal_nonnegative",
+        ),
+        UniqueConstraint(
+            "routing_request_id",
+            "ordinal",
+            name="uq_routing_tool_result_observations_request_ordinal",
+        ),
+        Index(
+            "ix_routing_tool_result_observations_exchange_context_call",
+            "exchange_context_hash",
+            "tool_call_id",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    routing_request_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_requests.id",
+            name=("fk_routing_tool_result_observations_request_id_routing_requests"),
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    tool_call_id: Mapped[str] = mapped_column(Text, nullable=False)
+    exchange_context_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)

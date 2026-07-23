@@ -1,0 +1,227 @@
+import { isRecord, stableStringify } from "@dari/router-core";
+
+import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import type {
+  InteractionContent,
+  InteractionItem,
+  InteractionOutput,
+  InteractionRequest,
+  InteractionToolResult,
+} from "../interaction/types";
+import { isProtocolToolCallId } from "../interaction/tool_identity";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
+
+export type ToolSkillEventReport = {
+  event_type: "tool_call";
+  tool_call_id: string;
+  exchange_context_hash: string | null;
+  capability_id: string;
+  observed_name: string;
+  skill_version: null;
+  evidence_source: "model_tool_call";
+  ordinal: number;
+};
+
+export type ToolResultObservationReport = {
+  tool_call_id: string;
+  exchange_context_hash: string | null;
+  ordinal: number;
+};
+
+export function toolSkillEvents(args: {
+  routerId: string;
+  request: InteractionRequest;
+  output: InteractionOutput | undefined;
+  zdr: boolean;
+}): ToolSkillEventReport[] {
+  if (!args.output || args.zdr) return [];
+  const toolCalls = args.output.items
+    .flatMap((item, ordinal) =>
+      item.type === "tool_call" && isProtocolToolCallId(item.callId)
+        ? [{ item, ordinal }]
+        : []
+    )
+    .slice(0, 1000);
+  if (toolCalls.length === 0) return [];
+
+  const exchangeContextHash = outputExchangeContextHash(
+    args.routerId,
+    args.request,
+    args.output
+  );
+  return toolCalls.map(({ item, ordinal }) => {
+    const observedName = item.namespace
+      ? `${item.namespace}.${item.name}`
+      : item.name;
+    return {
+      event_type: "tool_call" as const,
+      tool_call_id: item.callId,
+      exchange_context_hash: exchangeContextHash,
+      capability_id: observedName,
+      observed_name: observedName,
+      skill_version: null,
+      evidence_source: "model_tool_call" as const,
+      ordinal,
+    };
+  });
+}
+
+export function toolResultObservations(args: {
+  routerId: string;
+  request: InteractionRequest;
+  zdr: boolean;
+}): ToolResultObservationReport[] {
+  if (args.zdr) return [];
+  const trailing = trailingToolResults(args.request);
+  if (trailing.length === 0) return [];
+
+  const firstOrdinal = trailing[0].ordinal;
+  const requestBeforeResults: InteractionRequest = {
+    ...args.request,
+    items: args.request.items.slice(0, firstOrdinal),
+  };
+  const exchangeContextHash =
+    interactionPrefixChain(
+      args.routerId,
+      normalizeExchangeRequest(requestBeforeResults),
+      null,
+    ).at(-1) ??
+    null;
+
+  return trailing.slice(0, 1000).map(({ item, ordinal }) => ({
+    tool_call_id: item.callId,
+    exchange_context_hash: exchangeContextHash,
+    ordinal,
+  }));
+}
+
+function trailingToolResults(
+  request: InteractionRequest
+): Array<{ item: InteractionToolResult; ordinal: number }> {
+  const results: Array<{ item: InteractionToolResult; ordinal: number }> = [];
+  for (let ordinal = request.items.length - 1; ordinal >= 0; ordinal -= 1) {
+    const item = request.items[ordinal];
+    if (item.type !== "tool_result") break;
+    if (isProtocolToolCallId(item.callId)) results.push({ item, ordinal });
+  }
+  return results.reverse();
+}
+
+function outputExchangeContextHash(
+  routerId: string,
+  request: InteractionRequest,
+  output: InteractionOutput
+): string | null {
+  const outputItems = request.sourceProtocol === "openai_chat"
+    ? internalChatCompletionsToInteraction({
+        model: "dari/routing",
+        messages: [assistantMessagePayload(output)],
+      }).items
+    : output.items;
+  const completedRequest = normalizeExchangeRequest({
+    ...request,
+    items: [...request.items, ...outputItems],
+  });
+  return interactionPrefixChain(routerId, completedRequest, null).at(-1) ?? null;
+}
+
+function normalizeExchangeRequest(request: InteractionRequest): InteractionRequest {
+  return {
+    ...request,
+    instructions: undefined,
+    tools: [],
+    items: request.items.map(normalizeExchangeItem),
+  };
+}
+
+// Correlation follows semantic tool history, not wire-only item IDs, message
+// phases, content container shapes, or JSON object insertion order.
+function normalizeExchangeItem(item: InteractionItem): InteractionItem {
+  if (item.type === "reasoning") {
+    const { id: _id, ...rest } = item;
+    return rest;
+  }
+  if (item.type === "message") {
+    const { id: _id, phase: _phase, ...rest } = item;
+    return {
+      ...rest,
+      ...normalizeContent(item.content, item.contentShape, item.role === "assistant"),
+    };
+  }
+  if (item.type === "tool_call") {
+    const { id: _id, ...rest } = item;
+    return {
+      ...rest,
+      input: normalizeFunctionInput(item.kind, item.input),
+    };
+  }
+  if (item.type === "tool_result") {
+    const { id: _id, ...rest } = item;
+    if (!Array.isArray(item.output)) return rest;
+    const normalized = normalizeContent(item.output, item.outputShape);
+    return { ...rest, output: normalized.content, outputShape: normalized.contentShape };
+  }
+  if (item.type === "hosted_tool_call") {
+    const {
+      id: _id,
+      source: _source,
+      payload: { id: _payloadId, status: _payloadStatus, ...payload },
+      ...rest
+    } = item;
+    return {
+      ...rest,
+      id: "",
+      payload: item.status ? { ...payload, status: item.status } : payload,
+    };
+  }
+  return item;
+}
+
+function normalizeContent(
+  content: InteractionContent[],
+  contentShape: "string" | "parts" | "null" | "absent",
+  collapseEmpty = false,
+): { content: InteractionContent[]; contentShape: "string" | "parts" | "null" | "absent" } {
+  if (
+    collapseEmpty
+    && content.every(
+      (part) => part.type === "text" && part.text.length === 0 && !part.annotations?.length,
+    )
+  ) {
+    return { content: [], contentShape: "null" };
+  }
+  if (contentShape === "null" || contentShape === "absent") {
+    return { content, contentShape };
+  }
+  if (
+    content.every(
+      (part) => part.type === "text" && !part.annotations?.length,
+    )
+  ) {
+    return {
+      content: [{
+        type: "text",
+        text: content
+          .map((part) => (part.type === "text" ? part.text : ""))
+          .join(""),
+      }],
+      contentShape: "string",
+    };
+  }
+  return { content, contentShape: "parts" };
+}
+
+function normalizeFunctionInput(
+  kind: "function" | "custom",
+  input: string | Record<string, unknown> | undefined
+): string | Record<string, unknown> | undefined {
+  if (kind === "custom" || input === undefined) return input;
+  if (isRecord(input)) return stableStringify(input);
+  try {
+    const parsed: unknown = JSON.parse(input);
+    return isRecord(parsed) ? stableStringify(parsed) : input;
+  } catch {
+    return input;
+  }
+}

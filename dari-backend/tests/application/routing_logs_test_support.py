@@ -25,6 +25,7 @@ from agent_host.contracts import (
     RoutingSelectorCandidateIngest,
     RoutingSelectorIngest,
     RoutingSelectorIngestEval,
+    RoutingToolResultObservationIngest,
     RoutingToolSkillEventIngest,
     RoutingUsageIngest,
 )
@@ -153,6 +154,7 @@ def routing_log_payload(
     prefix_hash: str = PREFIX_HASH,
     touched_prefix_hash: str | None = None,
     tool_skill_events: list[RoutingToolSkillEventIngest] | None = None,
+    tool_result_observations: list[RoutingToolResultObservationIngest] | None = None,
 ) -> RoutingRequestIngestPayload:
     usage = RoutingUsageIngest(
         input_tokens=10,
@@ -225,6 +227,7 @@ def routing_log_payload(
             usage=usage,
         ),
         tool_skill_events=tool_skill_events or [],
+        tool_result_observations=tool_result_observations or [],
         decision_details={
             "type": "slm",
             "note": "test",
@@ -250,10 +253,11 @@ def routing_log_payload(
 
 
 def env_payload(env: LogEnv, **overrides: object) -> RoutingRequestIngestPayload:
-    return routing_log_payload(
-        organization_id=env.organization_id,
-        router_id=env.router_id,
-        api_key_id=env.api_key_id,
-        attributed_user_id=env.user_id,
-        **overrides,  # type: ignore[arg-type]
-    )
+    values: dict[str, object] = {
+        "organization_id": env.organization_id,
+        "router_id": env.router_id,
+        "api_key_id": env.api_key_id,
+        "attributed_user_id": env.user_id,
+        **overrides,
+    }
+    return routing_log_payload(**values)  # type: ignore[arg-type]

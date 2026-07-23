@@ -520,6 +520,60 @@ test("codex responses preserve function call and output ids in normalized histor
     { role: "tool", tool_call_id: "call_read_1", content: "contents" },
     { role: "user", content: [{ type: "text", text: "summarize it" }] },
   ]);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads[0].tool_result_observations).toEqual([]);
+});
+
+test("codex responses report only newly submitted trailing function outputs", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      { role: "user", content: [{ type: "input_text", text: "read both" }] },
+      {
+        type: "function_call",
+        call_id: "call_read_1",
+        name: "read_file",
+        arguments: { path: "README.md" },
+      },
+      {
+        type: "function_call",
+        call_id: "call_list_1",
+        name: "list_files",
+        arguments: {},
+      },
+      {
+        type: "function_call_output",
+        call_id: "call_read_1",
+        output: "contents",
+      },
+      {
+        type: "function_call_output",
+        call_id: "call_list_1",
+        output: "README.md",
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  await Bun.sleep(0);
+  const observations = testState.ingestPayloads[0].tool_result_observations as Array<
+    Record<string, unknown>
+  >;
+  expect(observations).toEqual([
+    {
+      tool_call_id: "call_read_1",
+      exchange_context_hash: expect.any(String),
+      ordinal: 3,
+    },
+    {
+      tool_call_id: "call_list_1",
+      exchange_context_hash: expect.any(String),
+      ordinal: 4,
+    },
+  ]);
+  expect(observations[1].exchange_context_hash).toBe(
+    observations[0].exchange_context_hash
+  );
 });
 
 test("codex responses preserve input image object URL shapes", async () => {
@@ -652,6 +706,7 @@ test("codex responses serialize declared custom tool calls back to Responses cus
     {
       event_type: "tool_call",
       tool_call_id: "call_patch_2",
+      exchange_context_hash: expect.any(String),
       capability_id: "apply_patch",
       observed_name: "apply_patch",
       skill_version: null,

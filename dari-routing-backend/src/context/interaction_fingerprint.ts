@@ -10,6 +10,7 @@ import {
 } from "@dari/router-core";
 
 import { appendChatText, interactionToChatCompletions } from "../protocol/output/chat_completions_request";
+import { chatHostedToolReplayPayload } from "../protocol/output/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionContent,
@@ -455,7 +456,7 @@ function appendHostedToolCall(
       type: "hosted",
       function: {
         name: item.tool,
-        arguments: stableStringify(item.payload),
+        arguments: stableStringify(chatHostedToolReplayPayload(item)),
       },
     },
   ];

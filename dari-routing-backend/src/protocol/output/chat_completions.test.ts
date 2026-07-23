@@ -119,6 +119,38 @@ test("maps hosted search output to a Chat-visible tool call", () => {
   });
 });
 
+test("normalizes hosted search metadata for replayable Chat output", () => {
+  const response = chatCompletionResponse({
+    id: "req_hosted_search_status",
+    model: "openai/gpt-5.5",
+    routing: { ...routing, selectedModel: "openai/gpt-5.5" },
+    output: interactionOutput({
+      items: [{
+        type: "hosted_tool_call",
+        id: "ws_canonical",
+        tool: "web_search",
+        providerType: "web_search_call",
+        payload: {
+          type: "web_search_call",
+          id: "ws_provider_alias",
+          status: null,
+          action: { type: "search", query: "Dari release notes" },
+        },
+      }],
+    }),
+  });
+  const message = (response.choices as Array<Record<string, unknown>>)[0]
+    ?.message as Record<string, unknown>;
+  const toolCall = (message.tool_calls as Array<Record<string, unknown>>)[0];
+  const fn = toolCall.function as Record<string, unknown>;
+
+  expect(JSON.parse(String(fn.arguments))).toEqual({
+    type: "web_search_call",
+    id: "ws_canonical",
+    action: { type: "search", query: "Dari release notes" },
+  });
+});
+
 test("carries provider thinking state beside Chat tool calls", () => {
   const source: ProviderIdentity = {
     provider: "anthropic",
@@ -426,6 +458,27 @@ test("streams canonical Chat tool-call IDs from OpenAI Responses provider events
     "call_2",
   ]);
   expect(JSON.stringify(deltas)).not.toContain("|fc_");
+});
+
+test("rejects oversized provider tool-call IDs before streaming them to the client", async () => {
+  const oversizedId = "c".repeat(513);
+  async function* events() {
+    yield {
+      type: "toolcall_start",
+      contentIndex: 0,
+      toolCallId: `${oversizedId}|fc_oversized`,
+      toolName: "read_file",
+    };
+  }
+
+  const frames = await sseFrames(
+    streamResponse("req_oversized_tool_id", events()),
+  );
+
+  expect(JSON.stringify(frames)).not.toContain(oversizedId);
+  expect(JSON.stringify(frames)).toContain(
+    '"code":"provider_execution_failed"',
+  );
 });
 
 test("streams hosted search output from the terminal provider response", async () => {

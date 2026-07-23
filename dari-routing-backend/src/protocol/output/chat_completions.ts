@@ -1,4 +1,4 @@
-import { isRecord, type RoutingDecision } from "@dari/router-core";
+import { isRecord, type ChatMessage, type RoutingDecision } from "@dari/router-core";
 
 import { piMessageToInteractionOutput } from "../../providers/pi_output";
 import { providerToolCallIdentity } from "../../interaction/tool_identity";
@@ -269,7 +269,7 @@ function errorChunk(args: { completion: string; created: number; model: string; 
   };
 }
 
-export function assistantMessagePayload(output: InteractionOutput): Record<string, unknown> {
+export function assistantMessagePayload(output: InteractionOutput): ChatMessage {
   const textParts: string[] = [];
   const reasoningParts: string[] = [];
   const continuations: ProviderContinuationState[] = [];
@@ -313,14 +313,28 @@ export function assistantMessagePayload(output: InteractionOutput): Record<strin
 function hostedToolCallMessage(
   item: Extract<InteractionOutput["items"][number], { type: "hosted_tool_call" }>
 ): Record<string, unknown> {
+  const replayPayload = chatHostedToolReplayPayload(item);
   return {
     id: item.id,
     type: "function",
     function: {
       name: item.tool,
-      arguments: JSON.stringify(item.payload),
+      arguments: JSON.stringify(replayPayload),
     },
   };
+}
+
+export function chatHostedToolReplayPayload(
+  item: Extract<InteractionOutput["items"][number], { type: "hosted_tool_call" }>
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    ...item.payload,
+    type: item.providerType,
+    id: item.id,
+  };
+  if (item.status) payload.status = item.status;
+  else delete payload.status;
+  return payload;
 }
 
 function toolCallMessage(item: Extract<InteractionOutput["items"][number], { type: "tool_call" }>, index: number): Record<string, unknown> {

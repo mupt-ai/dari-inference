@@ -13,6 +13,7 @@ from agent_host.contracts import (
     BootstrapUserRequest,
     CreateOrganizationApiKeyRequest,
     RoutingRequestIngestPayload,
+    RoutingToolResultObservationIngest,
     RoutingToolSkillEventIngest,
 )
 from agent_host.db import (
@@ -20,6 +21,7 @@ from agent_host.db import (
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
+    RoutingToolResultObservation,
     RoutingToolSkillEvent,
 )
 
@@ -126,6 +128,7 @@ async def test_record_request_persists_structured_tool_and_skill_events(
                 RoutingToolSkillEventIngest(
                     event_type="tool_call",
                     tool_call_id="call_read_file_1",
+                    exchange_context_hash="c" * 64,
                     capability_id="mcp__repo__read_file",
                     observed_name="mcp__repo__read_file",
                     evidence_source="model_tool_call",
@@ -159,6 +162,7 @@ async def test_record_request_persists_structured_tool_and_skill_events(
         "implementation-journal",
     ]
     assert [event.tool_call_id for event in events] == ["call_read_file_1", None]
+    assert [event.exchange_context_hash for event in events] == ["c" * 64, None]
     assert events[1].skill_version == "2.1.0"
 
 
@@ -250,6 +254,13 @@ async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> 
                     ordinal=0,
                 )
             ],
+            tool_result_observations=[
+                RoutingToolResultObservationIngest(
+                    tool_call_id="call_send_email_0",
+                    exchange_context_hash="c" * 64,
+                    ordinal=1,
+                )
+            ],
         ),
     )
     assert result.created is True
@@ -270,6 +281,9 @@ async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> 
     assert row.request_metadata == {"message_roles": ["system", "user", "assistant"]}
     assert (
         await log_env.session.execute(select(RoutingToolSkillEvent))
+    ).scalar_one_or_none() is None
+    assert (
+        await log_env.session.execute(select(RoutingToolResultObservation))
     ).scalar_one_or_none() is None
 
     for kind in BLOB_KINDS:
@@ -300,12 +314,43 @@ async def test_record_request_replaces_oversized_json_with_sentinel(
 
 
 async def test_record_request_is_idempotent_on_request_id(log_env: LogEnv) -> None:
-    first = await log_env.service.record_request(log_env.session, env_payload(log_env))
-    replay = await log_env.service.record_request(log_env.session, env_payload(log_env))
+    payload = env_payload(
+        log_env,
+        tool_skill_events=[
+            RoutingToolSkillEventIngest(
+                event_type="tool_call",
+                tool_call_id="call_retry_1",
+                exchange_context_hash="c" * 64,
+                capability_id="read_file",
+                observed_name="read_file",
+                evidence_source="model_tool_call",
+                ordinal=2,
+            )
+        ],
+        tool_result_observations=[
+            RoutingToolResultObservationIngest(
+                tool_call_id="call_prior_1",
+                exchange_context_hash="b" * 64,
+                ordinal=1,
+            )
+        ],
+    )
+    first = await log_env.service.record_request(log_env.session, payload)
+    replay = await log_env.service.record_request(log_env.session, payload)
     assert replay.id == first.id
     assert replay.created is False
     requests = (await log_env.session.execute(select(RoutingRequest))).scalars().all()
     assert len(requests) == 1
+    events = (
+        (await log_env.session.execute(select(RoutingToolSkillEvent))).scalars().all()
+    )
+    observations = (
+        (await log_env.session.execute(select(RoutingToolResultObservation)))
+        .scalars()
+        .all()
+    )
+    assert len(events) == 1
+    assert len(observations) == 1
 
 
 async def test_record_request_honors_current_router_zdr_over_snapshot(
@@ -318,7 +363,30 @@ async def test_record_request_honors_current_router_zdr_over_snapshot(
     router.zdr = True
     await log_env.session.commit()
 
-    result = await log_env.service.record_request(log_env.session, env_payload(log_env))
+    result = await log_env.service.record_request(
+        log_env.session,
+        env_payload(
+            log_env,
+            tool_skill_events=[
+                RoutingToolSkillEventIngest(
+                    event_type="tool_call",
+                    tool_call_id="call_router_zdr_1",
+                    exchange_context_hash="c" * 64,
+                    capability_id="write_file",
+                    observed_name="write_file",
+                    evidence_source="model_tool_call",
+                    ordinal=2,
+                )
+            ],
+            tool_result_observations=[
+                RoutingToolResultObservationIngest(
+                    tool_call_id="call_prior_router_zdr_1",
+                    exchange_context_hash="b" * 64,
+                    ordinal=1,
+                )
+            ],
+        ),
+    )
     assert result.created is True
 
     row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
@@ -327,6 +395,12 @@ async def test_record_request_honors_current_router_zdr_over_snapshot(
     assert row.request_blob_key is None
     assert row.error_message is None
     assert row.selector_reason is None
+    assert (
+        await log_env.session.execute(select(RoutingToolSkillEvent))
+    ).scalar_one_or_none() is None
+    assert (
+        await log_env.session.execute(select(RoutingToolResultObservation))
+    ).scalar_one_or_none() is None
     for kind in BLOB_KINDS:
         stored = await log_env.object_store.get_object_metadata(
             bucket=BUCKET,

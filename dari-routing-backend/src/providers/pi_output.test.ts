@@ -333,6 +333,26 @@ test("rejects malformed Pi output instead of silently dropping blocks", () => {
   ).toThrow("tool call ID is missing");
 });
 
+test("rejects provider tool-call IDs that cannot round-trip through ingress", () => {
+  expect(() =>
+    piMessageToInteractionOutput(
+      {
+        stopReason: "toolUse",
+        content: [
+          {
+            type: "toolCall",
+            id: `${"c".repeat(513)}|fc_oversized`,
+            name: "read_file",
+            arguments: {},
+          },
+        ],
+      },
+      OPENAI,
+      request({})
+    )
+  ).toThrow("Provider output tool call ID must be a non-empty string no longer than 512 characters");
+});
+
 function request(overrides: Partial<InteractionRequest>): InteractionRequest {
   return {
     sourceProtocol: "openai_responses",

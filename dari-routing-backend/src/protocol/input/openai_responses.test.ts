@@ -174,6 +174,31 @@ test("Responses ingress rejects unsupported models at the protocol boundary", ()
   );
 });
 
+test.each(["function_call", "function_call_output"])(
+  "Responses ingress bounds %s call ids used by telemetry indexes",
+  (type) => {
+    expect(() =>
+      openAIResponsesToInteraction({
+        model: "dari/routing",
+        input: [
+          type === "function_call"
+            ? {
+                type,
+                call_id: "c".repeat(513),
+                name: "read_file",
+                arguments: "{}",
+              }
+            : {
+                type,
+                call_id: "c".repeat(513),
+                output: "done",
+              },
+        ],
+      })
+    ).toThrow("no longer than 512 characters");
+  },
+);
+
 test("Responses ingress rejects service tiers instead of silently ignoring them", () => {
   expect(() => openAIResponsesToInteraction({
     model: "dari/routing",

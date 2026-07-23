@@ -150,6 +150,7 @@ test("reports model-emitted Chat Completions tool calls as structured events", a
     {
       event_type: "tool_call",
       tool_call_id: "call_read_1",
+      exchange_context_hash: expect.any(String),
       capability_id: "mcp__repo__read_file",
       observed_name: "mcp__repo__read_file",
       skill_version: null,
