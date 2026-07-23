@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  replaceIdentityKindSelection,
   routingQueryFilters,
 } from "../src/routes/observability/activityFilterParams";
 
@@ -65,4 +66,67 @@ test("maps people and key selections to separate backend filters", () => {
   expect(query.apiKeyIds).toEqual(["oak_1"]);
   expect(query.routerId).toBe("rtr_123");
   expect(query.status).toBe("completed");
+});
+
+test("ignores malformed identities at URL and query boundaries", () => {
+  const parsed = activityFiltersFromSearchParams(
+    new URLSearchParams([
+      ["identity", "person:"],
+      ["identity", "key:"],
+      ["identity", "team:team_1"],
+      ["identity", "person:usr_1"],
+    ]),
+  );
+  expect(parsed.peopleOrKeys).toEqual(["person:usr_1"]);
+
+  const query = routingQueryFilters(
+    {
+      ...parsed,
+      peopleOrKeys: [
+        "person:",
+        "person:usr_1",
+        "person:usr_1",
+        "key:",
+        "key:oak_1",
+      ],
+    },
+    { startMs: 0, endMs: 60_000 },
+  );
+  expect(query.userIds).toEqual(["usr_1"]);
+  expect(query.apiKeyIds).toEqual(["oak_1"]);
+});
+
+test("updates people and key selections independently", () => {
+  const initial = ["person:usr_1", "key:oak_1"];
+  const withDifferentPeople = replaceIdentityKindSelection(
+    initial,
+    "person",
+    ["person:usr_2", "person:usr_3"],
+  );
+
+  expect(withDifferentPeople).toEqual([
+    "person:usr_2",
+    "person:usr_3",
+    "key:oak_1",
+  ]);
+  expect(
+    replaceIdentityKindSelection(withDifferentPeople, "key", ["key:oak_2"]),
+  ).toEqual(["person:usr_2", "person:usr_3", "key:oak_2"]);
+});
+
+test("clears only one identity kind and normalizes replacement values", () => {
+  const initial = ["person:usr_1", "key:oak_1", "future:value"];
+
+  expect(replaceIdentityKindSelection(initial, "person", [])).toEqual([
+    "key:oak_1",
+    "future:value",
+  ]);
+  expect(
+    replaceIdentityKindSelection(initial, "key", [
+      " key:oak_2 ",
+      "key:oak_2",
+      "person:usr_2",
+      "key:",
+    ]),
+  ).toEqual(["person:usr_1", "future:value", "key:oak_2"]);
 });

@@ -9,7 +9,10 @@ import {
   type MultiSelectOption,
 } from "@/routes/observability/SearchableMultiSelect";
 import { formatProviderName } from "@/routes/observability/activityMetrics";
-import { DEFAULT_FILTERS } from "@/routes/observability/activityFilterParams";
+import {
+  DEFAULT_FILTERS,
+  replaceIdentityKindSelection,
+} from "@/routes/observability/activityFilterParams";
 import type { DashboardFilters } from "@/routes/observability/types";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +27,7 @@ const statusOptions = [
 export type ObservabilityFilterOptions = {
   routers: Array<{ value: string; label: string }>;
   people: MultiSelectOption[];
-  identities: MultiSelectOption[];
+  apiKeys: MultiSelectOption[];
   models: MultiSelectOption[];
   providers: Array<{ value: string; label: string }>;
 };
@@ -49,25 +52,30 @@ export function activityFilterOptions(
     label: user.name,
     detail: user.email,
   }));
-  const identities = [
-    ...people.map((person) => ({
-      ...person,
-      value: `person:${person.value}`,
-    })),
-    ...(options?.api_keys ?? []).map((apiKey) => ({
-      value: `key:${apiKey.id}`,
-      label: apiKey.label,
-      detail: `${apiKey.assigned_user_name ?? "Shared / Unassigned"} · ${apiKey.key_prefix}…`,
-    })),
-  ];
+  const apiKeys = (options?.api_keys ?? []).map((apiKey) => ({
+    value: apiKey.id,
+    label: apiKey.label,
+    detail: `${apiKey.assigned_user_name ?? "Shared / Unassigned"} · ${apiKey.key_prefix}…`,
+  }));
   for (const identity of selected.peopleOrKeys) {
-    if (identities.some((option) => option.value === identity)) continue;
     const [kind, id] = identity.split(":", 2);
-    identities.push({
-      value: identity,
-      label: kind === "person" ? "Selected Person" : "Selected API Key",
-      detail: id || identity,
-    });
+    if (kind === "person") {
+      if (!id || people.some((option) => option.value === id)) continue;
+      people.push({
+        value: id,
+        label: "Selected Person",
+        detail: id,
+      });
+      continue;
+    }
+    if (kind === "key") {
+      if (!id || apiKeys.some((option) => option.value === id)) continue;
+      apiKeys.push({
+        value: id,
+        label: "Selected API Key",
+        detail: id,
+      });
+    }
   }
 
   const models = (options?.models ?? []).map((model) => ({
@@ -97,7 +105,7 @@ export function activityFilterOptions(
   return {
     routers,
     people,
-    identities,
+    apiKeys,
     models,
     providers,
   };
@@ -119,6 +127,20 @@ export function Filters({
     next: DashboardFilters[K],
   ) => onChange({ ...value, [key]: next });
   const canReset = !activityFiltersAreDefault(value);
+  const selectedPeople = value.peopleOrKeys.filter((identity) =>
+    identity.startsWith("person:"),
+  );
+  const selectedApiKeys = value.peopleOrKeys.filter((identity) =>
+    identity.startsWith("key:"),
+  );
+  const peopleFilterOptions = options.people.map((person) => ({
+    ...person,
+    value: `person:${person.value}`,
+  }));
+  const apiKeyFilterOptions = options.apiKeys.map((apiKey) => ({
+    ...apiKey,
+    value: `key:${apiKey.value}`,
+  }));
 
   return (
     <div
@@ -166,15 +188,37 @@ export function Filters({
           />
         </div>
         <SearchableMultiSelect
-          value={value.peopleOrKeys}
-          onChange={(next) => update("peopleOrKeys", next)}
-          options={options.identities}
-          title="Select People & Keys"
-          description="Include traffic attributed to any selected person or API key."
-          allLabel="All People & Keys"
-          countLabel="People & Keys"
-          ariaLabel="Filter by people and keys"
-          className="w-52"
+          value={selectedPeople}
+          onChange={(next) =>
+            update(
+              "peopleOrKeys",
+              replaceIdentityKindSelection(value.peopleOrKeys, "person", next),
+            )
+          }
+          options={peopleFilterOptions}
+          title="Select People"
+          description="Include traffic attributed to any selected person."
+          allLabel="All People"
+          countLabel="People"
+          ariaLabel="Filter by people"
+          className="w-36"
+          allWhenEmpty
+        />
+        <SearchableMultiSelect
+          value={selectedApiKeys}
+          onChange={(next) =>
+            update(
+              "peopleOrKeys",
+              replaceIdentityKindSelection(value.peopleOrKeys, "key", next),
+            )
+          }
+          options={apiKeyFilterOptions}
+          title="Select API Keys"
+          description="Include traffic attributed to any selected API key."
+          allLabel="All API Keys"
+          countLabel="API Keys"
+          ariaLabel="Filter by API keys"
+          className="w-36"
           allWhenEmpty
         />
         <SearchableMultiSelect
