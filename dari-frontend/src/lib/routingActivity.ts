@@ -113,10 +113,12 @@ export type RoutingActivityModel = {
   provider_output_tokens: number;
   provider_total_tokens: number;
   provider_spend_usd: string | null;
+  provider_cost_per_step_usd: string | null;
   priced_model_steps: number;
   unpriced_model_steps: number;
   provider_latency_p95_ms: number | null;
   non_completed_steps: number;
+  non_completion_rate: number;
 };
 
 export type RoutingActivityModelTransition = {
@@ -127,6 +129,7 @@ export type RoutingActivityModelTransition = {
   occurrences: number;
   conversations: number;
   tool_continuations: number;
+  switch_share: number;
 };
 
 export type RoutingActivityModels = {
@@ -136,11 +139,14 @@ export type RoutingActivityModels = {
     model_steps: number;
     observed_conversations: number;
     switched_conversations: number;
+    switched_conversation_rate: number;
     model_switches: number;
     cross_provider_switches: number;
+    cross_provider_switch_rate: number;
   };
   models: RoutingActivityModel[];
   transitions: RoutingActivityModelTransition[];
+  transitions_truncated: boolean;
 };
 
 export function getRoutingActivityFilterOptions(

@@ -21,11 +21,14 @@ import type {
   ProductionSelectorAdapter,
 } from "./productionRouting.js";
 
+const GRPO_POLICY_CONTEXT_WINDOW_CHARS = 65_536 * 4;
+
 export interface RoutedAgentStreamOptions {
   experiment: ProductionRoutingExperiment;
   evals: JsonObject[];
   selectorAdapter: ProductionSelectorAdapter;
   request?: JsonObject;
+  prefixHits?: JsonObject[];
   previousDecision?: ProductionRoutingPreviousDecision;
   onRoutedModelRef?: (modelRef: ModelRef) => void;
   onResult?: (result: ProductionRoutedInteractionResult) => void | Promise<void>;
@@ -43,7 +46,12 @@ export function createRoutedAgentStream(
         const result = await options.experiment.runRoutedChatCompletion({
           request: routedRequest(options.request, context, streamOptions),
           evals: options.evals,
-          selectorAdapter: options.selectorAdapter,
+          selectorBackend: {
+            selectorModel: "grpo-policy",
+            contextWindowChars: async () => GRPO_POLICY_CONTEXT_WINDOW_CHARS,
+            select: options.selectorAdapter,
+          },
+          ...(options.prefixHits === undefined ? {} : { prefixHits: options.prefixHits }),
           ...(options.previousDecision === undefined
             ? {}
             : { previousDecision: options.previousDecision }),

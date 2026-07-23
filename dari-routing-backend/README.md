@@ -23,4 +23,14 @@ DARI_BACKEND_INTERNAL_URL=http://localhost:8080
 DARI_ROUTING_INTERNAL_TOKEN=...
 DARI_ROUTING_SELECTOR_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_SELECTOR_API_KEY=...
+DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
+DARI_ROUTING_GRPO_POLICY_TOKEN=...
+DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
 ```
+
+Custom routers use the configured LLM selector. SLM routers, including the
+standard `/v1` default router, use the GRPO policy endpoint. Both backends are
+constructed at server startup and passed explicitly through the request path;
+missing configuration fails startup instead of silently changing routing
+behavior. The GRPO endpoint may be deployed on Modal, but Modal is deployment
+infrastructure rather than a routing mode.

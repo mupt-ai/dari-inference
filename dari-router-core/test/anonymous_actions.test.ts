@@ -116,15 +116,24 @@ test("resolves the strict JSON action back to the real pair", () => {
   );
 });
 
+test("supports more than 26 anonymous actions", () => {
+  const candidates = Array.from({ length: 53 }, (_, index) => ({
+    model: `fireworks/model-${index}`,
+    reasoningEffort: "low",
+  }));
+  const slots = assignAnonymousActions(candidates, () => 0.999999);
+
+  expect(slots.map((slot) => slot.action).slice(24)).toEqual([
+    "Y", "Z", "AA", "AB", "AC", "AD", "AE", "AF", "AG", "AH",
+    "AI", "AJ", "AK", "AL", "AM", "AN", "AO", "AP", "AQ", "AR",
+    "AS", "AT", "AU", "AV", "AW", "AX", "AY", "AZ", "BA",
+  ]);
+});
+
 test("rejects candidate sets that cannot form anonymous actions", () => {
   expect(() => assignAnonymousActions(CANDIDATES.slice(0, 1), rng(42))).toThrow(
     "at least two candidates",
   );
-  const tooMany = Array.from({ length: 27 }, (_, index) => ({
-    model: `fireworks/model-${index}`,
-    reasoningEffort: "low",
-  }));
-  expect(() => assignAnonymousActions(tooMany, rng(42))).toThrow("at most 26");
   const duplicate = [CANDIDATES[0]!, CANDIDATES[0]!];
   expect(() => assignAnonymousActions(duplicate, rng(42))).toThrow(
     "Duplicate anonymous action candidate",

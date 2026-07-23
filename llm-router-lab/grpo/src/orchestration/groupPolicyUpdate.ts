@@ -29,6 +29,7 @@ export async function updateGroupPolicy(args: {
   outcomes: readonly GrpoTrajectoryOutcome[];
   policyClient: GrpoPolicyClient;
   updatePolicy: boolean;
+  agentStepPenaltyWeight?: number;
   preferenceBonusWeight?: number;
 }): Promise<GroupPolicyUpdate> {
   const policyVersion = sharedPolicyVersion(args.selectors);
@@ -38,6 +39,9 @@ export async function updateGroupPolicy(args: {
 
   const rewardGroup = buildGrpoRewardGroup({
     outcomes: args.outcomes,
+    ...(args.agentStepPenaltyWeight === undefined
+      ? {}
+      : { agentStepPenaltyWeight: args.agentStepPenaltyWeight }),
     ...(args.preferenceBonusWeight === undefined
       ? {}
       : { preferenceBonusWeight: args.preferenceBonusWeight }),

@@ -8,9 +8,14 @@ import { handleRoutedCompletion } from "../runtime/routed_completion";
 import { modelSupportsImageInput } from "../providers/model_capabilities";
 import { modelMetadataLookup } from "../providers/pi";
 import { resolveRouter } from "../strategies/routing";
+import type { SelectorBackends } from "../strategies/routing";
 import { codexModelsResponse } from "./codex_models";
 
-export async function handleResponses(request: Request, routerId: string): Promise<Response> {
+export async function handleResponses(
+  request: Request,
+  routerId: string,
+  selectorBackends: SelectorBackends,
+): Promise<Response> {
   try {
     const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
@@ -22,6 +27,7 @@ export async function handleResponses(request: Request, routerId: string): Promi
       payload,
       responseBody: openAIResponsesResponse,
       streamBody: openAIResponsesSseStream,
+      selectorBackends,
     });
   } catch (error) {
     return errorResponse(error);

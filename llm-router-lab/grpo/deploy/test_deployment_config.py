@@ -25,6 +25,27 @@ class DeploymentConfigTest(unittest.TestCase):
         self.assertEqual(payload["resolved"]["hf_revision"], "abc123")
         self.assertEqual(payload["artifact"]["base_model"], "Qwen/Qwen3.6-35B-A3B")
 
+    def test_accepts_the_router_candidate_pair_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["service"]["maxActions"] = 700
+            config_path.write_text(json.dumps(raw))
+
+            config = load_deployment_config(config_path)
+
+        self.assertEqual(config.service.max_actions, 700)
+
+    def test_rejects_actions_above_the_router_candidate_pair_ceiling(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["service"]["maxActions"] = 701
+            config_path.write_text(json.dumps(raw))
+
+            with self.assertRaisesRegex(ValueError, "from 2 to 700"):
+                load_deployment_config(config_path)
+
     def test_rejects_unknown_config_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

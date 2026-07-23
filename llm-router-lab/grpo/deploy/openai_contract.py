@@ -1,0 +1,54 @@
+"""Validation for the OpenAI-compatible router request contract."""
+
+from typing import Any
+
+
+def offered_actions(body: dict[str, Any], *, max_actions: int) -> list[str]:
+    response_format = body.get("response_format")
+    try:
+        json_schema = response_format["json_schema"]
+        schema = json_schema["schema"]
+        properties = schema["properties"]
+        action_schema = properties["action"]
+        actions = action_schema["enum"]
+    except (KeyError, TypeError):
+        raise ValueError(
+            "response_format must be json_schema with properties.action.enum"
+        ) from None
+    if (
+        set(response_format) != {"type", "json_schema"}
+        or response_format.get("type") != "json_schema"
+        or set(json_schema) != {"name", "strict", "schema"}
+        or not isinstance(json_schema.get("name"), str)
+        or not json_schema["name"]
+        or json_schema.get("strict") is not True
+        or set(schema)
+        != {
+            "type",
+            "properties",
+            "required",
+            "additionalProperties",
+        }
+        or schema.get("type") != "object"
+        or schema.get("required") != ["action"]
+        or schema.get("additionalProperties") is not False
+        or set(properties) != {"action"}
+        or set(action_schema) != {"type", "enum"}
+        or action_schema.get("type") != "string"
+    ):
+        raise ValueError("only the strict router action JSON schema is supported")
+    if (
+        not isinstance(actions, list)
+        or not 2 <= len(actions) <= max_actions
+        or len(set(actions)) != len(actions)
+        or any(
+            not isinstance(action, str)
+            or not action
+            or not action.isascii()
+            or not action.isalpha()
+            or not action.isupper()
+            for action in actions
+        )
+    ):
+        raise ValueError("invalid action enum")
+    return actions

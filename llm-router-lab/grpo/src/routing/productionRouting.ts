@@ -59,6 +59,12 @@ export type ProductionSelectorAdapter = (
   args: ProductionSelectorAdapterArgs,
 ) => Promise<ProductionSelectorRun>;
 
+export interface ProductionSelectorBackend {
+  selectorModel: string;
+  contextWindowChars: () => Promise<number>;
+  select: ProductionSelectorAdapter;
+}
+
 export interface ProductionRoutedInteractionResult {
   routing: {
     selectedModel: string;
@@ -66,6 +72,7 @@ export interface ProductionRoutedInteractionResult {
     reason: string;
   };
   output: JsonObject;
+  prefixHit?: JsonObject;
 }
 
 export interface ProductionRoutingExperiment {
@@ -82,7 +89,7 @@ export interface ProductionRoutingExperiment {
   runRoutedChatCompletion(args: {
     request: JsonObject;
     evals: JsonObject[];
-    selectorAdapter: ProductionSelectorAdapter;
+    selectorBackend: ProductionSelectorBackend;
     candidates?: ProductionRoutingCandidate[];
     prefixHits?: JsonObject[];
     previousDecision?: ProductionRoutingPreviousDecision;
@@ -168,6 +175,14 @@ function productionRoutedInteractionResult(value: unknown): ProductionRoutedInte
   return {
     routing: routingDecision(parsed["routing"], "production routed interaction result routing"),
     output: jsonRecord(parsed["output"], "production routed interaction result output"),
+    ...(parsed["prefixHit"] === undefined
+      ? {}
+      : {
+          prefixHit: jsonRecord(
+            parsed["prefixHit"],
+            "production routed interaction result prefixHit",
+          ),
+        }),
   };
 }
 

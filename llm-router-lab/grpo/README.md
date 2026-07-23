@@ -50,6 +50,11 @@ HTTP or Modal request
 - `src/orchestration/policyClient.ts` — policy-server HTTP transport and update retry behavior.
 - `src/orchestration/policyProtocol.ts` — typed policy request/response contracts.
 
+The optional GRPO agent-step penalty uses `max(0, SandboxTrajectoryRecord.modelCalls - 1)`
+as its normalization basis. `modelCalls` includes retry attempts and is closest
+to paid executor/provider calls; each trajectory reward also records raw
+`turnCount` and `modelCallCount` for diagnosis.
+
 ### GPU policy
 
 - `deploy/` — configurable private HF artifact upload and inference-only,

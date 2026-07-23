@@ -1,0 +1,133 @@
+from tests.helpers import build_test_client, install_test_supabase_user
+
+
+def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -> None:
+    with build_test_client() as client:
+        token_a, organization_a = bootstrap_org(
+            client,
+            token="header.default_a.signature",
+            subject="sup_default_routing_a",
+            email="default-routing-a@example.test",
+        )
+        key_a = client.post(
+            f"/v1/organizations/{organization_a}/api-keys",
+            headers=auth_headers(token_a),
+            json={"label": "Default A", "key_type": "routing"},
+        )
+        management_key = client.post(
+            f"/v1/organizations/{organization_a}/api-keys",
+            headers=auth_headers(token_a),
+            json={"label": "Management A", "key_type": "management"},
+        )
+        token_b, organization_b = bootstrap_org(
+            client,
+            token="header.default_b.signature",
+            subject="sup_default_routing_b",
+            email="default-routing-b@example.test",
+        )
+        key_b = client.post(
+            f"/v1/organizations/{organization_b}/api-keys",
+            headers=auth_headers(token_b),
+            json={"label": "Default B", "key_type": "routing"},
+        )
+        internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+        resolved_a = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": key_a.json()["api_key"]},
+        )
+        resolved_b = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": key_b.json()["api_key"]},
+        )
+        resolved_management = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": management_key.json()["api_key"]},
+        )
+        rejected_invalid = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": "dak_invalid"},
+        )
+        routers_b = client.get(
+            f"/v1/organizations/{organization_b}/routers",
+            headers=auth_headers(token_b),
+        )
+        protected_update = client.put(
+            f"/v1/organizations/{organization_b}/routers/{resolved_b.json()['router_id']}",
+            headers=auth_headers(token_b),
+            json={
+                "name": "Changed",
+                "enabled_models": ["openai/gpt-4.1-mini"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        protected_delete = client.delete(
+            f"/v1/organizations/{organization_b}/routers/{resolved_b.json()['router_id']}",
+            headers=auth_headers(token_b),
+        )
+
+    expected_models = [
+        "anthropic/claude-fable-5",
+        "openai/gpt-5.6-sol",
+        "fireworks/zai-org/GLM-5.2",
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+    ]
+    expected_levels = {
+        "anthropic/claude-fable-5": ["medium", "high"],
+        "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
+        "fireworks/zai-org/GLM-5.2": ["high"],
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["high"],
+    }
+    assert resolved_a.status_code == resolved_b.status_code == 200
+    assert resolved_a.json()["organization_id"] == organization_a
+    assert resolved_b.json()["organization_id"] == organization_b
+    assert resolved_a.json()["api_key_id"] == key_a.json()["id"]
+    assert resolved_b.json()["api_key_id"] == key_b.json()["id"]
+    assert resolved_a.json()["router_id"] != resolved_b.json()["router_id"]
+    assert resolved_a.json()["enabled_models"] == expected_models
+    assert resolved_b.json()["enabled_models"] == expected_models
+    assert resolved_a.json()["model_thinking_levels"] == expected_levels
+    assert resolved_b.json()["model_thinking_levels"] == expected_levels
+    assert resolved_a.json()["provider_key_sources"] == {
+        "anthropic": "managed",
+        "fireworks": "managed",
+        "openai": "managed",
+    }
+    assert resolved_b.json()["provider_key_sources"] == {
+        "anthropic": "managed",
+        "fireworks": "managed",
+        "openai": "managed",
+    }
+    assert resolved_a.json()["routing_strategy"] == "slm"
+    assert resolved_a.json()["speculative_routing"] is True
+    assert resolved_management.status_code == 200
+    assert resolved_management.json()["organization_id"] == organization_a
+    assert resolved_management.json()["router_id"] == resolved_a.json()["router_id"]
+    assert resolved_management.json()["api_key_id"] == management_key.json()["id"]
+    assert rejected_invalid.status_code == 401
+    assert [router["name"] for router in routers_b.json()["routers"]] == [
+        "Dari Default"
+    ]
+    assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is True
+    assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is True
+    assert protected_update.status_code == 400
+    assert protected_delete.status_code == 400
+
+
+def auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str, str]:
+    auth_token = install_test_supabase_user(
+        client.app,
+        token=token,
+        subject=subject,
+        email=email,
+        display_name="Routing User",
+    )
+    bootstrapped = client.post("/v1/me/bootstrap", headers=auth_headers(auth_token))
+    return auth_token, bootstrapped.json()["organizations"][0]["id"]

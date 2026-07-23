@@ -79,6 +79,17 @@ describe("GRPO production routing request", () => {
     );
   });
 
+  it("passes an explicit prompt cache key through to the provider request", () => {
+    const request = routingRequestForNodeState(nodeState(), {
+      promptCacheKey: "grpo-cache-key",
+    });
+
+    expect(request["prompt_cache_key"]).toBe("grpo-cache-key");
+    expect(() => routingRequestForNodeState(nodeState(), { promptCacheKey: "" })).toThrow(
+      "prompt cache key must not be empty",
+    );
+  });
+
   it("preserves string content and emits null for an empty assistant turn", () => {
     const state = nodeState();
     state.messages = [
@@ -131,11 +142,8 @@ describe("GRPO production routing request", () => {
         timestamp: 3,
       },
       {
-        role: "toolResult",
-        toolCallId: "call-new",
-        toolName: "read",
+        role: "assistant",
         content: [{ type: "text", text: `latest-start-${"c".repeat(900)}-latest-end` }],
-        isError: false,
         timestamp: 4,
       },
     ] as typeof state.messages;
@@ -146,12 +154,53 @@ describe("GRPO production routing request", () => {
     expect(messages[0]).toEqual({ role: "system", content: "You are a coding agent." });
     expect(messages[1]).toEqual({ role: "user", content: "original task" });
     expect(messages[2]?.["content"]).toContain("Router-only compaction");
+    expect(messages[2]?.["content"]).toMatch(/omitted 2 earlier messages \(~\d+ chars\)/);
     expect(JSON.stringify(messages)).not.toContain("old-aaa");
     expect(JSON.stringify(messages)).not.toContain("middle-bbb");
     const latestContent = JSON.stringify(messages.at(-1)?.["content"]);
     expect(latestContent).toContain("latest-start");
     expect(latestContent).toContain("latest-end");
     expect(latestContent).toContain("router history truncated");
+  });
+
+  it("never leads the retained tail with an orphaned tool result", () => {
+    const state = nodeState();
+    state.messages = [
+      { role: "user", content: "original task", timestamp: 1 },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: `calling-${"a".repeat(600)}` },
+          {
+            type: "toolCall",
+            id: "call-orphan",
+            name: "read",
+            arguments: { path: "src/index.ts" },
+          },
+        ],
+        timestamp: 2,
+      },
+      {
+        role: "toolResult",
+        toolCallId: "call-orphan",
+        toolName: "read",
+        content: [{ type: "text", text: `result-${"b".repeat(600)}` }],
+        isError: false,
+        timestamp: 3,
+      },
+    ] as typeof state.messages;
+
+    const request = routingRequestForNodeState(state, { historyCharBudget: 512 });
+    const messages = request["messages"] as Array<Record<string, unknown>>;
+
+    const roles = messages.map((message) => message["role"]);
+    const firstToolIndex = roles.indexOf("tool");
+    if (firstToolIndex !== -1) {
+      const prior = messages[firstToolIndex - 1] as Record<string, unknown>;
+      expect(prior["tool_calls"]).toBeDefined();
+    }
+    expect(JSON.stringify(messages)).not.toContain('"tool_call_id":"call-orphan"');
+    expect(messages[2]?.["content"]).toContain("Router-only compaction");
   });
 
   it("retains complete recent messages before compacting the boundary message", () => {
@@ -186,14 +235,11 @@ describe("GRPO production routing request", () => {
     state.messages = [
       { role: "user", content: "original task", timestamp: 1 },
       {
-        role: "toolResult",
-        toolCallId: "call-new",
-        toolName: "read",
+        role: "user",
         content: [
           { type: "image", mimeType: "image/png", data: "visible-image" },
           { type: "text", text: `boundary-${"a".repeat(900)}-boundary-end` },
         ],
-        isError: false,
         timestamp: 2,
       },
     ] as typeof state.messages;
@@ -213,14 +259,11 @@ describe("GRPO production routing request", () => {
     state.messages = [
       { role: "user", content: "original task", timestamp: 1 },
       {
-        role: "toolResult",
-        toolCallId: "call-new",
-        toolName: "read",
+        role: "user",
         content: [
           { type: "image", mimeType: "image/png", data: "i".repeat(180) },
           { type: "text", text: `too-tight-${"a".repeat(900)}` },
         ],
-        isError: false,
         timestamp: 2,
       },
     ] as typeof state.messages;
@@ -237,14 +280,11 @@ describe("GRPO production routing request", () => {
     state.messages = [
       { role: "user", content: "original task", timestamp: 1 },
       {
-        role: "toolResult",
-        toolCallId: "call-new",
-        toolName: "read",
+        role: "user",
         content: [
           { type: "image", mimeType: "image/png", data: "visible-image" },
           { type: "text", text: "\u0000".repeat(900) },
         ],
-        isError: false,
         timestamp: 2,
       },
     ] as typeof state.messages;

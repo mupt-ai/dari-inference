@@ -8,6 +8,7 @@ import {
   routerFetchMock,
   runtimeRoutingToken,
   startServer,
+  testModelConfig,
   testState,
 } from "./server_test_fixture";
 
@@ -984,6 +985,7 @@ test(
       if (!routerId) return originalFetch(input, init);
       if (routerId === "rtr_slow_selector") {
         return Response.json({
+          router_id: routerId,
           organization_id: "org_1",
           api_key_id: "oak_1",
           attributed_user_id: "usr_attributed",
@@ -994,6 +996,7 @@ test(
         });
       }
       return Response.json({
+        router_id: routerId,
         organization_id: "org_1",
         api_key_id: "oak_1",
         attributed_user_id: "usr_attributed",

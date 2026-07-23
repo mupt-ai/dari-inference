@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,6 +15,33 @@ import type { GrpoGroupResult } from "./groupTypes.js";
 import type { GrpoTurnDecision } from "./turnSelector.js";
 
 const roots: string[] = [];
+
+function publicEvalCatalogForCandidates(
+  candidates: Array<{ model: string; reasoningEffort: string }>,
+) {
+  return Array.from({ length: 7 }, (_, index) => ({
+    id: `eval-${index}`,
+    name: `Eval ${index}`,
+    description: `Description ${index}`,
+    min_score: 0,
+    max_score: 100,
+    source_id: "test",
+    source_name: "Test",
+    source_url: "https://example.test",
+    harness: "test",
+    updated_at: "2026-07-20T00:00:00Z",
+    scores: candidates.map((candidate) => ({
+      model_id: candidate.model,
+      thinking_level: candidate.reasoningEffort,
+      score: 50,
+      notes: null,
+      source_row_name: null,
+      source_date: null,
+      last_synced_at: null,
+      sample_count: null,
+    })),
+  }));
+}
 
 afterEach(async () => {
   await Promise.all(
@@ -141,6 +168,8 @@ describe("GRPO task groups", () => {
         schemaVersion: 1,
         kind: "grpo_reward_group",
         costPenaltyWeight: 0.05,
+        agentStepPenaltyWeight: 0,
+        agentStepPenaltyBasis: "extra_model_calls",
         preferenceBonusWeight: 0,
         meanReward: 0.5,
         rewardStandardDeviation: 0.5,
@@ -223,6 +252,101 @@ describe("GRPO task groups", () => {
     expect(policyClient.update).not.toHaveBeenCalled();
   });
 
+  it("recovers an existing setup directory that has no group manifest yet", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "grpo-incomplete-manifest-"));
+    roots.push(outDir);
+    await mkdir(join(outDir, "debug", "paths", "rollout-001", "turn-001"), { recursive: true });
+    await writeJson(join(outDir, "debug", "paths", "rollout-001", "turn-001", "routing-decision.json"), {
+      schemaVersion: 1,
+      kind: "grpo_turn_decision",
+      trajectoryId: "rollout-001",
+      turnIndex: 0,
+      sample: { policyVersion: 0 },
+    });
+    await writeJson(join(outDir, "trajectory-results", "rollout-001.json"), {
+      record: {
+        schemaVersion: 1,
+        kind: "sandbox_trajectory",
+        runId: "group-1",
+        task: { environment: "test", taskId: "task-1" },
+        trajectoryId: "rollout-001",
+        policy: "grpo",
+        status: "completed",
+        startSnapshotId: "root",
+        finalSnapshotId: "final",
+        turns: 1,
+        modelCalls: 1,
+        testsPassed: true,
+        durationMs: 1,
+      },
+      preTurnSnapshots: [{ snapshotId: "root", depth: 0 }],
+      steps: [],
+      turnCount: 1,
+    });
+    const createBaseSnapshot = vi.fn(async () => "root-snapshot");
+
+    const result = await runGrpoTaskGroup({
+      groupId: "group-1",
+      outDir,
+      run: {
+        task: { environment: "test", taskId: "task-1" },
+        message: "fix task",
+        workingDir: "/workspace",
+        outDir,
+        sandbox: { workdir: "/workspace" },
+        testCommand: "true",
+        maxTurns: 1,
+      },
+      manager: {
+        createBaseSnapshot,
+        snapshotExists: vi.fn(async () => true),
+        createSandboxFromSnapshot: vi.fn(),
+        snapshot: vi.fn(),
+        close: vi.fn(),
+      } as never,
+      experiment: {
+        publicEvalCatalog: publicEvalCatalogForCandidates([
+          { model: "openai/gpt-5-mini", reasoningEffort: "low" },
+          { model: "openai/gpt-5", reasoningEffort: "high" },
+        ]),
+        buildRoutingState: vi.fn(async () => ({
+          routing: {
+            candidates: [
+              { model: "openai/gpt-5-mini", reasoningEffort: "low" },
+              { model: "openai/gpt-5", reasoningEffort: "high" },
+            ],
+          },
+          selectorInput: {},
+        })),
+      } as never,
+      evalPermutation: {
+        schemaVersion: 1,
+        kind: "grpo_eval_permutation",
+        seed: 42,
+        seeds: { count: 1, sample: 2, order: 3, jitter: 4 },
+        minCardCount: 0,
+        maxCardCount: 0,
+        evals: [],
+      },
+      policyClient: { sample: vi.fn(), update: vi.fn(), health: vi.fn() } as never,
+      trajectoryCount: 1,
+      trajectoryConcurrency: 1,
+      updatePolicy: false,
+    });
+
+    expect(result).toMatchObject({
+      groupId: "group-1",
+      policyVersion: 0,
+      nextPolicyVersion: 0,
+      rewardGroup: null,
+      policyUpdate: null,
+    });
+    expect(createBaseSnapshot).toHaveBeenCalledOnce();
+    await expect(readFile(join(outDir, "manifest.json"), "utf8")).resolves.toContain(
+      '"rootSnapshotId": "root-snapshot"',
+    );
+  });
+
   it("requires grouped trajectories when policy updates are enabled", async () => {
     await expect(
       runGrpoTaskGroup({
@@ -237,6 +361,23 @@ describe("GRPO task groups", () => {
         trajectoryConcurrency: 1,
       }),
     ).rejects.toThrow("at least 2");
+  });
+
+  it("validates the agent-step penalty before touching paid dependencies", async () => {
+    await expect(
+      runGrpoTaskGroup({
+        groupId: "training-1",
+        outDir: "/unused",
+        run: {} as never,
+        manager: {} as never,
+        experiment: {} as never,
+        evalPermutation: {} as never,
+        policyClient: {} as never,
+        trajectoryCount: 2,
+        trajectoryConcurrency: 2,
+        agentStepPenaltyWeight: 0.95,
+      }),
+    ).rejects.toThrow("agent step penalty weight");
   });
 
   it("treats missing routing decisions as zero preferred-action share", () => {

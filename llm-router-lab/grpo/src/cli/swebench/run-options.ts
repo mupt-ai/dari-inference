@@ -39,10 +39,12 @@ export const GRPO_RUN_FLAGS = [
   "trajectory-concurrency",
   "max-turns",
   "budget-usd",
+  "stop-after-tasks",
   "seed",
   "group-seeds",
   "evaluation",
   "continue-grpo-checkpoint",
+  "agent-step-penalty-weight",
   "preference-bonus-weight",
   "preferred-models",
   "router-history-char-budget",
@@ -65,8 +67,10 @@ export interface RunGrpoOptions {
   trajectoryConcurrency: number;
   maxTurns: number;
   budgetUsd: number;
+  stopAfterTaskCount: number | undefined;
   seed: number;
   groupSeeds: number[];
+  agentStepPenaltyWeight: number;
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | undefined;
@@ -112,11 +116,25 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
     throw new Error("--budget-usd must be positive");
   }
+  const stopAfterTaskFlag = numberFlag(flags, "stop-after-tasks");
+  const stopAfterTaskCount = stopAfterTaskFlag === undefined
+    ? undefined
+    : positiveInteger(stopAfterTaskFlag, "stop-after-tasks");
+  if (stopAfterTaskCount !== undefined && stopAfterTaskCount > taskCount) {
+    throw new Error("--stop-after-tasks cannot exceed --tasks");
+  }
   const seed = positiveInteger(numberFlag(flags, "seed") ?? DEFAULT_SEED, "seed");
   const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), taskCount, seed);
+  const agentStepPenaltyWeight = numberFlag(flags, "agent-step-penalty-weight") ?? 0;
+  if (!Number.isFinite(agentStepPenaltyWeight) || agentStepPenaltyWeight < 0) {
+    throw new Error("--agent-step-penalty-weight must be finite and non-negative");
+  }
   const preferenceBonusWeight = numberFlag(flags, "preference-bonus-weight") ?? 0;
   if (!Number.isFinite(preferenceBonusWeight) || preferenceBonusWeight < 0) {
     throw new Error("--preference-bonus-weight must be finite and non-negative");
+  }
+  if (agentStepPenaltyWeight + preferenceBonusWeight >= 0.95) {
+    throw new Error("--agent-step-penalty-weight and --preference-bonus-weight must sum to less than 0.95");
   }
   const preferredModels = stringListFlag(flags, "preferred-models");
   if (preferenceBonusWeight > 0 && preferredModels.length === 0) {
@@ -157,8 +175,10 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     trajectoryConcurrency,
     maxTurns,
     budgetUsd,
+    stopAfterTaskCount,
     seed,
     groupSeeds,
+    agentStepPenaltyWeight,
     preferenceBonusWeight,
     preferredModels,
     routerHistoryCharBudget,

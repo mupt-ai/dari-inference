@@ -1,0 +1,254 @@
+import { afterEach, expect, test } from "bun:test";
+
+import { createGrpoPolicySelectorBackend } from "./grpo_policy";
+import { parseGrpoPolicyCompletion } from "./grpo_policy_response";
+import { selectModel } from "./routing";
+import { selectorBackendsFromEnvironment } from "./selector_backends";
+
+const policyModel = "router-grpo-fullctx150-nf4";
+const policyRevision = "eda01bf907bdf10556d60dbaaf56062ba276319d";
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
+
+test("routes SLM selection through an authenticated GRPO policy request", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test/",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let policyBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    expect(String(input)).toBe("https://policy.example.test/chat/completions");
+    expect(new Headers(init?.headers).get("authorization")).toBe(
+      "Bearer policy-secret",
+    );
+    policyBody = JSON.parse(String(init?.body));
+    const actions = policyActions(policyBody);
+    return Response.json(
+      policyResponse(JSON.stringify({ action: actions[0] })),
+    );
+  }) as typeof fetch;
+
+  const candidates = mediumCandidates(
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+  );
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "fix this deadlock" }],
+    },
+    candidates,
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+    selectorBackend,
+  });
+
+  expect(
+    candidates.some(
+      (candidate) =>
+        candidate.model === run.decision.selectedModel &&
+        candidate.reasoningEffort === run.decision.reasoningEffort,
+    ),
+  ).toBe(true);
+  expect(run.decision.reason).toMatch(
+    /^GRPO policy router-grpo-fullctx150-nf4@eda01bf907bd selected anonymous action [A-C]\.$/,
+  );
+  expect(run.selectorModel).toBe(
+    "grpo-policy/router-grpo-fullctx150-nf4@eda01bf907bd",
+  );
+  expect(run.fallbackDecision?.selectedModel).not.toBe(
+    run.decision.selectedModel,
+  );
+  expect(run.usage).toMatchObject({
+    policy_model: policyModel,
+    policy_revision: policyRevision,
+    completion_token_count: 3,
+  });
+  expect(policyBody).toMatchObject({ model: policyModel, temperature: 0 });
+  const serializedPrompt = JSON.stringify(policyBody?.messages);
+  expect(serializedPrompt).toContain("candidate_actions");
+  for (const candidate of candidates) {
+    expect(serializedPrompt).not.toContain(candidate.model);
+  }
+});
+
+test("compacts long policy history exactly like GRPO training", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let policyBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    policyBody = JSON.parse(String(init?.body));
+    const actions = policyActions(policyBody);
+    return Response.json(
+      policyResponse(JSON.stringify({ action: actions[0] })),
+    );
+  }) as typeof fetch;
+
+  const request = {
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "coding-agent-instructions" },
+      { role: "user", content: `old-context-${"a".repeat(200_000)}` },
+      { role: "assistant", content: `middle-context-${"b".repeat(200_000)}` },
+      { role: "user", content: `latest-start-${"c".repeat(20_000)}-latest-end` },
+    ],
+  };
+  const run = await selectModel({
+    request,
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+
+  const serializedPrompt = JSON.stringify(policyBody?.messages);
+  expect(serializedPrompt).toContain("coding-agent-instructions");
+  expect(serializedPrompt).toContain("Router-only compaction");
+  expect(serializedPrompt).not.toContain("old-context-aaa");
+  expect(serializedPrompt).not.toContain("middle-context-bbb");
+  expect(serializedPrompt).toContain("latest-start");
+  expect(serializedPrompt).toContain("latest-end");
+  expect(serializedPrompt).toContain("router history truncated");
+  expect(JSON.stringify(run.selectorInput.messages).length).toBeLessThan(
+    17_000,
+  );
+  expect(JSON.stringify(request.messages).length).toBeGreaterThan(420_000);
+});
+
+test("requires complete configuration for both production selector backends", () => {
+  expect(() => selectorBackendsFromEnvironment({})).toThrow(
+    "DARI_ROUTING_SELECTOR_API_KEY is required.",
+  );
+  expect(() =>
+    selectorBackendsFromEnvironment({
+      DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+    }),
+  ).toThrow("DARI_ROUTING_GRPO_POLICY_ENDPOINT is required.");
+  expect(() =>
+    selectorBackendsFromEnvironment({
+      DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+      DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
+    }),
+  ).toThrow("DARI_ROUTING_GRPO_POLICY_TOKEN is required.");
+  expect(() =>
+    selectorBackendsFromEnvironment({
+      DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+      DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
+      DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
+    }),
+  ).toThrow("DARI_ROUTING_GRPO_POLICY_MODEL is required.");
+});
+
+test("constructs both selector backends at the environment boundary", () => {
+  const backends = selectorBackendsFromEnvironment({
+    DARI_ROUTING_SELECTOR_MODEL: "openai/gpt-5.6-luna",
+    DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+    DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
+    DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
+    DARI_ROUTING_GRPO_POLICY_MODEL: policyModel,
+    DARI_ROUTING_GRPO_POLICY_MAX_PROMPT_TOKENS: "32768",
+    DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS: "30000",
+  });
+
+  expect(backends.llm.selectorModel).toBe("openai/gpt-5.6-luna");
+  expect(backends.grpoPolicy.selectorModel).toBe("grpo-policy");
+});
+
+test("rejects invalid GRPO policy actions", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  globalThis.fetch = (async () =>
+    Response.json(
+      policyResponse('{"action":"Z"}', 1),
+    )) as unknown as typeof fetch;
+
+  const selection = selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+  await expect(selection).rejects.toMatchObject({
+    message: "GRPO policy returned an invalid response.",
+    status: 502,
+    code: "selector_invalid_response",
+  });
+});
+
+test("decodes a valid policy response without retaining token IDs", () => {
+  expect(
+    parseGrpoPolicyCompletion(policyResponse('{"action":"AA"}'), policyModel),
+  ).toEqual({
+    completion: '{"action":"AA"}',
+    model: policyModel,
+    hfAdapterRevision: policyRevision,
+    promptTokens: 100,
+    completionTokens: 3,
+    inferenceLatencyMs: 125.5,
+  });
+});
+
+test("rejects inconsistent policy usage metadata", () => {
+  const response = policyResponse('{"action":"A"}');
+  response.usage.total_tokens = 102;
+
+  expect(() => parseGrpoPolicyCompletion(response, policyModel)).toThrow(
+    "GRPO policy returned an invalid response.",
+  );
+});
+
+function mediumCandidates(...models: string[]) {
+  return models.map((model) => ({ model, reasoningEffort: "medium" as const }));
+}
+
+function policyActions(body: Record<string, unknown> | undefined): string[] {
+  const responseFormat = body?.response_format as {
+    json_schema: { schema: { properties: { action: { enum: string[] } } } };
+  };
+  return responseFormat.json_schema.schema.properties.action.enum;
+}
+
+function policyResponse(content: string, completionTokens = 3) {
+  return {
+    id: "chatcmpl-policy",
+    object: "chat.completion",
+    model: policyModel,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content },
+        finish_reason: "stop",
+      },
+    ],
+    usage: {
+      prompt_tokens: 100,
+      completion_tokens: completionTokens,
+      total_tokens: 100 + completionTokens,
+    },
+    x_modal: {
+      hf_adapter_revision: policyRevision,
+      completion_token_ids: Array.from(
+        { length: completionTokens },
+        (_, index) => 101 + index,
+      ),
+      inference_latency_ms: 125.5,
+    },
+  };
+}

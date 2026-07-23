@@ -8,7 +8,7 @@ import type { GrpoPolicyHealth } from "../../orchestration/policyProtocol.js";
 import type { ProductionRoutingExperiment } from "../../routing/productionRouting.js";
 import type { JsonObject } from "../../types.js";
 import { parseCli } from "../args.js";
-import { resolveOptions } from "./run-options.js";
+import { resolveOptions, type RunGrpoOptions } from "./run-options.js";
 import { loadOrCreateRunState } from "./run-state.js";
 
 const roots: string[] = [];
@@ -146,4 +146,121 @@ describe("SWE-bench GRPO run state", () => {
       loadOrCreateRunState(options, flags, experiment, policyClient as never),
     ).rejects.toThrow("eval permutation seed at task index 3 does not match the run manifest");
   });
+
+  it("allows only the runtime budget cap to change when resuming frozen artifacts", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "grpo-run-state-resume-test-"));
+    roots.push(outDir);
+    const baseOptions = resumeOptions(outDir, 300);
+    await writeFile(
+      join(outDir, "run-manifest.json"),
+      `${JSON.stringify({
+        schemaVersion: 2,
+        kind: "swebench_grpo_run",
+        mode: "train",
+        continueGrpoCheckpoint: false,
+        runId: "run-1",
+        routerId: "router-1",
+        sourceRoutingStrategy: null,
+        experimentRoutingStrategy: "slm",
+        identityKind: "organization_id",
+        policyEndpoint: "https://policy.example.test",
+        taskCount: 1,
+        trajectoryCount: 2,
+        trajectoryConcurrency: 2,
+        maxTurns: 40,
+        budgetUsd: 300,
+        budgetScope: "model_provider_cost",
+        seed: 42,
+        groupSeeds: [42],
+        agentStepPenaltyWeight: 0.005,
+        agentStepPenaltyBasis: "extra_model_calls",
+        preferenceBonusWeight: 0,
+        preferredModels: [],
+        routerHistoryCharBudget: null,
+        dataset: "SWE-bench/SWE-bench_Verified",
+        config: "default",
+        split: "test",
+        policyAtLaunch,
+        createdAt: "2026-07-20T00:00:00.000Z",
+      }, null, 2)}\n`,
+      "utf8",
+    );
+    await writeFile(join(outDir, "selected-rows.json"), `[{"instance_id":"task-1"}]\n`, "utf8");
+    await writeFile(
+      join(outDir, "eval-groups.jsonl"),
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "grpo_eval_permutation",
+        seed: 42,
+        seeds: { count: 1, sample: 2, order: 3, jitter: 4 },
+        minCardCount: 0,
+        maxCardCount: 0,
+        evals: [],
+      })}\n`,
+      "utf8",
+    );
+
+    await expect(
+      loadOrCreateRunState(
+        resumeOptions(outDir, 900),
+        {},
+        { sourceRoutingStrategy: null } as never,
+        {} as never,
+      ),
+    ).resolves.toMatchObject({
+      rows: [{ instance_id: "task-1" }],
+    });
+
+    const manifestPath = join(outDir, "run-manifest.json");
+    const legacyManifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
+      schemaVersion: number;
+    };
+    legacyManifest.schemaVersion = 1;
+    await writeFile(manifestPath, `${JSON.stringify(legacyManifest, null, 2)}\n`, "utf8");
+    await expect(
+      loadOrCreateRunState(
+        resumeOptions(outDir, 900),
+        {},
+        { sourceRoutingStrategy: null } as never,
+        {} as never,
+      ),
+    ).resolves.toMatchObject({
+      rows: [{ instance_id: "task-1" }],
+    });
+    await expect(
+      loadOrCreateRunState(
+        { ...baseOptions, agentStepPenaltyWeight: 0 },
+        {},
+        { sourceRoutingStrategy: null } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow("Existing GRPO run manifest does not match requested options");
+  });
 });
+
+function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
+  return {
+    mode: "train",
+    continueGrpoCheckpoint: false,
+    routerId: "router-1",
+    organizationId: "org-1",
+    policyEndpoint: "https://policy.example.test",
+    policyBearerToken: undefined,
+    policyTimeoutMs: 60_000,
+    runId: "run-1",
+    outDir,
+    taskCount: 1,
+    trajectoryCount: 2,
+    trajectoryConcurrency: 2,
+    maxTurns: 40,
+    budgetUsd,
+    stopAfterTaskCount: undefined,
+    seed: 42,
+    groupSeeds: [42],
+    agentStepPenaltyWeight: 0.005,
+    preferenceBonusWeight: 0,
+    preferredModels: [],
+    routerHistoryCharBudget: undefined,
+    verbose: false,
+  };
+}

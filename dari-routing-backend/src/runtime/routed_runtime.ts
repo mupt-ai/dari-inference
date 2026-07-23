@@ -34,10 +34,13 @@ import {
   type StartedCompletion,
   type StartedStream,
 } from "../providers/execution";
-import { resolveRouter } from "../strategies/routing";
+import {
+  resolveRouter,
+  type SelectorBackend,
+  type SelectorBackends,
+} from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
-import type { SelectorAdapter } from "../strategies/routing";
-import { scrubSecrets } from "../telemetry/report";
+import { buildCompletedPrefixHit, scrubSecrets } from "../telemetry/report";
 import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
@@ -73,6 +76,7 @@ type RuntimeExecutionPlan = {
 export type RoutedRuntimeResult = {
   routing: RoutingDecision;
   output: CompletedNonStreamingExecution["output"];
+  prefixHit?: RouterPrefixHit;
 };
 
 export class RoutedRuntimeProviderSettledError extends Error {
@@ -95,7 +99,7 @@ export type ExplicitRoutedInteractionArgs = {
   routerId: string;
   interaction: InteractionRequest;
   credentials: ResolvedRouter;
-  selectorAdapter: SelectorAdapter;
+  selectorBackend: SelectorBackend;
   previousDecision?: PreviousDecision;
   billable?: boolean;
   reporter?: RoutedRuntimeReporter;
@@ -106,7 +110,7 @@ export type ProductionRoutedRuntimeExperiment = ProductionRoutingExperiment & {
   runRoutedChatCompletion(args: {
     request: ChatCompletionRequest;
     evals: RouterEval[];
-    selectorAdapter: SelectorAdapter;
+    selectorBackend: SelectorBackend;
     candidates?: RoutingCandidate[];
     prefixHits?: RouterPrefixHit[];
     previousDecision?: PreviousDecision;
@@ -116,6 +120,7 @@ export type ProductionRoutedRuntimeExperiment = ProductionRoutingExperiment & {
 export type {
   SelectorAdapter,
   SelectorAdapterArgs,
+  SelectorBackend,
   SelectorRun,
 } from "../strategies/routing";
 export type {
@@ -126,9 +131,12 @@ export { createExperimentRoutedRuntimeReporter } from "./runtime_reporter";
 
 export async function runPreparedRoutedCompletion(args: {
   prepared: PreparedRoutedCompletion;
-  selectorAdapter?: SelectorAdapter;
+  selectorBackends: SelectorBackends;
 }): Promise<Response> {
-  const plan = await prepareRuntimeExecution(args);
+  const plan = await prepareRuntimeExecution({
+    prepared: args.prepared,
+    selectorBackend: selectorBackendForPrepared(args.prepared, args.selectorBackends),
+  });
   const { prepared } = args;
   if (!prepared.interaction.stream) {
     return executeNonStreaming({
@@ -167,7 +175,7 @@ export async function runPreparedRoutedCompletion(args: {
 
 export async function runPreparedRoutedInteraction(args: {
   prepared: PreparedRoutedCompletion;
-  selectorAdapter: SelectorAdapter;
+  selectorBackend: SelectorBackend;
 }): Promise<RoutedRuntimeResult> {
   if (args.prepared.interaction.stream) {
     throw new HttpError(
@@ -191,7 +199,7 @@ export async function runPreparedRoutedInteraction(args: {
     startedCompletion: plan.startedCompletion,
     reportBarrier: plan.reportBarrier,
   });
-  const routedResult = runtimeResult(result);
+  const routedResult = runtimeResult(result, args.prepared);
   if (result.reportBarrierError !== undefined) {
     throw new RoutedRuntimeProviderSettledError(
       errorMessage(result.reportBarrierError),
@@ -208,7 +216,7 @@ export async function runExplicitRoutedInteraction(
   const prepared = await prepareExplicitRoutedCompletion(args);
   return runPreparedRoutedInteraction({
     prepared,
-    selectorAdapter: args.selectorAdapter,
+    selectorBackend: args.selectorBackend,
   });
 }
 
@@ -263,7 +271,7 @@ export async function loadProductionRoutedRuntimeExperiment(
           candidates: stateArgs.candidates,
           prefixHits: stateArgs.prefixHits,
         }),
-        selectorAdapter: stateArgs.selectorAdapter,
+        selectorBackend: stateArgs.selectorBackend,
         previousDecision: stateArgs.previousDecision,
         billable: false,
         reporter: createExperimentRoutedRuntimeReporter(),
@@ -297,7 +305,7 @@ async function prepareExplicitRoutedCompletion(
 
 async function prepareRuntimeExecution(args: {
   prepared: PreparedRoutedCompletion;
-  selectorAdapter?: SelectorAdapter;
+  selectorBackend: SelectorBackend;
   requireSelectorDecision?: boolean;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
@@ -315,12 +323,12 @@ async function prepareRuntimeExecution(args: {
     selectionPromise = selectDecision(
       prepared,
       speculative.decision,
-      args.selectorAdapter,
+      args.selectorBackend,
       args.requireSelectorDecision === true,
     );
     reportBarrier = selectionPromise;
   } else {
-    const selected = await selectDecision(prepared, null, args.selectorAdapter);
+    const selected = await selectDecision(prepared, null, args.selectorBackend);
     selectionPromise = Promise.resolve(selected);
     primary = providerChoice(prepared, selected.decision, "primary");
   }
@@ -347,6 +355,15 @@ async function prepareRuntimeExecution(args: {
         ? speculative.initialError
         : undefined,
   };
+}
+
+function selectorBackendForPrepared(
+  prepared: PreparedRoutedCompletion,
+  backends: SelectorBackends,
+): SelectorBackend {
+  return prepared.routing.candidateResolution.strategy === "custom"
+    ? backends.llm
+    : backends.grpoPolicy;
 }
 
 async function startSpeculativeExecution(
@@ -402,7 +419,7 @@ async function startSpeculativeExecution(
 async function selectDecision(
   prepared: PreparedRoutedCompletion,
   servingDecision: RoutingDecision | null,
-  selectorAdapter?: SelectorAdapter,
+  selectorBackend: SelectorBackend,
   requireSelectorDecision = false,
 ): Promise<RoutedDecision> {
   const { credentials, payload, reporter, routing } = prepared;
@@ -413,7 +430,7 @@ async function selectDecision(
       credentials,
       previousDecision: routing.previousDecision,
       conversationId: routing.conversationId,
-      ...(selectorAdapter ? { selectorAdapter } : {}),
+      selectorBackend,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
     if (servingDecision) {
@@ -520,10 +537,37 @@ function providerExecution(
   });
 }
 
-function runtimeResult(result: CompletedNonStreamingExecution): RoutedRuntimeResult {
+function runtimeResult(
+  result: CompletedNonStreamingExecution,
+  prepared: PreparedRoutedCompletion,
+): RoutedRuntimeResult {
+  const decision = result.choice.decision;
+  const chain = prepared.routing.prefix.chainByModel.get(decision.selectedModel);
+  const target = prepared.routing.prefix.targetByModel.get(decision.selectedModel);
+  const usage = isRecord(result.output.usage) ? result.output.usage : null;
+  const completedPrefix = chain === undefined || target === undefined
+    ? null
+    : buildCompletedPrefixHit({
+        request: prepared.interaction,
+        output: result.output,
+        model: decision.selectedModel,
+        nextModel: decision.selectedModel,
+        nextReasoningEffort: decision.reasoningEffort,
+        reasoningBucket: decision.reasoningEffort,
+        reason: decision.reason,
+        chain,
+        target,
+        conversationId: prepared.routing.conversationId,
+        blockDepth: prepared.routing.blockDepth,
+        fingerprints: prepared.routing.prefix.fingerprints,
+        usage,
+      });
   return {
-    routing: result.choice.decision,
+    routing: decision,
     output: result.output,
+    ...(completedPrefix === null
+      ? {}
+      : { prefixHit: { ...completedPrefix, updated_at: new Date().toISOString() } }),
   };
 }
 

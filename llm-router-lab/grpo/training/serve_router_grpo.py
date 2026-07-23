@@ -30,6 +30,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-update-prompt-tokens", type=int, default=16384)
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--update-batch-size", type=int, default=1)
+    parser.add_argument("--update-batch-token-budget", type=int, default=0)
     return parser.parse_args()
 
 
@@ -51,6 +53,8 @@ def policy_config(args: argparse.Namespace) -> GrpoPolicyConfig:
         max_update_prompt_tokens=args.max_update_prompt_tokens,
         max_grad_norm=args.max_grad_norm,
         seed=args.seed,
+        update_batch_size=args.update_batch_size,
+        update_batch_token_budget=args.update_batch_token_budget,
     )
 
 

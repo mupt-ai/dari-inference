@@ -1,11 +1,14 @@
 import type { JsonObject } from "../types.js";
 
 export const DEFAULT_GRPO_COST_PENALTY_WEIGHT = 0.05;
+export const DEFAULT_GRPO_AGENT_STEP_PENALTY_WEIGHT = 0;
 
 export interface GrpoTrajectoryOutcome {
   trajectoryId: string;
   testsPassed: boolean;
   costUsd: number;
+  turnCount?: number;
+  modelCallCount?: number;
   preferredActionShare?: number;
 }
 
@@ -14,6 +17,12 @@ export interface GrpoTrajectoryReward extends JsonObject {
   testsPassed: boolean;
   costUsd: number;
   normalizedCost: number;
+  costPenalty: number;
+  turnCount: number;
+  modelCallCount: number;
+  agentStepPenaltyCount: number;
+  normalizedAgentStepPenaltyCount: number;
+  agentStepPenalty: number;
   preferredActionShare: number;
   reward: number;
   advantage: number;
@@ -23,6 +32,8 @@ export interface GrpoRewardGroup extends JsonObject {
   schemaVersion: 1;
   kind: "grpo_reward_group";
   costPenaltyWeight: number;
+  agentStepPenaltyWeight: number;
+  agentStepPenaltyBasis: "extra_model_calls";
   preferenceBonusWeight: number;
   meanReward: number;
   rewardStandardDeviation: number;
@@ -33,23 +44,32 @@ export interface GrpoRewardGroup extends JsonObject {
 export function buildGrpoRewardGroup(args: {
   outcomes: readonly GrpoTrajectoryOutcome[];
   costPenaltyWeight?: number;
+  agentStepPenaltyWeight?: number;
   preferenceBonusWeight?: number;
 }): GrpoRewardGroup {
   if (args.outcomes.length < 2) {
     throw new Error(`GRPO reward groups require at least two trajectories, got ${args.outcomes.length}`);
   }
   const costPenaltyWeight = args.costPenaltyWeight ?? DEFAULT_GRPO_COST_PENALTY_WEIGHT;
+  const agentStepPenaltyWeight = args.agentStepPenaltyWeight ?? DEFAULT_GRPO_AGENT_STEP_PENALTY_WEIGHT;
   const preferenceBonusWeight = args.preferenceBonusWeight ?? 0;
   if (!Number.isFinite(costPenaltyWeight) || costPenaltyWeight < 0 || costPenaltyWeight >= 1) {
     throw new Error("GRPO cost penalty weight must be finite and in [0, 1)");
   }
   if (
+    !Number.isFinite(agentStepPenaltyWeight) ||
+    agentStepPenaltyWeight < 0 ||
+    agentStepPenaltyWeight >= 1
+  ) {
+    throw new Error("GRPO agent step penalty weight must be finite and in [0, 1)");
+  }
+  if (
     !Number.isFinite(preferenceBonusWeight) ||
     preferenceBonusWeight < 0 ||
-    costPenaltyWeight + preferenceBonusWeight >= 1
+    costPenaltyWeight + agentStepPenaltyWeight + preferenceBonusWeight >= 1
   ) {
     throw new Error(
-      "GRPO preference bonus weight must be finite, non-negative, and sum with the cost penalty to less than one",
+      "GRPO preference bonus weight must be finite, non-negative, and sum with other reward weights to less than one",
     );
   }
   const ids = new Set<string>();
@@ -61,6 +81,27 @@ export function buildGrpoRewardGroup(args: {
     ids.add(outcome.trajectoryId);
     if (!Number.isFinite(outcome.costUsd) || outcome.costUsd < 0) {
       throw new Error(`GRPO trajectory ${outcome.trajectoryId} cost must be finite and non-negative`);
+    }
+    if (
+      outcome.turnCount !== undefined &&
+      (!Number.isSafeInteger(outcome.turnCount) || outcome.turnCount < 0)
+    ) {
+      throw new Error(
+        `GRPO trajectory ${outcome.trajectoryId} turn count must be a non-negative integer`,
+      );
+    }
+    if (
+      outcome.modelCallCount !== undefined &&
+      (!Number.isSafeInteger(outcome.modelCallCount) || outcome.modelCallCount < 0)
+    ) {
+      throw new Error(
+        `GRPO trajectory ${outcome.trajectoryId} model call count must be a non-negative integer`,
+      );
+    }
+    if (agentStepPenaltyWeight > 0 && outcome.modelCallCount === undefined) {
+      throw new Error(
+        `GRPO trajectory ${outcome.trajectoryId} is missing its model call count`,
+      );
     }
     if (
       outcome.preferredActionShare !== undefined &&
@@ -80,15 +121,33 @@ export function buildGrpoRewardGroup(args: {
   }
 
   const maximumCost = Math.max(...args.outcomes.map((outcome) => outcome.costUsd));
+  const maximumAgentStepPenaltyCount = Math.max(
+    0,
+    ...args.outcomes.map((outcome) => agentStepPenaltyCount(outcome.modelCallCount ?? 0)),
+  );
   const rewarded = args.outcomes.map((outcome) => {
     const normalizedCost = maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
+    const modelCallCount = outcome.modelCallCount ?? 0;
+    const extraModelCalls = agentStepPenaltyCount(modelCallCount);
+    const normalizedAgentStepPenaltyCount = maximumAgentStepPenaltyCount === 0
+      ? 0
+      : extraModelCalls / maximumAgentStepPenaltyCount;
+    const costPenalty = costPenaltyWeight * normalizedCost;
+    const agentStepPenalty = agentStepPenaltyWeight * normalizedAgentStepPenaltyCount;
     return {
       ...outcome,
       normalizedCost,
+      costPenalty,
+      turnCount: outcome.turnCount ?? 0,
+      modelCallCount,
+      agentStepPenaltyCount: extraModelCalls,
+      normalizedAgentStepPenaltyCount,
+      agentStepPenalty,
       preferredActionShare: outcome.preferredActionShare ?? 0,
       reward:
         (outcome.testsPassed ? 1 : 0) -
-        costPenaltyWeight * normalizedCost +
+        costPenalty -
+        agentStepPenalty +
         preferenceBonusWeight * (outcome.preferredActionShare ?? 0),
     };
   });
@@ -108,12 +167,18 @@ export function buildGrpoRewardGroup(args: {
     schemaVersion: 1,
     kind: "grpo_reward_group",
     costPenaltyWeight,
+    agentStepPenaltyWeight,
+    agentStepPenaltyBasis: "extra_model_calls",
     preferenceBonusWeight,
     meanReward,
     rewardStandardDeviation,
     hasLearningSignal: rewardStandardDeviation > 0,
     trajectories,
   };
+}
+
+function agentStepPenaltyCount(modelCallCount: number): number {
+  return Math.max(0, modelCallCount - 1);
 }
 
 export function trajectoryCostUsd(

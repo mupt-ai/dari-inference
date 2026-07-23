@@ -38,15 +38,21 @@ export async function prepareRoutedCompletion(args: {
 }): Promise<PreparedRoutedCompletion> {
   const payload = interactionToChatCompletions(args.interaction);
   const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
+  // Direct /v1 callers are authenticated by API key, so their canonical
+  // organization router is not known until this resolve completes. Fingerprint
+  // the stable public alias here; prefix lookup remains tenant-safe because the
+  // control plane scopes every hash query to the resolved canonical router row.
+  const prefixFingerprintRouterId = args.routerId;
   const credentials = await resolveRouter({
     ...resolveRequest,
-    prefixHashes: derivePrefixLookupHashes(args.routerId, args.interaction),
+    prefixHashes: derivePrefixLookupHashes(prefixFingerprintRouterId, args.interaction),
   });
+  const canonicalRouterId = credentials.router_id;
   // Agent-session traffic authenticates with a scoped runtime token and is
   // billed by the session worker. Direct API-key traffic can bill org credits.
   const billable = resolveRequest.organizationId === undefined;
   const routing = await buildRoutingContext({
-    routerId: args.routerId,
+    routerId: prefixFingerprintRouterId,
     interaction: args.interaction,
     payload,
     credentials,
@@ -56,7 +62,7 @@ export async function prepareRoutedCompletion(args: {
     requestId: args.requestId,
     clientRequestId: args.clientRequestId,
     credentials,
-    routerId: args.routerId,
+    routerId: canonicalRouterId,
     payload,
     interaction: args.interaction,
     blockDepth: routing.blockDepth,
@@ -76,7 +82,7 @@ export async function prepareRoutedCompletion(args: {
 
   return {
     requestId: args.requestId,
-    routerId: args.routerId,
+    routerId: canonicalRouterId,
     interaction: args.interaction,
     payload,
     protocol: args.protocol,

@@ -8,20 +8,21 @@ from typing import Any
 import modal
 
 
-APP_NAME = "router-grpo-prod-hard10-base-200-20260714"
+DEFAULT_APP_NAME = "router-grpo-prod-hard10-base-200-20260714"
+APP_NAME = os.environ.get("GRPO_MODAL_APP_NAME", DEFAULT_APP_NAME)
 MODEL_ID = "Qwen/Qwen3.6-35B-A3B"
 CHECKPOINT_ROOT = Path("/checkpoints/run")
 TRAINING_DIR = Path(__file__).parent
 
 checkpoint_volume = modal.Volume.from_name(
-    "router-grpo-prod-hard10-base-200-20260714",
+    os.environ.get("GRPO_MODAL_CHECKPOINT_VOLUME", APP_NAME),
     create_if_missing=True,
 )
 model_cache_volume = modal.Volume.from_name(
     "router-grpo-huggingface-cache",
     create_if_missing=True,
 )
-policy_secret = modal.Secret.from_name("router-grpo-prod-hard10-base-200-20260714")
+policy_secret = modal.Secret.from_name(os.environ.get("GRPO_MODAL_POLICY_SECRET", APP_NAME))
 
 image = (
     modal.Image.from_registry(
@@ -83,7 +84,7 @@ class RouterGrpoPolicy:
                 lora_alpha=64,
                 clip_epsilon=0.2,
                 temperature=1.0,
-                max_prompt_tokens=65_536,
+                max_prompt_tokens=131_072,
                 max_update_prompt_tokens=8_192,
                 max_grad_norm=1.0,
                 seed=7,

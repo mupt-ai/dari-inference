@@ -15,6 +15,7 @@ export * from "./previous_decision.js";
 export * from "./prompts.js";
 export * from "./selector_input.js";
 export * from "./selector_truncation.js";
+export * from "./routing_history.js";
 export * from "./selector_request.js";
 export * from "./selector_parse.js";
 export * from "./anonymous_actions.js";

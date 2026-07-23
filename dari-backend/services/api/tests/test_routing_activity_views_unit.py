@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException
 import pytest
+from sqlalchemy import select
 
 from agent_host.application import (
     OrganizationPermissionError,
@@ -41,11 +43,14 @@ from agent_host.application import (
     RoutingToolSkillTopIdentity,
     RoutingToolSkillVersion,
 )
+from agent_host.db import OrganizationMembership, User
+from agent_host.domain import OrganizationRole
+
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.routing import activity_core as activity_views
 from app.routes.v1.routing import activity_tools as tool_views
 from app.routes.v1.routing.activity_common import ActivityQuery
-from tests.helpers import build_test_client
+from tests.helpers import build_test_client, install_test_supabase_user
 
 NOW = datetime(2026, 7, 14, tzinfo=UTC)
 
@@ -515,8 +520,22 @@ async def test_activity_models_maps_filters_and_response() -> None:
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
     assert response.summary.model_switches == 2
+    assert response.summary.switched_conversation_rate == 0.5
+    assert response.summary.cross_provider_switch_rate == 0.5
     assert response.models[0].provider_latency_p95_ms == 1200
+    assert response.models[0].provider_cost_per_step_usd == (
+        "0.0004166666666666666666666666667"
+    )
+    assert response.models[0].non_completion_rate == 0
     assert response.transitions[0].tool_continuations == 1
+    assert response.transitions[0].switch_share == 1
+    payload = response.model_dump()
+    assert payload["models"][0]["provider_cost_per_step_usd"] == (
+        "0.0004166666666666666666666666667"
+    )
+    assert payload["models"][0]["non_completion_rate"] == 0
+    assert payload["transitions"][0]["switch_share"] == 1
+    assert payload["transitions_truncated"] is False
 
 
 @pytest.mark.asyncio
@@ -664,6 +683,118 @@ def test_activity_models_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["summary"]["model_switches"] == 0
+    assert response.json()["summary"]["switched_conversation_rate"] == 0
+    assert response.json()["summary"]["cross_provider_switch_rate"] == 0
+    assert response.json()["transitions_truncated"] is False
+
+
+def test_activity_models_requires_authentication() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/models",
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+            },
+        )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Missing or invalid API key"
+
+
+def test_activity_models_explicit_org_limits_cross_org_reads_to_platform_admins() -> (
+    None
+):
+    """Owner/admin members and platform admins read; members and outsiders cannot."""
+    with build_test_client() as client:
+        owner = install_test_supabase_user(
+            client.app,
+            token="header.owner.matrix",
+            subject="sup_owner_matrix",
+            email="owner-matrix@example.test",
+            display_name="Owner",
+        )
+        member = install_test_supabase_user(
+            client.app,
+            token="header.member.matrix",
+            subject="sup_member_matrix",
+            email="member-matrix@example.test",
+            display_name="Member",
+        )
+        outsider = install_test_supabase_user(
+            client.app,
+            token="header.outsider.matrix",
+            subject="sup_outsider_matrix",
+            email="outsider-matrix@example.test",
+            display_name="Outsider",
+        )
+        platform_admin = install_test_supabase_user(
+            client.app,
+            token="header.padmin.matrix",
+            subject="sup_padmin_matrix",
+            email="avyay@mupt.ai",
+            display_name="Platform Admin",
+        )
+
+        def bearer(token: str) -> dict[str, str]:
+            return {"Authorization": f"Bearer {token}"}
+
+        organization_id = client.post("/v1/me/bootstrap", headers=bearer(owner)).json()[
+            "organizations"
+        ][0]["id"]
+        for token in (member, outsider, platform_admin):
+            assert (
+                client.post("/v1/me/bootstrap", headers=bearer(token)).status_code
+                == 200
+            )
+
+        async def add_member_role() -> None:
+            session_factory = client.app.state.db_session_factory
+            async with session_factory() as session:
+                user_id = (
+                    await session.execute(
+                        select(User.id).where(
+                            User.email == "member-matrix@example.test"
+                        )
+                    )
+                ).scalar_one()
+                session.add(
+                    OrganizationMembership(
+                        organization_id=organization_id,
+                        user_id=user_id,
+                        role=OrganizationRole.MEMBER,
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(add_member_role())
+
+        path = f"/v1/organizations/{organization_id}/routing/activity/models"
+        params = {
+            "from": NOW.isoformat(),
+            "to": (NOW + timedelta(days=1)).isoformat(),
+        }
+        statuses = {
+            "owner": client.get(path, params=params, headers=bearer(owner)).status_code,
+            "same_org_member": client.get(
+                path, params=params, headers=bearer(member)
+            ).status_code,
+            "outsider": client.get(
+                path, params=params, headers=bearer(outsider)
+            ).status_code,
+            "platform_admin_non_member": client.get(
+                path, params=params, headers=bearer(platform_admin)
+            ).status_code,
+            "no_credentials": client.get(path, params=params).status_code,
+        }
+
+    assert statuses == {
+        "owner": 200,
+        "same_org_member": 403,
+        "outsider": 403,
+        "platform_admin_non_member": 200,
+        "no_credentials": 401,
+    }
 
 
 def test_activity_people_keys_is_wired_in_full_app() -> None:

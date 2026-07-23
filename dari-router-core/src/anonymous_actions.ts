@@ -1,10 +1,10 @@
 // Anonymous candidate-action selector protocol. Candidates are shuffled into
-// single-letter action slots ("A", "B", ...) and every model-identifying
+// anonymous action slots ("A", "B", ..., "AA", ...) and every model-identifying
 // field in the selector input is replaced by its slot, so a trained policy
 // cannot memorize model names or list positions. This is the canonical
-// open-weight selector protocol; the named-candidate protocol in
-// selector_input.ts/prompts.ts remains the hosted production contract until a
-// parity-validated switch.
+// open-weight selector protocol used by Dari's SLM routing strategy; the
+// named-candidate protocol in selector_input.ts/prompts.ts remains available
+// for custom routers that use a general-purpose LLM selector.
 
 import { ANONYMOUS_ACTION_SYSTEM_PROMPT } from "./prompts.js";
 import {
@@ -45,16 +45,14 @@ export type AnonymousActionSelection = {
   candidate: AnonymousActionCandidate;
 };
 
-// Shuffles candidates into action slots A..Z with the injected rng.
+// Shuffles candidates into spreadsheet-style action slots A..Z, AA..AZ, ...
+// with the injected rng.
 export function assignAnonymousActions(
   candidates: readonly AnonymousActionCandidate[],
   rng: Rng,
 ): AnonymousActionSlot[] {
   if (candidates.length < 2) {
     throw new Error(`Anonymous action routing requires at least two candidates, got ${candidates.length}`);
-  }
-  if (candidates.length > 26) {
-    throw new Error(`Anonymous action slots support at most 26 candidates, got ${candidates.length}`);
   }
   const keys = new Set<string>();
   for (const candidate of candidates) {
@@ -63,9 +61,19 @@ export function assignAnonymousActions(
     keys.add(key);
   }
   return shuffled(candidates, rng).map((candidate, index) => ({
-    action: String.fromCharCode("A".charCodeAt(0) + index),
+    action: actionForIndex(index),
     candidate,
   }));
+}
+
+function actionForIndex(index: number): string {
+  let remaining = index;
+  let action = "";
+  do {
+    action = String.fromCharCode("A".charCodeAt(0) + (remaining % 26)) + action;
+    remaining = Math.floor(remaining / 26) - 1;
+  } while (remaining >= 0);
+  return action;
 }
 
 // Rewrites a named-candidate selector input (see selector_input.ts) into its

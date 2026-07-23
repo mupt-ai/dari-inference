@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { errorResponse } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
+import type { SelectorBackends } from "../strategies/routing";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -14,6 +15,7 @@ export async function handleRoutedCompletion(args: {
   payload: InteractionRequest;
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
+  selectorBackends: SelectorBackends;
 }): Promise<Response> {
   const requestId = randomUUID();
   const clientRequestId = normalizedClientRequestId(args.request.headers.get("x-request-id"));
@@ -33,7 +35,10 @@ export async function handleRoutedCompletion(args: {
 
   try {
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
-    const response = await runPreparedRoutedCompletion({ prepared });
+    const response = await runPreparedRoutedCompletion({
+      prepared,
+      selectorBackends: args.selectorBackends,
+    });
     return responseWithRequestId(response, requestId);
   } catch (error) {
     prepared.reporter.reportFailure(error);

@@ -215,6 +215,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         payload = _ingest_payload(
             organization_id=organization_id, router_id=router["id"]
         )
+        payload["source_protocol"] = "anthropic_messages"
 
         ingested = client.post(
             "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload

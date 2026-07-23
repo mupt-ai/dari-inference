@@ -51,7 +51,7 @@ export function ProviderAllocationChart({
   const [hoveredSegmentKey, setHoveredSegmentKey] = useState<string | null>(
     null,
   );
-  const { rows, segmentSlots } = useMemo(
+  const { rows, segmentSlots, unpricedModelCount } = useMemo(
     () => buildChartData(models, colors, metric, hiddenModelIds),
     [colors, hiddenModelIds, metric, models],
   );
@@ -154,6 +154,13 @@ export function ProviderAllocationChart({
           </BarChart>
         </ResponsiveContainer>
       </div>
+      {metric === "spend" && unpricedModelCount > 0 ? (
+        <p className="mt-2 text-[10px] text-muted-foreground">
+          {unpricedModelCount === 1
+            ? "Excludes 1 model with unknown pricing."
+            : `Excludes ${unpricedModelCount} models with unknown pricing.`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -243,6 +250,7 @@ function buildChartData(
   }
 
   let maxSegments = 0;
+  let unpricedModelCount = 0;
   const rows = Array.from(grouped, ([provider, providerModels]) => {
     const segments = new Map<
       string,
@@ -251,6 +259,10 @@ function buildChartData(
     for (const model of providerModels) {
       const key = modelRouteKey(model.model, model.provider);
       if (hiddenModelIds.includes(key)) continue;
+      if (metric === "spend" && model.provider_spend_usd === null) {
+        unpricedModelCount += 1;
+        continue;
+      }
       const current = segments.get(key);
       const value = metricValue(model, metric);
       segments.set(key, {
@@ -290,6 +302,7 @@ function buildChartData(
   return {
     rows,
     segmentSlots: Array.from({ length: maxSegments }, (_, index) => index),
+    unpricedModelCount,
   };
 }
 

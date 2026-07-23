@@ -51,6 +51,7 @@ describe("production routing experiment validation", () => {
           reason: "test",
         },
         output: { usage },
+        prefixHit: { hash: "a".repeat(64), conversation_id: "conversation-1" },
       }),
     });
 
@@ -66,8 +67,12 @@ describe("production routing experiment validation", () => {
     await expect(experiment.runRoutedChatCompletion({
       request: {},
       evals: [],
-      selectorAdapter: async () => {
-        throw new Error("unused");
+      selectorBackend: {
+        selectorModel: "test",
+        contextWindowChars: async () => 1,
+        select: async () => {
+          throw new Error("unused");
+        },
       },
     })).resolves.toEqual({
       routing: {
@@ -76,6 +81,7 @@ describe("production routing experiment validation", () => {
         reason: "test",
       },
       output: { usage },
+      prefixHit: { hash: "a".repeat(64), conversation_id: "conversation-1" },
     });
 
     const badState = await loadWithExperiment({
@@ -97,8 +103,12 @@ describe("production routing experiment validation", () => {
     await expect(badResult.runRoutedChatCompletion({
       request: {},
       evals: [],
-      selectorAdapter: async () => {
-        throw new Error("unused");
+      selectorBackend: {
+        selectorModel: "test",
+        contextWindowChars: async () => 1,
+        select: async () => {
+          throw new Error("unused");
+        },
       },
     })).rejects.toThrow("selectedModel must be a non-empty string");
   });

@@ -83,6 +83,9 @@ describe("GRPO action permutation", () => {
     const [systemMessage, userMessage] = first.policyPrompt.messages;
     const promptInput = JSON.parse(userMessage.content);
     expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT });
+    expect(systemMessage.content).toContain(
+      "A missing benchmark score means that action was not evaluated",
+    );
     expect(promptInput["candidate_actions"]).toEqual([
       { action: "A" },
       { action: "B" },
@@ -135,14 +138,29 @@ describe("GRPO action permutation", () => {
     );
   });
 
-  it("rejects malformed or identity-leaking production selector shapes", () => {
+  it("supports routing states with more than 26 candidates", () => {
     const state = productionState();
-    state.routing["candidates"] = Array.from({ length: 27 }, (_, index) => ({
+    const candidates = Array.from({ length: 27 }, (_, index) => ({
       model: `fireworks/model-${index}`,
       reasoningEffort: "low",
     }));
-    expect(() => createGrpoAnonymousRoutingState({ state, seed: 42 })).toThrow("at most 26");
+    state.routing["candidates"] = candidates;
+    state.selectorInput = {
+      candidate_pairs: candidates.map((candidate) => ({
+        model: candidate.model,
+        thinking_level: candidate.reasoningEffort,
+      })),
+      imported_evals: [],
+      previous_decision: null,
+      cost_estimates: [],
+      messages: [{ role: "user", content: "Fix the failing test." }],
+    };
 
+    const anonymous = createGrpoAnonymousRoutingState({ state, seed: 42 });
+    expect(anonymous.policyPrompt.actions).toContain("AA");
+  });
+
+  it("rejects malformed or identity-leaking production selector shapes", () => {
     const missingCandidates = productionState();
     delete missingCandidates.routing["candidates"];
     expect(() => createGrpoAnonymousRoutingState({ state: missingCandidates, seed: 42 })).toThrow(

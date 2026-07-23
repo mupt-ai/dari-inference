@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 import pytest
 
+import agent_host.application.routing_model_catalog as routing_model_catalog_module
 from agent_host.application import (
     EvalNotFoundError,
     OrganizationCredentialService,
@@ -2449,20 +2451,20 @@ def test_catalog_execution_metadata_validation_errors() -> None:
         _validate_provider_name("Bad Provider", label="Provider")
 
 
-def test_default_router_model_catalog_has_context_windows() -> None:
-    entries = default_router_model_catalog_entries()
+def test_router_catalog_wraps_invalid_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    invalid_path = tmp_path / "router-model-catalog.json"
+    invalid_path.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(
+        routing_model_catalog_module,
+        "ROUTER_MODEL_CATALOG_PATH",
+        invalid_path,
+    )
+    routing_model_catalog_module._catalog_document.cache_clear()
 
-    assert all(entry.context_window is not None for entry in entries)
-    assert {
-        "openai/gpt-5.5": 1_050_000,
-        "openai/gpt-4.1-mini": 1_047_576,
-        "anthropic/claude-opus-4-8": 1_000_000,
-        "anthropic/claude-sonnet-4-6": 1_000_000,
-        "anthropic/claude-haiku-4-5": 200_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
-        "fireworks/zai-org/GLM-5.2": 1_048_575,
-    }.items() <= {entry.id: entry.context_window for entry in entries}.items()
+    with pytest.raises(RuntimeError, match="Invalid router model catalog"):
+        routing_model_catalog_module._catalog_document()
 
 
 def test_default_router_model_catalog_includes_claude_fable() -> None:

@@ -5,48 +5,109 @@ import {
 } from "../ingress/codex";
 import { handleChatCompletions } from "../ingress/chat_completions";
 import { handleAnthropicMessages } from "../ingress/anthropic_messages";
+import { DEFAULT_ROUTER_ALIAS } from "../platform/routing_contract";
+import type { SelectorBackends } from "../strategies/routing";
+import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
 import { errorResponse, HttpError } from "./errors";
 
 const port = Number(process.env.PORT ?? "8080");
 
-export async function handleRequest(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  if (
-    request.method === "GET" &&
-    (url.pathname === "/healthz" || url.pathname === "/health")
-  ) {
-    return Response.json({ status: "ok" });
-  }
+export function createRequestHandler(selectorBackends: SelectorBackends) {
+  return async function handleRequest(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (
+      request.method === "GET" &&
+      (url.pathname === "/healthz" || url.pathname === "/health")
+    ) {
+      return Response.json({ status: "ok" });
+    }
 
-  const chatMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/chat\/completions$/);
-  if (request.method === "POST" && chatMatch) {
-    return await handleChatCompletions(request, chatMatch[1]);
-  }
+    const endpoint = routedEndpoint(url.pathname);
+    if (endpoint?.protocol === "chat" && request.method === "POST") {
+      return await handleChatCompletions(
+        request,
+        endpoint.routerId,
+        selectorBackends,
+      );
+    }
+    if (endpoint?.protocol === "responses") {
+      if (request.method === "GET") return handleResponsesWebSocketFallback();
+      if (request.method === "POST") {
+        return await handleResponses(
+          request,
+          endpoint.routerId,
+          selectorBackends,
+        );
+      }
+    }
+    if (endpoint?.protocol === "messages" && request.method === "POST") {
+      return await handleAnthropicMessages(
+        request,
+        endpoint.routerId,
+        selectorBackends,
+      );
+    }
+    if (endpoint?.protocol === "models" && request.method === "GET") {
+      return await handleModels(request, endpoint.routerId);
+    }
 
-  const responsesMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/responses$/);
-  if (responsesMatch) {
-    if (request.method === "GET") return handleResponsesWebSocketFallback();
-    if (request.method === "POST") return await handleResponses(request, responsesMatch[1]);
-  }
-
-  const anthropicMessagesMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/messages$/);
-  if (request.method === "POST" && anthropicMessagesMatch) {
-    return await handleAnthropicMessages(request, anthropicMessagesMatch[1]);
-  }
-
-  const modelsMatch = url.pathname.match(/^\/([^/]+)(?:\/v1)?\/models$/);
-  if (request.method === "GET" && modelsMatch) {
-    return await handleModels(request, modelsMatch[1]);
-  }
-
-  return errorResponse(new HttpError(404, "Not found", "not_found"));
+    return errorResponse(new HttpError(404, "Not found", "not_found"));
+  };
 }
 
-export function startServer(listenPort: number = port) {
+type RoutedEndpoint = {
+  routerId: string;
+  protocol: "chat" | "responses" | "messages" | "models";
+};
+
+function routedEndpoint(pathname: string): RoutedEndpoint | null {
+  const defaultProtocol = protocolForSuffix(pathname, "/v1");
+  if (defaultProtocol !== null) {
+    return { routerId: DEFAULT_ROUTER_ALIAS, protocol: defaultProtocol };
+  }
+  const match = pathname.match(
+    /^\/([^/]+)(?:\/v1)?\/(chat\/completions|responses|messages|models)$/,
+  );
+  if (match === null) return null;
+  return {
+    routerId: match[1],
+    protocol: protocolForRoute(match[2]),
+  };
+}
+
+function protocolForSuffix(
+  pathname: string,
+  prefix: string,
+): RoutedEndpoint["protocol"] | null {
+  if (pathname === `${prefix}/chat/completions`) return "chat";
+  if (pathname === `${prefix}/responses`) return "responses";
+  if (pathname === `${prefix}/messages`) return "messages";
+  if (pathname === `${prefix}/models`) return "models";
+  return null;
+}
+
+function protocolForRoute(route: string): RoutedEndpoint["protocol"] {
+  if (route === "chat/completions") return "chat";
+  if (route === "responses") return "responses";
+  if (route === "messages") return "messages";
+  if (route === "models") return "models";
+  throw new Error(`Unsupported routed endpoint: ${route}`);
+}
+
+export function startServer(
+  listenPort: number = port,
+  selectorBackends: SelectorBackends = selectorBackendsFromEnvironment(
+    process.env,
+  ),
+) {
   // The selector runs before the first response byte, and routed models can
   // remain silent while reasoning. Disable Bun's default 10s idle timeout;
   // clients and infrastructure still bound total request lifetime.
-  return Bun.serve({ port: listenPort, fetch: handleRequest, idleTimeout: 0 });
+  return Bun.serve({
+    port: listenPort,
+    fetch: createRequestHandler(selectorBackends),
+    idleTimeout: 0,
+  });
 }
 
 if (import.meta.main) {

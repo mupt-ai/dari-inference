@@ -4,16 +4,18 @@ description: "Run Claude Code through a Dari Router."
 icon: "terminal"
 ---
 
-[Create a router](/router/create-a-router) and a [Routing API key](/api-keys#create-a-routing-key). Copy the router endpoint and remove `/chat/completions` or `/responses` from the end.
+Create a [Routing API key](/api-keys#create-a-routing-key), then start Claude Code with Dari's default router:
 
 ```bash
-export DARI_ROUTER_BASE_URL="https://routing.dari.dev/rtr_123"
 export DARI_ROUTING_API_KEY="dari_..."
 
-ANTHROPIC_BASE_URL="$DARI_ROUTER_BASE_URL" \
+ANTHROPIC_BASE_URL="https://routing.dari.dev" \
 ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \
 ANTHROPIC_API_KEY="" \
+CLAUDE_CODE_EFFORT_LEVEL="auto" \
 claude --model dari/routing
 ```
 
-Claude Code now runs interactively through the router. Check the router's **Requests** tab to see the model selected for each request.
+Claude Code sends Anthropic Messages requests to `/v1/messages`. `CLAUDE_CODE_EFFORT_LEVEL="auto"` prevents a saved local effort setting from overriding the router. The default router chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
+
+To use a different model set, [create a custom router](/router/create-a-router) with public or [custom models](/router/configure-models#custom-models), then set `ANTHROPIC_BASE_URL` to `https://routing.dari.dev/{router_id}`.

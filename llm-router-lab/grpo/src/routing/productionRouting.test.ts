@@ -30,6 +30,7 @@ function request(): JsonObject {
 
 function credentials(strategy = "slm"): JsonObject {
   return {
+    router_id: "rtr_test",
     organization_id: "org_test",
     api_key_id: null,
     attributed_user_id: null,

@@ -43,6 +43,9 @@ module "agent_host_stack" {
   routing_cloud_run_image            = var.routing_cloud_run_image
   routing_cloud_run_max_instances    = var.routing_cloud_run_max_instances
   routing_cloud_run_min_instances    = var.routing_cloud_run_min_instances
+  routing_grpo_policy_endpoint       = var.routing_grpo_policy_endpoint
+  routing_grpo_policy_model          = var.routing_grpo_policy_model
+  routing_grpo_policy_token          = var.routing_grpo_policy_token
   session_worker_pool_image          = var.session_worker_pool_image
   worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
@@ -61,7 +64,7 @@ module "agent_host_stack" {
   resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "INTERNAL_API_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
     ["E2B_API_KEY", "MODAL_TOKEN", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
     ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
