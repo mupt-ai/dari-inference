@@ -16,7 +16,11 @@ from pydantic import BaseModel, ConfigDict, StrictInt
 from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import DEFAULT_ROUTER_ALIAS, REASONING_EFFORT_VALUES
+from agent_host.contracts import (
+    DEFAULT_ROUTER_ALIAS,
+    REASONING_EFFORT_VALUES,
+    ROUTER_EVAL_IMPORTS_MAX_COUNT,
+)
 from agent_host.contracts.helpers.numbers import (
     normalize_nonnegative_float,
     normalize_optional_nonnegative_float,
@@ -100,6 +104,7 @@ class DefaultRouterConfiguration:
 
     alias: str
     name: str
+    eval_ids: tuple[str, ...]
     enabled_models: tuple[str, ...]
     model_thinking_levels: Mapping[str, tuple[str, ...]]
     speculative_routing: bool
@@ -188,6 +193,7 @@ class _CatalogDefaultRouter(BaseModel):
 
     alias: str
     name: str
+    eval_ids: tuple[str, ...]
     enabled_models: tuple[str, ...]
     model_thinking_levels: dict[str, tuple[str, ...]]
     speculative_routing: bool = False
@@ -277,6 +283,15 @@ def default_router_configuration() -> DefaultRouterConfiguration:
         )
     if not config.name.strip():
         raise RuntimeError("Default router name must not be empty.")
+    if not config.eval_ids:
+        raise RuntimeError("Default router must import at least one eval.")
+    if len(config.eval_ids) > ROUTER_EVAL_IMPORTS_MAX_COUNT:
+        raise RuntimeError(
+            "Default router cannot import more than "
+            f"{ROUTER_EVAL_IMPORTS_MAX_COUNT} evals."
+        )
+    if len(set(config.eval_ids)) != len(config.eval_ids):
+        raise RuntimeError("Default router eval IDs must be unique.")
     if not config.enabled_models:
         raise RuntimeError("Default router must enable at least one model.")
     if len(set(config.enabled_models)) != len(config.enabled_models):
@@ -308,6 +323,7 @@ def default_router_configuration() -> DefaultRouterConfiguration:
     return DefaultRouterConfiguration(
         alias=config.alias,
         name=config.name,
+        eval_ids=config.eval_ids,
         enabled_models=config.enabled_models,
         model_thinking_levels=MappingProxyType(dict(config.model_thinking_levels)),
         speculative_routing=config.speculative_routing,

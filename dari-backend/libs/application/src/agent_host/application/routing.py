@@ -926,7 +926,10 @@ class ModelRouterService:
         created_by_user_id: str | None,
     ) -> ModelRouter:
         config = default_router_configuration()
-        eval_ids = await self._available_default_eval_ids(session)
+        eval_ids = await self._available_default_eval_ids(
+            session,
+            configured_ids=config.eval_ids,
+        )
         model_configs = await router_model_execution_configs(
             session,
             config.enabled_models,
@@ -985,15 +988,17 @@ class ModelRouterService:
         )
 
     async def _available_default_eval_ids(
-        self, session: AsyncSession
+        self,
+        session: AsyncSession,
+        *,
+        configured_ids: tuple[str, ...],
     ) -> tuple[str, ...]:
-        configured_ids = tuple(
-            eval_id
-            for eval_id, config in PUBLIC_BENCHMARK_EVALS.items()
-            if config.enabled
-        )
-        if not configured_ids:
-            return ()
+        for eval_id in configured_ids:
+            config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
+            if config is None or not config.enabled:
+                raise RuntimeError(
+                    f"Default router eval {eval_id!r} is not an enabled public benchmark."
+                )
         result = await session.scalars(
             select(Eval.id).where(
                 Eval.id.in_(configured_ids),

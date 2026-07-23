@@ -10,7 +10,9 @@ from agent_host.application import (
     OrganizationService,
 )
 from agent_host.application.credentials import StoredOrganizationCredential
-from agent_host.application.public_benchmark_evals import AA_APEX_AGENTS_EVAL_ID
+from agent_host.application.public_benchmark_evals import (
+    AA_INTELLIGENCE_INDEX_EVAL_ID,
+)
 from agent_host.application.routing import (
     ModelRouterService,
     ResolvedModelRouter,
@@ -106,9 +108,9 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
             organization_id = bootstrapped.organizations[0].id
             session.add(
                 Eval(
-                    id=AA_APEX_AGENTS_EVAL_ID,
+                    id=AA_INTELLIGENCE_INDEX_EVAL_ID,
                     organization_id=None,
-                    name="APEX-Agents-AA",
+                    name="Artificial Analysis Intelligence Index",
                     description="Public routing benchmark.",
                     min_score=0,
                     max_score=100,
@@ -249,7 +251,7 @@ async def test_default_router_reconciles_drift_atomically_and_requires_runtime_c
             assert reconciled.speculative_routing is True
             assert reconciled.model_fallback_enabled is False
             assert tuple(eval_summary.id for eval_summary in reconciled.evals) == (
-                AA_APEX_AGENTS_EVAL_ID,
+                AA_INTELLIGENCE_INDEX_EVAL_ID,
             )
 
             record = await session.get(ModelRouter, created.router_id)

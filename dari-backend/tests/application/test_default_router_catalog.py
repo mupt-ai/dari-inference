@@ -30,6 +30,18 @@ def test_default_router_configuration_uses_the_slm_policy_candidate_family() -> 
     config = default_router_configuration()
 
     assert config.alias == "default"
+    assert config.eval_ids == (
+        "evl_public_aa_terminalbench_hard",
+        "evl_public_vals_terminal_bench_2_1",
+        "evl_public_aa_itbench",
+        "evl_public_aa_tau2_telecom",
+        "evl_public_aa_scicode",
+        "evl_public_vals_live_code_bench",
+        "evl_public_vals_swe_bench_verified",
+        "evl_public_vals_vibe_code_bench",
+        "evl_public_aa_intelligence_index",
+        "evl_public_aa_long_context_reasoning",
+    )
     assert config.enabled_models == (
         "anthropic/claude-fable-5",
         "openai/gpt-5.6-sol",
@@ -81,6 +93,15 @@ def test_default_router_configuration_rejects_invalid_policy_catalogs(
     first_model = base.enabled_models[0]
     assert_invalid({"alias": "alternate"}, "stable API contract")
     assert_invalid({"name": ""}, "name must not be empty")
+    assert_invalid({"eval_ids": ()}, "import at least one eval")
+    assert_invalid(
+        {"eval_ids": tuple(f"evl_{index}" for index in range(11))},
+        "cannot import more than 10 evals",
+    )
+    assert_invalid(
+        {"eval_ids": (base.eval_ids[0], base.eval_ids[0])},
+        "eval IDs must be unique",
+    )
     assert_invalid(
         {"enabled_models": (), "model_thinking_levels": {}},
         "enable at least one model",
