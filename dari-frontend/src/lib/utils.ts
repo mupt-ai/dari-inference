@@ -45,15 +45,30 @@ export async function copyTextToClipboard(value: string): Promise<boolean> {
   textarea.style.top = "0";
   textarea.style.left = "0";
   textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.focus();
-  textarea.select();
+  // Mount inside an open modal's focus trap; a body-mounted textarea gets its
+  // focus (and selection) stolen back before execCommand runs. If focus isn't
+  // inside the dialog (e.g. writeText failed after an await), fall back to the
+  // topmost open dialog before using body.
+  const activeElement =
+    document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const openDialogs = document.querySelectorAll<HTMLElement>(
+    "[role='dialog'][data-state='open']"
+  );
+  const host =
+    activeElement?.closest<HTMLElement>("[role='dialog']") ??
+    openDialogs[openDialogs.length - 1] ??
+    document.body;
+  host.appendChild(textarea);
   try {
+    textarea.focus();
+    textarea.select();
+    textarea.setSelectionRange(0, value.length);
     return document.execCommand("copy");
   } catch {
     return false;
   } finally {
-    document.body.removeChild(textarea);
+    host.removeChild(textarea);
+    activeElement?.focus();
   }
 }
 

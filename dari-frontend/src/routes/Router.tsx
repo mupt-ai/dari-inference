@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useOutletContext } from "react-router-dom";
-import { Copy, Plus } from "lucide-react";
+import { BookOpen, Copy, Plus } from "lucide-react";
 import { toast } from "sonner";
+
+import {
+  isOnboardingDismissed,
+  markOnboardingDismissed,
+  OnboardingWizard,
+} from "@/components/onboarding/OnboardingWizard";
 
 import {
   ListSearchControl,
@@ -64,6 +70,8 @@ export default function Router({
   const activeSectionRef = useRef(section);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
+  const [onboardingOrgId, setOnboardingOrgId] = useState<string | null>(null);
+  const [onboardingCloseRequests, setOnboardingCloseRequests] = useState(0);
 
   activeSectionRef.current = section;
 
@@ -72,6 +80,11 @@ export default function Router({
     setUsingTemplateId(null);
     setUseTemplateError(null);
   }, [ctx.currentOrg.id]);
+
+  function handleOnboardingDismiss() {
+    markOnboardingDismissed(ctx.currentOrg.id);
+    setOnboardingOrgId(null);
+  }
 
   useEffect(() => {
     return () => {
@@ -86,15 +99,32 @@ export default function Router({
     setError(null);
     listRouters(ctx.currentOrg.id)
       .then((items) => {
-        if (!cancelled) setRouters(items);
+        if (cancelled) return;
+        setRouters(items);
+        if (items.length > 0) {
+          // Ask the wizard to close through its unsaved-key guard rather
+          // than force-closing over a freshly minted, uncopied key.
+          setOnboardingCloseRequests((count) => count + 1);
+        } else if (!isOnboardingDismissed(ctx.currentOrg.id)) {
+          setOnboardingOrgId(ctx.currentOrg.id);
+        }
       })
       .catch((e) => {
-        if (!cancelled) setError(errorMessage(e));
+        if (cancelled) return;
+        setError(errorMessage(e));
+        // Members can't list routers (admin-gated); the wizard is still
+        // their onboarding path for getting a key and sending requests.
+        if (
+          ctx.currentOrg.role === "member" &&
+          !isOnboardingDismissed(ctx.currentOrg.id)
+        ) {
+          setOnboardingOrgId(ctx.currentOrg.id);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [ctx.currentOrg.id, ctx.routerListRevision, section]);
+  }, [ctx.currentOrg.id, ctx.currentOrg.role, ctx.routerListRevision, section]);
 
   useEffect(() => {
     if (section !== "templates") return;
@@ -252,6 +282,7 @@ export default function Router({
           ) : routers && routers.length === 0 ? (
             <EmptyState
               canBrowseTemplates={ctx.currentOrg.role !== "member"}
+              onOpenGuide={() => setOnboardingOrgId(ctx.currentOrg.id)}
             />
           ) : routers ? (
             <>
@@ -281,6 +312,15 @@ export default function Router({
               )}
             </>
           ) : null}
+          <OnboardingWizard
+            key={ctx.currentOrg.id}
+            open={onboardingOrgId === ctx.currentOrg.id}
+            organizationId={ctx.currentOrg.id}
+            canBrowseTemplates={ctx.currentOrg.role !== "member"}
+            canCreateKeys={ctx.currentOrg.role !== "member"}
+            closeRequestCount={onboardingCloseRequests}
+            onDismiss={handleOnboardingDismiss}
+          />
         </>
       )}
     </div>
@@ -493,8 +533,10 @@ function PublishedTemplates({
 
 function EmptyState({
   canBrowseTemplates,
+  onOpenGuide,
 }: {
   canBrowseTemplates: boolean;
+  onOpenGuide: () => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -512,6 +554,16 @@ function EmptyState({
               <Plus className="mr-1 h-4 w-4" />
               Create Router
             </Link>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit shrink-0"
+            onClick={onOpenGuide}
+          >
+            <BookOpen className="mr-1 h-4 w-4" />
+            Setup Guide
           </Button>
           {canBrowseTemplates ? (
             <Button
