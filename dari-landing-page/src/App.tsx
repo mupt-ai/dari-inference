@@ -209,12 +209,18 @@ export default function Landing() {
   );
 }
 
-function Nav() {
+export function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background">
       <nav className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-8">
         <Logo />
         <div className="flex items-center gap-5 sm:gap-6">
+          <a
+            href="/blog"
+            className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+          >
+            Blog
+          </a>
           <a
             href="/pricing"
             className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
@@ -1149,7 +1155,7 @@ function CTA() {
   );
 }
 
-function Footer() {
+export function Footer() {
   return (
     <footer className="border-t border-border">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-12 sm:flex-row sm:items-start sm:justify-between sm:px-8">

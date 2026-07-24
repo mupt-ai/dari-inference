@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import Landing, { PricingPage } from "./App";
+import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
 import "./styles.css";
 
 const APP_ORIGIN = "https://app.dari.dev";
@@ -20,20 +21,41 @@ const APP_PATH_PREFIXES = [
   "/usage",
 ];
 
+function isAppPath(pathname: string): boolean {
+  return APP_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
+
+function renderPage(): React.ReactNode {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+
+  if (pathname === "/pricing") {
+    return <PricingPage />;
+  }
+
+  if (pathname === "/blog") {
+    return <BlogIndexPage />;
+  }
+
+  if (pathname.startsWith("/blog/")) {
+    const slug = pathname.slice("/blog/".length);
+    const post = getPost(slug);
+    if (post) {
+      return <BlogPostPage post={post} />;
+    }
+    return <BlogNotFoundPage />;
+  }
+
+  return <Landing />;
+}
+
 if (isAppPath(window.location.pathname)) {
   window.location.replace(
     `${APP_ORIGIN}${window.location.pathname}${window.location.search}${window.location.hash}`
   );
 } else {
-  const page =
-    window.location.pathname === "/pricing" ? <PricingPage /> : <Landing />;
   ReactDOM.createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>{page}</React.StrictMode>
-  );
-}
-
-function isAppPath(pathname: string): boolean {
-  return APP_PATH_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    <React.StrictMode>{renderPage()}</React.StrictMode>
   );
 }
