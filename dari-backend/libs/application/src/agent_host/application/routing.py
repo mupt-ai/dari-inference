@@ -34,6 +34,7 @@ from agent_host.db import (
 )
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
+from agent_host.observability import capture_async as capture_event
 
 from .credentials import CredentialCipher, StoredOrganizationCredential
 from .custom_router_config import CustomRouterConfig
@@ -707,6 +708,32 @@ class ModelRouterService:
             created_at=now,
         )
         await session.commit()
+        await capture_event(
+            "router.created",
+            distinct_id=user_id,
+            organization_id=organization_id,
+            properties={
+                "router_id": record.id,
+                "router_name": record.name,
+                "routing_strategy": strategy,
+                "enabled_models": list(normalized_models),
+                "enabled_model_count": len(normalized_models),
+                "fast_model_count": len(normalized_fast_models),
+                "eval_count": len(normalized_eval_ids),
+                "provider_names": list(record.provider_names),
+                "has_custom_config": custom_config is not None,
+                "speculative_routing": record.speculative_routing,
+                "primary_retries": record.primary_retries,
+                "model_fallback_enabled": record.model_fallback_enabled,
+                "fallback_requires_different_provider": (
+                    record.fallback_requires_different_provider
+                ),
+                "personal_oauth_enabled": record.personal_oauth_enabled,
+                "personal_oauth_fallback_enabled": (
+                    record.personal_oauth_fallback_enabled
+                ),
+            },
+        )
         return await self._summary(session, record)
 
     async def update_router(
