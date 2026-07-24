@@ -668,3 +668,39 @@ function successfulStream(): AsyncIterable<Record<string, unknown>> {
     };
   })();
 }
+
+// The provider can finish before the selector settles. The report — and the
+// synchronously persisted prefix entry the next turn resolves — must still
+// wait for the selector so next_model carries its next-turn choice, not the
+// speculative serving pick that happened to win the race.
+test("speculative non-streaming persists the selector decision when the provider wins the race", async () => {
+  const payload = chatTurn("harder follow-up, slow selector");
+  selectAnthropic();
+  testState.selectorDelayMs = 150;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: twoModelRouter({
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
+        ],
+      },
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-slow-selector" })],
+    }),
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+  await Bun.sleep(0);
+
+  const expected = {
+    model: "openai/gpt-4.1-mini",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+  };
+  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject(expected);
+  expect(testState.ingestPayloads[0].prefix_entry).toMatchObject(expected);
+});

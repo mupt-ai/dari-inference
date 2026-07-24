@@ -221,13 +221,10 @@ export async function completeNonStreaming(args: {
     routing: choice.decision,
     conversationId: choice.execution.conversationId,
   });
-  args.reporter.reportProviderOutcome({
-    status: "completed",
-    message: completion.message,
-    output,
-    responseBody,
-    providerLatencyMs: result.providerLatencyMs,
-  });
+  // Settle the speculative selector before reporting, mirroring the stream
+  // path: the report builds the prefix entry, whose next_model must carry
+  // the selector's next-turn choice (and its trace), not the speculative
+  // serving pick that happened to win the provider race.
   let reportBarrierError: unknown;
   if (args.reportBarrier) {
     try {
@@ -236,6 +233,13 @@ export async function completeNonStreaming(args: {
       reportBarrierError = error;
     }
   }
+  args.reporter.reportProviderOutcome({
+    status: "completed",
+    message: completion.message,
+    output,
+    responseBody,
+    providerLatencyMs: result.providerLatencyMs,
+  });
   // Every turn — speculative or not — holds its response on the fast
   // prefix-state write, so an immediate continuation always resolves this
   // turn's entry. Bounded by PREFIX_STATE_WRITE_WAIT_MS.
