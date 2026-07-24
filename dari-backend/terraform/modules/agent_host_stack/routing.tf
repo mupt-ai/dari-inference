@@ -25,6 +25,15 @@ resource "google_secret_manager_secret_iam_member" "routing_grpo_policy_token_ac
   member    = "serviceAccount:${google_service_account.routing.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "routing_posthog_api_key_access" {
+  count = local.posthog_runtime_uses_api_key ? 1 : 0
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
 resource "google_cloud_run_v2_service" "routing" {
   name     = local.routing_service_name
   project  = var.project_id
@@ -52,6 +61,39 @@ resource "google_cloud_run_v2_service" "routing" {
       env {
         name  = "DARI_ENV"
         value = var.environment
+      }
+
+      dynamic "env" {
+        for_each = local.sentry_routing_dsn_configured ? [var.sentry_dsn_routing] : []
+
+        content {
+          name  = "SENTRY_DSN"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.posthog_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.posthog_api_key[0].version : "latest"] : []
+
+        content {
+          name = "POSTHOG_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.posthog_host == null ? [] : [var.posthog_host]
+
+        content {
+          name  = "POSTHOG_HOST"
+          value = env.value
+        }
       }
 
       env {
@@ -117,6 +159,7 @@ resource "google_cloud_run_v2_service" "routing" {
     google_cloud_run_v2_service.api,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
     google_secret_manager_secret_iam_member.routing_openai_api_key_access,
+    google_secret_manager_secret_iam_member.routing_posthog_api_key_access,
   ]
 }
 

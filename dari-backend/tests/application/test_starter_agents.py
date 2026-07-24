@@ -51,9 +51,8 @@ class FakePublishingService:
         request: object,
         *,
         principal_id: str,
-        user_id: str,
     ) -> object:
-        self.publish_requests.append((request, principal_id, user_id))
+        self.publish_requests.append((request, principal_id))
         return self.created
 
 
@@ -178,7 +177,6 @@ async def test_publish_starter_agent_rejects_unknown_agent() -> None:
             FakeSession(),
             agent_id="agt_missing",
             organization_id="org_123",
-            user_id="usr_123",
             source_snapshot_service=FakeSnapshotService(),
             publishing_service=FakePublishingService([]),
         )
@@ -201,7 +199,6 @@ async def test_publish_starter_agent_returns_existing_active_version() -> None:
         session,
         agent_id="agt_existing",
         organization_id="org_123",
-        user_id="usr_123",
         source_snapshot_service=FakeSnapshotService(),
         publishing_service=FakePublishingService([listed]),
     )
@@ -229,21 +226,18 @@ async def test_publish_starter_agent_ingests_archive_and_publishes_version() -> 
         session,
         agent_id="agt_existing",
         organization_id="org_123",
-        user_id="usr_123",
         source_snapshot_service=snapshot_service,
         publishing_service=publishing_service,
     )
 
     snapshot_request, archive_bytes, principal_id = snapshot_service.ingest_requests[0]
-    publish_request, publish_principal_id, publish_user_id = (
-        publishing_service.publish_requests[0]
-    )
+    publish_request, publish_principal_id = publishing_service.publish_requests[0]
     assert publication.version_id == "ver_new"
     assert snapshot_request.metadata["example"] == STARTER_AGENT_NAME
     assert archive_bytes == _build_hello_flue_archive_bytes()
     assert principal_id == "org_123"
     assert publish_request.source_snapshot_id == "snap_123"
-    assert (publish_principal_id, publish_user_id) == ("org_123", "usr_123")
+    assert publish_principal_id == "org_123"
     assert record.publish_status == STARTER_AGENT_PUBLISH_STATUS_READY
     assert record.publish_failure_reason is None
     assert session.commits == 1

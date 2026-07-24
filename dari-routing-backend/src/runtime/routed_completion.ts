@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { errorResponse } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
+import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackends } from "../strategies/routing";
 import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
@@ -34,7 +35,17 @@ export async function handleRoutedCompletion(args: {
     clientRequestId,
     clientHarness: args.clientHarness,
   }).catch((error: unknown) => ({ error }));
-  if ("error" in prepared) return responseWithRequestId(errorResponse(prepared.error), requestId);
+  if ("error" in prepared) {
+    const response = errorResponse(prepared.error);
+    captureRequestError(prepared.error, {
+      request: args.request,
+      routerId: args.routerId,
+      requestId,
+      sourceProtocol: args.payload.sourceProtocol,
+      status: response.status,
+    });
+    return responseWithRequestId(response, requestId);
+  }
 
   try {
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
@@ -45,7 +56,15 @@ export async function handleRoutedCompletion(args: {
     return responseWithRequestId(response, requestId);
   } catch (error) {
     prepared.reporter.reportFailure(error);
-    return responseWithRequestId(errorResponse(error), requestId);
+    const response = errorResponse(error);
+    captureRequestError(error, {
+      request: args.request,
+      routerId: prepared.routerId,
+      requestId,
+      sourceProtocol: args.payload.sourceProtocol,
+      status: response.status,
+    });
+    return responseWithRequestId(response, requestId);
   }
 }
 

@@ -495,19 +495,8 @@ def test_timeline_empty_text_block_other_types_are_not_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_session_and_read_models_success_paths(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_create_session_and_read_models_success_paths() -> None:
     service = _service()
-    captured_events: list[tuple[tuple[object, ...], dict[str, object]]] = []
-
-    async def capture_event(
-        *args: object,
-        **kwargs: object,
-    ) -> None:
-        captured_events.append((args, kwargs))
-
-    monkeypatch.setattr(sessions_module, "capture_event", capture_event)
     engine, session_factory = await _build_session_factory()
     try:
         async with session_factory() as db_session:
@@ -529,8 +518,6 @@ async def test_create_session_and_read_models_success_paths(
             assert created.llm_id == "compatible"
             assert created.internet_access is True
             assert created.metadata == {"environment": "dev"}
-            assert captured_events[0][0] == ("session.created",)
-            assert captured_events[0][1]["distinct_id"] == "usr_sessions"
 
             secrets = list(
                 (

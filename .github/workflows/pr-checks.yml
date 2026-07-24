@@ -383,6 +383,7 @@ jobs:
       # the short-lived bootstrap key being fresh.
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_routing_grpo_policy_endpoint: ${{ vars.DARI_ROUTING_GRPO_POLICY_ENDPOINT }}
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}

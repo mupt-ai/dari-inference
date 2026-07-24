@@ -1,6 +1,7 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
+import { captureRequestError } from "../observability/sentry";
 import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/output/chat_completions";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
@@ -25,6 +26,13 @@ export async function handleChatCompletions(
       selectorBackends,
     });
   } catch (error) {
-    return errorResponse(error);
+    const response = errorResponse(error);
+    captureRequestError(error, {
+      request,
+      routerId,
+      sourceProtocol: "openai_chat",
+      status: response.status,
+    });
+    return response;
   }
 }

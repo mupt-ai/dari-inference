@@ -20,6 +20,7 @@ import {
 import { HttpError, errorCode } from "../http/errors";
 import { extendInteractionChain } from "../context/interaction_fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
@@ -275,6 +276,8 @@ export class RequestReporter {
           item.reasoning_effort === reasoningBucket,
       );
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+      const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
+      const requestKindValue = requestKind(a.interaction);
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
@@ -315,7 +318,7 @@ export class RequestReporter {
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
-      const requestReport = reportRoutingRequest({
+      const ingestPayload = {
         request_id: this.args.requestId,
         client_request_id: a.clientRequestId,
         organization_id: a.credentials.organization_id,
@@ -323,7 +326,7 @@ export class RequestReporter {
         api_key_id: a.credentials.api_key_id,
         attributed_user_id: a.credentials.attributed_user_id,
         source_protocol: a.interaction.sourceProtocol,
-        request_kind: requestKind(a.interaction),
+        request_kind: requestKindValue,
         received_at: a.receivedAt.toISOString(),
         completed_at: new Date().toISOString(),
         stream: a.payload.stream === true,
@@ -381,7 +384,7 @@ export class RequestReporter {
                   typeof outcome.providerMessage.stopReason === "string"
                     ? outcome.providerMessage.stopReason
                     : null,
-                usage: usageIngest(usage, this.pricingKnown(selectedModel)),
+                usage: usageIngest(usage, pricingKnown === true),
               }
             : null,
         tool_skill_events: toolSkillEvents({
@@ -397,7 +400,56 @@ export class RequestReporter {
         }),
         prefix_entry: prefixEntry,
         touched_prefix_hash: touchedHash,
+      };
+
+      captureRouterOutcome({
+        distinctId:
+          a.credentials.attributed_user_id ??
+          a.credentials.api_key_id ??
+          a.credentials.organization_id,
+        properties: {
+          request_id: a.requestId,
+          organization_id: a.credentials.organization_id,
+          router_id: a.routerId,
+          api_key_id: a.credentials.api_key_id,
+          source_protocol: a.interaction.sourceProtocol,
+          request_kind: requestKindValue,
+          status: outcome.status,
+          error_code: outcome.errorCode ?? null,
+          stream: a.payload.stream === true,
+          zdr: a.zdr,
+          strategy: a.strategy,
+          selected_model: selectedModel,
+          selected_provider: selectedProvider,
+          selected_reasoning_effort: reasoningBucket,
+          next_model: nextModel,
+          next_reasoning_effort: nextReasoningEffort,
+          fallback_model: this.fallbackDecision?.selectedModel ?? null,
+          fallback_reasoning_effort:
+            this.fallbackDecision?.reasoningEffort ?? null,
+          provider_key_source: keySource,
+          message_count: a.payload.messages?.length ?? 0,
+          tool_count: a.payload.tools?.length ?? 0,
+          candidate_count: a.costEstimates.length,
+          provider_attempt_count: this.providerAttempts.length,
+          prefix_match_depth: a.hits.deepest?.depth ?? null,
+          prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
+          selector_latency_ms: selectorTrace?.latencyMs ?? null,
+          provider_latency_ms: outcome.providerLatencyMs ?? null,
+          total_latency_ms: Date.now() - a.startedMs,
+          input_tokens: tokenCount(usage?.input),
+          cache_read_tokens: tokenCount(usage?.cacheRead),
+          cache_write_tokens: tokenCount(usage?.cacheWrite),
+          output_tokens: tokenCount(usage?.output),
+          total_tokens: tokenCount(usage?.totalTokens),
+          total_cost_usd:
+            pricingKnown === true && isRecord(usage?.cost)
+              ? finiteNumber(usage.cost.total)
+              : null,
+          pricing_known: pricingKnown,
+        },
       });
+      const requestReport = reportRoutingRequest(ingestPayload);
       trackBackgroundTelemetry(requestReport);
       this.reportPromise = requestReport.then(() => undefined);
       if (this.conversationTitlePromise) {
@@ -665,6 +717,10 @@ function usageIngest(
 
 function tokenCount(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function costString(value: unknown): string | null {

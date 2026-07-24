@@ -235,7 +235,7 @@ variable "meta_ai_api_key" {
 }
 
 variable "posthog_api_key" {
-  description = "PostHog project API key made available to the API and session worker for product-analytics emission. Setting this enables emission; leave null to keep telemetry off."
+  description = "PostHog project API key made available to the API and routing service for product-analytics emission. Setting this enables emission; leave null to keep telemetry off."
   type        = string
   default     = null
   sensitive   = true
@@ -362,6 +362,12 @@ variable "sentry_dsn_api" {
 
 variable "sentry_dsn_worker" {
   description = "Sentry DSN for the session worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
+  type        = string
+  default     = null
+}
+
+variable "sentry_dsn_routing" {
+  description = "Sentry DSN for the routing service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
 }

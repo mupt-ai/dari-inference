@@ -282,6 +282,11 @@ variable "sentry_dsn_worker" {
   default     = null
 }
 
+variable "sentry_dsn_routing" {
+  description = "Sentry DSN for the prod routing service. Not secret; configure through GitHub environment/repository variables."
+  type        = string
+  default     = null
+}
 
 variable "posthog_api_key" {
   description = "PostHog project API key for prod telemetry emission. Setting this enables emission; leave null to keep telemetry off."

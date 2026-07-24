@@ -348,6 +348,12 @@ async def test_user_agent_views_success_paths(monkeypatch) -> None:
     assert tree is publishing_result
     assert file_content is publishing_result
     assert deleted.id == "agt_123"
+    update_kwargs = next(
+        kwargs
+        for name, kwargs in publishing_service.calls
+        if name == "update_agent_model_backend"
+    )
+    assert set(update_kwargs) == {"agent_id", "principal_id", "backend"}
 
 
 @pytest.mark.asyncio

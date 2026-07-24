@@ -67,6 +67,7 @@ module "agent_host_stack" {
     var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
   sentry_dsn_api                       = var.sentry_dsn_api
+  sentry_dsn_routing                   = var.sentry_dsn_routing
   sentry_dsn_worker                    = var.sentry_dsn_worker
   manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key

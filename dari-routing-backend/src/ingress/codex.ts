@@ -1,5 +1,6 @@
 import { bearerToken, resolveArgs } from "../http/auth";
 import { errorResponse } from "../http/errors";
+import { captureRequestError } from "../observability/sentry";
 import { openAIResponsesResponse } from "../protocol/output/openai_responses";
 import { openAIResponsesSseStream } from "../protocol/output/openai_responses_stream";
 import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
@@ -30,7 +31,14 @@ export async function handleResponses(
       selectorBackends,
     });
   } catch (error) {
-    return errorResponse(error);
+    const response = errorResponse(error);
+    captureRequestError(error, {
+      request,
+      routerId,
+      sourceProtocol: "openai_responses",
+      status: response.status,
+    });
+    return response;
   }
 }
 
@@ -64,6 +72,13 @@ export async function handleModels(request: Request, routerId: string): Promise<
       },
     });
   } catch (error) {
-    return errorResponse(error);
+    const response = errorResponse(error);
+    captureRequestError(error, {
+      request,
+      routerId,
+      sourceProtocol: "openai_models",
+      status: response.status,
+    });
+    return response;
   }
 }

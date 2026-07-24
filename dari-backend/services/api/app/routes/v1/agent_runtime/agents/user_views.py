@@ -127,7 +127,6 @@ async def ensure_starter_agent(
                 session,
                 agent_id=created.agent_id,
                 organization_id=organization_id,
-                user_id=user_id,
                 source_snapshot_service=source_snapshot_service,
                 publishing_service=publishing_service,
             )
@@ -392,7 +391,6 @@ async def put_organization_agent_model_backend(
             agent_id=agent_id,
             principal_id=organization_id,
             backend=_model_backend_from_payload(payload),
-            user_id=user_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

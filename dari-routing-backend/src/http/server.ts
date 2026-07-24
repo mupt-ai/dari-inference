@@ -5,6 +5,11 @@ import {
 } from "../ingress/codex";
 import { handleChatCompletions } from "../ingress/chat_completions";
 import { handleAnthropicMessages } from "../ingress/anthropic_messages";
+import {
+  initPostHog,
+  shutdownPostHog,
+} from "../observability/posthog";
+import { initSentry, shutdownSentry } from "../observability/sentry";
 import { DEFAULT_ROUTER_ALIAS } from "../platform/routing_contract";
 import type { SelectorBackends } from "../strategies/routing";
 import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
@@ -117,18 +122,43 @@ export function startServer(
 }
 
 if (import.meta.main) {
+  initSentry();
+  initPostHog();
   const server = startServer();
-  let stopping = false;
-  const shutdown = (): void => {
-    if (stopping) return;
-    stopping = true;
-    void (async () => {
-      await server.stop();
-      await drainBackgroundTelemetry();
-      process.exit(0);
-    })();
-  };
-  process.once("SIGTERM", shutdown);
-  process.once("SIGINT", shutdown);
+  installShutdownHandlers(server);
   console.log(`dari-routing-backend listening on ${port}`);
+}
+
+function installShutdownHandlers(server: ReturnType<typeof Bun.serve>): void {
+  let shuttingDown = false;
+  const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.info("routing server shutting down", JSON.stringify({ signal }));
+    let forceStopTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const forceStop = new Promise<void>((resolve) => {
+        forceStopTimer = setTimeout(() => {
+          void server.stop(true).then(resolve);
+        }, 5_000);
+      });
+      await Promise.race([
+        server.stop(false),
+        forceStop,
+      ]);
+    } catch (error) {
+      console.warn(
+        "routing server shutdown failed",
+        error instanceof Error ? error.name : "UnknownError",
+      );
+    } finally {
+      if (forceStopTimer !== undefined) clearTimeout(forceStopTimer);
+      await drainBackgroundTelemetry();
+      await Promise.all([shutdownPostHog(), shutdownSentry()]);
+      process.exit(0);
+    }
+  };
+
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+  process.once("SIGINT", () => void shutdown("SIGINT"));
 }

@@ -109,7 +109,6 @@ async def create_agent(
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
-    user_id: str = Depends(get_api_key_user_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> CreateAgentResponseBody:
     """Create an agent and its initial active version."""
@@ -122,7 +121,6 @@ async def create_agent(
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
-            user_id=user_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -167,7 +165,6 @@ async def publish_agent_version(
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
-    user_id: str = Depends(get_api_key_user_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> PublishAgentVersionResponseBody:
     """Publish a new immutable version for an existing agent."""
@@ -180,7 +177,6 @@ async def publish_agent_version(
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
-            user_id=user_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -282,7 +278,6 @@ async def put_agent_model_backend(
     session: AsyncSession = Depends(get_db_session),
     principal_id: str = Depends(get_principal_id),
     api_key_id: str = Depends(get_api_key_id),
-    user_id: str = Depends(get_api_key_user_id),
     publishing_service: AgentPublishingService = Depends(get_agent_publishing_service),
 ) -> AgentModelBackendResponseBody:
     """Publish a new active version with an updated model backend."""
@@ -293,7 +288,6 @@ async def put_agent_model_backend(
             principal_id=principal_id,
             backend=_model_backend_from_payload(payload),
             api_key_id=api_key_id,
-            user_id=user_id,
         )
     except AgentNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

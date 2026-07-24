@@ -55,14 +55,12 @@ from agent_host.db import (
 )
 from agent_host.domain import (
     DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
-    ExecutionBackendProvider,
     SourceSnapshotStatus,
     generate_prefixed_id,
 )
 from agent_host.execution.storage.object_store import (
     ObjectStore,
 )
-from agent_host.observability import capture_async as capture_event
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from .bundle_inspection import LoadedBundle, load_bundle_details_from_archive_path
@@ -174,34 +172,19 @@ class AgentPublishingService:
         *,
         principal_id: str,
         api_key_id: str | None = None,
-        user_id: str | None = None,
     ) -> CreateAgentResponse:
         """Create an agent or publish a new version by org-scoped name."""
-        event_user_id = user_id or principal_id
-        try:
-            snapshot = await self._require_ready_snapshot(
-                session, request.source_snapshot_id, principal_id=principal_id
-            )
-            validated_bundle = await self._load_snapshot_bundle(snapshot)
-            manifest = validated_bundle.bundle.manifest
-            agent_name = _resolve_agent_name(request.name, manifest)
-            matching_agents = await self._locked_agents_by_name(
-                session,
-                organization_id=principal_id,
-                name=agent_name,
-            )
-        except Exception as exc:
-            await capture_event(
-                "publish.failed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "stage": "manifest_parse",
-                    "is_new_agent": True,
-                    "error_type": type(exc).__name__,
-                },
-            )
-            raise
+        snapshot = await self._require_ready_snapshot(
+            session, request.source_snapshot_id, principal_id=principal_id
+        )
+        validated_bundle = await self._load_snapshot_bundle(snapshot)
+        manifest = validated_bundle.bundle.manifest
+        agent_name = _resolve_agent_name(request.name, manifest)
+        matching_agents = await self._locked_agents_by_name(
+            session,
+            organization_id=principal_id,
+            name=agent_name,
+        )
 
         if matching_agents:
             return await self._publish_to_existing_agent(
@@ -210,7 +193,6 @@ class AgentPublishingService:
                 request=request,
                 principal_id=principal_id,
                 api_key_id=api_key_id,
-                user_id=user_id,
             )
 
         try:
@@ -248,44 +230,14 @@ class AgentPublishingService:
                     request=request,
                     principal_id=principal_id,
                     api_key_id=api_key_id,
-                    user_id=user_id,
                 )
-            await capture_event(
-                "publish.started",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "is_new_agent": True,
-                    "source_snapshot_id": request.source_snapshot_id,
-                },
-            )
-            await capture_event(
-                "publish.manifest_parsed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties=_manifest_properties(
-                    manifest=manifest,
-                    is_new_agent=True,
-                ),
-            )
-        except Exception as exc:
+        except Exception:
             await self._release_publish_lease(session, snapshot.id)
-            await capture_event(
-                "publish.failed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "stage": "manifest_parse",
-                    "is_new_agent": True,
-                    "error_type": type(exc).__name__,
-                },
-            )
             raise
 
         agent_id = generate_prefixed_id("agt")
         version_id = await self._build_and_persist_version(
             session,
-            event_user_id=event_user_id,
             principal_id=principal_id,
             api_key_id=api_key_id,
             agent_id=agent_id,
@@ -311,7 +263,6 @@ class AgentPublishingService:
         request: CreateAgentRequest,
         principal_id: str,
         api_key_id: str | None,
-        user_id: str | None,
     ) -> CreateAgentResponse:
         """Route a deploy-by-name request to the existing agent with that name."""
         published = await self.publish_agent_version(
@@ -322,7 +273,6 @@ class AgentPublishingService:
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
-            user_id=user_id,
         )
         return CreateAgentResponse(
             agent_id=published.agent_id,
@@ -337,21 +287,9 @@ class AgentPublishingService:
         *,
         principal_id: str,
         api_key_id: str | None = None,
-        user_id: str | None = None,
         runtime_metadata: dict[str, Any] | None = None,
     ) -> PublishAgentVersionResponse:
         """Publish a new version for an existing agent."""
-        event_user_id = user_id or principal_id
-        await capture_event(
-            "publish.started",
-            distinct_id=event_user_id,
-            organization_id=principal_id,
-            properties={
-                "is_new_agent": False,
-                "agent_id": request.agent_id,
-                "source_snapshot_id": request.source_snapshot_id,
-            },
-        )
         leased_snapshot_id: str | None = None
         try:
             agent = await self._require_publishable_agent(
@@ -387,35 +325,13 @@ class AgentPublishingService:
                 manifest=manifest,
                 model_backend=model_backend,
             )
-            await capture_event(
-                "publish.manifest_parsed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties=_manifest_properties(
-                    manifest=manifest,
-                    is_new_agent=False,
-                    agent_id=request.agent_id,
-                ),
-            )
-        except Exception as exc:
+        except Exception:
             if leased_snapshot_id is not None:
                 await self._release_publish_lease(session, leased_snapshot_id)
-            await capture_event(
-                "publish.failed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties={
-                    "stage": "manifest_parse",
-                    "is_new_agent": False,
-                    "agent_id": request.agent_id,
-                    "error_type": type(exc).__name__,
-                },
-            )
             raise
         agent_id = agent.id
         version_id = await self._build_and_persist_version(
             session,
-            event_user_id=event_user_id,
             principal_id=principal_id,
             api_key_id=api_key_id,
             agent_id=agent_id,
@@ -436,7 +352,6 @@ class AgentPublishingService:
         self,
         session: AsyncSession,
         *,
-        event_user_id: str,
         principal_id: str,
         api_key_id: str | None,
         agent_id: str,
@@ -453,28 +368,14 @@ class AgentPublishingService:
         Shared tail of ``create_agent`` and ``publish_agent_version``. When
         ``new_agent_name`` is set a new agent row is created alongside the
         version. On failure this rolls back, releases the publish lease, and
-        emits ``publish.failed``.
+        re-raises the original error.
         """
         bundle = validated_bundle.bundle
         manifest = bundle.manifest
-        is_new_agent = new_agent_name is not None
-        event_agent_id = None if is_new_agent else agent_id
         try:
             runtime_metadata = _finalize_runtime_metadata(
                 requested_runtime_metadata,
                 manifest=manifest,
-            )
-            finalized_properties: dict[str, Any] = {
-                "is_new_agent": is_new_agent,
-                "sandbox_provider": _manifest_sandbox_provider(manifest),
-            }
-            if event_agent_id is not None:
-                finalized_properties["agent_id"] = event_agent_id
-            await capture_event(
-                "publish.runtime_metadata_finalized",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties=finalized_properties,
             )
             if new_agent_name is not None:
                 agent = Agent(
@@ -511,34 +412,11 @@ class AgentPublishingService:
                 ) from exc
             agent.active_version_id = version.id
             await session.commit()
-        except Exception as exc:
+        except Exception:
             await session.rollback()
             await self._release_publish_lease(session, snapshot_id)
-            failed_properties: dict[str, Any] = {
-                "stage": "commit",
-                "is_new_agent": is_new_agent,
-                "error_type": type(exc).__name__,
-            }
-            if event_agent_id is not None:
-                failed_properties["agent_id"] = event_agent_id
-            await capture_event(
-                "publish.failed",
-                distinct_id=event_user_id,
-                organization_id=principal_id,
-                properties=failed_properties,
-            )
             raise
 
-        await capture_event(
-            "publish.completed",
-            distinct_id=event_user_id,
-            organization_id=principal_id,
-            properties={
-                "is_new_agent": is_new_agent,
-                "agent_id": agent_id,
-                "version_id": version.id,
-            },
-        )
         return version.id
 
     async def _lock_agent_name_lookup(
@@ -674,7 +552,6 @@ class AgentPublishingService:
         principal_id: str,
         backend: AgentModelBackend,
         api_key_id: str | None = None,
-        user_id: str | None = None,
     ) -> AgentModelBackendResponseBody:
         """Publish a new active version with an updated model backend."""
         agent = await self._require_publishable_agent(
@@ -698,7 +575,6 @@ class AgentPublishingService:
             ),
             principal_id=principal_id,
             api_key_id=api_key_id,
-            user_id=user_id,
             runtime_metadata=runtime_metadata,
         )
         version = await get_version(session, version_id=published.version_id)
@@ -1468,30 +1344,6 @@ async def _resolve_explicit_many(
     return await resolver.resolve_many(
         organization_id, names, touch_last_used=touch_last_used
     )
-
-
-def _manifest_properties(
-    *,
-    manifest: AgentManifest,
-    is_new_agent: bool,
-    agent_id: str | None = None,
-) -> dict[str, Any]:
-    properties: dict[str, Any] = {
-        "is_new_agent": is_new_agent,
-        "harness": None if manifest.harness is None else manifest.harness.kind,
-        "builtin_tool_count": len(manifest.built_in_tools),
-        "custom_tool_count": len(manifest.custom_tools),
-        "builtin_tools": sorted({tool.name for tool in manifest.built_in_tools}),
-    }
-    if agent_id is not None:
-        properties["agent_id"] = agent_id
-    return properties
-
-
-def _manifest_sandbox_provider(manifest: AgentManifest) -> ExecutionBackendProvider:
-    if manifest.sandbox is None:
-        return ExecutionBackendProvider.E2B
-    return manifest.sandbox.provider
 
 
 def _finalize_runtime_metadata(

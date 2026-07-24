@@ -2,6 +2,7 @@ import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import { anthropicToken } from "../http/auth";
 import { HttpError } from "../http/errors";
+import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
@@ -37,7 +38,14 @@ export async function handleAnthropicMessages(
         : undefined,
     });
   } catch (error) {
-    return anthropicErrorResponse(error);
+    const response = anthropicErrorResponse(error);
+    captureRequestError(error, {
+      request,
+      routerId,
+      sourceProtocol: "anthropic_messages",
+      status: response.status,
+    });
+    return response;
   }
 }
 

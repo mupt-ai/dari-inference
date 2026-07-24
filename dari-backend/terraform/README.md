@@ -159,6 +159,7 @@ GitHub Actions should be configured with:
   - `GCP_PROJECT_NUMBER`
   - `GCP_REGION`
   - `SENTRY_DSN_API`
+  - `SENTRY_DSN_ROUTING`
   - `SENTRY_DSN_WORKER`
 - environment secrets:
   - `TEMPORAL_CLOUD_API_KEY`

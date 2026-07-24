@@ -104,6 +104,7 @@ locals {
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
+  sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
   sentry_worker_dsn_configured           = var.sentry_dsn_worker != null
 
   required_services = toset([
@@ -1210,30 +1211,6 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
 
         content {
           name  = "SENTRY_DSN"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.posthog_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.posthog_api_key[0].version : "latest"] : []
-
-        content {
-          name = "POSTHOG_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["POSTHOG_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = var.posthog_host == null ? [] : [var.posthog_host]
-
-        content {
-          name  = "POSTHOG_HOST"
           value = env.value
         }
       }

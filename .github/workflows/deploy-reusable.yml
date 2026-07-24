@@ -168,6 +168,7 @@ jobs:
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
@@ -859,6 +860,7 @@ jobs:
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
+      TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}

@@ -111,16 +111,16 @@ def test_init_posthog_import_failure_is_noop(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> None:
     capture(
-        "publish.started",
+        "user.logged_in",
         distinct_id="usr_alice",
-        properties={"agent_id": "agt_1"},
+        properties={"is_new_user": True},
     )
 
     assert len(fake_client.captures) == 1
     payload = fake_client.captures[0]
     assert payload["distinct_id"] == "usr_alice"
-    assert payload["event"] == "publish.started"
-    assert payload["properties"] == {"agent_id": "agt_1"}
+    assert payload["event"] == "user.logged_in"
+    assert payload["properties"] == {"is_new_user": True}
     assert payload["groups"] is None
 
 
@@ -128,11 +128,11 @@ def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> N
 async def test_async_helpers_dispatch_without_blocking_loop(
     fake_client: _FakeClient,
 ) -> None:
-    await capture_async("publish.started", distinct_id="usr_alice")
+    await capture_async("user.logged_in", distinct_id="usr_alice")
     await identify_user_async(user_id="usr_alice", email="alice@example.com")
     await group_identify_async(group_type=ORGANIZATION_GROUP_TYPE, group_key="org_acme")
 
-    assert fake_client.captures[0]["event"] == "publish.started"
+    assert fake_client.captures[0]["event"] == "user.logged_in"
     assert fake_client.sets[0]["distinct_id"] == "usr_alice"
     assert fake_client.group_identifies[0]["group_key"] == "org_acme"
 
@@ -142,30 +142,30 @@ def test_capture_with_organization_id_adds_group_and_property(
 ) -> None:
     """When org_id is supplied, the event gets a $groups entry + an org property."""
     capture(
-        "publish.completed",
+        "api_key.provisioned",
         distinct_id="usr_alice",
-        properties={"agent_id": "agt_1"},
+        properties={"is_test": True},
         organization_id="org_acme",
     )
 
     payload = fake_client.captures[0]
     assert payload["groups"] == {ORGANIZATION_GROUP_TYPE: "org_acme"}
     assert payload["properties"] == {
-        "agent_id": "agt_1",
+        "is_test": True,
         "organization_id": "org_acme",
     }
 
 
 def test_capture_does_not_mutate_caller_properties(fake_client: _FakeClient) -> None:
     """The wrapper copies the caller's properties dict before enriching."""
-    caller_properties = {"agent_id": "agt_1"}
+    caller_properties = {"is_test": True}
     capture(
-        "publish.completed",
+        "api_key.provisioned",
         distinct_id="usr_alice",
         properties=caller_properties,
         organization_id="org_acme",
     )
-    assert caller_properties == {"agent_id": "agt_1"}
+    assert caller_properties == {"is_test": True}
 
 
 def test_capture_swallows_client_errors() -> None:
@@ -178,7 +178,7 @@ def test_capture_swallows_client_errors() -> None:
     original_client = posthog_module._client
     posthog_module._client = _RaisingClient()
     try:
-        capture("publish.failed", distinct_id="usr_alice")
+        capture("user.logged_in", distinct_id="usr_alice")
     finally:
         posthog_module._client = original_client
 

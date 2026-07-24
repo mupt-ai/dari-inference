@@ -33,7 +33,6 @@ from agent_host.db import (
 )
 from agent_host.contracts.json_schema_validation import validate_json_schema_value
 from agent_host.domain import MessageStatus, SessionStatus, generate_prefixed_id
-from agent_host.observability import capture_async as capture_event
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from .cost_events import CostEventService
@@ -144,7 +143,6 @@ class MessageService:
         )
 
         persisted_events: list[SessionEventRecord] = []
-        telemetry_events: list[tuple[str, int]] = []
         for event in events:
             await self._validate_message_parts(
                 session,
@@ -179,7 +177,6 @@ class MessageService:
             if user_event is None:
                 raise RuntimeError("user.message event was not persisted.")
             persisted_events.append(build_session_event_record(user_event))
-            telemetry_events.append((message.id, len(message.parts)))
 
             if session_record.status != SessionStatus.RUNNING.value:
                 await self._set_session_status(
@@ -207,24 +204,7 @@ class MessageService:
             session_record.last_message_id = message.id
             session_record.last_message_status = MessageStatus.QUEUED.value
 
-        organization_id = session_record.organization_id
-        agent_id = session_record.agent_id
-        version_id = session_record.version_id
-        created_by_user_id = session_record.created_by_user_id
         await session.commit()
-        for message_id, content_part_count in telemetry_events:
-            await capture_event(
-                "session.message_sent",
-                distinct_id=created_by_user_id or principal_id,
-                organization_id=organization_id,
-                properties={
-                    "session_id": session_id,
-                    "message_id": message_id,
-                    "agent_id": agent_id,
-                    "version_id": version_id,
-                    "content_part_count": content_part_count,
-                },
-            )
         return persisted_events
 
     async def submit_tool_result_event(

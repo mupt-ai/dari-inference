@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "@dari/router-core": "file:../dari-router-core",
-    "@mupt-ai/pi-ai": "0.80.6-mupt.2"
+    "@mupt-ai/pi-ai": "0.80.6-mupt.2",
+    "@sentry/bun": "^10.67.0",
+    "posthog-node": "^5.46.1"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",

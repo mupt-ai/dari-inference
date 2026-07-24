@@ -285,63 +285,6 @@ async def test_send_session_events_persists_fifo_sequence_numbers() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_session_events_captures_posthog_message_sent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    session, engine = await build_session()
-    await seed_session(session)
-    service = _build_message_service(async_sessionmaker(engine, expire_on_commit=False))
-    captured: list[dict[str, object]] = []
-
-    async def record_capture(event: str, **kwargs: object) -> None:
-        captured.append({"event": event, **kwargs})
-
-    monkeypatch.setattr(messages_module, "capture_event", record_capture)
-
-    created = await service.send_session_events(
-        session,
-        session_id="sess_123",
-        principal_id="org_123",
-        events=[
-            UserMessageEventRequest(
-                content=[
-                    {"type": "text", "text": "hello"},
-                    {"type": "text", "text": "again"},
-                ]
-            )
-        ],
-        idempotency_key="idem-1",
-    )
-    duplicate = await service.send_session_events(
-        session,
-        session_id="sess_123",
-        principal_id="org_123",
-        events=[UserMessageEventRequest(content=[{"type": "text", "text": "hello"}])],
-        idempotency_key="idem-1",
-    )
-
-    message_id = created[0].message_id
-    assert duplicate[0].event_id == created[0].event_id
-    assert captured == [
-        {
-            "event": "session.message_sent",
-            "distinct_id": "usr_123",
-            "organization_id": "org_123",
-            "properties": {
-                "session_id": "sess_123",
-                "message_id": message_id,
-                "agent_id": "agt_123",
-                "version_id": "ver_123",
-                "content_part_count": 2,
-            },
-        }
-    ]
-
-    await session.close()
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_send_session_events_enforces_organization_outstanding_message_limit() -> (
     None
 ):

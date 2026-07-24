@@ -26,6 +26,13 @@ DARI_ROUTING_SELECTOR_API_KEY=...
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
+
+# Optional observability. Blank/unset values keep each integration disabled.
+SENTRY_DSN=
+SENTRY_RELEASE=
+POSTHOG_API_KEY=
+POSTHOG_HOST=https://us.i.posthog.com
+DARI_ENV=local
 ```
 
 Custom routers use the configured LLM selector. SLM routers, including the
@@ -34,6 +41,12 @@ constructed at server startup and passed explicitly through the request path;
 missing configuration fails startup instead of silently changing routing
 behavior. The GRPO endpoint may be deployed on Modal, but Modal is deployment
 infrastructure rather than a routing mode.
+
+Sentry reports server-side failures through a scrubbed request context that
+never includes headers, query strings, bodies, prompts, messages, provider
+keys, or credentials. PostHog emits only router outcome metadata such as safe
+IDs, model/reasoning slugs, counts, status, usage, cost, and latency. Both
+clients flush during graceful server shutdown.
 
 Conversation-title inference uses the routing service's existing OpenAI
 credential and the code-owned `openai/gpt-5-nano` model, while retaining its

@@ -269,3 +269,9 @@ variable "sentry_dsn_worker" {
   type        = string
   default     = null
 }
+
+variable "sentry_dsn_routing" {
+  description = "Sentry DSN for the dev routing service. Not secret; configure through GitHub environment/repository variables."
+  type        = string
+  default     = null
+}

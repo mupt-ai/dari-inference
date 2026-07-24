@@ -174,7 +174,6 @@ async def test_create_agent_translates_expected_errors(
             session=object(),
             principal_id="org_123",
             api_key_id="oak_123",
-            user_id="usr_123",
             publishing_service=FakePublishingService(error=error),
         )
 
@@ -204,7 +203,6 @@ async def test_publish_agent_version_translates_expected_errors(
             session=object(),
             principal_id="org_123",
             api_key_id="oak_123",
-            user_id="usr_123",
             publishing_service=FakePublishingService(error=error),
         )
 
@@ -219,7 +217,6 @@ async def test_create_and_publish_agent_success_paths() -> None:
         session=object(),
         principal_id="org_123",
         api_key_id="oak_123",
-        user_id="usr_123",
         publishing_service=FakePublishingService(_created_agent()),
     )
     published = await views.publish_agent_version(
@@ -229,7 +226,6 @@ async def test_create_and_publish_agent_success_paths() -> None:
         session=object(),
         principal_id="org_123",
         api_key_id="oak_123",
-        user_id="usr_123",
         publishing_service=FakePublishingService(_created_agent()),
     )
 
@@ -304,7 +300,6 @@ async def test_agent_model_backend_views_translate_errors(
     }
     if func is views.put_agent_model_backend:
         kwargs["api_key_id"] = "oak_123"
-        kwargs["user_id"] = "usr_123"
 
     with pytest.raises(HTTPException) as exc_info:
         await func(*args, **kwargs)

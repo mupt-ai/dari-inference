@@ -101,7 +101,6 @@ async def publish_hello_flue_starter_agent(
     *,
     agent_id: str,
     organization_id: str,
-    user_id: str,
     source_snapshot_service: SourceSnapshotService,
     publishing_service: AgentPublishingService,
 ) -> StarterAgentPublication:
@@ -160,7 +159,6 @@ async def publish_hello_flue_starter_agent(
             source_snapshot_id=snapshot.source_snapshot_id,
         ),
         principal_id=organization_id,
-        user_id=user_id,
     )
     record = await session.get(Agent, created.agent_id)
     if record is not None:
