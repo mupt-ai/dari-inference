@@ -189,10 +189,22 @@ def test_ingest_auth_and_unconfigured_bucket() -> None:
                 organization_id=organization_id, router_id=router["id"]
             ),
         )
+        prefix_state_unconfigured = client.post(
+            "/internal/routing/prefix-entries",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "router_id": router["id"],
+                "received_at": datetime.now(tz=UTC).isoformat(),
+                "zdr": False,
+                "touched_prefix_hash": PREFIX_HASH,
+            },
+        )
 
     assert missing_token.status_code == 401
     assert wrong_token.status_code == 401
     assert unconfigured_bucket.status_code == 503
+    assert prefix_state_unconfigured.status_code == 503
 
     with build_test_client(routing_internal_token=None) as client:
         no_internal_auth = client.post(

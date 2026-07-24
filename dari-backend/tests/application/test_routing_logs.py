@@ -836,3 +836,49 @@ async def test_record_prefix_state_upsert_is_safe_in_both_orders(
     entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry_row.prompt_tokens == 9999
     assert entry_row.updated_at != reported_at
+
+
+async def test_prefix_entry_insert_matches_supported_dialects() -> None:
+    from types import SimpleNamespace
+
+    from agent_host.application.routing_logs import _prefix_entry_insert
+
+    def session_for(dialect: str) -> object:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name=dialect))
+        return SimpleNamespace(get_bind=lambda: bind)
+
+    for dialect in ("postgresql", "sqlite"):
+        statement = _prefix_entry_insert(session_for(dialect))  # type: ignore[arg-type]
+        assert "on_conflict_do_update" in dir(statement)
+    with pytest.raises(RuntimeError):
+        _prefix_entry_insert(session_for("mysql"))  # type: ignore[arg-type]
+
+
+async def test_record_prefix_state_returns_false_on_constraint_race(
+    log_env: LogEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    payload = env_payload(log_env)
+    assert payload.prefix_entry is not None
+
+    from sqlalchemy.exc import IntegrityError as IntegrityErrorType
+
+    async def raise_integrity_error(*args: object, **kwargs: object) -> None:
+        raise IntegrityErrorType("stmt", None, Exception("constraint race"))
+
+    monkeypatch.setattr(
+        log_env.service, "_apply_prefix_state", raise_integrity_error
+    )
+    applied = await log_env.service.record_prefix_state(
+        log_env.session,
+        RoutingPrefixStateIngestPayload(
+            organization_id=log_env.organization_id,
+            router_id=log_env.router_id,
+            received_at=payload.received_at,
+            zdr=False,
+            prefix_entry=payload.prefix_entry,
+        ),
+    )
+    assert applied is False
