@@ -2,6 +2,7 @@ import { optionsFingerprints, prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
 import {
+  postAnthropic,
   postChat,
   routerBase,
   routerFetchMock,
@@ -194,6 +195,71 @@ test("classifies parallel tool results as one tool continuation without replayin
   expect(observations[1].exchange_context_hash).toBe(
     observations[0].exchange_context_hash
   );
+});
+
+test("classifies a Claude Code user turn before a trailing system reminder", async () => {
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 128,
+    messages: [
+      { role: "user", content: "Inspect the repository." },
+      {
+        role: "system",
+        content: "The task list has changed. Do not mention this reminder.",
+      },
+    ],
+  });
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    source_protocol: "anthropic_messages",
+    request_kind: "user_message",
+  });
+});
+
+test("classifies a Claude Code tool result before a trailing system reminder", async () => {
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 128,
+    messages: [
+      { role: "user", content: "Read README." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "toolu_read",
+            name: "Read",
+            input: { file_path: "README.md" },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_read",
+            content: "README contents",
+          },
+        ],
+      },
+      {
+        role: "system",
+        content: "The task list has changed. Do not mention this reminder.",
+      },
+    ],
+  });
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    source_protocol: "anthropic_messages",
+    request_kind: "tool_continuation",
+  });
 });
 
 test("correlates a Chat tool result with the preceding emitted call context", async () => {
