@@ -29,10 +29,6 @@ import {
   formatShortDate,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-import {
-  conversationPreview,
-  type ConversationInput,
-} from "@/routes/observability/conversationPayloads";
 
 type ReturnLocationState = { returnTo?: string } | null;
 
@@ -60,7 +56,6 @@ function ConversationDetailContent({
   const navigate = useNavigate();
   const location = useLocation();
   const [detail, setDetail] = useState<RoutingConversationDetail | null>(null);
-  const [headerInput, setHeaderInput] = useState<ConversationInput | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -81,11 +76,11 @@ function ConversationDetailContent({
 
   const state = location.state as ReturnLocationState;
   const returnTo = state?.returnTo ?? "/activity/conversations";
-  const title =
-    conversationPreview(headerInput)?.title ??
-    (detail?.conversation.retention === "zdr"
-      ? "Content Not Retained"
-      : "Conversation Detail");
+  const identifier =
+    detail?.conversation.conversation_id ??
+    detail?.conversation.conversation_ref ??
+    conversationRef;
+  const title = detail?.conversation.title ?? `Conversation ${identifier}`;
 
   return (
     <div className="min-w-0 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-10">
@@ -116,7 +111,6 @@ function ConversationDetailContent({
             <ConversationTimeline
               steps={detail.steps}
               truncated={detail.truncated}
-              onFirstInputLoaded={setHeaderInput}
             />
           </>
         )}

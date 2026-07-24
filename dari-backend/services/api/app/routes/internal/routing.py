@@ -21,6 +21,8 @@ from agent_host.contracts import (
     ResolveRouterPayload,
     ResolveRouterPrefixHitBody,
     ResolveRouterResponseBody,
+    RoutingConversationTitleIngestPayload,
+    RoutingConversationTitleIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
 )
@@ -297,6 +299,32 @@ async def ingest_routing_request(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RoutingRequestIngestResponseBody(id=result.id)
+
+
+@router.post(
+    "/requests/{request_id}/conversation-title",
+    response_model=RoutingConversationTitleIngestResponseBody,
+)
+async def ingest_routing_conversation_title(
+    request_id: str,
+    payload: RoutingConversationTitleIngestPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+) -> RoutingConversationTitleIngestResponseBody:
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    updated = await service.record_conversation_title(
+        session,
+        request_id,
+        payload.title,
+    )
+    return RoutingConversationTitleIngestResponseBody(updated=updated)
 
 
 @router.post("/usage", response_model=RecordRoutingUsageResponseBody)

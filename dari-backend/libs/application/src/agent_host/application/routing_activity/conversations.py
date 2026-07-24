@@ -16,6 +16,7 @@ from .conversation_query import (
     group_condition,
     load_conversation_group_page,
     load_conversation_group_records,
+    load_conversation_titles,
     load_conversation_totals,
     record_group_key,
     records_by_group,
@@ -75,10 +76,19 @@ class RoutingConversationService:
             filters=normalized,
             keys=keys,
         )
+        titles = await load_conversation_titles(
+            session,
+            organization_id=organization_id,
+            keys=keys,
+        )
         entities = await load_conversation_entity_maps(session, records)
         grouped_records = records_by_group(records)
         summaries = tuple(
-            conversation_summary(grouped_records[key], entities=entities)
+            conversation_summary(
+                grouped_records[key],
+                entities=entities,
+                title=titles.get(key),
+            )
             for key in keys
         )
         return RoutingConversationPage(

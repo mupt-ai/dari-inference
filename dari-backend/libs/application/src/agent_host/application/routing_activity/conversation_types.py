@@ -47,6 +47,7 @@ class RoutingConversationFilters:
 class RoutingConversationSummary:
     conversation_ref: str
     conversation_id: str | None
+    title: str | None
     router_id: str | None
     router_name: str | None
     api_key_id: str | None

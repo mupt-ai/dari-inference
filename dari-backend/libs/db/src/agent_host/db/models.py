@@ -2427,6 +2427,7 @@ class RoutingRequest(Base):
     source_protocol: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    conversation_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     prefix_match_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prefix_warm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     # Hash of the prefix entry this request created (history + our reply);

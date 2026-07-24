@@ -11,6 +11,7 @@ export type {
 export type RoutingConversationSummary = {
   conversation_ref: string;
   conversation_id: string | null;
+  title: string | null;
   router_id: string | null;
   router_name: string | null;
   api_key_id: string | null;

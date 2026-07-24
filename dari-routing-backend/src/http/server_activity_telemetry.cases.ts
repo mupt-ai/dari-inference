@@ -1,6 +1,13 @@
+import { optionsFingerprints, prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
-import { postChat, testState } from "./server_test_fixture";
+import {
+  postChat,
+  routerBase,
+  routerFetchMock,
+  testState,
+} from "./server_test_fixture";
+import { drainBackgroundTelemetry } from "../telemetry/background";
 
 const tools = [
   {
@@ -25,6 +32,81 @@ const tools = [
   },
 ];
 
+test("generates and reports a title only for a new retained conversation", async () => {
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Inspect the routing cache implementation." },
+      { role: "assistant", content: "I will inspect the relevant files." },
+      { role: "user", content: "Focus on switch-back cache behavior." },
+    ],
+  });
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.titleRequests).toHaveLength(1);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0].messages ?? null);
+  expect(titlePrompt).toContain("Inspect the routing cache implementation.");
+  expect(titlePrompt).toContain("Focus on switch-back cache behavior.");
+  expect(testState.titleUpdates).toEqual([
+    { requestId: "rreq_test", title: "Inspect Repository Files" },
+  ]);
+});
+
+test("does not generate a title for a recovered conversation or ZDR request", async () => {
+  const recovered = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Existing request" },
+      { role: "assistant", content: "Existing response" },
+      { role: "user", content: "Continue" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", recovered);
+  const fingerprints = optionsFingerprints(recovered);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "conversation-existing",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          block_depth: 2,
+          prompt_tokens: 100,
+          input_tokens: 100,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          tool_choice_fp: fingerprints.tool_choice_fp,
+          response_format_fp: fingerprints.response_format_fp,
+          reasoning_bucket: null,
+          reason: null,
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+  expect((await postChat(recovered)).status).toBe(200);
+  await drainBackgroundTelemetry();
+  expect(testState.titleRequests).toHaveLength(0);
+
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: { ...routerBase, zdr: true, prefix_hits: [] },
+  });
+  expect(
+    (
+      await postChat({
+        model: "dari/routing",
+        messages: [{ role: "user", content: "New private request" }],
+      })
+    ).status,
+  ).toBe(200);
+  await drainBackgroundTelemetry();
+  expect(testState.titleRequests).toHaveLength(0);
+  expect(testState.titleUpdates).toHaveLength(0);
+});
+
 test("classifies a new user message after a completed tool loop as user-initiated", async () => {
   const response = await postChat({
     model: "dari/routing",
@@ -47,7 +129,7 @@ test("classifies a new user message after a completed tool loop as user-initiate
     ],
     tools,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -86,7 +168,7 @@ test("classifies parallel tool results as one tool continuation without replayin
     tools,
     parallel_tool_calls: true,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -134,7 +216,7 @@ test("correlates a Chat tool result with the preceding emitted call context", as
     messages: [{ role: "user", content: "Read README." }],
     tools,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
   expect(first.status).toBe(200);
   const emitted = testState.ingestPayloads[0].tool_skill_events as Array<
     Record<string, unknown>
@@ -173,7 +255,7 @@ test("correlates a Chat tool result with the preceding emitted call context", as
     ],
     tools,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(second.status).toBe(200);
   const observed = testState.ingestPayloads[1]
@@ -222,7 +304,7 @@ test("records a new tool call emitted by a tool continuation", async () => {
     ],
     tools,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -253,7 +335,7 @@ test("classifies assistant-seeded requests as other", async () => {
     model: "dari/routing",
     messages: [{ role: "assistant", content: "Continue this draft:" }],
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -289,7 +371,7 @@ test("records each non-streaming mixed-output tool call once and preserves outpu
     tools,
     parallel_tool_calls: true,
   });
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -377,7 +459,7 @@ test("records streaming mixed-output tool calls after the terminal provider mess
   const body = await response.text();
   expect(body).toContain('"name":"read_file"');
   expect(body).toContain('"name":"list_files"');
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({
@@ -412,7 +494,7 @@ test("does not report a partial streaming tool call when the provider stream fai
     tools,
   });
   await response.text();
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
 
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({

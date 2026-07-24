@@ -237,6 +237,19 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert ingest_id.startswith("rreq")
         assert replayed.status_code == 202
         assert replayed.json()["id"] == ingest_id
+        titled = client.post(
+            f"/internal/routing/requests/{ingest_id}/conversation-title",
+            headers=INTERNAL_HEADERS,
+            json={"title": "Review Routing Cache Logic"},
+        )
+        retitled = client.post(
+            f"/internal/routing/requests/{ingest_id}/conversation-title",
+            headers=INTERNAL_HEADERS,
+            json={"title": "Replacement Title"},
+        )
+        assert titled.status_code == 200
+        assert titled.json() == {"updated": True}
+        assert retitled.json() == {"updated": False}
 
         for kind in (
             "client_request",
@@ -307,6 +320,13 @@ def test_ingest_zdr_router_skips_blobs() -> None:
         )
         assert ingested.status_code == 202
         ingest_id = ingested.json()["id"]
+        titled = client.post(
+            f"/internal/routing/requests/{ingest_id}/conversation-title",
+            headers=INTERNAL_HEADERS,
+            json={"title": "Must Not Persist"},
+        )
+        assert titled.status_code == 200
+        assert titled.json() == {"updated": False}
         for kind in (
             "client_request",
             "client_response",

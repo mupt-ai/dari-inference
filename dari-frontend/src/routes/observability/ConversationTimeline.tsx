@@ -25,11 +25,9 @@ import {
 export function ConversationTimeline({
   steps,
   truncated,
-  onFirstInputLoaded,
 }: {
   steps: RoutingConversationStep[];
   truncated: boolean;
-  onFirstInputLoaded: (input: ConversationInput | null) => void;
 }) {
   return (
     <Panel className="mt-5">
@@ -48,7 +46,6 @@ export function ConversationTimeline({
             index={index}
             previous={steps[index - 1]}
             initiallyExpanded={index === 0}
-            onInputLoaded={index === 0 ? onFirstInputLoaded : undefined}
           />
         ))}
       </ol>
@@ -66,13 +63,11 @@ function ConversationStepRow({
   index,
   previous,
   initiallyExpanded,
-  onInputLoaded,
 }: {
   step: RoutingConversationStep;
   index: number;
   previous?: RoutingConversationStep;
   initiallyExpanded: boolean;
-  onInputLoaded?: (input: ConversationInput | null) => void;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [loaded, setLoaded] = useState(false);
@@ -100,7 +95,6 @@ function ConversationStepRow({
       .then((nextPayloads) => {
         if (!active) return;
         setPayloads(nextPayloads);
-        onInputLoaded?.(nextPayloads.request.value);
         setLoaded(true);
       })
       .catch((requestError: unknown) => {
@@ -122,7 +116,6 @@ function ConversationStepRow({
   }, [
     expanded,
     loaded,
-    onInputLoaded,
     step.client_request_url,
     step.client_response_url,
   ]);

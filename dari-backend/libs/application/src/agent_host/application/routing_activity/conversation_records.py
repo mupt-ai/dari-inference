@@ -81,6 +81,7 @@ def conversation_summary(
     records: list[RoutingRequest],
     *,
     entities: ConversationEntityMaps,
+    title: str | None = None,
 ) -> RoutingConversationSummary:
     first = records[0]
     last = records[-1]
@@ -88,6 +89,13 @@ def conversation_summary(
     api_key = entities.api_keys.get(first.api_key_id)
     user = entities.users.get(first.attributed_user_id)
     current_router_zdr = bool(router and router.zdr)
+    retention = _retention(records, current_router_zdr=current_router_zdr)
+    resolved_title = title or next(
+        (record.conversation_title for record in records if record.conversation_title),
+        None,
+    )
+    if retention == "zdr":
+        resolved_title = None
     model_path = _consecutive_path(record.selected_model for record in records)
     provider_path = _consecutive_path(record.selected_provider for record in records)
     spend_values = [
@@ -112,6 +120,7 @@ def conversation_summary(
     return RoutingConversationSummary(
         conversation_ref=first.id,
         conversation_id=first.conversation_id or None,
+        title=resolved_title,
         router_id=first.router_id,
         router_name=router.name if router is not None else None,
         api_key_id=first.api_key_id,
@@ -146,7 +155,7 @@ def conversation_summary(
         ),
         has_aborted=any(record.status == "aborted" for record in records),
         terminal_status=last.status,
-        retention=_retention(records, current_router_zdr=current_router_zdr),
+        retention=retention,
     )
 
 

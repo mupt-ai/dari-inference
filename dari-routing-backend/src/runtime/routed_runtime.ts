@@ -41,6 +41,7 @@ import {
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
 import { buildCompletedPrefixHit, scrubSecrets } from "../telemetry/report";
+import { conversationTitleForRequest } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
@@ -433,6 +434,14 @@ async function selectDecision(
       selectorBackend,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
+    const conversationTitle = conversationTitleForRequest({
+      interaction: prepared.interaction,
+      isNewConversation: routing.isNewConversation,
+      zdr: routing.zdr,
+    });
+    if (conversationTitle !== null) {
+      reporter.attachConversationTitle(conversationTitle);
+    }
     if (servingDecision) {
       if (!routed.run) {
         throw new Error("Speculative routing completed without a selector run.");

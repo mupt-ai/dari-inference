@@ -18,6 +18,7 @@ export type RoutedRuntimeReporter = {
   attachDecision(decision: RoutingDecision): void;
   attachFallbackDecision(decision: RoutingDecision | undefined): void;
   attachServingDecision(decision: RoutingDecision): void;
+  attachConversationTitle(title: Promise<string | null>): void;
   recordProviderAttempt(attempt: ProviderAttemptReport): void;
   attachDecisionDetails(details: Record<string, unknown>): void;
   waitForReport(): Promise<void>;
@@ -38,6 +39,7 @@ export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntime
     attachDecision() {},
     attachFallbackDecision() {},
     attachServingDecision() {},
+    attachConversationTitle() {},
     recordProviderAttempt() {},
     attachDecisionDetails(details) {
       reporter.decisionDetails = { ...reporter.decisionDetails, ...details };

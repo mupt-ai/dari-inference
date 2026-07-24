@@ -662,7 +662,7 @@ function terminalStatusLabel(
 
 function conversationTitle(conversation: RoutingConversationSummary): string {
   const identifier = conversation.conversation_id ?? conversation.conversation_ref;
-  return `Conversation ${identifier}`;
+  return conversation.title ?? `Conversation ${identifier}`;
 }
 
 function nextSort(
