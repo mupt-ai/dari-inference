@@ -527,6 +527,7 @@ function requestKind(interaction: InteractionRequest): "user_message" | "tool_co
     const item = interaction.items[index];
     if (item.type === "tool_result") return "tool_continuation";
     if (item.type === "message") {
+      if (item.role === "system" || item.role === "developer") continue;
       return item.role === "user" ? "user_message" : "other";
     }
   }

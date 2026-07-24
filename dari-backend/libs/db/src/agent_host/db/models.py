@@ -84,6 +84,13 @@ class User(Base):
     supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Canonical inbox key (gmail dots/plus-suffix stripped) used to dedup the
+    # one-time trial credit across alias accounts of the same physical inbox.
+    trial_email_key: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -916,6 +923,28 @@ class OrganizationCreditGrant(Base):
             sqlite_where=text("source_type = 'stripe_invoice'"),
         ),
         Index(
+            "uq_organization_credit_grants_initial_trial",
+            "organization_id",
+            unique=True,
+            postgresql_where=text(
+                "source_type = 'system' AND source_id = 'initial_trial'"
+            ),
+            sqlite_where=text("source_type = 'system' AND source_id = 'initial_trial'"),
+        ),
+        Index(
+            "uq_organization_credit_grants_trial_email_key",
+            "trial_email_key",
+            unique=True,
+            postgresql_where=text(
+                "source_type = 'system' AND source_id = 'initial_trial' "
+                "AND trial_email_key IS NOT NULL"
+            ),
+            sqlite_where=text(
+                "source_type = 'system' AND source_id = 'initial_trial' "
+                "AND trial_email_key IS NOT NULL"
+            ),
+        ),
+        Index(
             "ix_organization_credit_grants_organization_id_expires_at",
             "organization_id",
             "expires_at",
@@ -937,6 +966,10 @@ class OrganizationCreditGrant(Base):
     grant_kind: Mapped[str] = mapped_column(Text, nullable=False)
     source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Canonical inbox key captured at grant time. Immutable once written, so a
+    # later email change on the user cannot un-burn the inbox for the one-time
+    # trial; the partial unique index above enforces one trial per key.
+    trial_email_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(
         Text,

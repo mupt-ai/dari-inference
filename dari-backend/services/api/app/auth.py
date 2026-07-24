@@ -21,6 +21,7 @@ class VerifiedSupabaseUser:
     subject: str
     email: str
     display_name: str | None = None
+    email_verified: bool = False
 
 
 class SupabaseJwtVerifier:
@@ -69,7 +70,25 @@ class SupabaseJwtVerifier:
             subject=subject,
             email=email,
             display_name=display_name,
+            email_verified=_email_verified_from_amr(payload.get("amr")),
         )
+
+
+# GoTrue-asserted authentication methods that prove the token's email is real:
+# `oauth` means the identity provider (e.g. Google) attested the address, and
+# `otp`/`magiclink` mean the user opened a link delivered to that inbox. Never
+# derive verification from `user_metadata.email_verified` — that claim mirrors
+# raw_user_meta_data, which any signed-in user can rewrite via updateUser.
+_VERIFIED_AUTH_METHODS = frozenset({"oauth", "otp", "magiclink"})
+
+
+def _email_verified_from_amr(amr: object) -> bool:
+    if not isinstance(amr, list):
+        return False
+    return any(
+        isinstance(entry, dict) and entry.get("method") in _VERIFIED_AUTH_METHODS
+        for entry in amr
+    )
 
 
 def _fetch_issuer(discovery_url: str) -> str:

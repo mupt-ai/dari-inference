@@ -37,27 +37,30 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
         ),
     )
 
-    assert overview.summary.messages_sent == 3
-    assert overview.summary.model_steps == 4
-    assert overview.summary.provider_input_tokens == 625
-    assert overview.summary.provider_cache_read_tokens == 1875
+    assert overview.summary.messages_sent == 5
+    assert overview.summary.model_steps == 6
+    assert overview.summary.provider_input_tokens == 760
+    assert overview.summary.provider_cache_read_tokens == 1940
     assert overview.summary.provider_cache_write_tokens == 200
-    assert overview.summary.provider_output_tokens == 170
-    assert overview.summary.provider_total_tokens == 2870
-    assert Decimal(overview.summary.provider_spend_usd or "0") == Decimal("0.0018")
-    assert overview.summary.priced_model_steps == 2
+    assert overview.summary.provider_output_tokens == 200
+    assert overview.summary.provider_total_tokens == 3100
+    assert Decimal(overview.summary.provider_spend_usd or "0") == Decimal("0.0023")
+    assert overview.summary.priced_model_steps == 4
     assert overview.summary.unpriced_model_steps == 1
     assert overview.summary.predicted_warm_requests == 3
     assert overview.summary.predicted_warm_without_cache_read == 1
 
-    assert [point.bucket_start for point in overview.series] == [
+    assert sorted({point.bucket_start for point in overview.series}) == [
         start,
+        start + timedelta(minutes=30),
         start + timedelta(hours=1),
         start + timedelta(hours=2),
     ]
     assert [(item.model, item.model_steps) for item in overview.model_mix] == [
         ("openai/gpt-4.1-mini", 2),
+        ("anthropic/claude-haiku-4-5", 1),
         ("anthropic/claude-sonnet-4-6", 1),
+        ("openai/gpt-5.5", 1),
         ("selector-unresolved", 1),
     ]
 
@@ -71,16 +74,23 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
             bucket_seconds=1800,
         ),
     )
-    assert series.summary == overview.summary
-    assert series.series == overview.series
+    assert series.summary.messages_sent == 3
+    assert series.summary.model_steps == 4
+    assert series.summary.provider_total_tokens == 2870
+    assert Decimal(series.summary.provider_spend_usd or "0") == Decimal("0.0018")
+    assert {point.model for point in series.series} == {
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+        "selector-unresolved",
+    }
 
     keys = {key.api_key_id: key for key in overview.api_keys}
     assert keys[activity_env.assigned_key_id].label == "Owner Codex"
     assert keys[activity_env.assigned_key_id].assigned_user_name == "Activity Owner"
-    assert keys[activity_env.assigned_key_id].messages_sent == 1
-    assert keys[activity_env.assigned_key_id].model_steps == 2
+    assert keys[activity_env.assigned_key_id].messages_sent == 2
+    assert keys[activity_env.assigned_key_id].model_steps == 3
     assert keys[activity_env.shared_key_id].assigned_user_id is None
-    assert keys[activity_env.shared_key_id].messages_sent == 1
+    assert keys[activity_env.shared_key_id].messages_sent == 2
     assert keys[None].label == "Unattributed"
 
     options = await activity_env.service.filter_options(
@@ -101,6 +111,19 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
         (activity_env.user_id, "Activity Owner")
     ]
     assert options.providers == ("anthropic", "openai")
+
+    all_protocol_options = await activity_env.service.filter_options(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        start=start,
+        end=end,
+        source_scope="all",
+    )
+    assert {item.id for item in all_protocol_options.models} >= {
+        "openai/gpt-5.5",
+        "anthropic/claude-haiku-4-5",
+    }
 
 
 @pytest.mark.asyncio
@@ -611,7 +634,7 @@ async def test_overview_uses_request_time_user_attribution_after_key_reassignmen
         ),
     )
 
-    assert overview.summary.model_steps == 2
+    assert overview.summary.model_steps == 3
     assigned = next(
         item
         for item in overview.api_keys

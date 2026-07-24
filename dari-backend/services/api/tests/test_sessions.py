@@ -200,7 +200,7 @@ def test_list_organization_agent_sessions_returns_message_counts() -> None:
             client.app,
             token="header.owner.sessions",
             subject="sup_owner_sessions",
-            email="sessions-owner@example.test",
+            email="sessions-owner@gmail.com",
             display_name="Sessions Owner",
         )
         bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
@@ -277,7 +277,7 @@ def test_get_organization_agent_session_detail_returns_prompt_and_events() -> No
             client.app,
             token="header.owner.session-detail",
             subject="sup_owner_session_detail",
-            email="session-detail-owner@example.test",
+            email="session-detail-owner@gmail.com",
             display_name="Session Detail Owner",
         )
         bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
@@ -346,7 +346,7 @@ def test_stream_organization_agent_session_events_uses_user_auth() -> None:
             client.app,
             token="header.owner.session-stream",
             subject="sup_owner_session_stream",
-            email="session-stream-owner@example.test",
+            email="session-stream-owner@gmail.com",
             display_name="Session Stream Owner",
         )
         bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
