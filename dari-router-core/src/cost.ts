@@ -72,6 +72,11 @@ export function deriveModelChainHits(
 // reasoning payloads or rewrite item ids). Warmth estimation must NOT use
 // this — a loose-only match means the provider-visible bytes diverged, so
 // the cache is cold even though the conversation is the same.
+// Loose hashes are not unique: two transcript twins (identical runs whose
+// bytes differ only in reasoning payloads, item ids, or whitespace) can both
+// match at the same depth. Ties are content-equivalent, but the pick must be
+// deterministic: a strict match (byte-identical, provably this transcript)
+// beats a loose-only one, then the most recently active entry wins.
 export function deepestIdentityHit(
   chainsByModel: ReadonlyMap<string, string[]>,
   looseChain: readonly string[] | undefined,
@@ -85,12 +90,30 @@ export function deepestIdentityHit(
   );
   const looseDepths = new Map((looseChain ?? []).map((hash, index) => [hash, index + 1]));
   let deepest: PrefixHit | undefined;
+  let deepestStrict = false;
+  let deepestUpdatedAtMs = Number.NEGATIVE_INFINITY;
   for (const entry of hits ?? []) {
     const strictDepth = depthsByModel.get(entry.model)?.get(entry.hash) ?? 0;
     const looseDepth = (entry.loose_hash && looseDepths.get(entry.loose_hash)) || 0;
     const depth = Math.max(strictDepth, looseDepth);
     if (depth === 0) continue;
-    if (!deepest || depth > deepest.depth) deepest = { entry, depth };
+    const strict = strictDepth > 0;
+    const parsedUpdatedAtMs = Date.parse(entry.updated_at);
+    const updatedAtMs = Number.isFinite(parsedUpdatedAtMs)
+      ? parsedUpdatedAtMs
+      : Number.NEGATIVE_INFINITY;
+    const wins =
+      !deepest ||
+      depth > deepest.depth ||
+      (depth === deepest.depth &&
+        (strict !== deepestStrict
+          ? strict
+          : updatedAtMs > deepestUpdatedAtMs));
+    if (wins) {
+      deepest = { entry, depth };
+      deepestStrict = strict;
+      deepestUpdatedAtMs = updatedAtMs;
+    }
   }
   return deepest;
 }

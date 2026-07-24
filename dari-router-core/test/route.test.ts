@@ -305,3 +305,49 @@ test("the deepest identity hit wins across hash tiers", () => {
   expect(prepared.conversationId).toBe("conv_deep");
   expect(prepared.identityMatchDepth).toBe(3);
 });
+
+// Loose hashes are non-unique: transcript twins can collide at equal depth.
+// The pick must be deterministic and principled — a strict (byte-identical)
+// match beats a loose-only one, and among loose-only twins the most recently
+// active entry wins, regardless of result-set order.
+test("equal-depth identity ties prefer strict matches, then recency", () => {
+  const base = routeInput().prefixHits![0]!;
+  const strictHit = {
+    ...base,
+    conversation_id: "conv_strict",
+    updated_at: "2026-07-21T00:00:00Z",
+  }; // matches MINI chain at depth 1
+  const looseTwin = {
+    ...base,
+    hash: "hash-not-in-any-chain",
+    loose_hash: "loose-h1",
+    conversation_id: "conv_loose_twin",
+    updated_at: "2026-07-21T00:05:00Z",
+  }; // loose depth 1, newer — but strict must still win
+  for (const order of [[strictHit, looseTwin], [looseTwin, strictHit]]) {
+    const prepared = prepareRoute(
+      routeInput({
+        prefixHits: [],
+        identityPrefixHits: order,
+        looseChain: ["loose-h1"],
+      }),
+    );
+    expect(prepared.conversationId).toBe("conv_strict");
+  }
+
+  const olderTwin = {
+    ...looseTwin,
+    conversation_id: "conv_older_twin",
+    updated_at: "2026-07-21T00:01:00Z",
+  };
+  for (const order of [[looseTwin, olderTwin], [olderTwin, looseTwin]]) {
+    const prepared = prepareRoute(
+      routeInput({
+        prefixHits: [],
+        identityPrefixHits: order,
+        looseChain: ["loose-h1"],
+      }),
+    );
+    expect(prepared.conversationId).toBe("conv_loose_twin");
+  }
+});
