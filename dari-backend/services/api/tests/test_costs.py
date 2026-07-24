@@ -88,7 +88,7 @@ def test_get_organization_usage_allows_member_jwt() -> None:
             client.app,
             token="header.owner.usage",
             subject="sup_owner_usage",
-            email="usage-owner@example.test",
+            email="usage-owner@gmail.com",
             display_name="Usage Owner",
         )
         bootstrap = client.post(
@@ -519,3 +519,31 @@ def _replace_credit_grants_for_test(
             await session.commit()
 
     asyncio.run(replace())
+
+
+def test_get_organization_usage_shows_zero_credit_for_unverified_user() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.unverified",
+            subject="sup_owner_unverified",
+            email="unverified-owner@gmail.com",
+            display_name="Unverified Owner",
+            email_verified=False,
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/usage",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert Decimal(body["credit_granted_usd"]) == Decimal("0")
+    assert body["credit_exhausted"] is True

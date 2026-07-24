@@ -495,7 +495,7 @@ def test_router_can_use_managed_provider_keys() -> None:
             client,
             token="header.routing.managed_user",
             subject="sup_routing_managed_user",
-            email="routing-managed@example.test",
+            email="routing-managed@gmail.com",
         )
         api_key = client.post(
             f"/v1/organizations/{organization_id}/api-keys",

@@ -154,6 +154,7 @@ def test_supabase_jwt_verifier_decodes_and_caches_issuer(monkeypatch) -> None:
             "sub": "sup_123",
             "email": "user@example.test",
             "user_metadata": {"full_name": " User Name "},
+            "amr": [{"method": "oauth", "timestamp": 1}],
         }
 
     monkeypatch.setattr(auth_module, "PyJWKClient", FakeJwksClient)
@@ -173,6 +174,7 @@ def test_supabase_jwt_verifier_decodes_and_caches_issuer(monkeypatch) -> None:
         subject="sup_123",
         email="user@example.test",
         display_name="User Name",
+        email_verified=True,
     )
     assert verifier.verify_access_token("jwt-token").display_name == "User Name"
     assert calls["fetches"] == 1
@@ -203,6 +205,25 @@ def test_supabase_jwt_verifier_decodes_and_caches_issuer(monkeypatch) -> None:
                 "sub": "sup_123",
                 "email": "user@example.test",
                 "user_metadata": {"name": "Fallback Name"},
+            },
+            "",
+        ),
+        (
+            {
+                "sub": "sup_123",
+                "email": "user@example.test",
+                "user_metadata": {"email_verified": "true"},
+            },
+            "",
+        ),
+        # user_metadata is client-writable, so a spoofed email_verified claim
+        # must never count as verification without a trusted AMR method.
+        (
+            {
+                "sub": "sup_123",
+                "email": "user@example.test",
+                "user_metadata": {"email_verified": True},
+                "amr": [{"method": "password", "timestamp": 1}],
             },
             "",
         ),
@@ -243,6 +264,25 @@ def test_supabase_jwt_verifier_validates_claims(
         user = verifier.verify_access_token("jwt-token")
         assert user.subject == "sup_123"
         assert user.email == "user@example.test"
+        assert user.email_verified is False
+
+
+@pytest.mark.parametrize(
+    ("amr", "expected"),
+    [
+        ([{"method": "oauth", "timestamp": 1}], True),
+        ([{"method": "otp", "timestamp": 1}], True),
+        ([{"method": "magiclink", "timestamp": 1}], True),
+        ([{"method": "password", "timestamp": 1}], False),
+        ([{"method": "password"}, {"method": "otp"}], True),
+        ([], False),
+        (None, False),
+        ("oauth", False),
+        ([{"no_method": "oauth"}, "oauth"], False),
+    ],
+)
+def test_email_verified_from_amr(amr: object, expected: bool) -> None:
+    assert auth_module._email_verified_from_amr(amr) is expected
 
 
 def test_fetch_issuer_reads_oidc_discovery(monkeypatch) -> None:
