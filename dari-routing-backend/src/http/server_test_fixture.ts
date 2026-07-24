@@ -37,6 +37,9 @@ export const testState: {
     supportedThinkingLevels: string[];
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
+  prefixStatePayloads: Array<Record<string, unknown>>;
+  // Delays the fast prefix-state write's mock response, for barrier tests.
+  prefixStateDelayMs: number;
   grpoPolicyBackend: SelectorBackend | null;
   titleUpdates: Array<{ requestId: string; title: string }>;
 } = {
@@ -57,6 +60,8 @@ export const testState: {
   completionResponseOverride: null,
   modelMetadataById: {},
   ingestPayloads: [],
+  prefixStatePayloads: [],
+  prefixStateDelayMs: 0,
   grpoPolicyBackend: null,
   titleUpdates: [],
 };
@@ -261,6 +266,11 @@ export function routerFetchMock(args: {
     if (url.endsWith("/internal/routing/requests")) {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
+    }
+    if (url.endsWith("/internal/routing/prefix-entries")) {
+      if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
+      testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ applied: true }, { status: 202 });
     }
     const titleMatch = url.match(/\/internal\/routing\/requests\/([^/]+)\/conversation-title$/);
     if (titleMatch) {
@@ -483,6 +493,8 @@ beforeEach(() => {
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];
+  testState.prefixStatePayloads = [];
+  testState.prefixStateDelayMs = 0;
   testState.titleUpdates = [];
   testState.usageCalls = [];
   testState.streamEvents = null;

@@ -6,6 +6,7 @@
 import { resolveCompatibleCandidates, type CandidateMetadataLookup } from "./compatibility.js";
 import { conversationBlockCount, conversationMessages } from "./fingerprint.js";
 import {
+  deepestIdentityHit,
   deriveModelChainHits,
   estimateCandidateCosts,
   selectPromptAnchor,
@@ -72,8 +73,16 @@ export type CandidatePreparationInput = {
     string,
     ReadonlyMap<string, number>
   >;
-  // Warm-prefix entries resolved by the host's prefix-hit storage.
+  // Warm-prefix entries resolved by the host's prefix-hit storage: only
+  // entries inside the provider cache-warmth window belong here.
   prefixHits?: RouterPrefixHit[];
+  // Superset of prefixHits used for conversation-identity recovery: every
+  // entry inside the host's conversation lookback, warm or not. Defaults to
+  // prefixHits when absent so hosts without a lookback keep old behavior.
+  identityPrefixHits?: RouterPrefixHit[];
+  // The request's loose chain (client-durable canonicalization), as computed
+  // by the host's fingerprinting. Identity-only; never used for warmth.
+  looseChain?: readonly string[];
   toolChoiceFp: string;
   responseFormatFp: string;
   previousDecision?: PreviousDecision;
@@ -86,9 +95,12 @@ export type CandidatePreparationInput = {
 export type CandidatePreparation = {
   blockDepth: number;
   hits: ChainHits;
-  // Conversation id recovered from the deepest warm-prefix hit; null for a
-  // fresh conversation (hosts typically substitute a new random id).
+  // Conversation id recovered from the deepest identity hit (strict or
+  // loose tier, warm or merely recent); null for a fresh conversation
+  // (hosts typically substitute a new random id).
   conversationId: string | null;
+  // Depth of that identity hit, for host reporting. Null when no hit.
+  identityMatchDepth: number | null;
   previousDecision?: PreviousDecision;
   // Pre-strategy estimates for every compatible candidate, kept for
   // reporting/audit even when pruning later narrows the candidate set.
@@ -122,13 +134,24 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     compatible.candidates,
   );
   let conversationId: string | null = null;
+  let identityMatchDepth: number | null = null;
 
   try {
+    // Warmth: strict chains over warm hits only — cost estimation and the
+    // freshness touch must reflect what the provider cache can actually
+    // re-read. Identity: either tier over every recent hit — a stale or
+    // loose-only match still names the same conversation.
     hits = deriveModelChainHits(input.chainsByModel, input.prefixHits);
-    if (hits.deepest) {
-      conversationId = hits.deepest.entry.conversation_id;
+    const identityHit = deepestIdentityHit(
+      input.chainsByModel,
+      input.looseChain,
+      input.identityPrefixHits ?? input.prefixHits,
+    );
+    if (identityHit) {
+      conversationId = identityHit.entry.conversation_id;
+      identityMatchDepth = identityHit.depth;
       previousDecision ??= previousDecisionFromHit(
-        hits.deepest.entry,
+        identityHit.entry,
         compatible.candidates,
         zdr,
       );
@@ -186,6 +209,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     blockDepth,
     hits,
     conversationId,
+    identityMatchDepth,
     ...(previousDecision !== undefined ? { previousDecision } : {}),
     costEstimates,
     candidateResolution,

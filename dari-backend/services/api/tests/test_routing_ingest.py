@@ -494,10 +494,11 @@ def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
     assert after.json()["prefix_hits"][0]["reason"] is None
 
 
-def test_resolve_excludes_stale_prefix_entries() -> None:
-    # Prefix freshness is stamped from received_at (the provider cache clock),
-    # so an entry whose serving request started beyond the 5-minute window is
-    # stored but never served as a hit.
+def test_resolve_applies_the_conversation_lookback_to_prefix_entries() -> None:
+    # Prefix freshness is stamped from received_at (the provider cache clock).
+    # Entries past the ~5-minute warmth window still resolve — the runtime
+    # downgrades them to conversation-identity-only — but entries past the
+    # conversation lookback are never served.
     with build_test_client(routing_log_bucket="test-routing-logs") as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -525,9 +526,35 @@ def test_resolve_excludes_stale_prefix_entries() -> None:
             },
         )
 
+        beyond_lookback = (datetime.now(tz=UTC) - timedelta(minutes=40)).isoformat()
+        expired_payload = _ingest_payload(
+            organization_id=organization_id,
+            router_id=router["id"],
+            request_id="chatcmpl-ingest-expired",
+        )
+        expired_payload["received_at"] = beyond_lookback
+        expired_payload["completed_at"] = beyond_lookback
+        expired_payload["prefix_entry"]["prefix_hash"] = "9" * 64
+        expired_ingested = client.post(
+            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=expired_payload
+        )
+        expired_resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "prefix_hashes": ["9" * 64],
+            },
+        )
+
     assert ingested.status_code == 202
     assert resolved.status_code == 200
-    assert resolved.json()["prefix_hits"] == []
+    hits = resolved.json()["prefix_hits"]
+    assert len(hits) == 1
+    assert hits[0]["hash"] == PREFIX_HASH
+    assert expired_ingested.status_code == 202
+    assert expired_resolved.status_code == 200
+    assert expired_resolved.json()["prefix_hits"] == []
 
 
 def test_ingest_rejects_naive_received_at() -> None:
@@ -580,3 +607,73 @@ def test_ingest_rejects_mismatched_org_router_pairing() -> None:
 
     assert mismatched.status_code == 400
     assert unknown_router.status_code == 400
+
+
+def test_prefix_state_endpoint_applies_entry_and_resolves_by_either_tier() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.prefixstate",
+            subject="sup_ingest_prefixstate",
+            email="ingest-prefixstate@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        entry = _ingest_payload(
+            organization_id=organization_id, router_id=router["id"]
+        )["prefix_entry"]
+        entry["loose_prefix_hash"] = "b" * 64
+
+        missing_token = client.post(
+            "/internal/routing/prefix-entries",
+            json={
+                "organization_id": organization_id,
+                "router_id": router["id"],
+                "received_at": datetime.now(tz=UTC).isoformat(),
+                "zdr": False,
+                "prefix_entry": entry,
+            },
+        )
+        assert missing_token.status_code == 401
+
+        applied = client.post(
+            "/internal/routing/prefix-entries",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "router_id": router["id"],
+                "received_at": datetime.now(tz=UTC).isoformat(),
+                "zdr": False,
+                "prefix_entry": entry,
+            },
+        )
+        assert applied.status_code == 202
+        assert applied.json() == {"applied": True}
+
+        for lookup_hash in (PREFIX_HASH, "b" * 64):
+            resolved = client.post(
+                f"/internal/routing/routers/{router['id']}/resolve",
+                headers=INTERNAL_HEADERS,
+                json={
+                    "organization_id": organization_id,
+                    "prefix_hashes": [lookup_hash],
+                },
+            )
+            assert resolved.status_code == 200
+            hits = resolved.json()["prefix_hits"]
+            assert len(hits) == 1
+            assert hits[0]["hash"] == PREFIX_HASH
+            assert hits[0]["loose_hash"] == "b" * 64
+            assert hits[0]["conversation_id"] == "c-123"
+
+        cross_org = client.post(
+            "/internal/routing/prefix-entries",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": "org_someone_else",
+                "router_id": router["id"],
+                "received_at": datetime.now(tz=UTC).isoformat(),
+                "zdr": False,
+                "prefix_entry": entry,
+            },
+        )
+        assert cross_org.status_code == 400

@@ -8,13 +8,18 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import json
 
-from agent_host.contracts import RoutingRequestIngestPayload
-from agent_host.contracts.helpers.datetimes import normalize_utc
+from agent_host.contracts import (
+    RoutingPrefixEntryIngest,
+    RoutingPrefixStateIngestPayload,
+    RoutingRequestIngestPayload,
+)
 from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import (
@@ -33,8 +38,9 @@ from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
-# Prefix entries are useless for warmth prediction after ~5 minutes; rows
-# older than this are deleted opportunistically on ingest.
+# Prefix entries are useless for warmth prediction after ~5 minutes and for
+# conversation identity after ROUTING_CONVERSATION_LOOKBACK; rows older than
+# this are deleted opportunistically on ingest.
 ROUTING_PREFIX_RETENTION = timedelta(hours=1)
 # The expired-row sweep piggybacks on a random fraction of ingests (the PHP
 # session-GC pattern) so high request volume does not race redundant DELETEs;
@@ -53,6 +59,20 @@ ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
 CONVERSATION_TITLE_MAX_CHARS = 80
 REASONING_BUCKET_MAX_CHARS = 32
+
+
+def _prefix_entry_insert(session: AsyncSession):
+    """Dialect-specific insert supporting ON CONFLICT DO UPDATE.
+
+    Production runs PostgreSQL; the test suites run SQLite. Both expose the
+    same on_conflict_do_update API through their dialect insert constructor.
+    """
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        return postgresql_insert(RoutingPrefixEntry)
+    if dialect == "sqlite":
+        return sqlite_insert(RoutingPrefixEntry)
+    raise RuntimeError(f"Unsupported database dialect {dialect!r}.")
 
 
 def _bounded_json(value: object) -> object:
@@ -96,7 +116,12 @@ class RoutingRequestLogService:
         existing_id = await self._existing_request_id(session, payload.request_id)
         if existing_id is not None:
             return RoutingRequestLogResult(id=existing_id, created=False)
-        router = await self._require_router_in_organization(session, payload)
+        router = await self._require_router_in_organization(
+            session,
+            organization_id=payload.organization_id,
+            router_id=payload.router_id,
+            api_key_id=payload.api_key_id,
+        )
         # A router toggled to ZDR after this request resolved but before its
         # fire-and-forget report landed must not have content persisted; honor
         # whichever of the snapshot and the current setting is stricter.
@@ -142,7 +167,14 @@ class RoutingRequestLogService:
         # cleaning up this attempt's blobs is right in every case, because a
         # row that never commits must not leave orphans behind.
         try:
-            await self._apply_prefix_state(session, payload, zdr=zdr)
+            await self._apply_prefix_state(
+                session,
+                router_id=payload.router_id,
+                received_at=payload.received_at,
+                prefix_entry=payload.prefix_entry,
+                touched_prefix_hash=payload.touched_prefix_hash,
+                zdr=zdr,
+            )
             await session.commit()
         except IntegrityError:
             await session.rollback()
@@ -162,6 +194,41 @@ class RoutingRequestLogService:
                 raise
             return RoutingRequestLogResult(id=existing_id, created=False)
         return RoutingRequestLogResult(id=request_pk, created=True)
+
+    async def record_prefix_state(
+        self,
+        session: AsyncSession,
+        payload: RoutingPrefixStateIngestPayload,
+    ) -> bool:
+        """Apply one turn's prefix entry and touch ahead of its full report.
+
+        The full report re-applies the same state later; the freshness
+        guards make that second application a no-op, so both orders and
+        duplicates are safe. Returns False (after rollback) on constraint
+        races instead of failing the caller — the full report is the
+        fallback writer.
+        """
+        router = await self._require_router_in_organization(
+            session,
+            organization_id=payload.organization_id,
+            router_id=payload.router_id,
+            api_key_id=None,
+        )
+        zdr = payload.zdr or router.zdr
+        try:
+            await self._apply_prefix_state(
+                session,
+                router_id=payload.router_id,
+                received_at=payload.received_at,
+                prefix_entry=payload.prefix_entry,
+                touched_prefix_hash=payload.touched_prefix_hash,
+                zdr=zdr,
+            )
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+            return False
+        return True
 
     async def record_conversation_title(
         self,
@@ -384,8 +451,11 @@ class RoutingRequestLogService:
     async def _apply_prefix_state(
         self,
         session: AsyncSession,
-        payload: RoutingRequestIngestPayload,
         *,
+        router_id: str,
+        received_at: datetime,
+        prefix_entry: RoutingPrefixEntryIngest | None,
+        touched_prefix_hash: str | None,
         zdr: bool,
     ) -> None:
         now = datetime.now(tz=UTC)
@@ -393,53 +463,70 @@ class RoutingRequestLogService:
         # request (verified empirically: a probe 6m13s after start but 3m47s
         # after a long generation's completion misses), so entry freshness is
         # stamped with received_at, never ingest time.
-        cache_clock = payload.received_at
-        if payload.prefix_entry is not None and not await self._has_fresher_entry(
-            session, payload.prefix_entry.prefix_hash, cache_clock
-        ):
-            entry = payload.prefix_entry
-            await session.merge(
-                RoutingPrefixEntry(
-                    prefix_hash=entry.prefix_hash,
-                    router_id=payload.router_id,
-                    conversation_id=clip_optional_string(
-                        entry.conversation_id,
-                        max_chars=CONVERSATION_ID_MAX_CHARS,
-                    ),
-                    model=clip_optional_string(
-                        entry.model, max_chars=MODEL_NAME_MAX_CHARS
-                    ),
-                    next_model=clip_optional_string(
-                        entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
-                    ),
-                    next_reasoning_effort=entry.next_reasoning_effort,
-                    message_depth=entry.message_depth,
-                    block_depth=entry.block_depth,
-                    input_tokens=entry.input_tokens,
-                    cache_read_tokens=entry.cache_read_tokens,
-                    cache_write_tokens=entry.cache_write_tokens,
-                    prompt_tokens=entry.prompt_tokens,
-                    tool_choice_fp=entry.tool_choice_fp,
-                    response_format_fp=entry.response_format_fp,
-                    reasoning_bucket=clip_optional_string(
-                        entry.reasoning_bucket,
-                        max_chars=REASONING_BUCKET_MAX_CHARS,
-                    ),
-                    reason=(
-                        clip_optional_string(entry.reason, max_chars=REASON_MAX_CHARS)
-                        if not zdr
-                        else None
-                    ),
-                    updated_at=cache_clock,
+        cache_clock = received_at
+        if prefix_entry is not None:
+            entry = prefix_entry
+            values = {
+                "prefix_hash": entry.prefix_hash,
+                "loose_prefix_hash": entry.loose_prefix_hash,
+                "router_id": router_id,
+                "conversation_id": clip_optional_string(
+                    entry.conversation_id,
+                    max_chars=CONVERSATION_ID_MAX_CHARS,
+                ),
+                "model": clip_optional_string(
+                    entry.model, max_chars=MODEL_NAME_MAX_CHARS
+                ),
+                "next_model": clip_optional_string(
+                    entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
+                ),
+                "next_reasoning_effort": entry.next_reasoning_effort,
+                "message_depth": entry.message_depth,
+                "block_depth": entry.block_depth,
+                "input_tokens": entry.input_tokens,
+                "cache_read_tokens": entry.cache_read_tokens,
+                "cache_write_tokens": entry.cache_write_tokens,
+                "prompt_tokens": entry.prompt_tokens,
+                "tool_choice_fp": entry.tool_choice_fp,
+                "response_format_fp": entry.response_format_fp,
+                "reasoning_bucket": clip_optional_string(
+                    entry.reasoning_bucket,
+                    max_chars=REASONING_BUCKET_MAX_CHARS,
+                ),
+                "reason": (
+                    clip_optional_string(entry.reason, max_chars=REASON_MAX_CHARS)
+                    if not zdr
+                    else None
+                ),
+                "updated_at": cache_clock,
+            }
+            # The fast prefix-state write and the full report both apply this
+            # entry, concurrently and in either order, so the write must be a
+            # single atomic upsert: a SELECT-then-merge would let the loser of
+            # an INSERT race abort its whole transaction (for the full report,
+            # that would drop the request row). Freshness only advances — two
+            # requests can produce the same entry hash when the identical turn
+            # is served twice (client retry), and a delayed application of the
+            # earlier one must not backdate a newer write or touch.
+            insert_entry = _prefix_entry_insert(session)
+            await session.execute(
+                insert_entry.values(**values).on_conflict_do_update(
+                    index_elements=[RoutingPrefixEntry.prefix_hash],
+                    set_={
+                        key: value
+                        for key, value in values.items()
+                        if key != "prefix_hash"
+                    },
+                    where=RoutingPrefixEntry.updated_at < cache_clock,
                 )
             )
-        if payload.touched_prefix_hash is not None:
+        if touched_prefix_hash is not None:
             # Out-of-order ingest must not move a fresher entry's clock
             # backward; freshness only advances.
             await session.execute(
                 update(RoutingPrefixEntry)
                 .where(
-                    RoutingPrefixEntry.prefix_hash == payload.touched_prefix_hash,
+                    RoutingPrefixEntry.prefix_hash == touched_prefix_hash,
                     RoutingPrefixEntry.updated_at < cache_clock,
                 )
                 .values(updated_at=cache_clock)
@@ -452,28 +539,13 @@ class RoutingRequestLogService:
                 .execution_options(synchronize_session="fetch")
             )
 
-    async def _has_fresher_entry(
-        self,
-        session: AsyncSession,
-        prefix_hash: str,
-        cache_clock: datetime,
-    ) -> bool:
-        """Freshness only advances, for the merge as well as the touch.
-
-        Two requests can produce the same entry hash when the identical turn
-        is served twice (client retry); a delayed ingest of the earlier one
-        must not backdate the entry past a newer merge or touch.
-        """
-        existing = await session.get(RoutingPrefixEntry, prefix_hash)
-        if existing is None:
-            return False
-        stamped = normalize_utc(existing.updated_at)
-        return stamped is not None and stamped >= cache_clock
-
     async def _require_router_in_organization(
         self,
         session: AsyncSession,
-        payload: RoutingRequestIngestPayload,
+        *,
+        organization_id: str,
+        router_id: str,
+        api_key_id: str | None,
     ) -> ModelRouter:
         """Reject reports whose org/router pairing is wrong.
 
@@ -482,14 +554,14 @@ class RoutingRequestLogService:
         routers are still accepted: a request served moments before deletion
         legitimately ingests after it.
         """
-        router = await session.get(ModelRouter, payload.router_id)
-        if router is None or router.organization_id != payload.organization_id:
+        router = await session.get(ModelRouter, router_id)
+        if router is None or router.organization_id != organization_id:
             raise ValueError(
                 "Router does not exist or does not belong to the organization."
             )
-        if payload.api_key_id is not None:
-            api_key = await session.get(OrganizationApiKey, payload.api_key_id)
-            if api_key is None or api_key.organization_id != payload.organization_id:
+        if api_key_id is not None:
+            api_key = await session.get(OrganizationApiKey, api_key_id)
+            if api_key is None or api_key.organization_id != organization_id:
                 raise ValueError(
                     "API key does not exist or does not belong to the organization."
                 )

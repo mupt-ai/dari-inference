@@ -67,6 +67,34 @@ export function deriveModelChainHits(
   return collectChainHits(hits, (entry) => depthsByModel.get(entry.model)?.get(entry.hash));
 }
 
+// Conversation identity accepts either hash tier: the strict per-model chain
+// (byte-faithful echoes) or the host's loose chain (clients that drop
+// reasoning payloads or rewrite item ids). Warmth estimation must NOT use
+// this — a loose-only match means the provider-visible bytes diverged, so
+// the cache is cold even though the conversation is the same.
+export function deepestIdentityHit(
+  chainsByModel: ReadonlyMap<string, string[]>,
+  looseChain: readonly string[] | undefined,
+  hits: RouterPrefixHit[] | undefined
+): PrefixHit | undefined {
+  const depthsByModel = new Map(
+    [...chainsByModel].map(([model, chain]) => [
+      model,
+      new Map(chain.map((hash, index) => [hash, index + 1])),
+    ])
+  );
+  const looseDepths = new Map((looseChain ?? []).map((hash, index) => [hash, index + 1]));
+  let deepest: PrefixHit | undefined;
+  for (const entry of hits ?? []) {
+    const strictDepth = depthsByModel.get(entry.model)?.get(entry.hash) ?? 0;
+    const looseDepth = (entry.loose_hash && looseDepths.get(entry.loose_hash)) || 0;
+    const depth = Math.max(strictDepth, looseDepth);
+    if (depth === 0) continue;
+    if (!deepest || depth > deepest.depth) deepest = { entry, depth };
+  }
+  return deepest;
+}
+
 function collectChainHits(
   hits: RouterPrefixHit[] | undefined,
   depthFor: (entry: RouterPrefixHit) => number | undefined

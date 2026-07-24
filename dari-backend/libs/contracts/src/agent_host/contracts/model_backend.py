@@ -12,6 +12,8 @@ MODEL_BACKEND_METADATA_KEY = "model_backend"
 MODEL_BACKEND_KIND_DIRECT = "direct"
 MODEL_BACKEND_KIND_ROUTER = "router"
 MANIFEST_MODEL_BACKEND_FIELDS = frozenset({"kind", "router_id"})
+
+
 @dataclass(frozen=True, slots=True)
 class AgentModelBackend:
     """Normalized model backend selection for an agent version."""

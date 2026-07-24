@@ -21,7 +21,7 @@ export type RoutedRuntimeReporter = {
   attachConversationTitle(title: Promise<string | null>): void;
   recordProviderAttempt(attempt: ProviderAttemptReport): void;
   attachDecisionDetails(details: Record<string, unknown>): void;
-  waitForReport(): Promise<void>;
+  waitForPrefixEntryWrite(): Promise<void>;
   reportSelectorFailure(error: unknown): void;
   reportFailure(error: unknown): void;
   reportProviderOutcome(args: ReportableProviderOutcome): void;
@@ -44,7 +44,7 @@ export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntime
     attachDecisionDetails(details) {
       reporter.decisionDetails = { ...reporter.decisionDetails, ...details };
     },
-    async waitForReport() {},
+    async waitForPrefixEntryWrite() {},
     reportSelectorFailure() {},
     reportFailure() {},
     reportProviderOutcome() {},

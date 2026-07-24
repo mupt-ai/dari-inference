@@ -23,6 +23,7 @@ import {
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
 import { validateRoutingRequest } from "../strategies/routing";
+import { ROUTING_PREFIX_WARMTH_WINDOW_MS } from "../platform/routing_contract";
 import type { ResolvedRouter } from "../types";
 import {
   interactionPrefixContext,
@@ -39,6 +40,9 @@ export type RoutingContext = {
   pricing: PricingLookup;
   conversationId: string;
   isNewConversation: boolean;
+  // Depth of the identity hit that recovered the conversation id (strict or
+  // loose tier, warm or merely recent); null for a fresh conversation.
+  identityMatchDepth: number | null;
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
@@ -64,6 +68,9 @@ export async function buildRoutingContext(args: {
   payload: ChatCompletionRequest;
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
+  // Warmth freshness is measured from request arrival; callers without a
+  // request clock (experiments) default to now.
+  receivedAt?: Date;
 }): Promise<RoutingContext> {
   const configuredCandidateModels = validateRoutingRequest(
     args.payload,
@@ -88,6 +95,16 @@ export async function buildRoutingContext(args: {
     metadataLookup,
   });
   const pricing = pricingLookupForRouter(args.credentials);
+  // Resolve returns hits up to the conversation lookback. Only hits still
+  // inside the provider cache-warmth window may feed cost estimation; every
+  // recent hit may recover conversation identity and the previous decision.
+  const recentHits = args.credentials.prefix_hits ?? [];
+  const warmthCutoffMs =
+    (args.receivedAt ?? new Date()).getTime() - ROUTING_PREFIX_WARMTH_WINDOW_MS;
+  const warmHits = recentHits.filter((hit) => {
+    const updatedAtMs = Date.parse(hit.updated_at);
+    return Number.isFinite(updatedAtMs) && updatedAtMs >= warmthCutoffMs;
+  });
   const prepared = prepareCandidates({
     candidateModels: configuredCandidateModels,
     metadataLookup: capabilityLookup,
@@ -109,7 +126,9 @@ export async function buildRoutingContext(args: {
     messages: args.payload.messages ?? [],
     chainsByModel: prefix.chainByModel,
     tailCharsByHashByModel: tailCharsByHashByModel(args.interaction, prefix),
-    prefixHits: args.credentials.prefix_hits,
+    prefixHits: warmHits,
+    identityPrefixHits: recentHits,
+    looseChain: prefix.looseChain,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
     previousDecision: args.previousDecision,
@@ -130,6 +149,7 @@ export async function buildRoutingContext(args: {
     pricing,
     conversationId: prepared.conversationId ?? randomUUID(),
     isNewConversation,
+    identityMatchDepth: prepared.identityMatchDepth,
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
     prefix,
@@ -179,6 +199,7 @@ function derivePrefixContext(args: {
         args.candidateModels.map((model) => [model, new Map<string, number>()]),
       ),
       targetByModel: new Map(),
+      looseChain: [],
       fingerprints: { tool_choice_fp: "", response_format_fp: "" },
     };
   }

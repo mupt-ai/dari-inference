@@ -95,11 +95,18 @@ export type RouterEval = {
   scores: RouterEvalScore[];
 };
 
-// One stored warm-prefix entry for a conversation chain, as resolved by the
+// One stored prefix entry for a conversation chain, as resolved by the
 // host's prefix-hit storage. The core never persists these; it only consumes
-// them as explicit input to cache-aware cost estimation.
+// them as explicit input to cost estimation and conversation-identity
+// recovery. Hosts may resolve entries past the cache-warmth window; those
+// belong in identityPrefixHits only.
 export type RouterPrefixHit = {
   hash: string;
+  // Client-durable hash tier (no reasoning payloads, item ids, or
+  // provider-specific canonicalization). Matches the host's loose chain for
+  // conversation identity even when the client mutated its echo. Null on
+  // entries stored before the loose tier existed.
+  loose_hash?: string | null;
   conversation_id: string;
   model: string;
   // Selector recommendation to use for the next turn. The serving model

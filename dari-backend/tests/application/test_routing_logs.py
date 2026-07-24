@@ -651,3 +651,188 @@ async def test_record_request_touches_and_cleans_prefix_entries(
         refreshed_at = refreshed_at.replace(tzinfo=UTC)
     assert datetime.now(tz=UTC) - refreshed_at < timedelta(minutes=5)
     assert PREFIX_HASH in entries
+
+
+async def test_record_prefix_state_applies_entry_ahead_of_the_report(
+    log_env: LogEnv,
+) -> None:
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    payload = env_payload(log_env)
+    prefix_entry = payload.prefix_entry
+    assert prefix_entry is not None
+    prefix_entry = prefix_entry.model_copy(update={"loose_prefix_hash": "l" * 64})
+    applied = await log_env.service.record_prefix_state(
+        log_env.session,
+        RoutingPrefixStateIngestPayload(
+            organization_id=log_env.organization_id,
+            router_id=log_env.router_id,
+            received_at=payload.received_at,
+            zdr=False,
+            prefix_entry=prefix_entry,
+        ),
+    )
+    assert applied is True
+
+    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry.prefix_hash == prefix_entry.prefix_hash
+    assert entry.loose_prefix_hash == "l" * 64
+    assert entry.conversation_id == "c-123"
+
+    # The full report re-applies the same state later; the freshness guard
+    # makes it a no-op instead of a duplicate or a backdate.
+    report_payload = payload.model_copy(update={"prefix_entry": prefix_entry})
+    result = await log_env.service.record_request(log_env.session, report_payload)
+    assert result.created is True
+    entries = (await log_env.session.execute(select(RoutingPrefixEntry))).scalars()
+    assert len(list(entries)) == 1
+
+
+async def test_record_prefix_state_rejects_cross_organization_router(
+    log_env: LogEnv,
+) -> None:
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    payload = env_payload(log_env)
+    assert payload.prefix_entry is not None
+    with pytest.raises(ValueError):
+        await log_env.service.record_prefix_state(
+            log_env.session,
+            RoutingPrefixStateIngestPayload(
+                organization_id="org_other",
+                router_id=log_env.router_id,
+                received_at=payload.received_at,
+                zdr=False,
+                prefix_entry=payload.prefix_entry,
+            ),
+        )
+
+
+async def test_record_prefix_state_requires_entry_or_touch() -> None:
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    with pytest.raises(ValidationError):
+        RoutingPrefixStateIngestPayload(
+            organization_id="org_1",
+            router_id="rtr_1",
+            received_at=datetime.now(tz=UTC),
+            zdr=False,
+        )
+
+
+async def test_resolve_returns_recent_and_loose_matched_entries(
+    log_env: LogEnv,
+) -> None:
+    """Lookback and loose-hash matching at the resolve query.
+
+    A 10-minute-old entry is stale for cache warmth but must still resolve
+    for conversation identity; a 40-minute-old one is past the lookback. A
+    lookup by loose hash alone must find its entry.
+    """
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    payload = env_payload(log_env)
+    base_entry = payload.prefix_entry
+    assert base_entry is not None
+    now = datetime.now(tz=UTC)
+    for prefix_hash, loose_hash, age in (
+        ("f" * 64, "d" * 64, timedelta(minutes=10)),
+        ("e" * 64, "c" * 64, timedelta(minutes=40)),
+    ):
+        await log_env.service.record_prefix_state(
+            log_env.session,
+            RoutingPrefixStateIngestPayload(
+                organization_id=log_env.organization_id,
+                router_id=log_env.router_id,
+                received_at=now - age,
+                zdr=False,
+                prefix_entry=base_entry.model_copy(
+                    update={
+                        "prefix_hash": prefix_hash,
+                        "loose_prefix_hash": loose_hash,
+                    }
+                ),
+            ),
+        )
+
+    resolved = await log_env.router_service.resolve_router_for_organization(
+        log_env.session,
+        router_id=log_env.router_id,
+        organization_id=log_env.organization_id,
+        prefix_hashes=["f" * 64],
+    )
+    assert resolved is not None
+    assert [hit.hash for hit in resolved.prefix_hits] == ["f" * 64]
+    assert resolved.prefix_hits[0].loose_hash == "d" * 64
+
+    stale_resolved = await log_env.router_service.resolve_router_for_organization(
+        log_env.session,
+        router_id=log_env.router_id,
+        organization_id=log_env.organization_id,
+        prefix_hashes=["e" * 64, "c" * 64],
+    )
+    assert stale_resolved is not None
+    assert stale_resolved.prefix_hits == ()
+
+    loose_resolved = await log_env.router_service.resolve_router_for_organization(
+        log_env.session,
+        router_id=log_env.router_id,
+        organization_id=log_env.organization_id,
+        prefix_hashes=["d" * 64],
+    )
+    assert loose_resolved is not None
+    assert [hit.hash for hit in loose_resolved.prefix_hits] == ["f" * 64]
+
+
+async def test_record_prefix_state_upsert_is_safe_in_both_orders(
+    log_env: LogEnv,
+) -> None:
+    """The fast write and the full report race on the same entry hash.
+
+    The upsert must be atomic and freshness-gated: applying after the full
+    report with an older clock is a no-op, and a newer clock advances the
+    entry — in either caller order, without aborting either transaction.
+    """
+    from agent_host.contracts import RoutingPrefixStateIngestPayload
+
+    payload = env_payload(log_env)
+    await log_env.service.record_request(log_env.session, payload)
+    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    reported_at = entry_row.updated_at
+    base_entry = payload.prefix_entry
+    assert base_entry is not None
+
+    stale_applied = await log_env.service.record_prefix_state(
+        log_env.session,
+        RoutingPrefixStateIngestPayload(
+            organization_id=log_env.organization_id,
+            router_id=log_env.router_id,
+            received_at=payload.received_at - timedelta(seconds=30),
+            zdr=False,
+            prefix_entry=base_entry.model_copy(update={"prompt_tokens": 1}),
+        ),
+    )
+    assert stale_applied is True
+    # The upsert bypasses the ORM; expire the identity map before re-reading
+    # (the fixture session uses expire_on_commit=False).
+    log_env.session.expire_all()
+    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry_row.updated_at == reported_at
+    assert entry_row.prompt_tokens == 2510
+
+    newer_clock = payload.received_at + timedelta(seconds=30)
+    fresh_applied = await log_env.service.record_prefix_state(
+        log_env.session,
+        RoutingPrefixStateIngestPayload(
+            organization_id=log_env.organization_id,
+            router_id=log_env.router_id,
+            received_at=newer_clock,
+            zdr=False,
+            prefix_entry=base_entry.model_copy(update={"prompt_tokens": 9999}),
+        ),
+    )
+    assert fresh_applied is True
+    log_env.session.expire_all()
+    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry_row.prompt_tokens == 9999
+    assert entry_row.updated_at != reported_at
