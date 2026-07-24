@@ -216,12 +216,6 @@ export function Nav() {
         <Logo />
         <div className="flex items-center gap-5 sm:gap-6">
           <a
-            href="/blog"
-            className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
-          >
-            Blog
-          </a>
-          <a
             href="/pricing"
             className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
           >
