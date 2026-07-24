@@ -1434,6 +1434,88 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
 
 
 @pytest.mark.asyncio
+async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_claude_oauth",
+                    email="router-claude-oauth@example.test",
+                    display_name="Router Claude OAuth",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Claude Code OAuth Router",
+                enabled_models=["anthropic/claude-opus-4-8"],
+                provider_keys={"anthropic": "sk-ant-api-fallback"},
+                fast_models=["anthropic/claude-opus-4-8"],
+            )
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                access_token="sk-ant-oat-personal",
+                refresh_token="anthropic-refresh",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+                session,
+                organization_id,
+                name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+
+            generic = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            claude_code = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+                client_harness="claude_code",
+            )
+
+            assert generic is not None
+            assert generic.provider_keys == {"anthropic": "sk-ant-api-fallback"}
+            assert generic.fast_models == ("anthropic/claude-opus-4-8",)
+            assert claude_code is not None
+            assert claude_code.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            assert claude_code.fast_models == ()
+            config = claude_code.model_configs["anthropic/claude-opus-4-8"]
+            assert config.provider == "anthropic"
+            assert config.api == "anthropic-messages"
+            assert config.base_url == "https://api.anthropic.com"
+            assert config.supports_fast_mode is False
+            assert config.fast_mode is False
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_model_router_service_stores_fast_mode_on_enabled_model_link() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()

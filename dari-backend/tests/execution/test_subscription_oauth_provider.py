@@ -20,8 +20,10 @@ from agent_host.execution import (
     SubscriptionOAuthClient,
     SubscriptionOAuthProviderError,
 )
-from agent_host.execution.oauth_connections import OpenAIOAuthConnection
 from agent_host.execution.oauth_connections import (
+    AnthropicClaudeCodeOAuthConnection,
+    OpenAIOAuthConnection,
+    anthropic,
     authorization,
     encoding,
     http,
@@ -45,6 +47,81 @@ def openai_access_token(account_id: str | None = "acct_123") -> str:
 
 def openai_client() -> SubscriptionOAuthClientProtocol:
     return SubscriptionOAuthClient((OpenAIOAuthConnection(),))
+
+
+def anthropic_client() -> SubscriptionOAuthClientProtocol:
+    return SubscriptionOAuthClient((AnthropicClaudeCodeOAuthConnection(),))
+
+
+@pytest.mark.asyncio
+async def test_anthropic_pkce_flow_accepts_redirect(monkeypatch) -> None:
+    posted: list[dict[str, object]] = []
+
+    async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
+        assert url == anthropic.TOKEN_URL
+        assert operation == "Anthropic subscription token exchange"
+        posted.append(payload)
+        return {
+            "access_token": "sk-ant-oat-access",
+            "refresh_token": "refresh-token",
+            "expires_in": 3600,
+        }
+
+    monkeypatch.setattr(anthropic, "post_json", fake_post_json)
+    client = anthropic_client()
+
+    started = await client.start(SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE)
+    query = parse_qs(urlparse(started.authorization_url).query)
+    state = started.flow_payload["state"]
+    completed = await client.complete(
+        SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+        flow_payload=started.flow_payload,
+        authorization_response=(
+            f"http://localhost:53692/callback?code=anthropic-code&state={state}"
+        ),
+    )
+
+    assert started.authorization_url.startswith(anthropic.AUTHORIZE_URL)
+    assert query["client_id"] == [anthropic.CLIENT_ID]
+    assert query["redirect_uri"] == [anthropic.REDIRECT_URI]
+    assert query["scope"] == [anthropic.CLAUDE_CODE_SCOPES]
+    assert query["state"] == [started.flow_payload["code_verifier"]]
+    assert query["code_challenge_method"] == ["S256"]
+    assert completed.provider is SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    assert completed.access_token == "sk-ant-oat-access"
+    assert posted == [
+        {
+            "grant_type": "authorization_code",
+            "client_id": anthropic.CLIENT_ID,
+            "code": "anthropic-code",
+            "state": state,
+            "redirect_uri": anthropic.REDIRECT_URI,
+            "code_verifier": started.flow_payload["code_verifier"],
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_anthropic_refresh_retains_omitted_refresh_token(monkeypatch) -> None:
+    async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
+        assert url == anthropic.TOKEN_URL
+        assert payload["refresh_token"] == "old-refresh"
+        assert payload["scope"] == anthropic.CLAUDE_CODE_SCOPES
+        assert operation == "Anthropic subscription token refresh"
+        return {"access_token": "sk-ant-oat-refreshed", "expires_in": 3600}
+
+    monkeypatch.setattr(anthropic, "post_json", fake_post_json)
+    refreshed = await anthropic_client().refresh(
+        SubscriptionOAuthCredential(
+            provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+            access_token="sk-ant-oat-old",
+            refresh_token="old-refresh",
+            expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+        )
+    )
+
+    assert refreshed.access_token == "sk-ant-oat-refreshed"
+    assert refreshed.refresh_token == "old-refresh"
 
 
 @pytest.mark.asyncio

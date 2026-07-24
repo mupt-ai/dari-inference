@@ -32,10 +32,29 @@ export async function handleAnthropicMessages(
       responseBody: anthropicMessagesResponse,
       streamBody: anthropicMessagesSseStream,
       selectorBackends,
+      clientHarness: isClaudeCodeRequest(request.headers)
+        ? "claude_code"
+        : undefined,
     });
   } catch (error) {
     return anthropicErrorResponse(error);
   }
+}
+
+function isClaudeCodeRequest(headers: Headers): boolean {
+  const userAgent = headers.get("user-agent")?.trim().toLowerCase() ?? "";
+  const app = headers.get("x-app")?.trim().toLowerCase();
+  const betas = new Set(
+    (headers.get("anthropic-beta") ?? "")
+      .split(",")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return (
+    userAgent.startsWith("claude-cli/") &&
+    app === "cli" &&
+    betas.has("claude-code-20250219")
+  );
 }
 
 export function anthropicErrorResponse(error: unknown): Response {

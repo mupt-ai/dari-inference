@@ -75,6 +75,7 @@ async def resolve_model_router(
                 router_id=router_id,
                 plaintext_api_key=payload.api_key,
                 prefix_hashes=payload.prefix_hashes,
+                client_harness=payload.client_harness,
             )
         elif payload.organization_id is not None:
             resolved = await service.resolve_router_for_organization(
@@ -83,6 +84,7 @@ async def resolve_model_router(
                 organization_id=payload.organization_id,
                 user_id=payload.user_id,
                 prefix_hashes=payload.prefix_hashes,
+                client_harness=payload.client_harness,
             )
         else:
             raise HTTPException(

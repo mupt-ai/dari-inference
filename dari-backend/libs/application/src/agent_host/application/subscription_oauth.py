@@ -21,7 +21,10 @@ from .credentials import CredentialCipher, OrganizationCredentialService
 from .organizations import _require_membership
 
 
-_SUBSCRIPTION_CREDENTIAL_NAME = "OPENAI_CODEX_OAUTH_TOKEN"
+_SUBSCRIPTION_CREDENTIAL_NAMES = {
+    SubscriptionOAuthProvider.OPENAI_CODEX: "OPENAI_CODEX_OAUTH_TOKEN",
+    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+}
 
 
 class SubscriptionOAuthClient(Protocol):
@@ -138,7 +141,7 @@ class OrganizationCredentialOAuthService:
         stored = await self._credential_service.upsert_oauth_credential(
             session,
             organization_id,
-            name=_SUBSCRIPTION_CREDENTIAL_NAME,
+            name=_SUBSCRIPTION_CREDENTIAL_NAMES[provider],
             credential=credential,
             encrypted_value=encrypted_value,
             user_id=user_id,

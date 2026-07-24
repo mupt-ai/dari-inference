@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { errorResponse } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
 import type { SelectorBackends } from "../strategies/routing";
+import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -16,6 +17,7 @@ export async function handleRoutedCompletion(args: {
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
   selectorBackends: SelectorBackends;
+  clientHarness?: ClientHarness;
 }): Promise<Response> {
   const requestId = randomUUID();
   const clientRequestId = normalizedClientRequestId(args.request.headers.get("x-request-id"));
@@ -30,6 +32,7 @@ export async function handleRoutedCompletion(args: {
     startedMs,
     requestId,
     clientRequestId,
+    clientHarness: args.clientHarness,
   }).catch((error: unknown) => ({ error }));
   if ("error" in prepared) return responseWithRequestId(errorResponse(prepared.error), requestId);
 

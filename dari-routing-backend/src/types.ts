@@ -29,6 +29,8 @@ export type PublicEvalCatalogCard = Omit<RouterEval, "scores"> & {
   scores: PublicEvalCatalogScore[];
 };
 
+export type ClientHarness = "claude_code";
+
 export type ResolvedRouterModelConfig = {
   provider: string;
   native_model_id: string;

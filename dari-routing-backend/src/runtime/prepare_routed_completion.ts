@@ -10,7 +10,7 @@ import { interactionToChatCompletions } from "../protocol/output/chat_completion
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter } from "../telemetry/report";
-import type { ResolvedRouter } from "../types";
+import type { ClientHarness, ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
 
@@ -35,6 +35,7 @@ export async function prepareRoutedCompletion(args: {
   startedMs: number;
   requestId: string;
   clientRequestId: string | null;
+  clientHarness?: ClientHarness;
 }): Promise<PreparedRoutedCompletion> {
   const payload = interactionToChatCompletions(args.interaction);
   const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
@@ -46,6 +47,7 @@ export async function prepareRoutedCompletion(args: {
   const credentials = await resolveRouter({
     ...resolveRequest,
     prefixHashes: derivePrefixLookupHashes(prefixFingerprintRouterId, args.interaction),
+    clientHarness: args.clientHarness,
   });
   const canonicalRouterId = credentials.router_id;
   // Agent-session traffic authenticates with a scoped runtime token and is

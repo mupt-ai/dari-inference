@@ -26,7 +26,7 @@ import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { requireCandidateModels } from "../models/ids";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
-import type { ResolvedRouter } from "../types";
+import type { ClientHarness, ResolvedRouter } from "../types";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
   validateChatCompletionsRequest(request);
@@ -43,6 +43,7 @@ export async function resolveRouter(args: {
   userId?: string;
   prefixHashes?: string[];
   includePublicEvalCatalog?: boolean;
+  clientHarness?: ClientHarness;
 }): Promise<ResolvedRouter> {
   const identity = args.organizationId
     ? {
@@ -56,6 +57,7 @@ export async function resolveRouter(args: {
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
+    ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
   };
 
   let response: Response;

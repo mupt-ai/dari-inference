@@ -174,6 +174,7 @@ from .routing_conversation_api import (
     RoutingConversationsResponseBody,
 )
 from .routing_api import (
+    ClientHarness,
     CreateCustomRouterModelPayload,
     CreateRouterPayload,
     DEFAULT_ROUTER_ALIAS,
@@ -552,6 +553,7 @@ __all__ = [
     "write_model_backend",
     "REASONING_EFFORT_VALUES",
     "ReasoningEffort",
+    "ClientHarness",
     "CreateCustomRouterModelPayload",
     "DEFAULT_ROUTER_ALIAS",
     "RecordRoutingUsagePayload",

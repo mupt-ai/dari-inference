@@ -16,6 +16,7 @@ class SubscriptionOAuthProvider(StrEnum):
     """Subscription provider supported by the credential OAuth flow."""
 
     OPENAI_CODEX = "openai_codex"
+    ANTHROPIC_CLAUDE_CODE = "anthropic_claude_code"
 
 
 @dataclass(frozen=True, slots=True)

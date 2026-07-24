@@ -542,6 +542,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 "organization_id": "org_123",
                 "user_id": "usr_attributed",
                 "prefix_hashes": None,
+                "client_harness": None,
             },
         )
     ]

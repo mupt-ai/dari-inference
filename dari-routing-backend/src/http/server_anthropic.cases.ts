@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
 import {
+  handleRequest,
   postAnthropic,
   routerFetchMock,
   sseEvents,
@@ -14,6 +15,15 @@ const CLAUDE = {
   api: "anthropic-messages",
   model: "claude-sonnet-4-6",
 };
+
+test("Claude Code compatibility probe succeeds", async () => {
+  const response = await handleRequest(
+    new Request("https://routing.test/api/hello", { method: "HEAD" }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe("");
+});
 
 test("Anthropic Messages endpoint routes images and returns client-carried thinking state", async () => {
   routeToClaude();
@@ -85,6 +95,47 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
   });
 });
 
+test("Anthropic Messages endpoint scopes subscription resolution to Claude Code requests", async () => {
+  routeToClaude((body) => {
+    expect(body.client_harness).toBe("claude_code");
+  });
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "hello" }],
+    },
+    {
+      "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
+      "x-app": "cli",
+      "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
+    },
+  );
+
+  expect(response.status).toBe(200);
+});
+
+test("Anthropic Messages endpoint does not trust partial Claude Code identity", async () => {
+  routeToClaude((body) => {
+    expect(body).not.toHaveProperty("client_harness");
+  });
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "hello" }],
+    },
+    {
+      "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
+      "x-app": "cli",
+    },
+  );
+
+  expect(response.status).toBe(200);
+});
+
 test("Anthropic Messages endpoint streams native event frames", async () => {
   routeToClaude();
   const thinking = { type: "thinking", thinking: "Inspect first.", thinkingSignature: "native-signature" };
@@ -145,7 +196,9 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   });
 });
 
-function routeToClaude(): void {
+function routeToClaude(
+  resolveBodyCheck?: (body: Record<string, unknown>) => void,
+): void {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -158,6 +211,7 @@ function routeToClaude(): void {
     }],
   };
   globalThis.fetch = routerFetchMock({
+    resolveBodyCheck,
     resolveResponse: {
       organization_id: "org_1",
       enabled_models: ["anthropic/claude-sonnet-4-6"],

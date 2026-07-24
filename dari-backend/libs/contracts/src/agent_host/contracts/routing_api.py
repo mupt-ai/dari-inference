@@ -18,6 +18,7 @@ from pydantic import (
 from .reasoning_api import ReasoningEffort
 
 
+ClientHarness = Literal["claude_code"]
 ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
@@ -406,6 +407,7 @@ class ResolveRouterPayload(BaseModel):
     api_key: str | None = None
     organization_id: str | None = None
     user_id: str | None = None
+    client_harness: ClientHarness | None = None
     prefix_hashes: list[RoutingPrefixHash] | None = Field(
         default=None,
         max_length=ROUTING_PREFIX_HASHES_MAX_COUNT,

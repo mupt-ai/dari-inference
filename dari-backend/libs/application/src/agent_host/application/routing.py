@@ -12,6 +12,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
+    ClientHarness,
     DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
@@ -877,6 +878,7 @@ class ModelRouterService:
         router_id: str,
         plaintext_api_key: str,
         prefix_hashes: list[str] | None = None,
+        client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
         is_default = router_id == DEFAULT_ROUTER_ALIAS
         router: ModelRouter | None = None
@@ -916,6 +918,7 @@ class ModelRouterService:
             attributed_user_id=auth.credential_user_id,
             credential_user_id=auth.credential_user_id,
             prefix_hashes=prefix_hashes,
+            client_harness=client_harness,
         )
 
     async def _ensure_default_router(
@@ -1017,6 +1020,7 @@ class ModelRouterService:
         organization_id: str,
         user_id: str | None = None,
         prefix_hashes: list[str] | None = None,
+        client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
         if router_id in {
             DEFAULT_ROUTER_ALIAS,
@@ -1039,6 +1043,7 @@ class ModelRouterService:
             router,
             credential_user_id=user_id,
             prefix_hashes=prefix_hashes,
+            client_harness=client_harness,
         )
 
     async def _resolved_router(
@@ -1048,6 +1053,7 @@ class ModelRouterService:
         *,
         credential_user_id: str | None,
         prefix_hashes: list[str] | None = None,
+        client_harness: ClientHarness | None = None,
         api_key_id: str | None = None,
         attributed_user_id: str | None = None,
     ) -> ResolvedModelRouter:
@@ -1070,17 +1076,24 @@ class ModelRouterService:
             model_configs=model_configs,
         )
         credentials = credentials | custom_credentials
-        openai_credential = (
-            await self._resolve_attributed_user_openai_credential(
-                credential_user_id=credential_user_id,
-                routable_models=routable_models,
-                fallback_enabled=router.personal_oauth_fallback_enabled,
-            )
-            if router.personal_oauth_enabled
-            else None
-        )
-        if openai_credential is not None:
-            credentials["openai"] = openai_credential
+        if router.personal_oauth_enabled:
+            oauth_providers = {
+                "openai": SubscriptionOAuthProvider.OPENAI_CODEX,
+            }
+            if client_harness == "claude_code":
+                oauth_providers["anthropic"] = (
+                    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+                )
+            for model_provider, oauth_provider in oauth_providers.items():
+                credential = await self._resolve_attributed_user_oauth_credential(
+                    credential_user_id=credential_user_id,
+                    routable_models=routable_models,
+                    model_provider=model_provider,
+                    oauth_provider=oauth_provider,
+                    fallback_enabled=router.personal_oauth_fallback_enabled,
+                )
+                if credential is not None:
+                    credentials[model_provider] = credential
         active_credentials = _credentials_for_models(credentials, routable_models)
         _validate_managed_key_sources_supported(active_credentials, model_configs)
         active_credentials = await self._resolve_referenced_provider_credentials(
@@ -1587,20 +1600,23 @@ class ModelRouterService:
             f"Provider key for {provider_label(provider)} is required by the enabled models."
         )
 
-    async def _resolve_attributed_user_openai_credential(
+    async def _resolve_attributed_user_oauth_credential(
         self,
         *,
         credential_user_id: str | None,
         routable_models: tuple[str, ...],
+        model_provider: str,
+        oauth_provider: SubscriptionOAuthProvider,
         fallback_enabled: bool,
     ) -> _StoredProviderCredential | None:
-        if "openai" not in _providers_for_models(routable_models):
+        if model_provider not in _providers_for_models(routable_models):
             return None
+        provider_name = provider_label(model_provider)
         if credential_user_id is None:
             if fallback_enabled:
                 return None
             raise ValueError(
-                "This router requires a user's OpenAI subscription, but the request is not attributed to a user."
+                f"This router requires a user's {provider_name} subscription, but the request is not attributed to a user."
             )
         if self._organization_credential_resolver is None:
             raise RuntimeError(
@@ -1610,28 +1626,28 @@ class ModelRouterService:
         try:
             stored = await self._organization_credential_resolver.resolve_user_oauth(
                 credential_user_id,
-                SubscriptionOAuthProvider.OPENAI_CODEX,
+                oauth_provider,
             )
             if (
                 stored.credential_scope != "user"
                 or stored.owner_user_id != credential_user_id
-                or stored.oauth_provider != SubscriptionOAuthProvider.OPENAI_CODEX
+                or stored.oauth_provider != oauth_provider
                 or not stored.value.strip()
             ):
                 raise ValueError(
-                    "The user's OpenAI subscription credential is invalid."
+                    f"The user's {provider_name} subscription credential is invalid."
                 )
         except (OrganizationCredentialNotFoundError, RuntimeError, ValueError) as exc:
             if fallback_enabled:
                 return None
             raise ValueError(
-                "The user's OpenAI subscription is unavailable and this router's fallback is disabled."
+                f"The user's {provider_name} subscription is unavailable and this router's fallback is disabled."
             ) from exc
 
         return _StoredProviderCredential(
             source="user",
             key=stored.value.strip(),
-            oauth_provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+            oauth_provider=oauth_provider,
         )
 
     async def _custom_provider_credentials(
@@ -2557,27 +2573,46 @@ def _model_configs_for_credentials(
     model_configs: dict[str, RouterModelExecutionConfig],
     credentials: dict[str, _StoredProviderCredential],
 ) -> dict[str, RouterModelExecutionConfig]:
-    openai_credential = credentials.get("openai")
-    if (
-        openai_credential is None
-        or openai_credential.oauth_provider != SubscriptionOAuthProvider.OPENAI_CODEX
-    ):
+    oauth_providers = {
+        provider: credential.oauth_provider
+        for provider, credential in credentials.items()
+        if credential.oauth_provider is not None
+    }
+    if not oauth_providers:
         return model_configs
     return {
-        model_id: (
-            replace(
-                config,
-                provider="openai-codex",
-                api="openai-codex-responses",
-                base_url="https://chatgpt.com/backend-api",
-                supports_fast_mode=False,
-                fast_mode_cost=None,
-            )
-            if config.provider == "openai"
-            else config
-        )
+        model_id: _model_config_for_oauth(config, oauth_providers)
         for model_id, config in model_configs.items()
     }
+
+
+def _model_config_for_oauth(
+    config: RouterModelExecutionConfig,
+    oauth_providers: dict[str, SubscriptionOAuthProvider],
+) -> RouterModelExecutionConfig:
+    oauth_provider = oauth_providers.get(config.provider)
+    if (
+        config.provider == "openai"
+        and oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+    ):
+        return replace(
+            config,
+            provider="openai-codex",
+            api="openai-codex-responses",
+            base_url="https://chatgpt.com/backend-api",
+            supports_fast_mode=False,
+            fast_mode_cost=None,
+        )
+    if (
+        config.provider == "anthropic"
+        and oauth_provider == SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    ):
+        return replace(
+            config,
+            supports_fast_mode=False,
+            fast_mode_cost=None,
+        )
+    return config
 
 
 def _providers_for_models(models: tuple[str, ...]) -> set[str]:

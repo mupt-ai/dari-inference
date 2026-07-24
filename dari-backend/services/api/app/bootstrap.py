@@ -54,7 +54,10 @@ from agent_host.execution import (
     SessionSandboxManager,
     SubscriptionOAuthClient,
 )
-from agent_host.execution.oauth_connections import OpenAIOAuthConnection
+from agent_host.execution.oauth_connections import (
+    AnthropicClaudeCodeOAuthConnection,
+    OpenAIOAuthConnection,
+)
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
 from app.settings import Settings
@@ -94,7 +97,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     session_factory = build_async_session_factory(engine)
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
-    subscription_oauth_client = SubscriptionOAuthClient((OpenAIOAuthConnection(),))
+    subscription_oauth_client = SubscriptionOAuthClient(
+        (OpenAIOAuthConnection(), AnthropicClaudeCodeOAuthConnection())
+    )
     organization_credential_service = OrganizationCredentialService(
         cipher=credential_cipher
     )

@@ -155,7 +155,7 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
     assert "value" not in recreated.json()
 
 
-def test_owner_can_connect_chatgpt_subscription() -> None:
+def test_owner_can_connect_subscription_credentials() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -183,6 +183,19 @@ def test_owner_can_connect_chatgpt_subscription() -> None:
                 "authorization_response": "openai_codex-code",
             },
         )
+        anthropic_started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(user_token),
+            json={"provider": "anthropic_claude_code"},
+        )
+        anthropic_completed = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(user_token),
+            json={
+                "session_token": anthropic_started.json()["session_token"],
+                "authorization_response": "anthropic_claude_code-code",
+            },
+        )
         unsupported = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(user_token),
@@ -199,9 +212,20 @@ def test_owner_can_connect_chatgpt_subscription() -> None:
     assert completed.json()["name"] == "OPENAI_CODEX_OAUTH_TOKEN"
     assert completed.json()["credential_scope"] == "user"
     assert completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
+    assert anthropic_started.status_code == 201
+    assert "access" not in anthropic_started.text
+    assert anthropic_completed.status_code == 200
+    assert anthropic_completed.json()["name"] == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    assert anthropic_completed.json()["credential_scope"] == "user"
+    assert anthropic_completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
     assert unsupported.status_code == 422
-    assert listed.json()["credentials"][0]["credential_kind"] == "oauth"
-    assert listed.json()["credentials"][0]["oauth_provider"] == "openai_codex"
+    listed_by_provider = {
+        item["oauth_provider"]: item for item in listed.json()["credentials"]
+    }
+    assert set(listed_by_provider) == {"openai_codex", "anthropic_claude_code"}
+    assert all(
+        item["credential_kind"] == "oauth" for item in listed_by_provider.values()
+    )
     assert "access_token" not in listed.text
 
 

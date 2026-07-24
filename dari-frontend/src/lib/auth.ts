@@ -142,7 +142,9 @@ export type OrganizationCredential = {
   deleted_at: string | null;
 };
 
-export type SubscriptionOAuthProvider = "openai_codex";
+export type SubscriptionOAuthProvider =
+  | "openai_codex"
+  | "anthropic_claude_code";
 
 export type SubscriptionOAuthStart = {
   provider: SubscriptionOAuthProvider;

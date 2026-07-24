@@ -1,0 +1,132 @@
+"""Anthropic Claude Code subscription OAuth connection."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+from agent_host.contracts import (
+    SubscriptionOAuthAuthorization,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+)
+
+from ..subscription_oauth import SubscriptionOAuthProviderError
+from .authorization import (
+    generate_pkce_pair,
+    parse_authorization_response,
+)
+from .http import post_json
+from .tokens import positive_int, required_string
+
+
+CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
+TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
+REDIRECT_URI = "http://localhost:53692/callback"
+CLAUDE_CODE_SCOPES = (
+    "user:profile user:inference user:sessions:claude_code "
+    "user:mcp_servers user:file_upload"
+)
+FLOW_TIMEOUT = timedelta(minutes=15)
+
+
+class AnthropicClaudeCodeOAuthConnection:
+    """Run the Anthropic OAuth protocol used by Claude Code subscriptions."""
+
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+
+    async def start(self) -> SubscriptionOAuthAuthorization:
+        verifier, challenge = generate_pkce_pair()
+        # Claude Code's first-party flow binds OAuth state to its PKCE verifier.
+        state = verifier
+        query = urlencode(
+            {
+                "code": "true",
+                "client_id": CLIENT_ID,
+                "response_type": "code",
+                "redirect_uri": REDIRECT_URI,
+                "scope": CLAUDE_CODE_SCOPES,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "state": state,
+            }
+        )
+        return SubscriptionOAuthAuthorization(
+            authorization_url=f"{AUTHORIZE_URL}?{query}",
+            expires_at=datetime.now(tz=UTC) + FLOW_TIMEOUT,
+            flow_payload={"code_verifier": verifier, "state": state},
+        )
+
+    async def complete(
+        self,
+        *,
+        flow_payload: dict[str, Any],
+        authorization_response: str,
+    ) -> SubscriptionOAuthCredential:
+        verifier = required_string(flow_payload, "code_verifier")
+        expected_state = required_string(flow_payload, "state")
+        if not authorization_response.strip():
+            raise ValueError(
+                "Anthropic authorization code or redirect URL is required."
+            )
+        code, returned_state = parse_authorization_response(authorization_response)
+        if returned_state is not None and returned_state != expected_state:
+            raise ValueError(
+                "Anthropic authorization state does not match. Start again."
+            )
+        token = await post_json(
+            TOKEN_URL,
+            {
+                "grant_type": "authorization_code",
+                "client_id": CLIENT_ID,
+                "code": code,
+                "state": returned_state or expected_state,
+                "redirect_uri": REDIRECT_URI,
+                "code_verifier": verifier,
+            },
+            operation="Anthropic subscription token exchange",
+        )
+        return credential_from_token(token)
+
+    async def refresh(
+        self,
+        credential: SubscriptionOAuthCredential,
+    ) -> SubscriptionOAuthCredential:
+        token = await post_json(
+            TOKEN_URL,
+            {
+                "grant_type": "refresh_token",
+                "client_id": CLIENT_ID,
+                "refresh_token": credential.refresh_token,
+                "scope": CLAUDE_CODE_SCOPES,
+            },
+            operation="Anthropic subscription token refresh",
+        )
+        return credential_from_token(
+            token,
+            fallback_refresh_token=credential.refresh_token,
+        )
+
+
+def credential_from_token(
+    payload: dict[str, Any],
+    *,
+    fallback_refresh_token: str | None = None,
+) -> SubscriptionOAuthCredential:
+    access_token = required_string(payload, "access_token")
+    refresh_token = payload.get("refresh_token")
+    if not isinstance(refresh_token, str) or not refresh_token:
+        refresh_token = fallback_refresh_token
+    if not refresh_token:
+        raise SubscriptionOAuthProviderError(
+            "Subscription OAuth provider returned an incomplete response."
+        )
+    expires_in = positive_int(payload.get("expires_in"), default=None)
+    return SubscriptionOAuthCredential(
+        provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_at=datetime.now(tz=UTC) + timedelta(seconds=expires_in),
+    )

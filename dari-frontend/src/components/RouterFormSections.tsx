@@ -297,12 +297,13 @@ export function RouterPersonalOAuthField({
       onCheckedChange={onCheckedChange}
       disabled={disabled}
       id={id}
-      label="Use Personal OpenAI Subscription"
-      helpLabel="Personal OpenAI Subscription Help"
+      label="Use Personal Subscriptions"
+      helpLabel="Personal Subscriptions Help"
       helpContent={
         <>
-          Uses an attributed user&apos;s OpenAI subscription when available.
-          Disable this to always use the router&apos;s configured OpenAI credential.
+          Uses an attributed user&apos;s supported provider subscriptions when
+          available. Disable this to always use the router&apos;s configured provider
+          credentials.
         </>
       }
     />
@@ -327,11 +328,11 @@ export function RouterPersonalOAuthFallbackField({
       disabled={disabled}
       id={id}
       label="Use Router Credential As Fallback"
-      helpLabel="Personal OpenAI Subscription Fallback Help"
+      helpLabel="Personal Subscriptions Fallback Help"
       helpContent={
         <>
-          When a user&apos;s OpenAI subscription is unavailable, use the
-          router&apos;s configured OpenAI credential. Disable this to reject the
+          When a user&apos;s supported provider subscription is unavailable, use the
+          router&apos;s configured provider credential. Disable this to reject the
           request instead.
         </>
       }

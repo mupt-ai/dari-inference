@@ -21,6 +21,11 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
     ) {
       return Response.json({ status: "ok" });
     }
+    // Claude Code probes this first-party endpoint before its Messages call
+    // when ANTHROPIC_BASE_URL points at a compatible gateway.
+    if (request.method === "HEAD" && url.pathname === "/api/hello") {
+      return new Response(null, { status: 200 });
+    }
 
     const endpoint = routedEndpoint(url.pathname);
     if (endpoint?.protocol === "chat" && request.method === "POST") {
