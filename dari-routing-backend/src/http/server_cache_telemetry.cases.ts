@@ -1032,3 +1032,85 @@ test("switch-back touches the selected model's own hit and logs selector-visible
   expect(ingest.touched_prefix_hash).toBe(chain[1]);
   expect((ingest.selector as Record<string, unknown>).evals).toEqual([]);
 });
+
+// Regression for prod conversation fragmentation: a reply that carries
+// reasoning must store a prefix entry that the next turn's resolve lookup
+// actually contains, even though the client echoes the streamed reasoning
+// text with different whitespace than the aggregated response body.
+test("reasoning replies keep the conversation sticky across turns", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_reasoned_1",
+    usage: { input: 6, output: 3, totalTokens: 9 },
+    content: [
+      { type: "thinking", thinking: "**Analyzing the failure**\n**Reproducing locally**" },
+      { type: "toolCall", id: "call_sticky_1", name: "bash", arguments: { command: "bun test" } },
+    ],
+  };
+  const turn1 = {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Fix the failing test." }],
+    tools: [
+      { type: "function", function: { name: "bash", parameters: { type: "object" } } },
+    ],
+  };
+  const response1 = await postChat(turn1);
+  await Bun.sleep(0);
+
+  expect(response1.status).toBe(200);
+  const body1 = await response1.json();
+  const conversationId = body1.dari_routing.conversation_id;
+  const prefixEntry = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
+  const storedHash = String(prefixEntry.prefix_hash);
+  expect(storedHash).toBeTruthy();
+
+  // The echo carries the streamed reasoning bytes: "\n\n" part separators and
+  // a trailing "\n\n" that the aggregated response body does not have.
+  const assistant1 = {
+    ...body1.choices[0].message,
+    reasoning_content: "**Analyzing the failure**\n\n**Reproducing locally**\n\n",
+  };
+  let turn2LookupContainedStoredHash = false;
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      turn2LookupContainedStoredHash = (body.prefix_hashes as string[]).includes(storedHash);
+    },
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      prefix_hits: [
+        {
+          hash: storedHash,
+          conversation_id: conversationId,
+          model: "openai/gpt-4.1-mini",
+          message_depth: prefixEntry.message_depth,
+          block_depth: prefixEntry.block_depth,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: prefixEntry.tool_choice_fp,
+          response_format_fp: prefixEntry.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "fast",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+  const response2 = await postChat({
+    ...turn1,
+    messages: [
+      ...turn1.messages,
+      assistant1,
+      { role: "tool", tool_call_id: "call_sticky_1", content: "1 pass" },
+    ],
+  });
+  await Bun.sleep(0);
+
+  expect(response2.status).toBe(200);
+  expect(turn2LookupContainedStoredHash).toBe(true);
+  expect(response2.headers.get("x-dari-conversation-id")).toBe(conversationId);
+  expect(testState.ingestPayloads[1].conversation_id).toBe(conversationId);
+});

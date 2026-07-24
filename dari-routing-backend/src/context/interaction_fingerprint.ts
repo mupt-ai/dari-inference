@@ -10,7 +10,8 @@ import {
 } from "@dari/router-core";
 
 import { appendChatText, interactionToChatCompletions } from "../protocol/output/chat_completions_request";
-import { chatHostedToolReplayPayload } from "../protocol/output/chat_completions";
+import { assistantMessagePayload, chatHostedToolReplayPayload } from "../protocol/output/chat_completions";
+import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionContent,
@@ -180,7 +181,7 @@ export function extendInteractionChain(
   let hash = lastHash;
   const extension: string[] = [];
   const messages = policy.sourceProtocol === "openai_chat"
-    ? [fingerprintChatOutputMessage(output.items, target)]
+    ? fingerprintChatEchoMessages(output, target)
     : fingerprintMessages(output.items, target, target.api, {
         includeItemIds: policy.includeItemIds,
         includePhase: policy.sourceProtocol === "openai_responses",
@@ -194,11 +195,26 @@ export function extendInteractionChain(
   return extension;
 }
 
+// A Chat client continues the conversation by echoing the assistant message it
+// received, and the next request's chain is fingerprinted from the parsed
+// echo. Round-trip the output through the exact wire payload and input parser
+// so the stored extension equals that future fingerprint by construction —
+// reasoning items regroup, envelope decoding, and composite tool-call ids
+// included.
+function fingerprintChatEchoMessages(
+  output: InteractionOutput,
+  target: ProviderIdentity,
+): FingerprintMessage[] {
+  const echo = internalChatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [assistantMessagePayload(output)],
+  });
+  return fingerprintChatInputMessages(echo.items, target, target.api);
+}
+
 // Chat carries reasoning, assistant text, and tool calls in one assistant
 // message. Its canonical interaction items intentionally separate those
 // concerns, so prefix hashing must regroup one wire message before hashing.
-// This keeps the stored output extension byte-identical to the next Chat
-// request after the client echoes the response.
 function fingerprintChatInputMessages(
   items: ReadonlyArray<InteractionItem>,
   target: ProviderIdentity | null,
@@ -232,7 +248,9 @@ function fingerprintChatInputMessages(
       messages.push({
         role: item.role,
         item_index: itemIndex,
-        ...contentField(item.content, item.contentShape),
+        ...(item.role === "assistant"
+          ? normalizedAssistantContentField(item.content, item.contentShape)
+          : contentField(item.content, item.contentShape)),
         ...(item.role === "assistant" && pendingReasoning.length > 0
           ? { reasoning_items: pendingReasoning }
           : {}),
@@ -270,58 +288,18 @@ function fingerprintChatInputMessages(
   return messages;
 }
 
-function fingerprintChatOutputMessage(
-  items: ReadonlyArray<InteractionItem>,
-  target: ProviderIdentity,
-): FingerprintMessage {
-  const assistant: FingerprintMessage = { role: "assistant", content: "" };
-  const textParts: string[] = [];
-
-  for (const item of items) {
-    if (item.type === "reasoning") {
-      assistant.reasoning_items = [
-        ...(assistant.reasoning_items ?? []),
-        reasoningFingerprint(item, target, false),
-      ];
-      continue;
-    }
-    if (item.type === "message") {
-      if (typeof item.content === "string") {
-        textParts.push(item.content);
-      } else if (Array.isArray(item.content)) {
-        textParts.push(
-          ...item.content
-            .filter((part): part is { type: "text"; text: string } => part.type === "text")
-            .map((part) => part.text),
-        );
-      }
-      continue;
-    }
-    if (item.type === "tool_call") {
-      const name = toolWireName(item.namespace, item.name);
-      assistant.tool_calls = [
-        ...(assistant.tool_calls ?? []),
-        {
-          id: item.callId,
-          type: item.kind,
-          function: {
-            name,
-            arguments:
-              typeof item.input === "string"
-                ? item.input
-                : JSON.stringify(item.input ?? {}),
-          },
-        },
-      ];
-      continue;
-    }
-    if (item.type === "hosted_tool_call") appendHostedToolCall(assistant, item);
+// Some providers attach whitespace-only text next to tool calls, and clients
+// that assemble the reply from stream deltas echo it back as null. Like
+// reasoning whitespace, it cannot participate in conversation identity.
+function normalizedAssistantContentField(
+  content: string | InteractionContent[] | null,
+  shape: "string" | "parts" | "null" | "absent"
+): Pick<ChatMessage, "content"> {
+  const field = contentField(content, shape);
+  if (typeof field.content === "string" && field.content.trim() === "") {
+    return { content: null };
   }
-
-  assistant.content = assistant.tool_calls?.length && textParts.length === 0
-    ? null
-    : textParts.join("");
-  return assistant;
+  return field;
 }
 
 function fingerprintMessages(
@@ -466,9 +444,17 @@ function continuationReadableText(
   item: Extract<InteractionItem, { type: "reasoning" }>,
   continuation: ProviderContinuationState | null
 ): string {
-  if (continuation?.kind === "anthropic_thinking") return continuation.thinking;
+  if (continuation?.kind === "anthropic_thinking") return normalizedReadable(continuation.thinking);
   if (continuation?.kind === "anthropic_redacted_thinking") return "";
-  return [...item.summary, ...item.content].join("\n");
+  return normalizedReadable([...item.summary, ...item.content].join("\n"));
+}
+
+// Streamed reasoning reaches clients as delta concatenations whose whitespace
+// joins differ from the aggregated response body (part separators, trailing
+// newlines), and the client echoes whichever form it saw. Whitespace therefore
+// cannot participate in conversation identity.
+function normalizedReadable(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
 function canonicalFingerprintMessage(message: FingerprintMessage): string {

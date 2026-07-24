@@ -4,7 +4,6 @@
 // Reporting failures are always logged and swallowed.
 
 import {
-  extendChain,
   providerForModel,
   selectPrefixHit,
   type CandidateCostEstimate,
@@ -22,7 +21,6 @@ import { extendInteractionChain } from "../context/interaction_fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import {
   selectorTraceFromError,
@@ -542,9 +540,6 @@ function extendOutputPrefix(args: {
   target: ProviderIdentity;
 }): string[] {
   const lastHash = args.chain[args.chain.length - 1];
-  if (args.request.sourceProtocol === "openai_chat") {
-    return [extendChain(lastHash, assistantMessagePayload(args.output))];
-  }
   return extendInteractionChain(lastHash, args.output, args.target, {
     includeItemIds: carriesItemIds(args.request),
     sourceProtocol: args.request.sourceProtocol,

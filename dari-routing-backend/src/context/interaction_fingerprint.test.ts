@@ -219,6 +219,173 @@ test("Chat reasoning output extension matches the next client-carried turn", () 
   expect(nextChain[initialChain.length]).toBe(extension[0]);
 });
 
+// Regression for prod conversation fragmentation: a Chat reply carrying
+// reasoning must extend the chain to the exact hash the next request's input
+// fingerprint computes from the client's echo — including when the client
+// echoes the streamed reasoning text, whose whitespace joins differ from the
+// aggregated response body ("\n\n" separators and a trailing "\n\n").
+test("Chat reasoning reply extension matches a streamed-echo continuation", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Fix the failing test." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "reasoning",
+      summary: ["**Analyzing the failure**", "**Reproducing it locally**"],
+      content: [],
+      source: OPENAI,
+    },
+    {
+      type: "tool_call",
+      callId: "call_A|fc_B",
+      kind: "function",
+      name: "bash",
+      input: '{"command":"bun test"}',
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Fix the failing test." },
+      {
+        role: "assistant",
+        content: null,
+        reasoning_content: "**Analyzing the failure**\n\n**Reproducing it locally**\n\n",
+        tool_calls: [
+          {
+            id: "call_A|fc_B",
+            type: "function",
+            function: { name: "bash", arguments: '{"command":"bun test"}' },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_A|fc_B", content: "1 pass" },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+  const lookup = interactionPrefixLookupHashes("rtr_1", next);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+  expect(lookup).toContain(extension[0]);
+});
+
+// Some providers emit whitespace-only text alongside tool calls; clients that
+// assemble the reply from stream deltas echo that content as null.
+test("Chat whitespace-only reply content matches a null-content echo", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Run the linter." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "reasoning",
+      summary: ["Run it via the shell."],
+      content: [],
+      source: OPENAI,
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "\n\n" }],
+      contentShape: "string",
+      source: OPENAI,
+    },
+    {
+      type: "tool_call",
+      callId: "call_lint",
+      kind: "function",
+      name: "bash",
+      input: '{"command":"bun lint"}',
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, OPENAI);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, OPENAI, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Run the linter." },
+      {
+        role: "assistant",
+        content: null,
+        reasoning_content: "Run it via the shell.",
+        tool_calls: [
+          {
+            id: "call_lint",
+            type: "function",
+            function: { name: "bash", arguments: '{"command":"bun lint"}' },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_lint", content: "clean" },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+});
+
+// Anthropic-served Chat replies echo reasoning_details continuation envelopes
+// next to the streamed reasoning text; the stored extension must match that
+// echo shape too.
+test("Chat reasoning reply extension matches an envelope-carrying echo", () => {
+  const initial = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Investigate the CI failure." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "reasoning",
+      summary: ["I need to inspect the logs."],
+      content: [],
+      source: CLAUDE,
+      continuation: {
+        kind: "anthropic_thinking",
+        source: CLAUDE,
+        thinking: "I need to inspect the logs.",
+        signature: "native-signature",
+      },
+    },
+    {
+      type: "tool_call",
+      callId: "toolu_logs",
+      kind: "function",
+      name: "bash",
+      input: '{"command":"cat log"}',
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, CLAUDE);
+  const extension = extendInteractionChain(initialChain.at(-1) ?? "", output, CLAUDE, {
+    includeItemIds: false,
+    sourceProtocol: "openai_chat",
+  });
+  const assistant = assistantMessagePayload(output);
+  const next = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Investigate the CI failure." },
+      assistant,
+      { role: "tool", tool_call_id: "toolu_logs", content: "error: boom" },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, CLAUDE);
+  const lookup = interactionPrefixLookupHashes("rtr_1", next);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+  expect(lookup).toContain(extension[0]);
+});
+
 test("Chat hosted-search output extension canonicalizes payload bytes like replay", () => {
   const initial = chatCompletionsToInteraction({
     model: "dari/routing",
