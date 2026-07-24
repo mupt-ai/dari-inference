@@ -93,7 +93,7 @@ class RoutingActivityService:
         )
         normalized = validated_filters(filters)
         criteria = [
-            *base_criteria(organization_id, normalized),
+            *source_scope_criteria(organization_id, normalized, "all"),
             *dimension_criteria(normalized),
         ]
         return await load_activity_overview(

@@ -1,11 +1,12 @@
 # Routing Activity Data
 
 This directory exposes organization-scoped read APIs over routing telemetry.
-Overview, series, models, people, and conversation reads are intentionally
-limited to OpenAI Chat Completions traffic (`source_protocol = openai_chat`).
-Tool and skill reads aggregate structured child events across every supported
-source protocol. Aggregate endpoints read durable metadata and never read
-request or response blobs.
+Overview reads aggregate every persisted source protocol. Series, models,
+people, and conversation reads remain intentionally limited to OpenAI Chat
+Completions traffic (`source_protocol = openai_chat`). Tool and skill reads
+aggregate structured child events across every supported source protocol.
+Aggregate endpoints read durable metadata and never read request or response
+blobs.
 
 The read endpoints are:
 
@@ -79,13 +80,13 @@ cache-write token and cost breakdown remains available on `routing_requests`.
 
 ## Overview Metrics
 
-All queries are scoped by organization, selected time range, and
-`source_protocol = openai_chat`. Optional router, API-key/person, model,
-provider, and status filters are applied in SQL before aggregation.
+Overview queries are scoped by organization and selected time range across all
+persisted source protocols. Optional router, API-key/person, model, provider,
+and status filters are applied in SQL before aggregation.
 
-- **Messages Sent** counts rows whose last Chat Completions message role was
-  `user` (`request_kind = user_message`). A tool-result continuation is a model
-  step but not a new user message.
+- **Messages Sent** counts rows whose protocol-normalized request kind is
+  `user_message`. A tool-result continuation is a model step but not a new user
+  message.
 - **Model Steps** counts routing request rows, including selector failures that
   reached telemetry ingestion.
 - **Provider Tokens** sums persisted provider token buckets. It does not include
@@ -106,15 +107,16 @@ provider, and status filters are applied in SQL before aggregation.
 The API uses `[from, to)` boundaries. Filter options are derived from the same
 organization and time window, but not from the current dimension filters, so a
 selected subset does not erase the other available choices. The filter-options
-endpoint defaults to Chat Completions. Tools and Skills request its explicit
-`source_scope=all` scope so models, providers, people, and keys that appear
-only in structured Responses or Anthropic events remain selectable.
+endpoint defaults to Chat Completions. Overview, Tools, and Skills request its
+explicit `source_scope=all` scope so models, providers, people, and keys that
+appear only in Responses or Anthropic Messages remain selectable.
 
 ## Models And Routing Metrics
 
-The Models & Routing endpoint uses the same organization, protocol, time, and
-optional dimension filters as Overview. It returns model/provider aggregates
-plus observed route changes. It does not read request or response bodies.
+The Models & Routing endpoint uses the same organization, time, and optional
+dimension filters as Overview, but remains restricted to Chat Completions. It
+returns model/provider aggregates plus observed route changes. It does not read
+request or response bodies.
 
 - **Model Steps** counts persisted routing request rows for a selected route.
   Tool-result continuations are separate model steps because each continuation
