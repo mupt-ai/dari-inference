@@ -13,6 +13,10 @@ import { RequestReporter } from "../telemetry/report";
 import type { ClientHarness, ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
+import {
+  scopedHarnessConversationId,
+  type HarnessConversationIdentity,
+} from "./harness_conversation_identity";
 
 export type PreparedRoutedCompletion = {
   requestId: string;
@@ -36,6 +40,7 @@ export async function prepareRoutedCompletion(args: {
   requestId: string;
   clientRequestId: string | null;
   clientHarness?: ClientHarness;
+  harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<PreparedRoutedCompletion> {
   const payload = interactionToChatCompletions(args.interaction);
   const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
@@ -50,6 +55,18 @@ export async function prepareRoutedCompletion(args: {
     clientHarness: args.clientHarness,
   });
   const canonicalRouterId = credentials.router_id;
+  const harnessConversationId = args.harnessConversationIdentity === undefined
+    ? undefined
+    : scopedHarnessConversationId({
+        identity: args.harnessConversationIdentity,
+        sourceProtocol: args.interaction.sourceProtocol,
+        scope: {
+          organizationId: credentials.organization_id,
+          routerId: credentials.router_id,
+          apiKeyId: credentials.api_key_id,
+          attributedUserId: credentials.attributed_user_id,
+        },
+      });
   // Agent-session traffic authenticates with a scoped runtime token and is
   // billed by the session worker. Direct API-key traffic can bill org credits.
   const billable = resolveRequest.organizationId === undefined;
@@ -58,6 +75,7 @@ export async function prepareRoutedCompletion(args: {
     interaction: args.interaction,
     payload,
     credentials,
+    explicitConversationId: harnessConversationId,
   });
   const candidateResolution = routing.candidateResolution;
   const reporter = new RequestReporter({

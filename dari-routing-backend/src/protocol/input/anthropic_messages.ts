@@ -315,7 +315,13 @@ function anthropicEffort(value: unknown): ReasoningEffort | undefined {
   const effort = requiredString(value.effort, "output_config.effort");
   if (
     !isReasoningEffort(effort)
-    || (effort !== "low" && effort !== "medium" && effort !== "high" && effort !== "max")
+    || (
+      effort !== "low"
+      && effort !== "medium"
+      && effort !== "high"
+      && effort !== "xhigh"
+      && effort !== "max"
+    )
   ) {
     throw invalidRequest(`Unsupported Anthropic effort '${effort}'.`, "output_config.effort");
   }

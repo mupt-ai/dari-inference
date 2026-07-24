@@ -64,6 +64,7 @@ export async function buildRoutingContext(args: {
   payload: ChatCompletionRequest;
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
+  explicitConversationId?: string;
 }): Promise<RoutingContext> {
   const configuredCandidateModels = validateRoutingRequest(
     args.payload,
@@ -119,7 +120,11 @@ export async function buildRoutingContext(args: {
     console.error("cache cost estimation failed", warning.error);
   }
 
-  const isNewConversation = prepared.conversationId === null;
+  const conversationId = args.explicitConversationId
+    ?? prepared.conversationId
+    ?? randomUUID();
+  const isNewConversation = args.explicitConversationId === undefined
+    && prepared.conversationId === null;
   return {
     blockDepth: prepared.blockDepth,
     hits: prepared.hits,
@@ -128,7 +133,7 @@ export async function buildRoutingContext(args: {
       ? { previousDecision: prepared.previousDecision }
       : {}),
     pricing,
-    conversationId: prepared.conversationId ?? randomUUID(),
+    conversationId,
     isNewConversation,
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,

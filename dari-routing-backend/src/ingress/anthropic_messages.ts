@@ -6,6 +6,7 @@ import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
+import { claudeCodeConversationIdentity } from "./harness_conversation_identity";
 import { parseJsonRequest } from "./json";
 
 type AnthropicErrorType =
@@ -25,6 +26,7 @@ export async function handleAnthropicMessages(
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const payload = anthropicMessagesToInteraction(rawPayload);
+    const isClaudeCode = isClaudeCodeRequest(request.headers);
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -33,8 +35,9 @@ export async function handleAnthropicMessages(
       responseBody: anthropicMessagesResponse,
       streamBody: anthropicMessagesSseStream,
       selectorBackends,
-      clientHarness: isClaudeCodeRequest(request.headers)
-        ? "claude_code"
+      clientHarness: isClaudeCode ? "claude_code" : undefined,
+      harnessConversationIdentity: isClaudeCode
+        ? claudeCodeConversationIdentity(request.headers)
         : undefined,
     });
   } catch (error) {

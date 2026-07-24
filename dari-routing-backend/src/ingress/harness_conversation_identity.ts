@@ -1,0 +1,126 @@
+import { isRecord } from "@dari/router-core";
+
+import { HttpError } from "../http/errors";
+import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+
+const MAX_ID_CHARS = 200;
+
+export function codexConversationIdentity(
+  headers: Headers,
+  payload: Record<string, unknown>,
+): HarnessConversationIdentity | undefined {
+  const clientMetadata = isRecord(payload.client_metadata)
+    ? payload.client_metadata
+    : undefined;
+  const turnMetadata = [
+    codexTurnMetadata(
+      headers.get("x-codex-turn-metadata"),
+      "x-codex-turn-metadata",
+    ),
+    codexTurnMetadata(
+      clientMetadata?.["x-codex-turn-metadata"],
+      "client_metadata.x-codex-turn-metadata",
+    ),
+  ].filter((value): value is Record<string, unknown> => value !== undefined);
+  if (turnMetadata.length === 0) {
+    return undefined;
+  }
+  const candidates = [
+    ...turnMetadata.map((metadata) => uuidIdentity(
+      metadata.thread_id,
+      "x-codex-turn-metadata.thread_id",
+    )),
+    uuidIdentity(headers.get("thread-id"), "thread-id"),
+    uuidIdentity(clientMetadata?.thread_id, "client_metadata.thread_id"),
+  ].filter((value): value is string => value !== undefined);
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  const [threadId] = candidates;
+  if (candidates.some((candidate) => candidate !== threadId)) {
+    throw new HttpError(
+      400,
+      "Codex thread identity fields must agree.",
+      "invalid_request_error",
+      "thread-id",
+    );
+  }
+  return { kind: "codex_thread", value: threadId };
+}
+
+export function claudeCodeConversationIdentity(
+  headers: Headers,
+): HarnessConversationIdentity | undefined {
+  const sessionId = uuidIdentity(
+    headers.get("x-claude-code-session-id"),
+    "x-claude-code-session-id",
+  );
+  return sessionId === undefined
+    ? undefined
+    : { kind: "claude_code_session", value: sessionId };
+}
+
+function boundedIdentity(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") {
+    throw new HttpError(
+      400,
+      `${field} must be a string.`,
+      "invalid_request_error",
+      field,
+    );
+  }
+  const normalized = value.trim();
+  if (!normalized) return undefined;
+  if (normalized.length > MAX_ID_CHARS) {
+    throw new HttpError(
+      400,
+      `${field} must not exceed ${MAX_ID_CHARS} characters.`,
+      "invalid_request_error",
+      field,
+    );
+  }
+  return normalized;
+}
+
+function uuidIdentity(value: unknown, field: string): string | undefined {
+  const normalized = boundedIdentity(value, field);
+  if (normalized === undefined) return undefined;
+  const canonical = normalized.toLowerCase();
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(canonical)) {
+    throw new HttpError(
+      400,
+      `${field} must be a UUID.`,
+      "invalid_request_error",
+      field,
+    );
+  }
+  return canonical;
+}
+
+function codexTurnMetadata(
+  raw: unknown,
+  field: string,
+): Record<string, unknown> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string") {
+    throw new HttpError(
+      400,
+      `${field} must be a JSON string.`,
+      "invalid_request_error",
+      field,
+    );
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) throw new Error("not an object");
+    return parsed;
+  } catch {
+    throw new HttpError(
+      400,
+      `${field} must contain a JSON object.`,
+      "invalid_request_error",
+      field,
+    );
+  }
+}

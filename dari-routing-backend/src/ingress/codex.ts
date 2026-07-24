@@ -11,6 +11,7 @@ import { modelMetadataLookup } from "../providers/pi";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackends } from "../strategies/routing";
 import { codexModelsResponse } from "./codex_models";
+import { codexConversationIdentity } from "./harness_conversation_identity";
 
 export async function handleResponses(
   request: Request,
@@ -29,6 +30,10 @@ export async function handleResponses(
       responseBody: openAIResponsesResponse,
       streamBody: openAIResponsesSseStream,
       selectorBackends,
+      harnessConversationIdentity: codexConversationIdentity(
+        request.headers,
+        rawPayload,
+      ),
     });
   } catch (error) {
     const response = errorResponse(error);

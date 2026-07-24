@@ -16,6 +16,12 @@ const CLAUDE = {
   model: "claude-sonnet-4-6",
 };
 
+const CLAUDE_CODE_HEADERS = {
+  "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
+  "x-app": "cli",
+  "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
+};
+
 test("Claude Code compatibility probe succeeds", async () => {
   const response = await handleRequest(
     new Request("https://routing.test/api/hello", { method: "HEAD" }),
@@ -107,13 +113,100 @@ test("Anthropic Messages endpoint scopes subscription resolution to Claude Code 
       messages: [{ role: "user", content: "hello" }],
     },
     {
-      "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
-      "x-app": "cli",
-      "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
+      ...CLAUDE_CODE_HEADERS,
     },
   );
 
   expect(response.status).toBe(200);
+});
+
+test("Claude Code session identity groups internal and coding requests", async () => {
+  routeToClaude();
+  const first = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "generate a session title" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+  const second = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "actual coding request" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  expect(firstBody.dari_routing.conversation_id).toBe(
+    secondBody.dari_routing.conversation_id,
+  );
+  expect(firstBody.dari_routing.conversation_id).toMatch(
+    /^hconv_[0-9a-f]{64}$/,
+  );
+  expect(firstBody.dari_routing.conversation_id).not.toContain(
+    "11111111-2222-4333-8444-555555555555",
+  );
+});
+
+test("Claude Code sessions remain separate", async () => {
+  routeToClaude();
+  const first = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "same prompt" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+  const second = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "same prompt" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    },
+  );
+
+  expect((await first.json()).dari_routing.conversation_id).not.toBe(
+    (await second.json()).dari_routing.conversation_id,
+  );
+});
+
+test("Claude Code xhigh effort routes without ingress rejection", async () => {
+  routeToClaude(undefined, "xhigh", ["xhigh"]);
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      thinking: { type: "adaptive" },
+      output_config: { effort: "xhigh" },
+      messages: [{ role: "user", content: "reason carefully" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.at(-1)?.selectedReasoningEffort).toBe("xhigh");
 });
 
 test("Anthropic Messages endpoint does not trust partial Claude Code identity", async () => {
@@ -198,6 +291,8 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
 
 function routeToClaude(
   resolveBodyCheck?: (body: Record<string, unknown>) => void,
+  reasoningEffort = "high",
+  supportedThinkingLevels: Array<"medium" | "high" | "xhigh"> = ["medium", "high"],
 ): void {
   testState.selectorResponse = {
     stopReason: "stop",
@@ -205,10 +300,20 @@ function routeToClaude(
       type: "text",
       text: JSON.stringify({
         selected_model: "anthropic/claude-sonnet-4-6",
-        reasoning_effort: "high",
+        reasoning_effort: reasoningEffort,
         reason: "reasoning and images",
       }),
     }],
+  };
+  testState.modelMetadataById["anthropic/claude-sonnet-4-6"] = {
+    model: {
+      id: "claude-sonnet-4-6",
+      provider: "anthropic",
+      api: "anthropic-messages",
+      reasoning: true,
+      input: ["text", "image"],
+    },
+    supportedThinkingLevels,
   };
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck,
@@ -217,12 +322,14 @@ function routeToClaude(
       enabled_models: ["anthropic/claude-sonnet-4-6"],
       provider_keys: { anthropic: "sk-anthropic" },
       provider_key_sources: { anthropic: "user" },
-      model_thinking_levels: { "anthropic/claude-sonnet-4-6": ["medium", "high"] },
+      model_thinking_levels: {
+        "anthropic/claude-sonnet-4-6": supportedThinkingLevels,
+      },
       model_configs: {
         "anthropic/claude-sonnet-4-6": testModelConfig(
           "anthropic/claude-sonnet-4-6",
           { input: 3, output: 15 },
-          ["medium", "high"]
+          supportedThinkingLevels
         ),
       },
       evals: [],

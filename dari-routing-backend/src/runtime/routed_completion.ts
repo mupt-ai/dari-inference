@@ -6,6 +6,7 @@ import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackends } from "../strategies/routing";
 import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
+import type { HarnessConversationIdentity } from "./harness_conversation_identity";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
 import { runPreparedRoutedCompletion } from "./routed_runtime";
@@ -19,6 +20,7 @@ export async function handleRoutedCompletion(args: {
   streamBody: RoutedProtocol["streamBody"];
   selectorBackends: SelectorBackends;
   clientHarness?: ClientHarness;
+  harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<Response> {
   const requestId = randomUUID();
   const clientRequestId = normalizedClientRequestId(args.request.headers.get("x-request-id"));
@@ -34,6 +36,7 @@ export async function handleRoutedCompletion(args: {
     requestId,
     clientRequestId,
     clientHarness: args.clientHarness,
+    harnessConversationIdentity: args.harnessConversationIdentity,
   }).catch((error: unknown) => ({ error }));
   if ("error" in prepared) {
     const response = errorResponse(prepared.error);
