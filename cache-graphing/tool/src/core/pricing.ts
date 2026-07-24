@@ -208,6 +208,8 @@ function catalogPricing(cost: CatalogCost, provider: Provider): ModelPricing {
   if (provider === "anthropic") {
     pricing.cacheWrite5m = cost.cache_write;
     pricing.cacheWrite1h = cost.input * 2;
+  } else if (cost.cache_write > 0) {
+    pricing.cacheWrite = cost.cache_write;
   }
   return pricing;
 }

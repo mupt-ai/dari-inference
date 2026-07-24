@@ -10,6 +10,7 @@ export type ModelPricing = {
   input: number;
   cachedInput: number;
   output: number;
+  cacheWrite?: number;
   cacheWrite5m?: number;
   cacheWrite1h?: number;
 };

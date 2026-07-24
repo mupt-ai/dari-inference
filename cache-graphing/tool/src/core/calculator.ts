@@ -510,12 +510,9 @@ function deterministicCostForTurn(
     };
   }
 
-  if (model.provider === "anthropic") {
-    const writeRate =
-      scenario.anthropicWriteMode === "1h"
-        ? model.pricing.cacheWrite1h ?? model.pricing.input
-        : model.pricing.cacheWrite5m ?? model.pricing.input;
-    const min = model.minCacheTokens ?? OPENAI_MIN_CACHE_TOKENS;
+  const writeRate = cacheWriteRate(model, scenario);
+  if (writeRate !== undefined) {
+    const min = providerMinCacheTokens(model);
     const cacheWriteTokens =
       hit && boundedCached > 0
         ? Math.max(0, inputTokenCount - boundedCached)
@@ -551,6 +548,19 @@ function deterministicCostForTurn(
     outputCost,
     totalCost: inputCost + cacheReadCost + outputCost
   };
+}
+
+function cacheWriteRate(
+  model: ModelPreset,
+  scenario: Pick<ScenarioInput, "anthropicWriteMode">
+): number | undefined {
+  const rate =
+    model.provider !== "anthropic"
+      ? model.pricing.cacheWrite
+      : scenario.anthropicWriteMode === "1h"
+        ? model.pricing.cacheWrite1h ?? model.pricing.input
+        : model.pricing.cacheWrite5m ?? model.pricing.input;
+  return rate !== undefined && rate > 0 ? rate : undefined;
 }
 
 function weightedCostBucket(a: CostBucket, aWeight: number, b: CostBucket, bWeight: number): CostBucket {

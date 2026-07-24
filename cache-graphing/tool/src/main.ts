@@ -858,7 +858,14 @@ function updateRateField(field: string, value: number): void {
   const [side, rate] = field.split(".");
   if ((side !== "current" && side !== "candidate") || !rate) return;
   const pricing = side === "current" ? state.currentPricing : state.candidatePricing;
-  if (rate === "input" || rate === "cachedInput" || rate === "output" || rate === "cacheWrite5m" || rate === "cacheWrite1h") {
+  if (
+    rate === "input" ||
+    rate === "cachedInput" ||
+    rate === "output" ||
+    rate === "cacheWrite" ||
+    rate === "cacheWrite5m" ||
+    rate === "cacheWrite1h"
+  ) {
     pricing[rate] = Number.isFinite(value) ? value : 0;
   }
 }
@@ -929,6 +936,7 @@ function pricingEmbedAttrs(
     [`${side}-cached-input-rate`, pricing.cachedInput],
     [`${side}-output-rate`, pricing.output]
   ];
+  if (pricing.cacheWrite !== undefined) attrs.push([`${side}-cache-write-rate`, pricing.cacheWrite]);
   if (pricing.cacheWrite5m !== undefined) attrs.push([`${side}-cache-write-5m-rate`, pricing.cacheWrite5m]);
   if (pricing.cacheWrite1h !== undefined) attrs.push([`${side}-cache-write-1h-rate`, pricing.cacheWrite1h]);
   return attrs;
@@ -961,9 +969,9 @@ function renderRateInputs(
       ? `
       ${rateInput(`${side}.cacheWrite5m`, "5m Write", pricing.cacheWrite5m ?? pricing.input)}
       ${rateInput(`${side}.cacheWrite1h`, "1h Write", pricing.cacheWrite1h ?? pricing.input)}`
-      : `
-      ${disabledRateInput("5m Write")}
-      ${disabledRateInput("1h Write")}`;
+      : pricing.cacheWrite !== undefined
+        ? rateInput(`${side}.cacheWrite`, "Cache Write", pricing.cacheWrite)
+        : disabledRateInput("Cache Write");
   return `
     <fieldset>
       <legend>${title}</legend>

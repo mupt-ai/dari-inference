@@ -45,6 +45,47 @@ describe("cache calculator", () => {
     expect(estimateCachedTokens(model, 1_001)).toBe(1_001);
   });
 
+  test("prices GPT-5.6 Sol cache writes on cold requests and fresh warm tails", () => {
+    const model = clonePreset("openai/gpt-5.6-sol");
+    const cold = costForTurn(model, 2_000, 0, 0, { anthropicWriteMode: "5m" });
+    const warm = costForTurn(model, 2_000, 1_536, 0, { anthropicWriteMode: "5m" });
+    const belowMinimum = costForTurn(model, 1_000, 0, 0, { anthropicWriteMode: "5m" });
+
+    expect(model.pricing.cacheWrite).toBe(6.25);
+    expect(cold.cacheWriteTokens).toBe(2_000);
+    expect(cold.uncachedInputTokens).toBe(0);
+    expect(cold.cacheWriteCost).toBeCloseTo((2_000 * 6.25) / MTOK);
+
+    expect(warm.cachedInputTokens).toBe(1_536);
+    expect(warm.cacheWriteTokens).toBe(464);
+    expect(warm.uncachedInputTokens).toBe(0);
+    expect(warm.cacheReadCost).toBeCloseTo((1_536 * 0.5) / MTOK);
+    expect(warm.cacheWriteCost).toBeCloseTo((464 * 6.25) / MTOK);
+
+    expect(belowMinimum.cacheWriteTokens).toBe(0);
+    expect(belowMinimum.uncachedInputTokens).toBe(1_000);
+    expect(belowMinimum.inputCost).toBeCloseTo((1_000 * 5) / MTOK);
+  });
+
+  test("uses normal input billing when a generic cache-write rate is zero", () => {
+    const model = clonePreset("openai/gpt-5.6-sol");
+    model.pricing.cacheWrite = 0;
+
+    const cold = costForTurn(model, 2_000, 0, 0, { anthropicWriteMode: "5m" });
+    const warm = costForTurn(model, 2_000, 1_536, 0, { anthropicWriteMode: "5m" });
+
+    expect(cold.uncachedInputTokens).toBe(2_000);
+    expect(cold.cacheWriteTokens).toBe(0);
+    expect(cold.inputCost).toBeCloseTo((2_000 * 5) / MTOK);
+    expect(cold.cacheWriteCost).toBe(0);
+
+    expect(warm.cachedInputTokens).toBe(1_536);
+    expect(warm.uncachedInputTokens).toBe(464);
+    expect(warm.cacheWriteTokens).toBe(0);
+    expect(warm.inputCost).toBeCloseTo((464 * 5) / MTOK);
+    expect(warm.cacheWriteCost).toBe(0);
+  });
+
   test("prices Fireworks cache reads as discounted input with no cache-write surcharge", () => {
     const model = clonePreset("fireworks/glm-5p2");
     const bucket = costForTurn(model, 1_000, 400, 10, { anthropicWriteMode: "5m" });
@@ -257,12 +298,24 @@ describe("cache calculator", () => {
         cachedInput: catalogModel.cost.cached_input,
         output: catalogModel.cost.output
       });
+      if (catalogModel.provider === "anthropic") {
+        expect(preset.pricing.cacheWrite5m).toBe(catalogModel.cost.cache_write);
+      } else {
+        expect(preset.pricing.cacheWrite).toBe(catalogModel.cost.cache_write > 0 ? catalogModel.cost.cache_write : undefined);
+      }
       if (catalogModel.fast_mode_cost) {
         expect(preset.fastModePricing).toMatchObject({
           input: catalogModel.fast_mode_cost.input,
           cachedInput: catalogModel.fast_mode_cost.cached_input,
           output: catalogModel.fast_mode_cost.output
         });
+        if (catalogModel.provider === "anthropic") {
+          expect(preset.fastModePricing?.cacheWrite5m).toBe(catalogModel.fast_mode_cost.cache_write);
+        } else {
+          expect(preset.fastModePricing?.cacheWrite).toBe(
+            catalogModel.fast_mode_cost.cache_write > 0 ? catalogModel.fast_mode_cost.cache_write : undefined
+          );
+        }
       } else {
         expect(preset.fastModePricing).toBeUndefined();
       }
@@ -276,9 +329,10 @@ describe("cache calculator", () => {
 
     expect(sol.supportedThinkingLevels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
     expect(sol.averageOutputTokens.medium).toBe(236);
-    expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60 });
-    expect(terra.pricing).toEqual({ input: 2.5, cachedInput: 0.25, output: 15 });
-    expect(luna.pricing).toEqual({ input: 1, cachedInput: 0.1, output: 6 });
+    expect(sol.pricing).toEqual({ input: 5, cachedInput: 0.5, output: 30, cacheWrite: 6.25 });
+    expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60, cacheWrite: 12.5 });
+    expect(terra.pricing).toEqual({ input: 2.5, cachedInput: 0.25, output: 15, cacheWrite: 3.125 });
+    expect(luna.pricing).toEqual({ input: 1, cachedInput: 0.1, output: 6, cacheWrite: 1.25 });
   });
 
   test("keeps canonical catalog IDs while accepting legacy Fireworks embed IDs", () => {

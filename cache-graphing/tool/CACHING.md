@@ -20,7 +20,7 @@ For future turns, the readable cached prefix deliberately lags the full request 
 
 ### Documented Mechanics
 
-OpenAI prompt caching is automatic on supported models. There is no explicit cache-write fee. [O1]
+OpenAI prompt caching is automatic on supported models. OpenAI's public API docs do not describe an explicit cache-write fee. [O1] The Dari router catalog nevertheless exposes model-specific cache-write rates for GPT-5.6 variants, and the calculator treats those deploy-versioned rates as authoritative pricing inputs for those presets.
 
 OpenAI caches prompts of at least 1,024 tokens. Cache accounting starts at the first 1,024 tokens and increases in 128-token increments for the longest previously computed matching prefix. [O1] [O2]
 
@@ -47,7 +47,7 @@ The OpenAI preset policy applies:
 - Minimum reusable prefix: `1,024` tokens.
 - Cacheable-token rounding: floor to the 1,024 + 128-token boundary.
 - Cache read price: model-specific cached-input price.
-- Cache write price: none.
+- Cache write price: the router catalog's model-specific rate when nonzero. Eligible cold requests write the full prompt; warm requests read the reusable prefix and write the fresh tail. Models with a zero catalog rate retain normal uncached-input billing with no separate write bucket.
 - Hit probability default: `0.95`, assuming `prompt_cache_key` is chosen correctly.
 
 Use a stable conversation, tenant, or workload key for `prompt_cache_key`. Do not use a per-request UUID, timestamp, or full-prompt hash, because that makes the key change on every turn and reduces routing stickiness. [O2] [R2]
@@ -59,6 +59,8 @@ The calculator does not model `prompt_cache_retention` directly. Longer retentio
 OpenAI does not publish a guaranteed hit probability. Public reports and local benchmarks show occasional full misses and shorter-prefix hits even when prefixes and keys are stable. [B1] [R1] [R3] [R4]
 
 Some public reports are integration-specific. Zero-cache behavior can come from wrapper libraries not forwarding `prompt_cache_key`, changing hidden request shape, file or multimodal payload handling, or model-specific rollout issues. [R3] [R4] [R5]
+
+The GPT-5.6 cache-write rates come from Dari's deploy-versioned router catalog rather than the cited public prompt-caching docs. If public billing semantics or provider telemetry disagree, update the catalog and calculator together.
 
 ## Anthropic
 

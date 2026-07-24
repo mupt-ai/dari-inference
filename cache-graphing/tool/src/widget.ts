@@ -55,11 +55,13 @@ class DariCacheCostCurveElement extends HTMLElement {
     "current-input-rate",
     "current-cached-input-rate",
     "current-output-rate",
+    "current-cache-write-rate",
     "current-cache-write-5m-rate",
     "current-cache-write-1h-rate",
     "candidate-input-rate",
     "candidate-cached-input-rate",
     "candidate-output-rate",
+    "candidate-cache-write-rate",
     "candidate-cache-write-5m-rate",
     "candidate-cache-write-1h-rate",
     "config-url"
@@ -309,6 +311,7 @@ function pricingAttrs(element: HTMLElement, side: "current" | "candidate"): Part
   setPricingAttr(pricing, "input", optionalNumberAttr(element, `${side}-input-rate`));
   setPricingAttr(pricing, "cachedInput", optionalNumberAttr(element, `${side}-cached-input-rate`));
   setPricingAttr(pricing, "output", optionalNumberAttr(element, `${side}-output-rate`));
+  setPricingAttr(pricing, "cacheWrite", optionalNumberAttr(element, `${side}-cache-write-rate`));
   setPricingAttr(pricing, "cacheWrite5m", optionalNumberAttr(element, `${side}-cache-write-5m-rate`));
   setPricingAttr(pricing, "cacheWrite1h", optionalNumberAttr(element, `${side}-cache-write-1h-rate`));
   return pricing;
