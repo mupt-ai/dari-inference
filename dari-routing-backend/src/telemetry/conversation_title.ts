@@ -32,6 +32,7 @@ const TITLE_SCHEMA = {
 
 export async function generateConversationTitle(
   interaction: InteractionRequest,
+  completeModel = completeInteractionModel,
 ): Promise<string | null> {
   const context = conversationTitleContext(interaction);
   if (context === null) return null;
@@ -44,7 +45,7 @@ export async function generateConversationTitle(
 
   let completion;
   try {
-    completion = await completeInteractionModel({
+    completion = await completeModel({
       model: CONVERSATION_TITLE_MODEL,
       request: titleRequest(context),
       apiKey,
@@ -68,11 +69,14 @@ export async function generateConversationTitle(
   return title;
 }
 
-export function conversationTitleForRequest(args: {
-  interaction: InteractionRequest;
-  isNewConversation: boolean;
-  zdr: boolean;
-}): Promise<string | null> | null {
+export function conversationTitleForRequest(
+  args: {
+    interaction: InteractionRequest;
+    isNewConversation: boolean;
+    zdr: boolean;
+  },
+  completeModel = completeInteractionModel,
+): Promise<string | null> | null {
   if (
     !args.isNewConversation ||
     args.zdr ||
@@ -80,7 +84,7 @@ export function conversationTitleForRequest(args: {
   ) {
     return null;
   }
-  return generateConversationTitle(args.interaction);
+  return generateConversationTitle(args.interaction, completeModel);
 }
 
 export function conversationTitleContext(
