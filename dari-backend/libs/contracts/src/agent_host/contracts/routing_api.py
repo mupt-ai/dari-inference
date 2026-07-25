@@ -492,9 +492,16 @@ class ResolveRouterModelConfigBody(BaseModel):
 
 
 class ResolveRouterPrefixHitBody(BaseModel):
-    """One fresh stored conversation-prefix entry matching a resolve lookup."""
+    """One recent stored conversation-prefix entry matching a resolve lookup.
+
+    Hits can be older than the cache-warmth window: the routing runtime
+    downgrades those to conversation-identity-only using updated_at.
+    """
 
     hash: RoutingPrefixHash
+    # Client-durable hash tier (no reasoning, item ids, or provider-specific
+    # canonicalization); None on entries stored before the loose tier existed.
+    loose_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
     next_model: str | None = None
@@ -624,6 +631,9 @@ class RoutingPrefixEntryIngest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     prefix_hash: RoutingPrefixHash
+    # Client-durable hash tier for conversation identity; None from reporters
+    # that predate the loose tier.
+    loose_prefix_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
     next_model: str | None = None
@@ -744,6 +754,39 @@ class RoutingRequestIngestResponseBody(BaseModel):
     """Acknowledgement for one ingested routing request."""
 
     id: str
+
+
+class RoutingPrefixStateIngestPayload(BaseModel):
+    """Synchronous prefix-state write for one served turn.
+
+    The routing runtime awaits this small write before releasing the
+    response's terminal marker, so the immediate next turn can always
+    resolve this turn's conversation id and next-model prediction. The full
+    request report re-applies the same state idempotently later.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    organization_id: str
+    router_id: str
+    # Stamps prefix-entry freshness exactly like the full report's
+    # received_at; require offsets for the same reason.
+    received_at: AwareDatetime
+    zdr: bool
+    prefix_entry: RoutingPrefixEntryIngest | None = None
+    touched_prefix_hash: RoutingPrefixHash | None = None
+
+    @model_validator(mode="after")
+    def validate_has_state(self) -> RoutingPrefixStateIngestPayload:
+        if self.prefix_entry is None and self.touched_prefix_hash is None:
+            raise ValueError("prefix_entry or touched_prefix_hash is required.")
+        return self
+
+
+class RoutingPrefixStateIngestResponseBody(BaseModel):
+    """Acknowledgement for one applied prefix-state write."""
+
+    applied: bool
 
 
 class RoutingConversationTitleIngestPayload(BaseModel):

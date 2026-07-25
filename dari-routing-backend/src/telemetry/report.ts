@@ -17,7 +17,10 @@ import {
   type RoutingStrategy,
 } from "@dari/router-core";
 import { HttpError, errorCode } from "../http/errors";
-import { extendInteractionChain } from "../context/interaction_fingerprint";
+import {
+  extendInteractionChain,
+  extendInteractionLooseChain,
+} from "../context/interaction_fingerprint";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
@@ -59,6 +62,13 @@ export function scrubSecrets(text: string): string {
 // (request-payload echoes) from mangling log entries.
 const LOG_TEXT_MAX_CHARS = 64 * 1024;
 
+// Upper bound on how long a response's terminal marker waits for the
+// prefix-state write. The write is one small intra-region round trip
+// (tens of milliseconds typical); the cap only matters when the control
+// plane is degraded, where closing the stream on time and letting the full
+// report carry the entry is the right trade.
+const PREFIX_STATE_WRITE_WAIT_MS = 1500;
+
 function guardedLogText(text: string): string {
   const scrubbed = scrubSecrets(text);
   return scrubbed.length > LOG_TEXT_MAX_CHARS
@@ -81,7 +91,7 @@ export class RequestReporter {
   private providerAttempts: ProviderAttemptReport[] = [];
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
-  private reportPromise: Promise<void> = Promise.resolve();
+  private prefixStatePromise: Promise<unknown> | null = null;
   private conversationTitlePromise: Promise<string | null> | null = null;
 
   constructor(
@@ -99,6 +109,9 @@ export class RequestReporter {
       receivedAt: Date;
       startedMs: number;
       conversationId: string;
+      // Depth of the identity hit that recovered conversationId; null when
+      // this turn started a fresh conversation.
+      identityMatchDepth: number | null;
       hits: ChainHits;
       costEstimates: CandidateCostEstimate[];
       // Cache-aware selector-candidate pruning outcome. Null when custom
@@ -106,6 +119,9 @@ export class RequestReporter {
       pruning: CandidatePruningAudit | null;
       pricing: PricingLookup | null;
       chainByModel: ReadonlyMap<string, string[]>;
+      // The request's loose (client-durable) chain for the entry's loose
+      // hash tier.
+      looseChain: readonly string[];
       targetByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
     }
@@ -158,8 +174,27 @@ export class RequestReporter {
     this.decisionDetails = { ...this.decisionDetails, ...details };
   }
 
-  waitForReport(): Promise<void> {
-    return this.reportPromise;
+  // Resolves once this turn's prefix-state write has settled (committed,
+  // failed, or timed out). Stream serializers hold the response's terminal
+  // marker on this so the immediate next turn always resolves the entry;
+  // the cap bounds the worst-case close delay, and the full report remains
+  // the fallback writer whenever the fast write loses.
+  waitForPrefixEntryWrite(): Promise<void> {
+    const pending = this.prefixStatePromise;
+    if (!pending) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(), PREFIX_STATE_WRITE_WAIT_MS);
+      void pending.then(
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+      );
+    });
   }
 
   reportSelectorFailure(error: unknown): void {
@@ -294,6 +329,7 @@ export class RequestReporter {
               reasoningBucket,
               reason: a.zdr ? null : (this.nextDecision?.reason ?? decision?.reason ?? null),
               chain: selectedChain,
+              looseChain: a.looseChain,
               target: selectedTarget,
               conversationId: a.conversationId,
               blockDepth: a.blockDepth,
@@ -316,6 +352,24 @@ export class RequestReporter {
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
+      // Fast-path prefix-state write, committed before the response's
+      // terminal marker is released (waitForPrefixEntryWrite): the next
+      // turn — even one arriving milliseconds after stream close — always
+      // resolves this turn's conversation id and next-model prediction.
+      // The full report below re-applies the same state idempotently, so a
+      // lost or timed-out fast write only degrades to the old ordering.
+      if (prefixEntry !== null || touchedHash !== null) {
+        this.prefixStatePromise = reportPrefixState({
+          organization_id: a.credentials.organization_id,
+          router_id: a.routerId,
+          received_at: a.receivedAt.toISOString(),
+          zdr: a.zdr,
+          prefix_entry: prefixEntry,
+          touched_prefix_hash: touchedHash,
+        });
+        trackBackgroundTelemetry(this.prefixStatePromise);
+      }
+
       const ingestPayload = {
         request_id: this.args.requestId,
         client_request_id: a.clientRequestId,
@@ -333,7 +387,7 @@ export class RequestReporter {
         error_code: outcome.errorCode ?? null,
         error_message: a.zdr ? null : scrubbedError,
         conversation_id: a.conversationId,
-        prefix_match_depth: a.hits.deepest?.depth ?? null,
+        prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
         message_count: a.payload.messages?.length ?? 0,
         has_tools: Boolean(a.payload.tools?.length),
@@ -430,7 +484,7 @@ export class RequestReporter {
           tool_count: a.payload.tools?.length ?? 0,
           candidate_count: a.costEstimates.length,
           provider_attempt_count: this.providerAttempts.length,
-          prefix_match_depth: a.hits.deepest?.depth ?? null,
+          prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
           prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
           selector_latency_ms: selectorTrace?.latencyMs ?? null,
           provider_latency_ms: outcome.providerLatencyMs ?? null,
@@ -449,7 +503,6 @@ export class RequestReporter {
       });
       const requestReport = reportRoutingRequest(ingestPayload);
       trackBackgroundTelemetry(requestReport);
-      this.reportPromise = requestReport.then(() => undefined);
       if (this.conversationTitlePromise) {
         trackBackgroundTelemetry(
           Promise.all([requestReport, this.conversationTitlePromise])
@@ -480,6 +533,7 @@ export function buildCompletedPrefixHit(args: {
   reasoningBucket: ReasoningEffort | null;
   reason: string | null;
   chain: string[];
+  looseChain: readonly string[];
   target: ProviderIdentity;
   conversationId: string;
   blockDepth: number;
@@ -500,6 +554,7 @@ export function buildCompletedPrefixHit(args: {
   const cacheWriteTokens = tokenCount(args.usage?.cacheWrite) ?? 0;
   return {
     hash,
+    loose_hash: looseOutputHash(args.looseChain, args.output, args.request.sourceProtocol),
     conversation_id: args.conversationId,
     model: args.model,
     next_model: args.nextModel,
@@ -518,8 +573,26 @@ export function buildCompletedPrefixHit(args: {
 }
 
 function prefixEntryForIngest(hit: CompletedPrefixHit): Record<string, unknown> {
-  const { hash, ...entry } = hit;
-  return { prefix_hash: hash, ...entry };
+  const { hash, loose_hash, ...entry } = hit;
+  return { prefix_hash: hash, loose_prefix_hash: loose_hash ?? null, ...entry };
+}
+
+// Loose-tier hash for the entry: the request's loose chain extended with the
+// reply. Best-effort — a null loose hash only forfeits echo-mutation
+// tolerance for this one turn, never the entry itself.
+function looseOutputHash(
+  looseChain: readonly string[],
+  output: InteractionOutput,
+  sourceProtocol: InteractionRequest["sourceProtocol"],
+): string | null {
+  const lastHash = looseChain[looseChain.length - 1];
+  if (lastHash === undefined) return null;
+  try {
+    return extendInteractionLooseChain(lastHash, output, sourceProtocol).at(-1) ?? null;
+  } catch (error) {
+    console.error("loose prefix extension failed", error);
+    return null;
+  }
 }
 
 function requestKind(interaction: InteractionRequest): "user_message" | "tool_continuation" | "other" {
@@ -669,6 +742,18 @@ function reportRoutingRequest(payload: Record<string, unknown>): Promise<string 
     .catch((error) => {
       console.error("routing log ingest failed", error);
       return null;
+    });
+}
+
+function reportPrefixState(payload: Record<string, unknown>): Promise<void> {
+  return internalBackendFetch("/internal/routing/prefix-entries", payload)
+    .then((response) => {
+      if (!response.ok) {
+        console.error(`routing prefix-state ingest failed with status ${response.status}`);
+      }
+    })
+    .catch((error) => {
+      console.error("routing prefix-state ingest failed", error);
     });
 }
 

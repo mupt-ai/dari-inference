@@ -668,3 +668,104 @@ function successfulStream(): AsyncIterable<Record<string, unknown>> {
     };
   })();
 }
+
+// The provider can finish before the selector settles. The report — and the
+// synchronously persisted prefix entry the next turn resolves — must still
+// wait for the selector so next_model carries its next-turn choice, not the
+// speculative serving pick that happened to win the race.
+test("speculative non-streaming persists the selector decision when the provider wins the race", async () => {
+  const payload = chatTurn("harder follow-up, slow selector");
+  selectAnthropic();
+  testState.selectorDelayMs = 150;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: twoModelRouter({
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          { when: "hard", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
+        ],
+      },
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-slow-selector" })],
+    }),
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
+  await Bun.sleep(0);
+
+  const expected = {
+    model: "openai/gpt-4.1-mini",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+  };
+  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject(expected);
+  expect(testState.ingestPayloads[0].prefix_entry).toMatchObject(expected);
+});
+
+// When the speculative primary fails and a recovery route serves the turn,
+// the report — built after the selection barrier settles — must attribute
+// selected_model and the prefix entry's cache ownership to the model that
+// actually served, never the failed speculative pick, with next_model still
+// carrying the selector's choice. Guards the barrier-before-report ordering.
+test("speculative recovery attributes the report and prefix entry to the serving model", async () => {
+  const payload = chatTurn("attribution check");
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  testState.selectorDelayMs = 120;
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          reasoning_effort: "high",
+          reason: "best current route",
+        }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-managed-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [
+          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+          {
+            when: "complex",
+            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            thinking_level: "high",
+          },
+        ],
+      },
+      primary_retries: 0,
+      model_fallback_enabled: true,
+      fallback_requires_different_provider: true,
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-attribution" })],
+      evals: [],
+    },
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  );
+  await Bun.sleep(0);
+
+  expect(testState.ingestPayloads[0].selected_model).toBe(
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  );
+  const entry = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
+  expect(entry.model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  expect(entry.next_model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  const fastEntry = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
+  expect(fastEntry.model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+});

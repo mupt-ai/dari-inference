@@ -43,12 +43,31 @@ type MessageFingerprintPolicy = {
   includeItemIds: boolean;
   includePhase: boolean;
   canonicalizeFunctionArguments: boolean;
+  // Loose tier: exclude everything clients may legitimately drop or rewrite
+  // (reasoning payloads, item ids, phases) and normalize the rest, so the
+  // hash survives echo mutation. Identity-only — never used for warmth.
+  loose?: boolean;
 };
+
+// The loose tier ignores reasoning and item ids, so provider identity and
+// tool-call-id composition cannot influence it: one chain per request.
+const LOOSE_POLICY: MessageFingerprintPolicy = {
+  includeItemIds: false,
+  includePhase: false,
+  canonicalizeFunctionArguments: true,
+  loose: true,
+};
+
+// Salts the loose chain's seed so the two hash tiers can never collide in
+// the shared prefix-entry lookup space.
+const LOOSE_SEED_SALT = "fp-loose-1";
 
 export type InteractionPrefixContext = {
   chainByModel: ReadonlyMap<string, string[]>;
   itemIndexByHashByModel: ReadonlyMap<string, ReadonlyMap<string, number>>;
   targetByModel: ReadonlyMap<string, ProviderIdentity>;
+  // Client-durable chain for conversation identity, target-independent.
+  looseChain: string[];
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
 };
 
@@ -76,7 +95,25 @@ export function interactionPrefixLookupHashes(routerId: string, request: Interac
   if (request.sourceProtocol === "openai_responses") {
     chains.push(interactionPrefixChainFor(routerId, request, null, "openai-responses"));
   }
+  chains.push(interactionLooseChain(routerId, request));
   return deepestDistinctHashes(chains, ROUTING_PREFIX_HASHES_MAX_COUNT);
+}
+
+// The loose (client-durable) chain: what the conversation looks like once
+// reasoning payloads, item ids, and provider-specific canonicalization are
+// stripped. Distinct seed keeps its hashes disjoint from the strict tier.
+export function interactionLooseChain(routerId: string, request: InteractionRequest): string[] {
+  const chat = interactionToChatCompletions(request);
+  let hash = sha256(
+    `${headHash(routerId, providerVisibleHeadRequest(request, chat))}\u0000${LOOSE_SEED_SALT}`,
+  );
+  const chain: string[] = [];
+  for (const message of looseFingerprintMessages(request.sourceProtocol, request.items)) {
+    if (message.role === "system" || message.role === "developer") continue;
+    hash = extendFingerprintHash(hash, message);
+    chain.push(hash);
+  }
+  return chain;
 }
 
 export function interactionPrefixContext(
@@ -98,8 +135,21 @@ export function interactionPrefixContext(
     chainByModel,
     itemIndexByHashByModel,
     targetByModel: targets,
+    looseChain: interactionLooseChain(routerId, request),
     fingerprints: optionsFingerprints(interactionToChatCompletions(request)),
   };
+}
+
+// Loose fingerprints share the strict grouping logic so message boundaries
+// stay identical whether or not the client echoed reasoning; the policy just
+// drops the volatile fields. Target-independent by construction.
+function looseFingerprintMessages(
+  sourceProtocol: InteractionRequest["sourceProtocol"],
+  items: ReadonlyArray<InteractionItem>,
+): FingerprintMessage[] {
+  return sourceProtocol === "openai_chat"
+    ? fingerprintChatInputMessages(items, null, null, LOOSE_POLICY)
+    : fingerprintMessages(items, null, null, LOOSE_POLICY);
 }
 
 export function interactionPrefixChain(
@@ -205,11 +255,33 @@ function fingerprintChatEchoMessages(
   output: InteractionOutput,
   target: ProviderIdentity,
 ): FingerprintMessage[] {
-  const echo = internalChatCompletionsToInteraction({
+  return fingerprintChatInputMessages(chatEchoItems(output), target, target.api);
+}
+
+function chatEchoItems(output: InteractionOutput): InteractionItem[] {
+  return internalChatCompletionsToInteraction({
     model: "dari/routing",
     messages: [assistantMessagePayload(output)],
-  });
-  return fingerprintChatInputMessages(echo.items, target, target.api);
+  }).items;
+}
+
+// Loose-tier extension for the reply, mirroring interactionLooseChain's
+// policy: what the next request's loose chain computes at this depth no
+// matter which volatile fields the client's echo keeps.
+export function extendInteractionLooseChain(
+  lastHash: string,
+  output: InteractionOutput,
+  sourceProtocol: InteractionRequest["sourceProtocol"],
+): string[] {
+  let hash = lastHash;
+  const extension: string[] = [];
+  const items = sourceProtocol === "openai_chat" ? chatEchoItems(output) : output.items;
+  for (const message of looseFingerprintMessages(sourceProtocol, items)) {
+    if (message.role === "system" || message.role === "developer") continue;
+    hash = extendFingerprintHash(hash, message);
+    extension.push(hash);
+  }
+  return extension;
 }
 
 // Chat carries reasoning, assistant text, and tool calls in one assistant
@@ -219,6 +291,7 @@ function fingerprintChatInputMessages(
   items: ReadonlyArray<InteractionItem>,
   target: ProviderIdentity | null,
   toolCallApi: string | null,
+  policy?: MessageFingerprintPolicy,
 ): FingerprintMessage[] {
   const messages: FingerprintMessage[] = [];
   const toolCalls = new Map<string, string>();
@@ -239,6 +312,7 @@ function fingerprintChatInputMessages(
 
   for (const [itemIndex, item] of items.entries()) {
     if (item.type === "reasoning") {
+      if (policy?.loose) continue;
       pendingReasoning.push(reasoningFingerprint(item, target, false));
       pendingReasoningItemIndex = itemIndex;
       continue;
@@ -278,7 +352,13 @@ function fingerprintChatInputMessages(
     }
     assistant.item_index = itemIndex;
     if (item.type === "tool_call") {
-      const id = appendToolCall(assistant, item, toolCallApi, false, false);
+      const id = appendToolCall(
+        assistant,
+        item,
+        toolCallApi,
+        false,
+        policy?.canonicalizeFunctionArguments ?? false,
+      );
       toolCalls.set(item.callId, id);
     } else {
       appendHostedToolCall(assistant, item);
@@ -313,6 +393,7 @@ function fingerprintMessages(
 
   for (const [itemIndex, item] of items.entries()) {
     if (item.type === "reasoning") {
+      if (policy.loose) continue;
       const continuation = compatibleProviderContinuation(item.continuation, target);
       const readable = continuationReadableText(item, continuation);
       const itemFingerprint = reasoningFingerprint(item, target, policy.includeItemIds);
@@ -373,7 +454,9 @@ function fingerprintMessages(
     messages.push({
       role: item.role,
       item_index: itemIndex,
-      ...contentField(item.content, item.contentShape),
+      ...(policy.loose && item.role === "assistant"
+        ? normalizedAssistantContentField(item.content, item.contentShape)
+        : contentField(item.content, item.contentShape)),
       ...(policy.includeItemIds && item.id ? { item_id: item.id } : {}),
       ...(policy.includePhase && item.phase ? { phase: item.phase } : {}),
     });

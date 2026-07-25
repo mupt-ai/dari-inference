@@ -236,3 +236,118 @@ test("cost estimation failures degrade to warnings instead of failing the route"
   expect(prepared.costEstimates).toEqual([]);
   expect(prepared.candidateResolution.candidates).toHaveLength(2);
 });
+
+// A hit past the cache-warmth window still names the conversation: identity
+// hits recover the id and previous decision, but never feed cost estimation.
+test("stale identity hits recover the conversation without claiming warmth", () => {
+  const staleHit = routeInput().prefixHits![0]!;
+  const prepared = prepareRoute(
+    routeInput({
+      prefixHits: [],
+      identityPrefixHits: [staleHit],
+    }),
+  );
+
+  expect(prepared.conversationId).toBe("conv_1");
+  expect(prepared.identityMatchDepth).toBe(1);
+  expect(prepared.previousDecision).toEqual({
+    model: MINI,
+    reasoningEffort: "medium",
+    reason: "warm incumbent",
+  });
+  for (const estimate of prepared.costEstimates) {
+    expect(estimate.warm_tokens).toBe(0);
+  }
+});
+
+// An echo-mutating client misses every strict chain but still matches the
+// loose tier; identity survives while the cache is correctly treated cold.
+test("loose-tier matches recover the conversation when strict chains miss", () => {
+  const looseHit = {
+    ...routeInput().prefixHits![0]!,
+    hash: "hash-not-in-any-chain",
+    loose_hash: "loose-h2",
+    conversation_id: "conv_loose",
+  };
+  const prepared = prepareRoute(
+    routeInput({
+      prefixHits: [],
+      identityPrefixHits: [looseHit],
+      looseChain: ["loose-h1", "loose-h2"],
+    }),
+  );
+
+  expect(prepared.conversationId).toBe("conv_loose");
+  expect(prepared.identityMatchDepth).toBe(2);
+  for (const estimate of prepared.costEstimates) {
+    expect(estimate.warm_tokens).toBe(0);
+  }
+});
+
+// When both tiers match different entries, the deepest position wins —
+// depth measures how much of the conversation the entry accounts for.
+test("the deepest identity hit wins across hash tiers", () => {
+  const shallowStrict = routeInput().prefixHits![0]!; // depth 1 on MINI chain
+  const deepLoose = {
+    ...shallowStrict,
+    hash: "hash-not-in-any-chain",
+    loose_hash: "loose-h3",
+    conversation_id: "conv_deep",
+    reason: "deeper continuation",
+  };
+  const prepared = prepareRoute(
+    routeInput({
+      identityPrefixHits: [shallowStrict, deepLoose],
+      looseChain: ["loose-h1", "loose-h2", "loose-h3"],
+    }),
+  );
+
+  expect(prepared.conversationId).toBe("conv_deep");
+  expect(prepared.identityMatchDepth).toBe(3);
+});
+
+// Loose hashes are non-unique: transcript twins can collide at equal depth.
+// The pick must be deterministic and principled — a strict (byte-identical)
+// match beats a loose-only one, and among loose-only twins the most recently
+// active entry wins, regardless of result-set order.
+test("equal-depth identity ties prefer strict matches, then recency", () => {
+  const base = routeInput().prefixHits![0]!;
+  const strictHit = {
+    ...base,
+    conversation_id: "conv_strict",
+    updated_at: "2026-07-21T00:00:00Z",
+  }; // matches MINI chain at depth 1
+  const looseTwin = {
+    ...base,
+    hash: "hash-not-in-any-chain",
+    loose_hash: "loose-h1",
+    conversation_id: "conv_loose_twin",
+    updated_at: "2026-07-21T00:05:00Z",
+  }; // loose depth 1, newer — but strict must still win
+  for (const order of [[strictHit, looseTwin], [looseTwin, strictHit]]) {
+    const prepared = prepareRoute(
+      routeInput({
+        prefixHits: [],
+        identityPrefixHits: order,
+        looseChain: ["loose-h1"],
+      }),
+    );
+    expect(prepared.conversationId).toBe("conv_strict");
+  }
+
+  const olderTwin = {
+    ...looseTwin,
+    conversation_id: "conv_older_twin",
+    updated_at: "2026-07-21T00:01:00Z",
+  };
+  for (const order of [[looseTwin, olderTwin], [olderTwin, looseTwin]]) {
+    const prepared = prepareRoute(
+      routeInput({
+        prefixHits: [],
+        identityPrefixHits: order,
+        looseChain: ["loose-h1"],
+      }),
+    );
+    expect(prepared.conversationId).toBe("conv_loose_twin");
+  }
+});

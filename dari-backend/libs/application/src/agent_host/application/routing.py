@@ -77,8 +77,16 @@ SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
 
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
-# useless for warmth prediction and are excluded from resolve responses.
+# useless for warmth prediction. The routing runtime applies this window
+# per-hit (entries older than it are identity-only), so it must stay in sync
+# with ROUTING_PREFIX_WARMTH_WINDOW_MS in
+# dari-routing-backend/src/platform/routing_contract.ts.
 ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
+# Conversation identity outlives cache warmth: resolve returns entries up to
+# this age so a continuation after a pause (or a long generation + tool run)
+# still recovers its conversation id and previous decision. Must stay below
+# ROUTING_PREFIX_RETENTION, which physically deletes rows.
+ROUTING_CONVERSATION_LOOKBACK = timedelta(minutes=30)
 
 ROUTING_STRATEGY_SLM = "slm"
 ROUTING_STRATEGY_CUSTOM = "custom"
@@ -251,6 +259,10 @@ class ResolvedRouterEval:
 @dataclass(frozen=True, slots=True)
 class ResolvedRoutingPrefixHit:
     hash: str
+    # Client-durable variant of the chain hash (reasoning, item ids, and
+    # provider-specific canonicalization excluded); None on entries written
+    # before the loose tier existed.
+    loose_hash: str | None
     conversation_id: str
     model: str
     next_model: str | None
@@ -1206,12 +1218,21 @@ class ModelRouterService:
         zdr: bool,
         model_configs: dict[str, RouterModelExecutionConfig],
     ) -> tuple[ResolvedRoutingPrefixHit, ...]:
+        """Entries matching the lookup hashes on either hash tier.
+
+        The cutoff is the conversation-identity lookback, not the cache
+        warmth window: the runtime downgrades hits older than the warmth
+        window to identity-only itself, using each hit's updated_at.
+        """
         if not prefix_hashes:
             return ()
-        cutoff = datetime.now(tz=UTC) - ROUTING_PREFIX_FRESHNESS
+        cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
         result = await session.execute(
             select(RoutingPrefixEntry).where(
-                RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
+                or_(
+                    RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
+                    RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes),
+                ),
                 RoutingPrefixEntry.router_id == router_id,
                 RoutingPrefixEntry.updated_at > cutoff,
             )
@@ -1219,6 +1240,7 @@ class ModelRouterService:
         return tuple(
             ResolvedRoutingPrefixHit(
                 hash=entry.prefix_hash,
+                loose_hash=entry.loose_prefix_hash,
                 conversation_id=entry.conversation_id,
                 model=entry.model,
                 next_model=entry.next_model,

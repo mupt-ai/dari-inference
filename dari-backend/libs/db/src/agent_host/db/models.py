@@ -2331,17 +2331,24 @@ class RoutingPrefixEntry(Base):
     Keyed by the routing service's chain hash of one served conversation
     prefix. Holds only hashes, identifiers, and provider-counted token
     totals — never message content — so rows are written even for ZDR
-    routers. Rows are logically dead once older than the provider prompt
-    cache TTL (~5 minutes) and physically removed opportunistically.
+    routers. Warmth data is stale past the provider prompt cache TTL
+    (~5 minutes); conversation identity remains usable until the
+    conversation lookback, after which rows are removed opportunistically.
     """
 
     __tablename__ = "routing_prefix_entries"
     __table_args__ = (
         Index("ix_routing_prefix_entries_updated_at", "updated_at"),
         Index("ix_routing_prefix_entries_conversation_id", "conversation_id"),
+        Index("ix_routing_prefix_entries_loose_prefix_hash", "loose_prefix_hash"),
     )
 
     prefix_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Client-durable hash tier for conversation identity: same chain position
+    # hashed without reasoning payloads, item ids, or provider-specific
+    # canonicalization, so echo-mutating clients still match. NULL on entries
+    # written before the loose tier existed.
+    loose_prefix_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
