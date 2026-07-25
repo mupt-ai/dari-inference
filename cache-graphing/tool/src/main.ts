@@ -331,13 +331,10 @@ function renderWarningItems(warnings: string[]): string {
 }
 
 function renderCostBreakdown(result: CurveResult): string {
-  // On the first turn the candidate cache is always cold, so "Becomes Warm" and
-  // "Always Cold" are identical here — collapse them into one cold-start row.
   const labels = scenarioLabels(result);
   const rows: Array<[string, CostBucket]> = [
     [labels.stay, result.firstTurn.stay],
-    [labels.switchColdStart, result.firstTurn.switchCold],
-    [labels.noCache, result.firstTurn.noCache]
+    [labels.switchWarm, result.firstTurn.switchWarm]
   ];
   return `
     <section class="breakdown">
@@ -997,7 +994,7 @@ function disabledRateInput(label: string): string {
     <label class="rate-row rate-row-disabled" aria-disabled="true">
       <span>${label}</span>
       <div class="field field-compact field-disabled">
-        <input type="text" value="Not Used" disabled />
+        <input type="text" value="0" disabled />
       </div>
     </label>
   `;
