@@ -140,12 +140,16 @@ VALS_TEST_ALIASES = _alias_mapping(
 HIL_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT-5.5", "medium"),),
+        "openai/gpt-5.6-sol": (("GPT 5.6 Sol", "medium"),),
+        "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
         "anthropic/claude-opus-4-8": (("Claude Opus 4.8", "off"),),
+        "fireworks/zai-org/GLM-5.2": (("GLM 5.2", "max"),),
     }
 )
 MCP_ATLAS_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("gpt-5.5 (xhigh)", "xhigh"),),
+        "openai/gpt-5.6-sol": (("gpt-5.6 (sol)", "medium"),),
         "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
         "anthropic/claude-opus-4-8": (("claude-opus-4-8 (max)", "max"),),
     }
@@ -340,6 +344,14 @@ HIL_ENTRIES = [
         "createdAt": "2026-04-29T23:26:37.000Z",
     },
     {
+        "model": "Claude Fable 5",
+        "rank": 1,
+        "score": 56.33,
+        "confidenceInterval_upper": 5.5,
+        "company": "anthropic",
+        "createdAt": "2026-07-20T20:29:06.000Z",
+    },
+    {
         "model": "Claude Opus 4.8",
         "rank": 1,
         "score": 22.33,
@@ -352,6 +364,22 @@ HIL_ENTRIES = [
         "score": 20.33,
         "company": "google",
         "createdAt": "2026-04-16T15:15:12.000Z",
+    },
+    {
+        "model": "GPT 5.6 Sol",
+        "rank": 2,
+        "score": 32.33,
+        "confidenceInterval_upper": 5.49,
+        "company": "openai",
+        "createdAt": "2026-07-20T20:29:06.000Z",
+    },
+    {
+        "model": "GLM 5.2",
+        "rank": 2,
+        "score": 43.67,
+        "confidenceInterval_upper": 5.65,
+        "company": "zai",
+        "createdAt": "2026-07-20T20:29:06.000Z",
     },
     {
         "model": "kimi-k2.6",
@@ -396,6 +424,16 @@ MCP_ATLAS_ENTRIES = [
         "score": 75.3,
         "company": "openai",
         "createdAt": "2026-04-28T17:25:29.000Z",
+    },
+    {
+        "model": "gpt-5.6 (sol)",
+        "rank": 2,
+        "score": 81.8,
+        "confidenceInterval_upper": 2.4,
+        "company": "openai",
+        "isNew": True,
+        "new": True,
+        "createdAt": "2026-07-15T19:04:43.000Z",
     },
     {
         "model": "Claude Fable 5",
@@ -874,8 +912,14 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 29.1
     assert by_model["openai/gpt-5.5"].thinking_level == "medium"
+    assert by_model["openai/gpt-5.6-sol"].score == 32.33
+    assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
+    assert by_model["anthropic/claude-fable-5"].score == 56.33
+    assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
     assert by_model["anthropic/claude-opus-4-8"].score == 22.33
     assert by_model["anthropic/claude-opus-4-8"].thinking_level == "off"
+    assert by_model["fireworks/zai-org/GLM-5.2"].score == 43.67
+    assert by_model["fireworks/zai-org/GLM-5.2"].thinking_level == "max"
     # Kimi K2.6 left the router catalog, so it has no reviewed alias.
     assert "baseten/moonshotai/Kimi-K2.6" not in by_model
     assert "fireworks/moonshotai/Kimi-K2.6" not in by_model
@@ -890,6 +934,8 @@ def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 75.3
     assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
+    assert by_model["openai/gpt-5.6-sol"].score == 81.8
+    assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
     assert by_model["anthropic/claude-fable-5"].score == 74.8
     assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
     assert by_model["anthropic/claude-opus-4-8"].score == 82.2
@@ -1202,6 +1248,152 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert by_level["medium"].score == 60.0
 
 
+def test_artificial_analysis_maps_every_claude_sonnet_5_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_GDPVAL_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias=alias,
+                name=row_name,
+                fields={"gdpval": score},
+            )
+            for alias, row_name, score in (
+                (
+                    "claude-sonnet-5-non-reasoning",
+                    "Claude Sonnet 5 (Non-reasoning)",
+                    1368.87,
+                ),
+                ("claude-sonnet-5-low", "Claude Sonnet 5 (low)", 1214.07),
+                (
+                    "claude-sonnet-5-medium",
+                    "Claude Sonnet 5 (medium)",
+                    1302.06,
+                ),
+                ("claude-sonnet-5-high", "Claude Sonnet 5 (high)", 1399.67),
+                (
+                    "claude-sonnet-5-xhigh",
+                    "Claude Sonnet 5 (xhigh)",
+                    1507.52,
+                ),
+                ("claude-sonnet-5", "Claude Sonnet 5 (max)", 1603.03),
+            )
+        ]
+    )
+
+    extraction = extract_gdpval_results(source_text, aliases)
+
+    sonnet_scores = {
+        result.thinking_level: result.score
+        for result in extraction.results
+        if result.model_id == "anthropic/claude-sonnet-5"
+    }
+    assert sonnet_scores == {
+        "off": 1368.87,
+        "low": 1214.07,
+        "medium": 1302.06,
+        "high": 1399.67,
+        "xhigh": 1507.52,
+        "max": 1603.03,
+    }
+
+
+def test_artificial_analysis_maps_every_claude_opus_5_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_GDPVAL_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias=alias,
+                name=row_name,
+                fields={"gdpval": score},
+            )
+            for alias, row_name, score in (
+                ("claude-opus-5-low", "Claude Opus 5 (low)", 1453.95),
+                ("claude-opus-5-medium", "Claude Opus 5 (medium)", 1631.63),
+                ("claude-opus-5-high", "Claude Opus 5 (high)", 1740.52),
+                ("claude-opus-5-xhigh", "Claude Opus 5 (xhigh)", 1827.24),
+                ("claude-opus-5", "Claude Opus 5 (max)", 1860.57),
+            )
+        ]
+    )
+
+    extraction = extract_gdpval_results(source_text, aliases)
+
+    opus_scores = {
+        result.thinking_level: result.score
+        for result in extraction.results
+        if result.model_id == "anthropic/claude-opus-5"
+    }
+    assert opus_scores == {
+        "low": 1453.95,
+        "medium": 1631.63,
+        "high": 1740.52,
+        "xhigh": 1827.24,
+        "max": 1860.57,
+    }
+
+
+def test_vals_ai_maps_source_reported_claude_sonnet_5_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=VALS_GPQA_EVAL_ID,
+    )
+    source_text = _vals_source_text(
+        {
+            "anthropic/claude-sonnet-5": {
+                "accuracy": 88.889,
+                "compute_effort": "max",
+            }
+        },
+        updated="2026-07-23",
+    )
+
+    extraction = extract_vals_ai_results(source_text, aliases)
+
+    sonnet_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "anthropic/claude-sonnet-5"
+    ]
+    assert len(sonnet_results) == 1
+    assert sonnet_results[0].score == 88.889
+    assert sonnet_results[0].thinking_level == "max"
+    assert sonnet_results[0].date == "2026-07-23"
+
+
+def test_vals_ai_skips_claude_opus_5_without_source_reported_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=VALS_GPQA_EVAL_ID,
+    )
+    source_text = _vals_source_text(
+        {
+            "anthropic/claude-opus-5": {
+                "accuracy": 91.667,
+                "reasoning_effort": None,
+                "compute_effort": None,
+            }
+        },
+        updated="2026-07-23",
+    )
+
+    extraction = extract_vals_ai_results(source_text, aliases)
+
+    assert all(
+        result.model_id != "anthropic/claude-opus-5" for result in extraction.results
+    )
+    assert "anthropic/claude-opus-5" in extraction.unmapped_labels
+
+
 def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:
     source_text = _aa_source_text(
         [
@@ -1308,8 +1500,8 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         await engine.dispose()
 
     by_result = {result.eval_id: result for result in results}
-    assert by_result[HIL_EVAL_ID].score_count == 2
-    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 3
+    assert by_result[HIL_EVAL_ID].score_count == 5
+    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 4
     assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 0
     assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 0
     assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 2
@@ -1366,6 +1558,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         "anthropic/claude-fable-5",
         "anthropic/claude-opus-4-8",
         "openai/gpt-5.5",
+        "openai/gpt-5.6-sol",
     ]
     assert [score.model_id for score in by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID]] == [
         "openai/gpt-4.1-mini",

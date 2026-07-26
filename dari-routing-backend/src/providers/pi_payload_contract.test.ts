@@ -96,32 +96,27 @@ const cases: PayloadCase[] = [
     "off",
   ),
   ...adaptiveAnthropicCases(
+    "anthropic/claude-sonnet-5",
+    ["off", "low", "medium", "high", "xhigh", "max"],
+    "high",
+    128_000,
+  ),
+  ...adaptiveAnthropicCases(
     "anthropic/claude-sonnet-4-6",
     ["off", "low", "medium", "high", "max"],
     "off",
   ),
-  ...(["off", "low", "medium", "high"] as const).map((level) => ({
-    model: "anthropic/claude-haiku-4-5",
-    config: modelConfig(
-      "anthropic",
-      "claude-haiku-4-5",
-      "anthropic-messages",
-      200_000,
-      ["off", "low", "medium", "high"],
-      "off",
-    ),
-    level,
-    expected:
-      level === "off"
-        ? { thinking: { type: "disabled" } }
-        : {
-            thinking: {
-              type: "enabled",
-              budget_tokens: { low: 2_048, medium: 8_192, high: 16_384 }[level],
-              display: "summarized",
-            },
-          },
-  })),
+  ...adaptiveAnthropicCases(
+    "anthropic/claude-opus-5",
+    ["off", "low", "medium", "high", "xhigh", "max"],
+    "high",
+    128_000,
+  ),
+  ...extendedAnthropicCases(
+    "anthropic/claude-haiku-4-5",
+    ["off", "low", "medium", "high"],
+    "off",
+  ),
   ...["deepseek-v4-pro", "deepseek-v4-flash"].flatMap((nativeName) => {
     const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : "DeepSeek-V4-Flash";
     return (["off", "high", "max"] as const).map((level) => ({
@@ -198,9 +193,21 @@ const defaultExpectations: Record<
     expected: { thinking: { type: "disabled" } },
     absent: ["output_config"],
   },
+  "anthropic/claude-sonnet-5": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
+  },
   "anthropic/claude-sonnet-4-6": {
     expected: { thinking: { type: "disabled" } },
     absent: ["output_config"],
+  },
+  "anthropic/claude-opus-5": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
   },
   "anthropic/claude-haiku-4-5": {
     expected: { thinking: { type: "disabled" } },
@@ -387,6 +394,7 @@ function adaptiveAnthropicCases(
   model: string,
   levels: ReasoningEffort[],
   defaultLevel: ReasoningEffort,
+  maxOutputTokens?: number,
 ): PayloadCase[] {
   return levels.map((level) => ({
     model,
@@ -397,6 +405,7 @@ function adaptiveAnthropicCases(
       1_000_000,
       levels,
       defaultLevel,
+      maxOutputTokens,
     ),
     level,
     expected:
@@ -407,6 +416,44 @@ function adaptiveAnthropicCases(
             output_config: { effort: level },
           },
     absent: level === "off" ? ["output_config"] : undefined,
+  }));
+}
+
+function extendedAnthropicCases(
+  model: string,
+  levels: ReasoningEffort[],
+  defaultLevel: ReasoningEffort,
+): PayloadCase[] {
+  const budgets: Partial<Record<ReasoningEffort, number>> = {
+    low: 2_048,
+    medium: 8_192,
+    high: 16_384,
+    xhigh: 16_384,
+    max: 16_384,
+  };
+  return levels.map((level) => ({
+    model,
+    config: modelConfig(
+      "anthropic",
+      model.slice("anthropic/".length),
+      "anthropic-messages",
+      200_000,
+      levels,
+      defaultLevel,
+      64_000,
+    ),
+    level,
+    expected:
+      level === "off"
+        ? { thinking: { type: "disabled" } }
+        : {
+            thinking: {
+              type: "enabled",
+              budget_tokens: budgets[level],
+              display: "summarized",
+            },
+          },
+    absent: ["output_config"],
   }));
 }
 

@@ -2577,6 +2577,79 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     }
 
 
+def test_default_router_model_catalog_includes_claude_opus_5() -> None:
+    opus = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "anthropic/claude-opus-5"
+    ]
+
+    assert opus.provider == "anthropic"
+    assert opus.context_window == 1_000_000
+    assert opus.max_output_tokens == 128_000
+    assert opus.cost == RouterModelCost(
+        input=5,
+        output=25,
+        cached_input=0.5,
+        cache_write=6.25,
+    )
+    assert opus.supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert opus.default_thinking_level == "high"
+    assert opus.average_output_tokens == {
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465,
+    }
+    assert opus.supports_fast_mode is True
+    assert opus.fast_mode_cost == RouterModelCost(
+        input=10,
+        output=50,
+        cached_input=1,
+        cache_write=12.5,
+    )
+
+
+def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
+    sonnet = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "anthropic/claude-sonnet-5"
+    ]
+
+    assert sonnet.provider == "anthropic"
+    assert sonnet.context_window == 1_000_000
+    assert sonnet.cost == RouterModelCost(
+        input=2,
+        output=10,
+        cached_input=0.2,
+        cache_write=2.5,
+    )
+    assert sonnet.supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert sonnet.max_output_tokens == 128_000
+    assert sonnet.default_thinking_level == "high"
+    assert sonnet.average_output_tokens == {
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465,
+    }
+
+
 def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
     muse_spark = {entry.id: entry for entry in default_router_model_catalog_entries()}[
         "meta/muse-spark-1.1"
@@ -2617,6 +2690,14 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
 
     assert entries["openai/gpt-4.1-mini"].supported_thinking_levels == ("off",)
     assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert entries["anthropic/claude-sonnet-5"].supported_thinking_levels == (
         "off",
         "low",
         "medium",

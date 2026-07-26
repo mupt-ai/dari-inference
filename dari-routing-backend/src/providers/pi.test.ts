@@ -972,6 +972,28 @@ test("Claude Fable 5 is available in the Pi model registry", () => {
   });
 });
 
+test("Claude Sonnet 5 is available in the Pi model registry", () => {
+  const anthropic = getModel("anthropic", "claude-sonnet-5");
+
+  expect(anthropic?.contextWindow).toBe(1_000_000);
+  expect(anthropic?.maxTokens).toBe(128_000);
+  expect(anthropic?.cost).toEqual({
+    input: 2,
+    output: 10,
+    cacheRead: 0.2,
+    cacheWrite: 2.5,
+  });
+  expect(getCompatSupportedThinkingLevels(anthropic)).toEqual([
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+});
+
 test("unknown Fireworks registry metadata is not invented", async () => {
   expect(await modelContextWindow("fireworks/acme/custom-model")).toBeNull();
 });
@@ -1010,6 +1032,41 @@ test("resolved model config overrides Pi registry execution metadata", () => {
   expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
   expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
   expect(model.contextWindow).toBe(131_000);
+});
+
+test("builds Claude Opus 5 from resolved catalog metadata without Pi registry support", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "anthropic",
+    native_model_id: "claude-opus-5",
+    api: "anthropic-messages",
+    base_url: "https://api.anthropic.com",
+    context_window: 1_000_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "high",
+    supports_managed_key: true,
+    fast_mode: true,
+    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
+  };
+
+  const model = buildModel(piFixture, "anthropic/claude-opus-5", null, config);
+
+  expect(model).toMatchObject({
+    id: "claude-opus-5",
+    name: "claude-opus-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    compat: { forceAdaptiveThinking: true },
+    defaultThinkingLevel: "high",
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    fastMode: true,
+  });
 });
 
 test("builds Meta Muse Spark from resolved catalog metadata without Pi registry support", () => {

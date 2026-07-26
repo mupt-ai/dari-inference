@@ -11,6 +11,8 @@
     "openai/gpt-5.5": "openai/gpt-5.5",
     "anthropic/claude-fable-5": "anthropic/claude-fable-5",
     "anthropic/claude-opus-4-8": "anthropic/claude-opus-4-8",
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5",
+    "anthropic/claude-opus-5": "anthropic/claude-opus-5",
     "anthropic/claude-sonnet-4-6": "anthropic/claude-sonnet-4-6",
     "fireworks/deepseek-ai/DeepSeek-V4-Pro": "deepseek/deepseek-v4-pro",
     "fireworks/zai-org/GLM-5.2": "zai/glm-5.2"
