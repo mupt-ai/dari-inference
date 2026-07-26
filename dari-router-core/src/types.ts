@@ -98,8 +98,8 @@ export type RouterEval = {
 // One stored prefix entry for a conversation chain, as resolved by the
 // host's prefix-hit storage. The core never persists these; it only consumes
 // them as explicit input to cost estimation and conversation-identity
-// recovery. Hosts may resolve entries past the cache-warmth window; those
-// belong in identityPrefixHits only.
+// recovery. Hosts may resolve entries past the cache-warmth window; `updated_at`
+// is what separates the warm ones from the identity-only ones.
 export type RouterPrefixHit = {
   hash: string;
   // Client-durable hash tier (no reasoning payloads, item ids, or

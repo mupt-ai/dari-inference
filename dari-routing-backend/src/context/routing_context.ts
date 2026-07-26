@@ -23,7 +23,6 @@ import {
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
 import { validateRoutingRequest } from "../strategies/routing";
-import { ROUTING_PREFIX_WARMTH_WINDOW_MS } from "../platform/routing_contract";
 import type { ResolvedRouter } from "../types";
 import {
   interactionPrefixContext,
@@ -95,16 +94,6 @@ export async function buildRoutingContext(args: {
     metadataLookup,
   });
   const pricing = pricingLookupForRouter(args.credentials);
-  // Resolve returns hits up to the conversation lookback. Only hits still
-  // inside the provider cache-warmth window may feed cost estimation; every
-  // recent hit may recover conversation identity and the previous decision.
-  const recentHits = args.credentials.prefix_hits ?? [];
-  const warmthCutoffMs =
-    (args.receivedAt ?? new Date()).getTime() - ROUTING_PREFIX_WARMTH_WINDOW_MS;
-  const warmHits = recentHits.filter((hit) => {
-    const updatedAtMs = Date.parse(hit.updated_at);
-    return Number.isFinite(updatedAtMs) && updatedAtMs >= warmthCutoffMs;
-  });
   const prepared = prepareCandidates({
     candidateModels: configuredCandidateModels,
     metadataLookup: capabilityLookup,
@@ -125,9 +114,12 @@ export async function buildRoutingContext(args: {
     ),
     messages: args.payload.messages ?? [],
     chainsByModel: prefix.chainByModel,
-    tailCharsByHashByModel: tailCharsByHashByModel(args.interaction, prefix),
-    prefixHits: warmHits,
-    identityPrefixHits: recentHits,
+    tailCharsFor: tailCharsLookup(args.interaction, prefix),
+    // Resolve returns hits up to the control plane's conversation lookback;
+    // core narrows them to the warmth window for cost estimation and keeps the
+    // rest for conversation identity and the previous decision.
+    prefixHits: args.credentials.prefix_hits ?? [],
+    nowMs: (args.receivedAt ?? new Date()).getTime(),
     looseChain: prefix.looseChain,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
@@ -156,27 +148,37 @@ export async function buildRoutingContext(args: {
   };
 }
 
-function tailCharsByHashByModel(
+/**
+ * Sizes the provider-visible tail that follows a matched prefix hash.
+ *
+ * Routing consults at most one hash per candidate — the anchor it actually
+ * matched — so this resolves on demand. Sizing every hash in every chain up
+ * front re-serialized a slice of the conversation once per message per model,
+ * which grew quadratically and dominated router time on long agent sessions.
+ * The tail depends only on where it starts, so results are shared across
+ * models rather than recomputed per chain.
+ */
+function tailCharsLookup(
   interaction: InteractionRequest,
   prefix: InteractionPrefixContext,
-): ReadonlyMap<string, ReadonlyMap<string, number>> {
-  return new Map(
-    [...prefix.itemIndexByHashByModel].map(([model, itemIndexes]) => [
-      model,
-      new Map(
-        [...itemIndexes].map(([hash, itemIndex]) => {
-          const tail = conversationMessages({
-            messages: interactionToChatCompletions({
-              ...interaction,
-              instructions: undefined,
-              items: interaction.items.slice(itemIndex + 1),
-            }).messages,
-          });
-          return [hash, JSON.stringify(tail).length];
-        }),
-      ),
-    ]),
-  );
+): (model: string, hash: string) => number | undefined {
+  const sizeByItemIndex = new Map<number, number>();
+  return (model, hash) => {
+    const itemIndex = prefix.itemIndexByHashByModel.get(model)?.get(hash);
+    if (itemIndex === undefined) return undefined;
+    const cached = sizeByItemIndex.get(itemIndex);
+    if (cached !== undefined) return cached;
+    const tail = conversationMessages({
+      messages: interactionToChatCompletions({
+        ...interaction,
+        instructions: undefined,
+        items: interaction.items.slice(itemIndex + 1),
+      }).messages,
+    });
+    const size = JSON.stringify(tail).length;
+    sizeByItemIndex.set(itemIndex, size);
+    return size;
+  };
 }
 
 function derivePrefixContext(args: {

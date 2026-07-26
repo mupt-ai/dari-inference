@@ -257,3 +257,32 @@ test("Anthropic Messages ingress accepts only Anthropic effort spellings", () =>
     messages: [{ role: "user", content: "hello" }],
   })).toThrow("Unsupported Anthropic effort 'xhigh'");
 });
+
+test("Anthropic Messages ingress keys the provider cache by Claude Code session id", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 128,
+    metadata: {
+      user_id: JSON.stringify({
+        device_id: "device-shared-across-conversations",
+        account_uuid: "",
+        session_id: "a6251bd4-14d9-49ce-ad66-26cfafd2543a",
+      }),
+    },
+    messages: [{ role: "user", content: "hello" }],
+  });
+  expect(request.promptCacheKey).toBe("a6251bd4-14d9-49ce-ad66-26cfafd2543a");
+});
+
+test("Anthropic Messages ingress ignores a metadata user_id carrying no session", () => {
+  for (const userId of ["plain-account-identifier", JSON.stringify({ device_id: "d" })]) {
+    const request = anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 128,
+      metadata: { user_id: userId },
+      messages: [{ role: "user", content: "hello" }],
+    });
+    expect(request.user).toBe(userId);
+    expect(request.promptCacheKey).toBeUndefined();
+  }
+});

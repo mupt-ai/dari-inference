@@ -80,6 +80,7 @@ const input: RouteInput = {
     [GLM, []],
   ]),
   prefixHits: [],
+  nowMs: Date.now(),
   toolChoiceFp: "",
   responseFormatFp: "",
   evals: [

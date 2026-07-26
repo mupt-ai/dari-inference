@@ -33,6 +33,9 @@ const PRICING: Record<string, ModelPricing> = {
   [SONNET]: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
 };
 
+const HIT_WRITTEN_AT = "2026-07-21T00:00:00Z";
+const NOW_MS = Date.parse(HIT_WRITTEN_AT);
+
 function routeInput(overrides: Partial<RouteInput> = {}): RouteInput {
   return {
     candidateModels: [MINI, SONNET],
@@ -71,9 +74,10 @@ function routeInput(overrides: Partial<RouteInput> = {}): RouteInput {
         response_format_fp: "fp-format",
         reasoning_bucket: "medium",
         reason: "warm incumbent",
-        updated_at: "2026-07-21T00:00:00Z",
+        updated_at: HIT_WRITTEN_AT,
       },
     ],
+    nowMs: NOW_MS,
     toolChoiceFp: "fp-tools",
     responseFormatFp: "fp-format",
     evals: [
@@ -135,10 +139,11 @@ test("prepareRoute recovers conversation state and builds the selector request",
 
 test("cross-model anchors size the tail from the candidate's chain", () => {
   const prepared = prepareRoute(routeInput({
-    tailCharsByHashByModel: new Map([
-      [MINI, new Map([["mini-h1", 4]])],
-      [SONNET, new Map([["sonnet-h1", 400]])],
-    ]),
+    tailCharsFor: (model, hash) =>
+      new Map([
+        [MINI, new Map([["mini-h1", 4]])],
+        [SONNET, new Map([["sonnet-h1", 400]])],
+      ]).get(model)?.get(hash),
   }));
   const estimateByModel = new Map(
     prepared.costEstimates.map((estimate) => [estimate.model, estimate]),
@@ -240,12 +245,8 @@ test("cost estimation failures degrade to warnings instead of failing the route"
 // A hit past the cache-warmth window still names the conversation: identity
 // hits recover the id and previous decision, but never feed cost estimation.
 test("stale identity hits recover the conversation without claiming warmth", () => {
-  const staleHit = routeInput().prefixHits![0]!;
   const prepared = prepareRoute(
-    routeInput({
-      prefixHits: [],
-      identityPrefixHits: [staleHit],
-    }),
+    routeInput({ nowMs: NOW_MS + 10 * 60 * 1000 }),
   );
 
   expect(prepared.conversationId).toBe("conv_1");
@@ -271,8 +272,7 @@ test("loose-tier matches recover the conversation when strict chains miss", () =
   };
   const prepared = prepareRoute(
     routeInput({
-      prefixHits: [],
-      identityPrefixHits: [looseHit],
+      prefixHits: [looseHit],
       looseChain: ["loose-h1", "loose-h2"],
     }),
   );
@@ -297,7 +297,7 @@ test("the deepest identity hit wins across hash tiers", () => {
   };
   const prepared = prepareRoute(
     routeInput({
-      identityPrefixHits: [shallowStrict, deepLoose],
+      prefixHits: [shallowStrict, deepLoose],
       looseChain: ["loose-h1", "loose-h2", "loose-h3"],
     }),
   );
@@ -327,8 +327,7 @@ test("equal-depth identity ties prefer strict matches, then recency", () => {
   for (const order of [[strictHit, looseTwin], [looseTwin, strictHit]]) {
     const prepared = prepareRoute(
       routeInput({
-        prefixHits: [],
-        identityPrefixHits: order,
+        prefixHits: order,
         looseChain: ["loose-h1"],
       }),
     );
@@ -343,8 +342,7 @@ test("equal-depth identity ties prefer strict matches, then recency", () => {
   for (const order of [[looseTwin, olderTwin], [olderTwin, looseTwin]]) {
     const prepared = prepareRoute(
       routeInput({
-        prefixHits: [],
-        identityPrefixHits: order,
+        prefixHits: order,
         looseChain: ["loose-h1"],
       }),
     );
