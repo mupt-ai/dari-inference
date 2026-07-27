@@ -55,8 +55,8 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
         candidate.reasoningEffort === run.decision.reasoningEffort,
     ),
   ).toBe(true);
-  expect(run.decision.reason).toMatch(
-    /^GRPO policy router-grpo-fullctx150-nf4@eda01bf907bd selected anonymous action [A-C]\.$/,
+  expect(run.decision.reason).toBe(
+    `Policy selected ${run.decision.selectedModel}/${run.decision.reasoningEffort}.`,
   );
   expect(run.selectorModel).toBe(
     "grpo-policy/router-grpo-fullctx150-nf4@eda01bf907bd",

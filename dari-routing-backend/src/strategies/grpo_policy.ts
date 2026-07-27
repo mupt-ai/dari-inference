@@ -122,7 +122,7 @@ async function callGrpoPolicy(
   const decision: RoutingDecision = {
     selectedModel: selectedCandidate.model,
     reasoningEffort: selectedCandidate.reasoningEffort,
-    reason: `GRPO policy ${sample.model}@${sample.hfAdapterRevision.slice(0, 12)} selected anonymous action ${selected.action}.`,
+    reason: `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`,
   };
   const selectorModel = `grpo-policy/${sample.model}@${sample.hfAdapterRevision.slice(0, 12)}`;
 
