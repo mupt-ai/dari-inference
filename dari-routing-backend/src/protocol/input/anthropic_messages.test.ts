@@ -249,13 +249,27 @@ test("Anthropic Messages ingress rejects image transports the provider bridge ca
   })).toThrow("use a base64 image source");
 });
 
-test("Anthropic Messages ingress accepts only Anthropic effort spellings", () => {
+test("Anthropic Messages ingress accepts every Anthropic effort spelling", () => {
+  for (const effort of ["low", "medium", "high", "xhigh", "max"] as const) {
+    const request = anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      thinking: { type: "adaptive" },
+      output_config: { effort },
+      messages: [{ role: "user", content: "hello" }],
+    });
+
+    expect(request.reasoning).toEqual({ effort, enabled: true });
+  }
+});
+
+test("Anthropic Messages ingress rejects non-Anthropic effort spellings", () => {
   expect(() => anthropicMessagesToInteraction({
     model: "dari/routing",
     max_tokens: 100,
-    output_config: { effort: "xhigh" },
+    output_config: { effort: "minimal" },
     messages: [{ role: "user", content: "hello" }],
-  })).toThrow("Unsupported Anthropic effort 'xhigh'");
+  })).toThrow("Unsupported Anthropic effort 'minimal'");
 });
 
 test("Anthropic Messages ingress keys the provider cache by Claude Code session id", () => {
