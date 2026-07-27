@@ -75,6 +75,11 @@ Caveats:
   non-reasoning row. The dateless `claude-opus-5` row is the `max` variant.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
+- Kimi K3 always reasons and accepts only `low`, `high`, and `max` effort; the
+  Artificial Analysis `kimi-k3` slug is evaluated at `max`, matching its Scale
+  AI `kimi-k3 (max)` label. Scores are available for Intelligence Index,
+  SciCode, Long Context Reasoning, HLE, CritPt, GDPval, Omniscience, and
+  APEX-Agents-AA.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded
   model metadata payload. The JSON-LD block alone is not enough for the router
   catalog coverage because it only lists the current leaderboard rows.

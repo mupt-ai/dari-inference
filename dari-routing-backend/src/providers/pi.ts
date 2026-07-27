@@ -7,7 +7,7 @@ import {
   type ReasoningEffort,
 } from "@dari/router-core";
 import { HttpError } from "../http/errors";
-import { contextWindowOverride, runtimeCompat } from "../models/runtime_overrides";
+import { contextWindowOverride, inputModalitiesOverride, runtimeCompat } from "../models/runtime_overrides";
 import { buildContext } from "./pi_context";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
@@ -245,7 +245,7 @@ export function buildModel(
     api,
     baseUrl,
     reasoning: configuredThinking?.reasoning ?? registered?.reasoning ?? false,
-    input: registered?.input ?? ["text"],
+    input: registered?.input ?? inputModalitiesOverride(modelId) ?? ["text"],
     cost: price ?? registered?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens: config?.max_output_tokens ?? registered?.maxTokens ?? contextWindow,

@@ -27,6 +27,19 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   "anthropic/claude-sonnet-5": {
     supportsTemperature: false,
   },
+  // Kimi K3 is not in the installed Pi registry under the Fireworks provider.
+  // Fireworks returns preserved thinking in reasoning_content and accepts the
+  // model's documented low/high/max reasoning_effort values.
+  "fireworks/moonshotai/Kimi-K3": {
+    thinkingFormat: "deepseek",
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  },
+};
+
+// Models whose input modalities are not detectable from the Pi registry.
+const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
+  "fireworks/moonshotai/Kimi-K3": ["text", "image"],
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
@@ -42,9 +55,13 @@ export function contextWindowOverride(modelId: string): number | undefined {
   return MODEL_CONTEXT_OVERRIDES[canonicalModelId(modelId)];
 }
 
+export function inputModalitiesOverride(modelId: string): string[] | undefined {
+  return MODEL_INPUT_OVERRIDES[canonicalModelId(modelId)];
+}
+
 export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined, modelId?: string): unknown {
+  const compatOverride = modelId ? MODEL_COMPAT_OVERRIDES[canonicalModelId(modelId)] : undefined;
   if (provider !== "fireworks") {
-    const compatOverride = modelId ? MODEL_COMPAT_OVERRIDES[canonicalModelId(modelId)] : undefined;
     if (compatOverride === undefined) return registered?.compat;
     return {
       ...(isRecord(registered?.compat) ? registered.compat : {}),
@@ -55,10 +72,12 @@ export function runtimeCompat(provider: string, registered: Record<string, unkno
   // serverless cache hits ride on session-affinity headers pi-ai only sends
   // when compat asks for them, and several Fireworks chat templates (e.g.
   // DeepSeek) silently drop developer-role messages, so system prompts must
-  // go out under the system role. Registry-declared compat keys still win.
+  // go out under the system role. Registry-declared compat keys still win,
+  // and per-model overrides win over both for models the registry omits.
   return {
     sendSessionAffinityHeaders: true,
     supportsDeveloperRole: false,
     ...(isRecord(registered?.compat) ? registered.compat : {}),
+    ...compatOverride,
   };
 }

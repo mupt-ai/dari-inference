@@ -2696,12 +2696,12 @@ def test_default_router_model_catalog_includes_claude_opus_5() -> None:
     )
     assert opus.default_thinking_level == "high"
     assert opus.average_output_tokens == {
-        "off": 465,
-        "low": 465,
-        "medium": 465,
+        "off": 155,
+        "low": 291,
+        "medium": 372,
         "high": 465,
-        "xhigh": 465,
-        "max": 465,
+        "xhigh": 539,
+        "max": 620,
     }
     assert opus.supports_fast_mode is True
     assert opus.fast_mode_cost == RouterModelCost(

@@ -1134,6 +1134,48 @@ test("registry compat keys win over the fireworks defaults", () => {
   });
 });
 
+test("Fireworks Kimi K3 applies DeepSeek thinking format, image input, and low/high/max efforts", () => {
+  // Kimi K3 is not in the installed Pi registry under the fireworks provider,
+  // so the routing backend must supply the DeepSeek thinking format (to parse
+  // the reasoning_content field Fireworks returns) and the image input
+  // modality (Fireworks supports image input for K3). K3 always reasons and
+  // accepts only low/high/max, so no level may map to a disabled wire value.
+  const kimiConfig: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/kimi-k3",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: true,
+    cost: { input: 3, output: 15, cached_input: 0.3, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "fireworks/moonshotai/Kimi-K3", null, kimiConfig);
+  expect(model.compat).toMatchObject({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: false,
+    thinkingFormat: "deepseek",
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  });
+  expect(model.input).toEqual(["text", "image"]);
+  expect(model.reasoning).toBe(true);
+  expect(model.supportedThinkingLevels).toEqual(["low", "high", "max"]);
+  expect(model.defaultThinkingLevel).toBe("max");
+  // Unsupported levels must be nulled out, and "max" needs the explicit
+  // provider-native spelling because Pi does not infer extended levels.
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
 test("model metadata lookup uses Pi registry levels and local overrides", async () => {
   const metadata = await modelMetadataLookup({
     "openai/gpt-5.6-terra": {

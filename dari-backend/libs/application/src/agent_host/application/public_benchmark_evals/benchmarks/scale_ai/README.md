@@ -96,3 +96,6 @@ Caveats:
   router model.
 - None of the configured Scale leaderboards currently publishes a Claude
   Sonnet 5 or Claude Opus 5 row, so there are no Scale mappings for them yet.
+- Kimi K3 always reasons and accepts only `low`, `high`, and `max` effort.
+  MCP Atlas publishes a `kimi-k3 (max)` row, which maps to `max`. No other
+  Scale benchmark currently includes a K3 row.

@@ -15,7 +15,8 @@
     "anthropic/claude-opus-5": "anthropic/claude-opus-5",
     "anthropic/claude-sonnet-4-6": "anthropic/claude-sonnet-4-6",
     "fireworks/deepseek-ai/DeepSeek-V4-Pro": "deepseek/deepseek-v4-pro",
-    "fireworks/zai-org/GLM-5.2": "zai/glm-5.2"
+    "fireworks/zai-org/GLM-5.2": "zai/glm-5.2",
+    "fireworks/moonshotai/Kimi-K3": "kimi/kimi-k3"
   },
   "eval_scoped": {
     "evl_public_vals_swe_bench_verified": {

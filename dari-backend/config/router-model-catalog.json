@@ -172,41 +172,20 @@
       }
     },
     {
-      "id": "anthropic/claude-fable-5",
+      "id": "anthropic/claude-opus-5",
       "provider": "anthropic",
-      "display_name": "Claude Fable 5",
+      "display_name": "Claude Opus 5",
       "context_window": 1000000,
-      "supported_thinking_levels": ["low", "medium", "high", "xhigh", "max"],
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
       "default_thinking_level": "high",
       "average_output_tokens": {
-        "low": 465,
-        "medium": 465,
+        "off": 155,
+        "low": 291,
+        "medium": 372,
         "high": 465,
-        "xhigh": 465,
-        "max": 465
-      },
-      "supports_managed_key": true,
-      "cost": {
-        "input": 10,
-        "output": 50,
-        "cached_input": 1,
-        "cache_write": 12.5
-      }
-    },
-    {
-      "id": "anthropic/claude-opus-4-8",
-      "provider": "anthropic",
-      "display_name": "Claude Opus 4.8",
-      "context_window": 1000000,
-      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
-      "default_thinking_level": "off",
-      "average_output_tokens": {
-        "off": 465,
-        "low": 465,
-        "medium": 465,
-        "high": 465,
-        "xhigh": 465,
-        "max": 465
+        "xhigh": 539,
+        "max": 620
       },
       "supports_managed_key": true,
       "supports_fast_mode": true,
@@ -248,6 +227,58 @@
       }
     },
     {
+      "id": "anthropic/claude-fable-5",
+      "provider": "anthropic",
+      "display_name": "Claude Fable 5",
+      "context_window": 1000000,
+      "supported_thinking_levels": ["low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "high",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 1,
+        "cache_write": 12.5
+      }
+    },
+    {
+      "id": "anthropic/claude-opus-4-8",
+      "provider": "anthropic",
+      "display_name": "Claude Opus 4.8",
+      "context_window": 1000000,
+      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+      "default_thinking_level": "off",
+      "average_output_tokens": {
+        "off": 155,
+        "low": 291,
+        "medium": 372,
+        "high": 465,
+        "xhigh": 539,
+        "max": 620
+      },
+      "supports_managed_key": true,
+      "supports_fast_mode": true,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cached_input": 0.5,
+        "cache_write": 6.25
+      },
+      "fast_mode_cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 1,
+        "cache_write": 12.5
+      }
+    },
+    {
       "id": "anthropic/claude-sonnet-4-6",
       "provider": "anthropic",
       "display_name": "Claude Sonnet 4.6",
@@ -267,37 +298,6 @@
         "output": 15,
         "cached_input": 0.3,
         "cache_write": 3.75
-      }
-    },
-    {
-      "id": "anthropic/claude-opus-5",
-      "provider": "anthropic",
-      "display_name": "Claude Opus 5",
-      "context_window": 1000000,
-      "max_output_tokens": 128000,
-      "supported_thinking_levels": ["off", "low", "medium", "high", "xhigh", "max"],
-      "default_thinking_level": "high",
-      "average_output_tokens": {
-        "off": 465,
-        "low": 465,
-        "medium": 465,
-        "high": 465,
-        "xhigh": 465,
-        "max": 465
-      },
-      "supports_managed_key": true,
-      "supports_fast_mode": true,
-      "cost": {
-        "input": 5,
-        "output": 25,
-        "cached_input": 0.5,
-        "cache_write": 6.25
-      },
-      "fast_mode_cost": {
-        "input": 10,
-        "output": 50,
-        "cached_input": 1,
-        "cache_write": 12.5
       }
     },
     {
@@ -348,6 +348,36 @@
       }
     },
     {
+      "id": "fireworks/moonshotai/Kimi-K3",
+      "provider": "fireworks",
+      "display_name": "Kimi K3",
+      "native_model_id": "accounts/fireworks/models/kimi-k3",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": ["low", "high", "max"],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "average_output_tokens": {
+        "low": 117,
+        "high": 186,
+        "max": 248
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cached_input": 0.3,
+        "cache_write": 0
+      }
+    },
+    {
       "id": "fireworks/deepseek-ai/DeepSeek-V4-Pro",
       "provider": "fireworks",
       "display_name": "DeepSeek V4 Pro",
@@ -362,42 +392,15 @@
         "medium": "high"
       },
       "average_output_tokens": {
-        "off": 578,
+        "off": 193,
         "high": 578,
-        "max": 578
+        "max": 771
       },
       "supports_managed_key": true,
       "cost": {
         "input": 1.74,
         "output": 3.48,
         "cached_input": 0.145,
-        "cache_write": 0
-      }
-    },
-    {
-      "id": "fireworks/deepseek-ai/DeepSeek-V4-Flash",
-      "provider": "fireworks",
-      "display_name": "DeepSeek V4 Flash",
-      "native_model_id": "accounts/fireworks/models/deepseek-v4-flash",
-      "base_url": "https://api.fireworks.ai/inference/v1",
-      "api": "openai-completions",
-      "context_window": 1000000,
-      "supported_thinking_levels": ["off", "high", "max"],
-      "default_thinking_level": "high",
-      "thinking_level_aliases": {
-        "low": "high",
-        "medium": "high"
-      },
-      "average_output_tokens": {
-        "off": 598,
-        "high": 598,
-        "max": 598
-      },
-      "supports_managed_key": true,
-      "cost": {
-        "input": 0.14,
-        "output": 0.28,
-        "cached_input": 0.03,
         "cache_write": 0
       }
     },
@@ -416,8 +419,8 @@
         "medium": "high"
       },
       "average_output_tokens": {
-        "off": 295,
-        "high": 295,
+        "off": 74,
+        "high": 221,
         "max": 295
       },
       "supports_managed_key": true,
@@ -427,6 +430,34 @@
         "cached_input": 0.14,
         "cache_write": 0
       }
+    },
+    {
+      "id": "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+      "provider": "fireworks",
+      "display_name": "DeepSeek V4 Flash",
+      "native_model_id": "accounts/fireworks/models/deepseek-v4-flash",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "api": "openai-completions",
+      "context_window": 1000000,
+      "supported_thinking_levels": ["off", "high", "max"],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "average_output_tokens": {
+        "off": 199,
+        "high": 598,
+        "max": 797
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 0.14,
+        "output": 0.28,
+        "cached_input": 0.03,
+        "cache_write": 0
+      }
     }
+
   ]
 }

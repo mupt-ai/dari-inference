@@ -72,6 +72,9 @@
     "fireworks/zai-org/GLM-5.2": {
       "off": "glm-5-2-non-reasoning",
       "max": "glm-5-2"
+    },
+    "fireworks/moonshotai/Kimi-K3": {
+      "max": "kimi-k3"
     }
   },
   "eval_scoped": {}
