@@ -1,6 +1,8 @@
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
+import { requireCandidateModels } from "../models/ids";
+import { validateChatCompletionsRequest } from "../protocol/input/chat_completions_validation";
 import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 
@@ -42,7 +44,6 @@ const {
   createLlmSelectorBackend,
   selectModel: selectModelWithBackend,
   selectorTraceFromError,
-  validateRoutingRequest,
 } = await import("./routing");
 mock.restore();
 
@@ -83,126 +84,132 @@ afterAll(() => {
 });
 
 test("validates requests against saved router models", () => {
+  validateChatCompletionsRequest({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
   expect(
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-      ["openai/gpt-4.1-mini", "openai/gpt-4.1-mini"],
-    ),
+    requireCandidateModels([
+      "openai/gpt-4.1-mini",
+      "openai/gpt-4.1-mini",
+    ]),
   ).toEqual(["openai/gpt-4.1-mini"]);
 
   expect(() =>
-    validateRoutingRequest(
-      { model: "openai/gpt-4.1-mini", messages: [{ role: "user", content: "hello" }] },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "openai/gpt-4.1-mini",
+      messages: [{ role: "user", content: "hello" }],
+    }),
   ).toThrow("Only model 'dari/routing' is supported.");
-  expect(() => validateRoutingRequest({ model: "dari/routing", messages: [] }, ["openai/gpt-4.1-mini"])).toThrow(
+  expect(() => validateChatCompletionsRequest({
+    model: "dari/routing",
+    messages: [],
+  })).toThrow(
     "messages must include at least one message.",
   );
 });
 
 test("rejects unsupported message roles and remote image URLs", () => {
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "moderator", content: "hello" }] },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "moderator", content: "hello" }],
+    }),
   ).toThrow("Unsupported message role");
 
   expect(() =>
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [
-          { role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/image.png" } }] },
-        ],
-      },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [
+        {
+          role: "user",
+          content: [{
+            type: "image_url",
+            image_url: { url: "https://example.com/image.png" },
+          }],
+        },
+      ],
+    }),
   ).toThrow("Unsupported image_url");
 });
 
 test("rejects malformed message content, options, tool history, and tool definitions", () => {
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: [null] } as any] },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: [null] } as any],
+    }),
   ).toThrow("Unsupported content part");
 
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: { type: "text", text: "hello" } } as any] },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{
+        role: "user",
+        content: { type: "text", text: "hello" },
+      } as any],
+    }),
   ).toThrow("content must be a string, an array, or null");
 
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], stream: "false" as any },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      stream: "false" as any,
+    }),
   ).toThrow("stream must be a boolean");
 
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "user", content: "hello" }], n: 2 } as ChatCompletionRequest,
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      n: 2,
+    } as ChatCompletionRequest),
   ).toThrow("Only n=1 is supported");
 
   expect(() =>
-    validateRoutingRequest(
-      { model: "dari/routing", messages: [{ role: "tool", content: "72 and sunny" }] },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "tool", content: "72 and sunny" }],
+    }),
   ).toThrow("tool_call_id is required");
 
   expect(() =>
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-        tools: [{ type: "function", function: { parameters: { type: "object" } } }],
-      },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      tools: [{
+        type: "function",
+        function: { parameters: { type: "object" } },
+      }],
+    }),
   ).toThrow("function.name must be a non-empty string");
 });
 
 test("validates reasoning request options", () => {
   expect(() =>
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-        reasoning_effort: "turbo" as never,
-      },
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      reasoning_effort: "turbo" as never,
+    }),
   ).toThrow("reasoning_effort is not supported.");
 
   expect(() =>
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-        reasoning: { effort: "high" },
-      } as ChatCompletionRequest,
-      ["openai/gpt-4.1-mini"],
-    ),
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      reasoning: { effort: "high" },
+    } as ChatCompletionRequest),
   ).toThrow("reasoning is not supported; use reasoning_effort.");
 
-  expect(
-    validateRoutingRequest(
-      {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-        reasoning_effort: "off",
-      },
-      ["openai/gpt-4.1-mini"],
-    ),
-  ).toEqual(["openai/gpt-4.1-mini"]);
+  expect(() =>
+    validateChatCompletionsRequest({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      reasoning_effort: "off",
+    })
+  ).not.toThrow();
 });
 
 test("selects a model returned as strict JSON", async () => {

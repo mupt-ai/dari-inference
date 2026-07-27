@@ -2383,6 +2383,14 @@ class RoutingPrefixEntry(Base):
     # Anthropic content-block position of the serving request's cache
     # breakpoint (its last user message), used for the lookback gate.
     block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Exact serving-provider-visible block depth. NULL on entries written
+    # before provider-aware accounting; block_depth remains the rolling-
+    # deployment-safe legacy convention.
+    provider_block_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Strict-chain depth of the provider input represented by prompt_tokens.
+    # The entry's primary hash may extend through the output for conversation
+    # identity. NULL on entries written before split anchor accounting.
+    prompt_anchor_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cache_read_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cache_write_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)

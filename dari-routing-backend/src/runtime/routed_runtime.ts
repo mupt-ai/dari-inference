@@ -19,7 +19,6 @@ import {
 } from "../context/routing_state";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 import {
   completeNonStreaming,
@@ -307,12 +306,10 @@ export async function loadProductionRoutedRuntimeExperiment(
 async function prepareExplicitRoutedCompletion(
   args: ExplicitRoutedInteractionArgs,
 ): Promise<PreparedRoutedCompletion> {
-  const payload = interactionToChatCompletions(args.interaction);
   const receivedAt = new Date();
   const routing = await buildRoutingContext({
     routerId: args.routerId,
     interaction: args.interaction,
-    payload,
     credentials: args.credentials,
     previousDecision: args.previousDecision,
     receivedAt,
@@ -322,7 +319,6 @@ async function prepareExplicitRoutedCompletion(
     routerId: args.routerId,
     receivedAt,
     interaction: args.interaction,
-    payload,
     protocol: inProcessProtocol,
     credentials: args.credentials,
     billable: args.billable ?? false,
@@ -543,10 +539,10 @@ async function selectDecision(
   selectorBackend: SelectorBackend,
   requireSelectorDecision = false,
 ): Promise<RoutedDecision> {
-  const { credentials, payload, reporter, routing } = prepared;
+  const { credentials, reporter, routing } = prepared;
   try {
     const routed = await routeDecision({
-      payload,
+      selectorMessages: routing.selectorMessages,
       resolution: routing.candidateResolution,
       credentials,
       previousDecision: routing.previousDecision,
@@ -674,7 +670,7 @@ function runtimeResult(
 ): RoutedRuntimeResult {
   const decision = result.choice.decision;
   const chain = prepared.routing.prefix.chainByModel.get(decision.selectedModel);
-  const target = prepared.routing.prefix.targetByModel.get(decision.selectedModel);
+  const target = prepared.routing.targetsByModel.get(decision.selectedModel);
   const usage = isRecord(result.output.usage) ? result.output.usage : null;
   const inputTokens = tokenCount(usage?.input);
   const cacheReadTokens = tokenCount(usage?.cacheRead);
@@ -704,6 +700,8 @@ function runtimeResult(
         target,
         conversationId: prepared.routing.conversationId,
         blockDepth: prepared.routing.blockDepth,
+        providerBlockDepth:
+          prepared.routing.providerBlockDepthFor(decision.selectedModel),
         fingerprints: prepared.routing.prefix.fingerprints,
         usage,
         benchmarkReplayDepth: benchmarkReplay.depth,

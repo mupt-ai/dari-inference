@@ -245,6 +245,8 @@ def routing_log_payload(
             model="anthropic/claude-sonnet-4-6",
             message_depth=4,
             block_depth=3,
+            provider_block_depth=5,
+            prompt_anchor_depth=3,
             input_tokens=10,
             cache_read_tokens=2000,
             cache_write_tokens=500,

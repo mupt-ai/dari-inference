@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { prefixChain } from "@dari/router-core";
+import { optionsFingerprints, prefixChain } from "@dari/router-core";
 
 import type {
   InteractionOutput,
@@ -38,12 +38,47 @@ test("Chat-compatible requests retain the established prefix chain", () => {
       { type: "message", role: "assistant", content: [{ type: "text", text: "Hi" }], contentShape: "string" },
       { type: "message", role: "user", content: [{ type: "text", text: "Next" }], contentShape: "string" },
     ],
-    tools: [],
-    generation: {},
+    tools: [{
+      kind: "function",
+      namespace: "files",
+      name: "read",
+      description: "Read a file.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+      },
+      strict: true,
+    }],
+    toolChoice: { kind: "function", namespace: "files", name: "read" },
+    responseFormat: {
+      type: "json_schema",
+      name: "answer",
+      schema: {
+        type: "object",
+        properties: { answer: { type: "string" } },
+      },
+      strict: true,
+    },
+    generation: {
+      temperature: 0.2,
+      topP: 0.9,
+      maxOutputTokens: 256,
+      stop: ["DONE"],
+    },
     stream: false,
   };
+  const projected = interactionToChatCompletions(interaction);
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
-    prefixChain("rtr_1", interactionToChatCompletions(interaction))
+    prefixChain("rtr_1", projected)
+  );
+  expect(
+    interactionPrefixContext(
+      "rtr_1",
+      interaction,
+      new Map([["openai/gpt-5.5", OPENAI]]),
+    ).fingerprints,
+  ).toEqual(
+    optionsFingerprints(projected),
   );
 });
 
@@ -578,7 +613,7 @@ test("Responses tool history exposes both composite and portable lookup variants
   expect(lookup.has(anthropic.at(-1) ?? "")).toBe(true);
 });
 
-test("model chains retain exact provider identities for hit validation", () => {
+test("model chains retain provider-specific hashes and item indexes", () => {
   const context = interactionPrefixContext(
     "rtr_1",
     request(),
@@ -590,7 +625,6 @@ test("model chains retain exact provider identities for hit validation", () => {
   expect(context.chainByModel.get("openai/gpt-5.5")).not.toEqual(
     context.chainByModel.get("anthropic/claude-sonnet-4-6")
   );
-  expect(context.targetByModel.get("openai/gpt-5.5")).toEqual(OPENAI);
   const openAIChain = context.chainByModel.get("openai/gpt-5.5") ?? [];
   const itemIndexes = context.itemIndexByHashByModel.get("openai/gpt-5.5");
   expect(openAIChain.map((hash) => itemIndexes?.get(hash))).toEqual([0, 2, 3, 4]);

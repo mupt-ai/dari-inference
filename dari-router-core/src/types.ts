@@ -118,7 +118,15 @@ export type RouterPrefixHit = {
   next_model?: string | null;
   next_reasoning_effort?: ReasoningEffort | null;
   message_depth: number;
+  // Legacy Chat-projection block depth, retained for compatibility with
+  // existing hosts and rolling deployments.
   block_depth: number;
+  // Candidate-provider-visible block depth. Null/absent on entries written
+  // before provider-aware prompt accounting was introduced.
+  provider_block_depth?: number | null;
+  // Depth of the provider input represented by prompt_tokens. The entry hash
+  // may extend through provider output for conversation identity.
+  prompt_anchor_depth?: number | null;
   prompt_tokens: number;
   // Running maximum prompt depth of the hypothetical sticky benchmark.
   // Hosts persist this with prefix state so future turns can price the

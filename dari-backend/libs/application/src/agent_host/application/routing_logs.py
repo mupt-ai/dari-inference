@@ -420,6 +420,8 @@ class RoutingRequestLogService:
                 "next_reasoning_effort": entry.next_reasoning_effort,
                 "message_depth": entry.message_depth,
                 "block_depth": entry.block_depth,
+                "provider_block_depth": entry.provider_block_depth,
+                "prompt_anchor_depth": entry.prompt_anchor_depth,
                 "input_tokens": entry.input_tokens,
                 "cache_read_tokens": entry.cache_read_tokens,
                 "cache_write_tokens": entry.cache_write_tokens,

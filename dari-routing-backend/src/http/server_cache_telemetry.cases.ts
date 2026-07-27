@@ -9,6 +9,9 @@ import {
   testModelConfig,
   testState,
 } from "./server_test_fixture";
+import { promptMetrics } from "../context/provider_prompt_accounting";
+import type { ProviderIdentity } from "../interaction/types";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 
 test("reports completed requests with a prefix entry and conversation id", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
@@ -41,6 +44,7 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(typeof ingest.client_response_json).toBe("string");
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.message_depth).toBe(2);
+  expect(prefixEntry.provider_block_depth).toBe(1);
   expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
   expect(ingest.selected_provider).toBe("openai");
   const selector = ingest.selector as Record<string, unknown>;
@@ -328,6 +332,7 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
         model,
         message_depth: 2,
         block_depth: 1,
+        prompt_anchor_depth: 2,
         prompt_tokens: promptTokens,
         input_tokens: 0,
         cache_read_tokens: promptTokens,
@@ -347,17 +352,29 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
   const selectorPayload = JSON.parse(String(
     (testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content,
   ));
-  const expectedTail = [
-    {
-      role: "assistant",
-      content: [{ type: "text", text: "Visible assistant text." }],
-    },
-    {
-      role: "user",
-      content: [{ type: "text", text: "Follow up." }],
-    },
-  ];
-  const expectedTailTokens = Math.ceil(JSON.stringify(expectedTail).length / 4);
+  const target = {
+    provider: "openai",
+    api: "openai-responses",
+    model: "gpt-4.1-mini",
+  } satisfies ProviderIdentity;
+  const anchorItemIndex = prefix.itemIndexByHashByModel
+    .get(model)
+    ?.get(chain[1] ?? "");
+  if (anchorItemIndex === undefined) {
+    throw new Error("expected a provider-visible prefix item");
+  }
+  const expectedTailTokens = Math.ceil(
+    (
+      promptMetrics(interaction, target).serializedChars
+      - promptMetrics(
+        {
+          ...interaction,
+          items: interaction.items.slice(0, anchorItemIndex + 1),
+        },
+        target,
+      ).serializedChars
+    ) / 4,
+  );
   expect(selectorPayload.cost_estimates[0]).toMatchObject({
     model,
     warm_tokens: promptTokens,
@@ -442,6 +459,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     model,
     message_depth: depth,
     block_depth: depth,
+    prompt_anchor_depth: depth,
     prompt_tokens: promptTokens,
     input_tokens: 0,
     cache_read_tokens: 0,
@@ -526,13 +544,39 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     reason: "prior fireworks/zai-org/GLM-5.2",
   });
 
-  const newTailTokens = (depth: number) => Math.ceil(JSON.stringify(turn.messages.slice(depth)).length / 4);
+  const interaction = chatCompletionsToInteraction(turn);
+  const targetFor = (model: string): ProviderIdentity => {
+    const separator = model.indexOf("/");
+    const provider = model.slice(0, separator);
+    return {
+      provider,
+      api: provider === "anthropic"
+        ? "anthropic-messages"
+        : "openai-completions",
+      model: model.slice(separator + 1),
+    };
+  };
+  const newTailTokens = (model: string, depth: number) => {
+    const target = targetFor(model);
+    return Math.ceil(
+      (
+        promptMetrics(interaction, target).serializedChars
+        - promptMetrics(
+          {
+            ...interaction,
+            items: interaction.items.slice(0, depth),
+          },
+          target,
+        ).serializedChars
+      ) / 4,
+    );
+  };
   const byModel = new Map(
     (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((item) => [item.model, item])
   );
   expect(byModel.get("openai/gpt-5.2")).toMatchObject({
     warm_tokens: 2048,
-    est_prompt_tokens: 2048 + newTailTokens(2),
+    est_prompt_tokens: 2048 + newTailTokens("openai/gpt-5.2", 2),
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
@@ -540,7 +584,8 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
     warm_tokens: 5000,
-    est_prompt_tokens: 5000 + newTailTokens(4),
+    est_prompt_tokens:
+      5000 + newTailTokens("anthropic/claude-sonnet-4-6", 4),
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
@@ -548,7 +593,8 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
     warm_tokens: 1200,
-    est_prompt_tokens: 1200 + newTailTokens(6),
+    est_prompt_tokens:
+      1200 + newTailTokens("fireworks/zai-org/GLM-5.2", 6),
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
@@ -576,7 +622,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   const turn2 = {
     model: "dari/routing",
     messages: [
-      { role: "user", content: "hello" },
+      { role: "user", content: "h".repeat(200_000) },
       { role: "assistant", content: "hi" },
       { role: "user", content: "next question" },
     ],
@@ -624,6 +670,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
           reasoning_bucket: "medium",
           message_depth: 2,
           block_depth: 2,
+          prompt_anchor_depth: 2,
           prompt_tokens: 50_000,
           input_tokens: 0,
           cache_read_tokens: 50_000,

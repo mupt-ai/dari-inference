@@ -103,7 +103,6 @@ export async function buildProductionRoutingState(args: {
   const context = await buildRoutingContext({
     routerId: args.routerId,
     interaction,
-    payload: args.request,
     credentials: args.credentials,
     previousDecision: args.previousDecision,
   });
@@ -130,7 +129,7 @@ export async function buildProductionRoutingState(args: {
       evals: args.evals ?? args.credentials.evals ?? [],
       previousDecision: context.previousDecision ?? null,
       costEstimates: resolution.costEstimates,
-      messages: selectorSafeMessages(args.request.messages ?? []),
+      messages: selectorSafeMessages(context.selectorMessages),
       imputeEvalScores: args.credentials.eval_score_imputation ?? false,
     }),
     selectorSystemPrompt: SELECTOR_SYSTEM_PROMPT,

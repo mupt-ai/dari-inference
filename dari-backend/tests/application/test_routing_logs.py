@@ -94,6 +94,8 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
     assert entry.benchmark_replay_depth == 2510
+    assert entry.provider_block_depth == 5
+    assert entry.prompt_anchor_depth == 3
     assert entry.reasoning_bucket == "high"
 
 

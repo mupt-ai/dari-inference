@@ -1,7 +1,6 @@
 import type {
   ChatCompletionRequest,
   ChatMessage,
-  ResponseFormat,
 } from "@dari/router-core";
 
 import {
@@ -13,15 +12,17 @@ import type {
   InteractionContent,
   InteractionMessage,
   InteractionRequest,
-  InteractionResponseFormat,
-  InteractionTool,
-  InteractionToolChoice,
 } from "../../interaction/types";
+import {
+  interactionResponseFormatToChat,
+  interactionToolChoiceToChat,
+  interactionToolsToChat,
+} from "./chat_request_controls";
 import { chatReasoningDetailId } from "./chat_reasoning_detail";
 
-// The routing selector still consumes a Chat-shaped projection. This adapter is
-// intentionally output-only: canonical interaction history remains the source
-// of truth for provider execution.
+// Compatibility projection for consumers that explicitly require a
+// Chat-Completions-shaped request. Canonical interaction history remains the
+// runtime source of truth.
 export function interactionToChatCompletions(request: InteractionRequest): ChatCompletionRequest {
   const messages: ChatMessage[] = [];
   if (request.instructions) messages.push({ role: "system", content: request.instructions });
@@ -113,7 +114,7 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
     messages,
     stream: request.stream,
     prompt_cache_key: request.promptCacheKey,
-    tools: request.tools.length ? request.tools.map(interactionToolToChat) : undefined,
+    tools: interactionToolsToChat(request.tools),
     tool_choice: interactionToolChoiceToChat(request.toolChoice),
     parallel_tool_calls: request.parallelToolCalls,
     temperature: request.generation.temperature,
@@ -121,7 +122,7 @@ export function interactionToChatCompletions(request: InteractionRequest): ChatC
     max_completion_tokens: request.generation.maxOutputTokens,
     stop: request.generation.stop,
     reasoning_effort: request.reasoning?.effort,
-    response_format: toChatResponseFormat(request.responseFormat),
+    response_format: interactionResponseFormatToChat(request.responseFormat),
     metadata: request.metadata,
     user: request.user,
   };
@@ -195,47 +196,4 @@ function chatContentField(
           }
     ),
   };
-}
-
-function interactionToolToChat(tool: InteractionTool): Record<string, unknown> {
-  if (tool.kind === "hosted") return { ...tool.config };
-  if (tool.kind === "server_tool") {
-    return { type: "function", function: { name: tool.name, description: tool.description ?? "" } };
-  }
-  return {
-    type: "function",
-    function: {
-      name: toolWireName(tool.namespace, tool.name),
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      ...(tool.kind === "custom"
-        ? {
-            parameters: {
-              type: "object",
-              properties: { input: { type: "string" } },
-              required: ["input"],
-              additionalProperties: false,
-            },
-          }
-        : {
-            ...(tool.parameters !== undefined ? { parameters: tool.parameters } : {}),
-            ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
-          }),
-    },
-  };
-}
-
-function interactionToolChoiceToChat(
-  choice: InteractionToolChoice | undefined
-): ChatCompletionRequest["tool_choice"] {
-  if (choice === undefined || typeof choice === "string") return choice;
-  if (choice.kind === "hosted") {
-    return { type: choice.type } as ChatCompletionRequest["tool_choice"];
-  }
-  return { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
-}
-
-function toChatResponseFormat(format: InteractionResponseFormat | undefined): ResponseFormat | undefined {
-  if (format === undefined || format.type !== "json_schema") return format;
-  const { type: _, ...jsonSchema } = format;
-  return { type: "json_schema", json_schema: jsonSchema };
 }

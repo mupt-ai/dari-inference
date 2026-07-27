@@ -9,7 +9,12 @@ import {
   type ChatMessage,
 } from "@dari/router-core";
 
-import { appendChatText, interactionToChatCompletions } from "../protocol/output/chat_completions_request";
+import { appendChatText } from "../protocol/output/chat_completions_request";
+import {
+  interactionResponseFormatToChat,
+  interactionToolChoiceToChat,
+  interactionToolsToChat,
+} from "../protocol/output/chat_request_controls";
 import { assistantMessagePayload, chatHostedToolReplayPayload } from "../protocol/output/chat_completions";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
@@ -65,7 +70,6 @@ const LOOSE_SEED_SALT = "fp-loose-1";
 export type InteractionPrefixContext = {
   chainByModel: ReadonlyMap<string, string[]>;
   itemIndexByHashByModel: ReadonlyMap<string, ReadonlyMap<string, number>>;
-  targetByModel: ReadonlyMap<string, ProviderIdentity>;
   // Client-durable chain for conversation identity, target-independent.
   looseChain: string[];
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
@@ -103,9 +107,8 @@ export function interactionPrefixLookupHashes(routerId: string, request: Interac
 // reasoning payloads, item ids, and provider-specific canonicalization are
 // stripped. Distinct seed keeps its hashes disjoint from the strict tier.
 export function interactionLooseChain(routerId: string, request: InteractionRequest): string[] {
-  const chat = interactionToChatCompletions(request);
   let hash = sha256(
-    `${headHash(routerId, providerVisibleHeadRequest(request, chat))}\u0000${LOOSE_SEED_SALT}`,
+    `${headHash(routerId, fingerprintHeadRequest(request))}\u0000${LOOSE_SEED_SALT}`,
   );
   const chain: string[] = [];
   for (const message of looseFingerprintMessages(request.sourceProtocol, request.items)) {
@@ -134,9 +137,8 @@ export function interactionPrefixContext(
   return {
     chainByModel,
     itemIndexByHashByModel,
-    targetByModel: targets,
     looseChain: interactionLooseChain(routerId, request),
-    fingerprints: optionsFingerprints(interactionToChatCompletions(request)),
+    fingerprints: optionsFingerprints(fingerprintHeadRequest(request)),
   };
 }
 
@@ -177,8 +179,7 @@ function interactionPrefixStepsFor(
   target: ProviderIdentity | null,
   toolCallApi: string | null,
 ): Array<{ hash: string; itemIndex: number }> {
-  const chat = interactionToChatCompletions(request);
-  let hash = headHash(routerId, providerVisibleHeadRequest(request, chat));
+  let hash = headHash(routerId, fingerprintHeadRequest(request));
   const steps: Array<{ hash: string; itemIndex: number }> = [];
   const responses = request.sourceProtocol === "openai_responses";
   const messages = request.sourceProtocol === "openai_chat"
@@ -199,9 +200,8 @@ function interactionPrefixStepsFor(
   return steps;
 }
 
-function providerVisibleHeadRequest(
+function fingerprintHeadRequest(
   request: InteractionRequest,
-  chat: ChatCompletionRequest,
 ): ChatCompletionRequest {
   const systemParts = request.instructions ? [request.instructions] : [];
   for (const item of request.items) {
@@ -212,10 +212,13 @@ function providerVisibleHeadRequest(
     if (text) systemParts.push(text);
   }
   return {
-    ...chat,
+    model: request.model,
     messages: systemParts.length > 0
       ? [{ role: "system", content: systemParts.join("\n\n") }]
       : [],
+    tools: interactionToolsToChat(request.tools),
+    tool_choice: interactionToolChoiceToChat(request.toolChoice),
+    response_format: interactionResponseFormatToChat(request.responseFormat),
   };
 }
 

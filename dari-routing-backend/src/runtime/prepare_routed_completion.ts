@@ -1,12 +1,9 @@
-import type { ChatCompletionRequest } from "@dari/router-core";
-
 import {
   buildRoutingContext,
   derivePrefixLookupHashes,
   type RoutingContext,
 } from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter } from "../telemetry/report";
@@ -23,7 +20,6 @@ export type PreparedRoutedCompletion = {
   routerId: string;
   receivedAt: Date;
   interaction: InteractionRequest;
-  payload: ChatCompletionRequest;
   protocol: RoutedProtocol;
   credentials: ResolvedRouter;
   billable: boolean;
@@ -43,7 +39,6 @@ export async function prepareRoutedCompletion(args: {
   clientHarness?: ClientHarness;
   harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<PreparedRoutedCompletion> {
-  const payload = interactionToChatCompletions(args.interaction);
   const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
   // Direct /v1 callers are authenticated by API key, so their canonical
   // organization router is not known until this resolve completes. Fingerprint
@@ -74,7 +69,6 @@ export async function prepareRoutedCompletion(args: {
   const routing = await buildRoutingContext({
     routerId: prefixFingerprintRouterId,
     interaction: args.interaction,
-    payload,
     credentials,
     explicitConversationId: harnessConversationId,
     receivedAt: args.receivedAt,
@@ -85,9 +79,9 @@ export async function prepareRoutedCompletion(args: {
     clientRequestId: args.clientRequestId,
     credentials,
     routerId: canonicalRouterId,
-    payload,
     interaction: args.interaction,
     blockDepth: routing.blockDepth,
+    providerBlockDepthFor: routing.providerBlockDepthFor,
     zdr: routing.zdr,
     strategy: candidateResolution.strategy,
     receivedAt: args.receivedAt,
@@ -101,7 +95,7 @@ export async function prepareRoutedCompletion(args: {
     pricing: routing.pricing,
     chainByModel: routing.prefix.chainByModel,
     looseChain: routing.prefix.looseChain,
-    targetByModel: routing.prefix.targetByModel,
+    targetsByModel: routing.targetsByModel,
     fingerprints: routing.prefix.fingerprints,
   });
 
@@ -110,7 +104,6 @@ export async function prepareRoutedCompletion(args: {
     routerId: canonicalRouterId,
     receivedAt: args.receivedAt,
     interaction: args.interaction,
-    payload,
     protocol: args.protocol,
     credentials,
     billable,

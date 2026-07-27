@@ -10,6 +10,7 @@ import {
   deriveModelChainHits,
   estimateCandidateCosts,
   selectPromptAnchor,
+  type CandidatePromptEstimate,
   type PricingLookup,
 } from "./cost.js";
 import { warmPrefixHits } from "./cache_behavior.js";
@@ -53,7 +54,34 @@ export type RoutePreparationWarning = {
   error: unknown;
 };
 
-export type CandidatePreparationInput = {
+export type CandidatePromptAnchor = {
+  hash: string;
+  depth: number;
+};
+
+// Candidate preparation consumes explicit prompt-accounting facts instead of
+// inferring them from the selector's lossy message projection. Hosts may use
+// provider-visible IR semantics; prepareRoute supplies the legacy Chat
+// accounting behavior for public Chat-shaped callers.
+export type CandidatePromptAccounting = {
+  anchorSemantics: "matched_prefix" | "stored_input";
+  defaultBlockDepth: number;
+  providerBlockDepthFor: (model: string) => number;
+  // Return the full candidate-visible prompt when no anchor is supplied, or
+  // the suffix after a same-model anchor when one is supplied. Foreign-model
+  // token counts are never a valid baseline for this candidate's prompt.
+  promptEstimateFor: (
+    model: string,
+    anchor?: CandidatePromptAnchor,
+  ) => CandidatePromptEstimate;
+};
+
+export type LegacyTailCharsFor = (
+  model: string,
+  hash: string,
+) => number | undefined;
+
+type CandidatePreparationSharedInput = {
   candidateModels: string[];
   metadataLookup: CandidateMetadataLookup;
   requiredCapabilities: readonly HardCapability[];
@@ -68,19 +96,9 @@ export type CandidatePreparationInput = {
   averageOutputTokensByModel?: Readonly<
     Record<string, Partial<Record<ReasoningEffort, number>> | null>
   >;
-  // Full request message list, system messages included.
-  messages: ChatMessage[];
   // Per-candidate-model prefix-hash chains for the incoming conversation, as
   // computed by the host's fingerprinting (see fingerprint.ts / prefixChain).
   chainsByModel: ReadonlyMap<string, string[]>;
-  // Hosts with a richer canonical interaction representation can provide an
-  // exact provider-visible tail size for each prefix hash in that model's
-  // chain. Cross-model anchors are projected onto the candidate's hash at the
-  // matched depth so provider-specific item indexes never cross models. When
-  // absent, the core falls back to message-depth slicing.
-  // Queried only for the anchor each candidate actually matched, so hosts can
-  // resolve it on demand rather than sizing every hash in every chain.
-  tailCharsFor?: (model: string, hash: string) => number | undefined;
   // Prefix entries resolved by the host's prefix-hit storage: every entry
   // inside the host's conversation lookback, warm or not. Which of them are
   // still warm is decided here against nowMs, so a host never has to encode
@@ -97,6 +115,22 @@ export type CandidatePreparationInput = {
   previousDecision?: PreviousDecision;
   cacheScope?: ReasoningCacheScopeLookup;
 };
+
+// Rich hosts provide provider-visible accounting. Existing Chat-shaped hosts
+// provide messages and may override same-model suffix sizing. These modes are
+// mutually exclusive so preparation never silently ignores one representation.
+export type CandidatePreparationInput = CandidatePreparationSharedInput & (
+  | {
+      promptAccounting: CandidatePromptAccounting;
+      messages?: never;
+      tailCharsFor?: never;
+    }
+  | {
+      promptAccounting?: undefined;
+      messages: ChatMessage[];
+      tailCharsFor?: LegacyTailCharsFor;
+    }
+);
 
 export type CandidatePreparation = {
   blockDepth: number;
@@ -129,6 +163,16 @@ export type CandidatePreparation = {
 // Cost estimation is best-effort: a failure there surfaces as a warning and
 // leaves estimates empty rather than failing the route.
 export function prepareCandidates(input: CandidatePreparationInput): CandidatePreparation {
+  return prepareCandidatesWithAccounting(
+    input,
+    resolvePromptAccounting(input),
+  );
+}
+
+function prepareCandidatesWithAccounting(
+  input: CandidatePreparationSharedInput,
+  promptAccounting: CandidatePromptAccounting,
+): CandidatePreparation {
   const compatible = resolveCompatibleCandidates({
     requiredCapabilities: input.requiredCapabilities,
     requestedReasoningEffort: input.requestedReasoningEffort,
@@ -138,7 +182,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     metadataLookup: input.metadataLookup,
     modelThinkingLevels: input.modelThinkingLevels,
   });
-  const blockDepth = conversationBlockCount({ messages: input.messages });
+  const blockDepth = promptAccounting.defaultBlockDepth;
   const warnings: RoutePreparationWarning[] = [];
 
   let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
@@ -193,8 +237,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
       }
     }
 
-    const conversation = conversationMessages({ messages: input.messages });
-    const newTailCharsByCandidate = new Map(
+    const promptEstimatesByCandidate = new Map(
       compatible.candidates.map((candidate) => {
         const anchor = selectPromptAnchor(
           hits,
@@ -202,16 +245,17 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
           candidate.reasoningEffort,
           input.cacheScope,
         );
-        const candidateAnchorHash = anchor
-          ? input.chainsByModel.get(candidate.model)?.[anchor.depth - 1]
-          : undefined;
-        const exactTailChars = candidateAnchorHash
-          ? input.tailCharsFor?.(candidate.model, candidateAnchorHash)
-          : undefined;
-        const tail = anchor ? conversation.slice(anchor.depth) : input.messages;
+        const candidateAnchor = promptAnchorFor({
+          accounting: promptAccounting,
+          anchor,
+          chain: input.chainsByModel.get(candidate.model),
+        });
         return [
           routingCandidateKey(candidate),
-          exactTailChars ?? JSON.stringify(tail).length,
+          promptAccounting.promptEstimateFor(
+            candidate.model,
+            candidateAnchor,
+          ),
         ];
       }),
     );
@@ -219,7 +263,9 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
       candidates: compatible.candidates,
       hits,
       incomingBlockCount: blockDepth,
-      newTailCharsByCandidate,
+      incomingProviderBlockCountFor:
+        promptAccounting.providerBlockDepthFor,
+      promptEstimatesByCandidate,
       toolChoiceFp: input.toolChoiceFp,
       responseFormatFp: input.responseFormatFp,
       pricing: input.pricing,
@@ -261,7 +307,11 @@ export type RouteFallbackConfig = {
   requiresDifferentProvider: boolean;
 };
 
-export type RouteInput = CandidatePreparationInput & {
+export type RouteInput = CandidatePreparationSharedInput & {
+  // Full request message list, system messages included.
+  messages: ChatMessage[];
+  promptAccounting?: CandidatePromptAccounting;
+  tailCharsFor?: LegacyTailCharsFor;
   evals?: RouterEval[];
   selectorModel: string;
   // Selector context budget in characters (typically the selector model's
@@ -279,7 +329,11 @@ export type PreparedRoute = CandidatePreparation & {
 };
 
 export function prepareRoute(input: RouteInput): PreparedRoute {
-  const preparation = prepareCandidates(input);
+  const preparation = prepareCandidatesWithAccounting(
+    input,
+    input.promptAccounting
+      ?? chatPromptAccounting(input.messages, input.tailCharsFor),
+  );
   const resolution = preparation.candidateResolution;
   const fallbackConfig: RouteFallbackConfig = {
     enabled: input.modelFallbackEnabled !== false,
@@ -359,4 +413,66 @@ export async function route(
   }
   const outputText = await selector.select(prepared.selectorPreparation.selectorRequest);
   return { ...finalizeRoute(prepared, outputText), prepared };
+}
+
+export function chatPromptAccounting(
+  messages: ChatMessage[],
+  tailCharsFor?: LegacyTailCharsFor,
+): CandidatePromptAccounting {
+  const conversation = conversationMessages({ messages });
+  const blockDepth = conversationBlockCount({ messages });
+  return {
+    anchorSemantics: "matched_prefix",
+    defaultBlockDepth: blockDepth,
+    providerBlockDepthFor: () => blockDepth,
+    promptEstimateFor: (model, anchor) => {
+      if (anchor) {
+        const exact = tailCharsFor?.(model, anchor.hash);
+        if (exact !== undefined) {
+          return { chars: exact, reusesStoredPromptTokens: true };
+        }
+      }
+      return {
+        chars: JSON.stringify(
+          anchor ? conversation.slice(anchor.depth) : messages,
+        ).length,
+        reusesStoredPromptTokens: anchor !== undefined,
+      };
+    },
+  };
+}
+
+function promptAnchorFor(args: {
+  accounting: CandidatePromptAccounting;
+  anchor: ReturnType<typeof selectPromptAnchor>;
+  chain: readonly string[] | undefined;
+}): CandidatePromptAnchor | undefined {
+  if (!args.anchor) return undefined;
+  const depth =
+    args.accounting.anchorSemantics === "stored_input"
+      ? args.anchor.entry.prompt_anchor_depth
+      : args.anchor.depth;
+  if (
+    depth === undefined
+    || depth === null
+    || depth <= 0
+  ) {
+    return undefined;
+  }
+  const hash = args.chain?.[depth - 1];
+  return hash === undefined ? undefined : { hash, depth };
+}
+
+function resolvePromptAccounting(
+  input: CandidatePreparationInput,
+): CandidatePromptAccounting {
+  if (input.promptAccounting) return input.promptAccounting;
+  if (input.messages) {
+    return chatPromptAccounting(input.messages, input.tailCharsFor);
+  }
+  throw new RouterCoreError(
+    "invalid_request",
+    "Candidate preparation requires promptAccounting or messages",
+    "prompt_accounting_required",
+  );
 }

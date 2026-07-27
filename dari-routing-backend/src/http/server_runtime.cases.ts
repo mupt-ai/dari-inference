@@ -268,6 +268,7 @@ test("injected selector drives the shared routed runtime and provider output nor
     reasoning_bucket: "medium",
     message_depth: 2,
     block_depth: 1,
+    provider_block_depth: 1,
     prompt_tokens: 1305,
     input_tokens: 1100,
     cache_read_tokens: 200,
@@ -287,9 +288,13 @@ test("injected selector drives the shared routed runtime and provider output nor
     credentials: twoModelCredentials({ prefix_hits: [prefixHit] }),
   });
   expect(nextState.routing.conversationId).toBe(prefixHit.conversation_id);
-  expect(nextState.routing.costEstimates.find(
+  const continuedEstimate = nextState.routing.costEstimates.find(
     (estimate) => estimate.model === "anthropic/claude-sonnet-4-6",
-  )?.warm_tokens).toBeGreaterThan(0);
+  );
+  expect(continuedEstimate?.warm_tokens).toBeGreaterThan(0);
+  expect(continuedEstimate?.est_prompt_tokens).toBeGreaterThan(
+    prefixHit.prompt_tokens,
+  );
   expect(JSON.stringify(result)).not.toContain("sk-anthropic");
 });
 

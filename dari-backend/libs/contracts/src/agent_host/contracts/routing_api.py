@@ -522,6 +522,8 @@ class ResolveRouterPrefixHitBody(BaseModel):
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
     block_depth: int
+    provider_block_depth: int | None = None
+    prompt_anchor_depth: int | None = None
     prompt_tokens: int
     benchmark_replay_depth: int | None = None
     input_tokens: int
@@ -669,6 +671,8 @@ class RoutingPrefixEntryIngest(BaseModel):
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
     block_depth: int
+    provider_block_depth: int | None = None
+    prompt_anchor_depth: int | None = None
     input_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
