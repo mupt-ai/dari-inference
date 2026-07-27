@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatCompletionsConversationIdentity,
   claudeCodeConversationIdentity,
   codexConversationIdentity,
 } from "./harness_conversation_identity";
@@ -109,6 +110,33 @@ test("Claude Code rejects conflicting header and metadata sessions", () => {
   )).toThrow("Claude Code session identity fields must agree");
 });
 
+test("Chat Completions identity reads the session affinity header", () => {
+  expect(chatCompletionsConversationIdentity(
+    new Headers({ "x-session-affinity": ` ${THREAD_ID} ` }),
+  )).toEqual({ kind: "openai_chat_session", value: THREAD_ID });
+
+  // Session affinity is an opaque client token, not a Codex/Claude Code UUID.
+  expect(chatCompletionsConversationIdentity(
+    new Headers({ "x-session-affinity": "pi-session-42" }),
+  )).toEqual({ kind: "openai_chat_session", value: "pi-session-42" });
+});
+
+test("Chat Completions identity ignores non-affinity session headers", () => {
+  // Underscored `session_id` is dropped by common proxies, and
+  // `x-client-request-id` is per-request scoped, so neither can group turns.
+  expect(chatCompletionsConversationIdentity(
+    new Headers({
+      session_id: THREAD_ID,
+      "x-client-request-id": THREAD_ID,
+    }),
+  )).toBeUndefined();
+
+  expect(chatCompletionsConversationIdentity(new Headers())).toBeUndefined();
+  expect(chatCompletionsConversationIdentity(
+    new Headers({ "x-session-affinity": "   " }),
+  )).toBeUndefined();
+});
+
 test("client identity fields reject malformed and overlong values", () => {
   expect(() => claudeCodeConversationIdentity(
     new Headers({ "x-claude-code-session-id": "not-a-uuid" }),
@@ -129,4 +157,7 @@ test("client identity fields reject malformed and overlong values", () => {
     new Headers(),
     overlong,
   )).toThrow("metadata.user_id.session_id must not exceed 200 characters");
+  expect(() => chatCompletionsConversationIdentity(
+    new Headers({ "x-session-affinity": overlong }),
+  )).toThrow("x-session-affinity must not exceed 200 characters");
 });

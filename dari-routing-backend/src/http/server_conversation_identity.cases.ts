@@ -16,6 +16,8 @@ const CODEX_HEADERS = {
   }),
 };
 const CODEX_FORK_THREAD_ID = "019f930c-ba2d-7882-8dda-db915556b699";
+const PI_SESSION_ID = "019fa509-bb20-78f3-8a4b-10d77a30dbab";
+const PI_OTHER_SESSION_ID = "019fa50a-4f61-70b8-9c2e-6b1f0a3d5c47";
 
 test("Codex thread identity groups HTTP turns without changing cache affinity", async () => {
   const first = await postResponses({
@@ -187,6 +189,66 @@ test("Codex rejects conflicting thread identity projections before routing", asy
     },
   });
   expect(testState.providerCalls).toHaveLength(0);
+});
+
+test("Chat Completions session affinity groups turns with divergent transcripts", async () => {
+  const first = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "first" }] },
+    { "x-session-affinity": PI_SESSION_ID },
+  );
+  // A compacted harness turn shares no prefix with the turn before it, so
+  // grouping here can only come from the client-supplied session id.
+  const second = await postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "unrelated post-compaction turn" }],
+    },
+    { "x-session-affinity": PI_SESSION_ID },
+  );
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  expect(firstBody.dari_routing.conversation_id).toBe(
+    secondBody.dari_routing.conversation_id,
+  );
+  expect(firstBody.dari_routing.conversation_id).toMatch(
+    /^hconv_[0-9a-f]{64}$/,
+  );
+  expect(firstBody.dari_routing.conversation_id).not.toContain(PI_SESSION_ID);
+});
+
+test("Chat Completions sessions stay separate across session ids", async () => {
+  const first = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "shared" }] },
+    { "x-session-affinity": PI_SESSION_ID },
+  );
+  const second = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "shared" }] },
+    { "x-session-affinity": PI_OTHER_SESSION_ID },
+  );
+
+  expect((await first.json()).dari_routing.conversation_id).not.toBe(
+    (await second.json()).dari_routing.conversation_id,
+  );
+});
+
+test("Chat Completions without session affinity keeps transcript grouping", async () => {
+  const first = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "first" }],
+  });
+  const second = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "second" }],
+  });
+
+  const firstConversationId = (await first.json()).dari_routing.conversation_id;
+  expect(firstConversationId).not.toMatch(/^hconv_/);
+  expect(firstConversationId).not.toBe(
+    (await second.json()).dari_routing.conversation_id,
+  );
 });
 
 test("Chat Completions ignores Codex identity headers", async () => {

@@ -5,6 +5,18 @@ import type { HarnessConversationIdentity } from "../runtime/harness_conversatio
 
 const MAX_ID_CHARS = 200;
 
+export function chatCompletionsConversationIdentity(
+  headers: Headers,
+): HarnessConversationIdentity | undefined {
+  const sessionId = boundedIdentity(
+    headers.get("x-session-affinity"),
+    "x-session-affinity",
+  );
+  return sessionId === undefined
+    ? undefined
+    : { kind: "openai_chat_session", value: sessionId };
+}
+
 export function codexConversationIdentity(
   headers: Headers,
   payload: Record<string, unknown>,

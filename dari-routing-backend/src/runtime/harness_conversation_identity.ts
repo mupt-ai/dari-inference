@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { SourceProtocol } from "../interaction/types";
 
 export type HarnessConversationIdentity = {
-  kind: "claude_code_session" | "codex_thread";
+  kind: "claude_code_session" | "codex_thread" | "openai_chat_session";
   value: string;
 };
 

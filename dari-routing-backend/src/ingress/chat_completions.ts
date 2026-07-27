@@ -6,6 +6,7 @@ import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/ou
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
+import { chatCompletionsConversationIdentity } from "./harness_conversation_identity";
 import { parseJsonRequest } from "./json";
 
 export async function handleChatCompletions(
@@ -24,6 +25,9 @@ export async function handleChatCompletions(
       responseBody: chatCompletionResponse,
       streamBody: chatCompletionsSseStream,
       selectorBackends,
+      harnessConversationIdentity: chatCompletionsConversationIdentity(
+        request.headers,
+      ),
     });
   } catch (error) {
     const response = errorResponse(error);
