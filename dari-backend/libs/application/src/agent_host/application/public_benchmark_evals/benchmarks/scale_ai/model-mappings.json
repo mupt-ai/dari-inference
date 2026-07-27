@@ -30,6 +30,9 @@
       },
       "anthropic/claude-opus-4-8": {
         "max": "claude-opus-4-8 (max)"
+      },
+      "meta/muse-spark-1.1": {
+        "medium": "Muse Spark 1.1"
       }
     },
     "evl_public_swe_bench_pro_public": {},
@@ -43,8 +46,11 @@
       "anthropic/claude-sonnet-4-6": {
         "high": "Sonnet 4.6 (Claude Code)"
       },
+      "meta/muse-spark-1.1": {
+        "xhigh": "Muse Spark 1.1 (Mini-SWE-Agent) xHigh"
+      },
       "fireworks/zai-org/GLM-5.2": {
-        "max": "GLM 5.2 (Mini-SWE-Agent)"
+        "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_refactoring": {
@@ -61,7 +67,7 @@
         "high": "Sonnet-4.6 (Claude Code)"
       },
       "fireworks/zai-org/GLM-5.2": {
-        "max": "GLM 5.2 (Mini-SWE-Agent)"
+        "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_tw": {
@@ -77,8 +83,11 @@
       "anthropic/claude-sonnet-4-6": {
         "high": "Sonnet-4.6 (Claude Code)"
       },
+      "meta/muse-spark-1.1": {
+        "xhigh": "Muse Spark 1.1 (Mini-SWE-Agent) xHigh"
+      },
       "fireworks/zai-org/GLM-5.2": {
-        "max": "GLM 5.2 (Mini-SWE-Agent)"
+        "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     }
   }

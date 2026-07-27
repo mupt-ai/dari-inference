@@ -58,8 +58,16 @@ Caveats:
   `medium`.
 - Haiku is intentionally excluded from public eval coverage, including its MCP
   Atlas and SWE-Bench Pro Public rows.
-- GLM 5.2 Mini-SWE-Agent rows remain unmapped because Scale does not publish
-  whether the run used `high` or `max` thinking.
+- Muse Spark 1.1 maps on the SWE Atlas boards where Scale labels the run
+  `xHigh` explicitly, and on MCP Atlas at its documented default of `medium`.
+  Its starred SWE-Bench Pro rows stay unmapped with the rest of that board.
+- DeepSeek V4 Pro Mini-SWE-Agent rows remain unmapped for the same reason as
+  GLM 5.2: Scale does not publish whether the run used `high` or `max`.
+- GLM 5.2 Mini-SWE-Agent rows map to `high`. Scale does not publish whether the
+  run used `high` or `max`, so this is a reviewed assumption rather than a
+  stated setting, following the same convention as the bare Claude Code rows
+  above: an unlabeled row is the harness default, and Scale labels a distinct
+  higher setting explicitly. Revisit if Scale publishes the run config.
 - HiL-Bench is the exception where the published runner passes no reasoning
   override: each model uses its API default. GPT-5.5 → `medium`, Claude
   Fable 5 → `high`, GPT-5.6 Sol → `medium`, GLM 5.2 → `max`, and Opus 4.8
