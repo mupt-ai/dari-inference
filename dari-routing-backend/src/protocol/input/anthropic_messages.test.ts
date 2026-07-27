@@ -272,6 +272,88 @@ test("Anthropic Messages ingress rejects non-Anthropic effort spellings", () => 
   })).toThrow("Unsupported Anthropic effort 'minimal'");
 });
 
+test("Anthropic Messages ingress flattens tool_reference blocks to text", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "I will inspect the repo." },
+          { type: "tool_use", id: "toolu_123", name: "search_repos", input: {} },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_123",
+            content: [
+              { type: "text", text: "Found 2 repos." },
+              { type: "tool_reference", tool_name: "repo_alpha" },
+              { type: "tool_reference", tool_name: "repo_beta" },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  const toolResult = request.items.find((item) => item.type === "tool_result");
+  expect(toolResult).toBeDefined();
+  expect(toolResult!.output).toEqual([
+    { type: "text", text: "Found 2 repos." },
+    { type: "text", text: "Referenced tool: repo_alpha" },
+    { type: "text", text: "Referenced tool: repo_beta" },
+  ]);
+});
+
+test("Anthropic Messages ingress rejects malformed tool_reference blocks", () => {
+  for (const badBlock of [
+    { type: "tool_reference" },
+    { type: "tool_reference", tool_name: "" },
+    { type: "tool_reference", tool_name: 42 },
+    { type: "tool_reference", tool_name: null },
+  ]) {
+    expect(() => anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 4096,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_123",
+              content: [
+                { type: "text", text: "result" },
+                badBlock,
+              ],
+            },
+          ],
+        },
+      ],
+    })).toThrow("tool_name must be a non-empty string");
+  }
+});
+
+test("Anthropic Messages ingress rejects tool_reference blocks as top-level content", () => {
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "tool_reference", tool_name: "x" },
+        ],
+      },
+    ],
+  })).toThrow("Anthropic content block type 'tool_reference' is not supported");
+});
+
 test("Anthropic Messages ingress keys the provider cache by Claude Code session id", () => {
   const request = anthropicMessagesToInteraction({
     model: "dari/routing",

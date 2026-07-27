@@ -291,6 +291,76 @@ test("Anthropic Messages endpoint streams native event frames", async () => {
   ]);
 });
 
+test("Anthropic Messages endpoint sends flattened tool_reference text to the provider", async () => {
+  routeToClaude();
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    tools: [{ name: "search_tools", input_schema: { type: "object" } }],
+    messages: [
+      { role: "user", content: "Find the right tool." },
+      {
+        role: "assistant",
+        content: [{ type: "tool_use", id: "toolu_search", name: "search_tools", input: {} }],
+      },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_search",
+          content: [
+            { type: "text", text: "Matched 1 tool." },
+            { type: "tool_reference", tool_name: "repo_alpha" },
+          ],
+        }],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.at(-1)?.request).toMatchObject({
+    messages: [
+      { role: "user", content: "Find the right tool." },
+      { role: "assistant" },
+      {
+        role: "tool",
+        tool_call_id: "toolu_search",
+        content: [
+          { type: "text", text: "Matched 1 tool." },
+          { type: "text", text: "Referenced tool: repo_alpha" },
+        ],
+      },
+    ],
+  });
+});
+
+test("Anthropic Messages endpoint rejects malformed tool_reference blocks", async () => {
+  routeToClaude();
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{
+      role: "user",
+      content: [{
+        type: "tool_result",
+        tool_use_id: "toolu_search",
+        content: [{ type: "tool_reference" }],
+      }],
+    }],
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "messages.0.content.0.content.0.tool_name must be a non-empty string.",
+    },
+  });
+});
+
 test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   const response = await postAnthropic({
     model: "not-routing",

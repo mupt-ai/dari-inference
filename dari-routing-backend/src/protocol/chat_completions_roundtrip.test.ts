@@ -439,6 +439,77 @@ test("rejects Chat tool fields on incompatible message roles", () => {
   ).toThrow("no longer than 512 characters");
 });
 
+test("Chat ingress flattens tool_reference blocks in tool-result content", () => {
+  const interaction = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "Find the right tool." },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          { id: "call_1", type: "function", function: { name: "search_tools", arguments: "{}" } },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call_1",
+        content: [
+          { type: "text", text: "Matched 2 tools." },
+          { type: "tool_reference", tool_name: "repo_alpha" },
+          { type: "tool_reference", tool_name: "repo_beta" },
+        ],
+      },
+    ],
+  });
+
+  const toolResult = interaction.items.at(-1);
+  expect(toolResult).toMatchObject({
+    type: "tool_result",
+    callId: "call_1",
+    output: [
+      { type: "text", text: "Matched 2 tools." },
+      { type: "text", text: "Referenced tool: repo_alpha" },
+      { type: "text", text: "Referenced tool: repo_beta" },
+    ],
+  });
+
+  expect(interactionToChatCompletions(interaction).messages?.at(-1)).toEqual({
+    role: "tool",
+    tool_call_id: "call_1",
+    content: [
+      { type: "text", text: "Matched 2 tools." },
+      { type: "text", text: "Referenced tool: repo_alpha" },
+      { type: "text", text: "Referenced tool: repo_beta" },
+    ],
+  });
+});
+
+test("rejects malformed and misplaced Chat tool_reference blocks", () => {
+  for (const toolName of [undefined, "", 42, null]) {
+    expect(() =>
+      chatCompletionsToInteraction({
+        model: "dari/routing",
+        messages: [{
+          role: "tool",
+          tool_call_id: "call_1",
+          content: [{ type: "tool_reference", ...(toolName === undefined ? {} : { tool_name: toolName }) }],
+        }],
+      })
+    ).toThrow("tool_name must be a non-empty string");
+  }
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{
+        role: "user",
+        content: [{ type: "tool_reference", tool_name: "repo_alpha" }],
+      }],
+    })
+  ).toThrow("tool_reference blocks are only supported on tool messages");
+});
+
 test("rejects non-boolean Chat function strict mode", () => {
   expect(() =>
     chatCompletionsToInteraction({

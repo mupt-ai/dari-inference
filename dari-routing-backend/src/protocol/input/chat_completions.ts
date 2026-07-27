@@ -215,6 +215,9 @@ function messageContent(content: ChatMessage["content"]): InteractionContent[] {
   if (!Array.isArray(content)) return [];
   return content.map((part) => {
     if (part.type === "text") return { type: "text", text: String(part.text) };
+    if (part.type === "tool_reference") {
+      return { type: "text", text: `Referenced tool: ${String(part.tool_name)}` };
+    }
     const imageUrl = part.image_url as Record<string, unknown>;
     const detail = imageUrl.detail;
     return {

@@ -226,6 +226,10 @@ function anthropicToolResultContent(
         return { type: "text", text: requiredStringAllowEmpty(rawBlock.text, `${blockParam}.text`) };
       }
       if (rawBlock.type === "image") return anthropicImage(rawBlock.source, `${blockParam}.source`);
+      if (rawBlock.type === "tool_reference") {
+        const toolName = requiredString(rawBlock.tool_name, `${blockParam}.tool_name`);
+        return { type: "text", text: `Referenced tool: ${toolName}` };
+      }
       throw new HttpError(
         400,
         `Anthropic tool result block type '${String(rawBlock.type ?? "unknown")}' is not supported.`,

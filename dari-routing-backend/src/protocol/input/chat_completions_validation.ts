@@ -31,7 +31,7 @@ function validateMessages(messages: unknown[]): void {
     if (typeof message.role !== "string" || !["system", "developer", "user", "assistant", "tool"].includes(message.role)) {
       throw new HttpError(400, `Unsupported message role at messages[${messageIndex}].role.`, "invalid_request_error", `messages.${messageIndex}.role`);
     }
-    validateMessageContent(message.content, messageIndex);
+    validateMessageContent(message.content, messageIndex, message.role);
     validateMessageToolCalls(message.tool_calls, messageIndex, message.role);
     validateMessageReasoning(message, messageIndex);
     if (message.role === "tool" && !isProtocolToolCallId(message.tool_call_id)) {
@@ -84,7 +84,7 @@ function validateMessageReasoning(message: Record<string, unknown>, messageIndex
   }
 }
 
-function validateMessageContent(content: unknown, messageIndex: number): void {
+function validateMessageContent(content: unknown, messageIndex: number, role: string): void {
   if (content === undefined || content === null || typeof content === "string") return;
   if (!Array.isArray(content)) {
     throw new HttpError(400, `messages[${messageIndex}].content must be a string, an array, or null.`, "invalid_request_error", `messages.${messageIndex}.content`);
@@ -96,6 +96,15 @@ function validateMessageContent(content: unknown, messageIndex: number): void {
     if (part.type === "text") {
       if (typeof part.text !== "string") {
         throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].text must be a string.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.text`);
+      }
+      return;
+    }
+    if (part.type === "tool_reference") {
+      if (role !== "tool") {
+        throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}] tool_reference blocks are only supported on tool messages.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.type`);
+      }
+      if (typeof part.tool_name !== "string" || !part.tool_name) {
+        throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].tool_name must be a non-empty string.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.tool_name`);
       }
       return;
     }
