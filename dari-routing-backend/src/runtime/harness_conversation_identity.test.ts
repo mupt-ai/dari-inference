@@ -48,7 +48,10 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
   });
 
   expect(first).toBe(repeated);
-  expect(first).toMatch(/^hconv_[0-9a-f]{64}$/);
+  expect(first).toMatch(/^hconv_[0-9a-f]{58}$/);
+  // The id doubles as the provider prompt_cache_key when the caller sends
+  // none; OpenAI rejects keys longer than 64 characters.
+  expect(first.length).toBeLessThanOrEqual(64);
   expect(first).not.toContain(identity.value);
   expect(otherKey).not.toBe(first);
   expect(otherProtocol).not.toBe(first);

@@ -42,12 +42,28 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(
-    /^hconv_[0-9a-f]{64}$/,
+    /^hconv_[0-9a-f]{58}$/,
   );
   expect(firstBody.dari_routing.conversation_id).not.toContain(
     CODEX_HEADERS["thread-id"],
   );
   expect(testState.providerCalls.at(-1)?.sessionId).toBe("codex-cache-key");
+});
+
+test("Codex turns without a cache key send a provider session id OpenAI accepts", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "first turn",
+  }, CODEX_HEADERS);
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  const sessionId = testState.providerCalls.at(-1)?.sessionId;
+  expect(sessionId).toBe(body.dari_routing.conversation_id);
+  // OpenAI rejects a prompt_cache_key longer than 64 characters, and Codex
+  // sends thread metadata rather than a key, so the scoped conversation id has
+  // to fit that budget on its own.
+  expect(sessionId?.length).toBeLessThanOrEqual(64);
 });
 
 test("Codex fork threads remain separate even when their session id matches", async () => {
@@ -214,7 +230,7 @@ test("Chat Completions session affinity groups turns with divergent transcripts"
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(
-    /^hconv_[0-9a-f]{64}$/,
+    /^hconv_[0-9a-f]{58}$/,
   );
   expect(firstBody.dari_routing.conversation_id).not.toContain(PI_SESSION_ID);
 });

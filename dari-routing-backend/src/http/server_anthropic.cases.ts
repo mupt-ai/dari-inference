@@ -163,7 +163,7 @@ test("Claude Code session identity groups internal and coding requests", async (
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(
-    /^hconv_[0-9a-f]{64}$/,
+    /^hconv_[0-9a-f]{58}$/,
   );
   expect(firstBody.dari_routing.conversation_id).not.toContain(
     "11111111-2222-4333-8444-555555555555",

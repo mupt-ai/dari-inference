@@ -14,6 +14,13 @@ export type HarnessConversationScope = {
   attributedUserId: string | null;
 };
 
+const PREFIX = "hconv_";
+// The conversation id is the fallback provider prompt_cache_key for callers
+// that send none (Codex sends thread metadata, not a cache key). OpenAI rejects
+// a prompt_cache_key longer than 64 characters, so the id must fit that budget.
+const MAX_CONVERSATION_ID_CHARS = 64;
+const DIGEST_CHARS = MAX_CONVERSATION_ID_CHARS - PREFIX.length;
+
 export function scopedHarnessConversationId(args: {
   identity: HarnessConversationIdentity;
   sourceProtocol: SourceProtocol;
@@ -34,5 +41,5 @@ export function scopedHarnessConversationId(args: {
       args.identity.value,
     ]))
     .digest("hex");
-  return `hconv_${digest}`;
+  return `${PREFIX}${digest.slice(0, DIGEST_CHARS)}`;
 }
