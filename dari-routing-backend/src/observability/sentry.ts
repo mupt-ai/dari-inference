@@ -6,6 +6,7 @@ import type {
   StackFrame,
 } from "@sentry/bun";
 
+import { errorCode } from "../http/errors";
 import type { SourceProtocol } from "../interaction/types";
 
 const SERVICE = "dari-routing-backend";
@@ -15,6 +16,7 @@ const SAFE_TAGS = new Set([
   "request_id",
   "router_id",
   "source_protocol",
+  "error_code",
 ]);
 
 export type SentryClientApi = Pick<
@@ -75,14 +77,22 @@ export function captureRequestError(
   },
 ): void {
   const sdk = activeSdk;
-  if (sdk === null || context.status !== 500) return;
+  // Every 5xx is reported, not just 500. Upstream failures (selector/policy
+  // service down, provider errors) surface as 502 and are the outage shape
+  // that leaves the service itself healthy, so they must reach Sentry too.
+  if (sdk === null || context.status < 500) return;
+  const code = errorCode(error, "internal_error");
 
   try {
     sdk.withScope((scope) => {
       scope.setTag("service", SERVICE);
       scope.setTag("router_id", context.routerId);
       scope.setTag("source_protocol", context.sourceProtocol);
+      scope.setTag("error_code", code);
       if (context.requestId) scope.setTag("request_id", context.requestId);
+      // The sanitizer replaces every exception value with a fixed string, so
+      // group by failure mode explicitly instead of by scrubbed message.
+      scope.setFingerprint([SERVICE, String(context.status), code]);
       scope.setContext("routing_request", {
         method: context.request.method,
         route: sanitizedRequestRoute(context.request.url),
