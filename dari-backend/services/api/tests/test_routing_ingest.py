@@ -157,6 +157,52 @@ def _ingest_payload(
     }
 
 
+def _request_observability_metadata() -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "item_counts": {
+            "total": 3,
+            "message": 3,
+            "reasoning": 0,
+            "tool_call": 0,
+            "tool_result": 0,
+            "hosted_tool_call": 0,
+        },
+        "message_role_counts": {
+            "system": 1,
+            "developer": 0,
+            "user": 1,
+            "assistant": 1,
+        },
+        "tool_call_counts": {
+            "function": 0,
+            "custom": 0,
+            "hosted": 0,
+        },
+        "declared_tool_counts": {
+            "total": 0,
+            "function": 0,
+            "custom": 0,
+            "hosted": 0,
+        },
+        "item_content_modality_counts": {
+            "text": 3,
+            "image": 0,
+        },
+        "continuation_state_counts": {
+            "total": 0,
+            "openai_reasoning": 0,
+            "anthropic_thinking": 0,
+            "anthropic_redacted_thinking": 0,
+        },
+        "instructions_present": False,
+        "reasoning_history_present": False,
+        "prompt_cache_key_present": False,
+        "user_present": False,
+        "controls": {},
+    }
+
+
 def _stored_object(client, *, organization_id: str, ingest_id: str, kind: str):
     return asyncio.run(
         client.app.state.object_store.get_object_metadata(
@@ -230,6 +276,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
             organization_id=organization_id, router_id=router["id"]
         )
         payload["source_protocol"] = "anthropic_messages"
+        payload["request_metadata"] = _request_observability_metadata()
 
         ingested = client.post(
             "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
@@ -264,6 +311,15 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert titled.status_code == 200
         assert titled.json() == {"updated": True}
         assert retitled.json() == {"updated": False}
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/routers/{router['id']}/requests",
+            headers=_auth_headers(token),
+        )
+        assert listed.status_code == 200
+        assert (
+            listed.json()["requests"][0]["request_metadata"]
+            == payload["request_metadata"]
+        )
 
         for kind in (
             "client_request",
@@ -295,6 +351,39 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert hit["provider_block_depth"] == 5
         assert hit["prompt_anchor_depth"] == 3
         assert hit["tool_choice_fp"] == "t" * 64
+
+
+def test_ingest_discards_malformed_metadata_without_losing_request() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.malformed-metadata",
+            subject="sup_ingest_malformed_metadata",
+            email="ingest-malformed-metadata@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        payload = _ingest_payload(
+            organization_id=organization_id,
+            router_id=router["id"],
+            request_id="request-malformed-metadata",
+        )
+        payload["request_metadata"] = {"prompt": "customer secret"}
+
+        ingested = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL_HEADERS,
+            json=payload,
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/routers/{router['id']}/requests",
+            headers=_auth_headers(token),
+        )
+
+    assert ingested.status_code == 202
+    assert listed.status_code == 200
+    request = listed.json()["requests"][0]
+    assert request["request_id"] == "request-malformed-metadata"
+    assert request["request_metadata"] == {}
 
 
 def test_ingest_zdr_router_skips_blobs() -> None:

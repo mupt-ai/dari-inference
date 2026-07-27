@@ -17,6 +17,7 @@ from agent_host.execution import InsecureTestCredentialCipher
 
 from routing_logs_test_support import (
     BUCKET,
+    IR_REQUEST_METADATA,
     LogEnv,
     UnexpectedInvitationEmailSender,
     env_payload,
@@ -24,7 +25,9 @@ from routing_logs_test_support import (
 )
 
 
-async def test_list_router_requests_strips_message_roles(log_env: LogEnv) -> None:
+async def test_list_router_requests_returns_ir_observability_metadata(
+    log_env: LogEnv,
+) -> None:
     await log_env.service.record_request(log_env.session, env_payload(log_env))
 
     page = await log_env.router_service.list_router_requests(
@@ -35,6 +38,7 @@ async def test_list_router_requests_strips_message_roles(log_env: LogEnv) -> Non
     )
     assert len(page.requests) == 1
     summary = page.requests[0]
+    assert summary.request_metadata == IR_REQUEST_METADATA
     assert "message_roles" not in summary.request_metadata
     assert summary.stored_content.client_request is True
 

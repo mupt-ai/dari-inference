@@ -40,6 +40,53 @@ traffic, request status, selected model/provider, cache buckets, router/API-key
 attribution, and selector diagnostics. Use `cost_events` for credit balance and
 billing-accounting views.
 
+## IR-Native Request Metadata
+
+The routing runtime derives `routing_requests.request_metadata` once from the
+canonical `InteractionRequest`, after protocol ingress and before any
+Chat-compatible provider projection. Chat Completions, OpenAI Responses, and
+Anthropic Messages therefore persist the same versioned, protocol-neutral
+shape.
+
+`source_protocol` and `stream` remain direct `routing_requests` columns rather
+than being duplicated inside this JSON object.
+
+Schema version 1 contains only bounded structural facts:
+
+- item counts by normalized message, reasoning, tool-call, tool-result, and
+  hosted-tool-history kind;
+- message counts by normalized role;
+- tool-call history and declared-tool counts by function, custom, and hosted
+  kind;
+- text and image counts within normalized message and tool-result items;
+- provider-continuation-state counts by approved enum kind;
+- booleans for instruction, reasoning-history, prompt-cache-key, and client
+  user-field presence;
+- approved control enums and booleans for reasoning, response format, tool
+  choice, and parallel tool calls.
+
+It never contains text, tool or skill names, arguments, results, IDs, cache-key
+values, continuation payloads, image bytes or URLs, client metadata, or
+inferred labels. The same metadata is permitted on ZDR rows. Malformed optional
+metadata is discarded without rejecting the parent routing-request report.
+The fixed schema and bounded counts keep valid metadata well below the
+application layer's existing 64 KB JSON-column cap.
+
+`message_count`, `has_tools`, and `request_kind` are top-level projections from
+the same extraction pass. Retained `client_request_json` and
+`client_response_json` are separate non-ZDR content blobs; Activity aggregates
+must not parse them as analytical metadata. The request blob remains a
+Chat-compatible serialization for rolling compatibility and is not a claim
+about the source protocol's native item graph.
+
+Item, role, tool-call, and modality counts describe the complete history
+submitted on that one request. They are snapshots, not additive invocation
+events, and must not be summed across turns to count tool use. Actual
+model-emitted tool invocations remain the responsibility of the structured
+`routing_tool_skill_events` child rows. Top-level `instructions` are represented
+by `instructions_present`; they are intentionally not counted as an item
+content modality.
+
 ## Token And Cost Flow
 
 1. The control plane resolves the router and supplies the selected models'

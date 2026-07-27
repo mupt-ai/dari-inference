@@ -60,11 +60,52 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
   // write time. Stored values (like a pre-ZDR reason) serve as-is.
   expect(ingest.zdr).toBe(true);
   expect(ingest.client_request_json).not.toBeNull();
-  expect((ingest.request_metadata as Record<string, unknown>).message_roles).toEqual([
-    "user",
-    "assistant",
-    "user",
-  ]);
+  expect(ingest.request_metadata).toEqual({
+    schema_version: 1,
+    item_counts: {
+      total: 3,
+      message: 3,
+      reasoning: 0,
+      tool_call: 0,
+      tool_result: 0,
+      hosted_tool_call: 0,
+    },
+    message_role_counts: {
+      system: 0,
+      developer: 0,
+      user: 2,
+      assistant: 1,
+    },
+    tool_call_counts: {
+      function: 0,
+      custom: 0,
+      hosted: 0,
+    },
+    declared_tool_counts: {
+      total: 0,
+      function: 0,
+      custom: 0,
+      hosted: 0,
+    },
+    item_content_modality_counts: {
+      text: 3,
+      image: 0,
+    },
+    continuation_state_counts: {
+      total: 0,
+      openai_reasoning: 0,
+      anthropic_thinking: 0,
+      anthropic_redacted_thinking: 0,
+    },
+    instructions_present: false,
+    reasoning_history_present: false,
+    prompt_cache_key_present: false,
+    user_present: false,
+    controls: {},
+  });
+  expect(ingest.message_count).toBe(3);
+  expect(ingest.has_tools).toBe(false);
+  expect(ingest.request_kind).toBe("user_message");
   expect(ingest.prefix_entry).not.toBeNull();
   const selectorPayload = JSON.parse(
     String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),

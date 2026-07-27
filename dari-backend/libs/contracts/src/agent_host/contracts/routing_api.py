@@ -12,10 +12,13 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 
 from .reasoning_api import ReasoningEffort
+from .routing_observability_api import sanitize_routing_request_metadata
 
 
 ClientHarness = Literal["claude_code"]
@@ -777,6 +780,21 @@ class RoutingRequestIngestPayload(BaseModel):
     )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
+
+    @field_validator("request_metadata", mode="before")
+    @classmethod
+    def discard_malformed_request_metadata(
+        cls,
+        value: object,
+        info: ValidationInfo,
+    ) -> object:
+        # Request metadata is optional telemetry. A malformed value must not
+        # discard the already-served routing request that carries it.
+        return sanitize_routing_request_metadata(
+            value,
+            message_count=info.data.get("message_count"),
+            has_tools=info.data.get("has_tools"),
+        )
 
     @model_validator(mode="after")
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:

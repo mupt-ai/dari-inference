@@ -1,0 +1,169 @@
+"""Content-free observability metadata accepted from the routing runtime."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from .reasoning_api import ReasoningEffort
+
+
+class _RoutingObservabilityModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+_Count = Annotated[int, Field(ge=0, le=2_147_483_647)]
+
+
+class _RoutingItemCounts(_RoutingObservabilityModel):
+    total: _Count
+    message: _Count
+    reasoning: _Count
+    tool_call: _Count
+    tool_result: _Count
+    hosted_tool_call: _Count
+
+    @model_validator(mode="after")
+    def validate_total(self) -> _RoutingItemCounts:
+        if self.total != (
+            self.message
+            + self.reasoning
+            + self.tool_call
+            + self.tool_result
+            + self.hosted_tool_call
+        ):
+            raise ValueError("item count total does not match item-kind counts")
+        return self
+
+
+class _RoutingMessageRoleCounts(_RoutingObservabilityModel):
+    system: _Count
+    developer: _Count
+    user: _Count
+    assistant: _Count
+
+
+class _RoutingToolKindCounts(_RoutingObservabilityModel):
+    function: _Count
+    custom: _Count
+    hosted: _Count
+
+
+class _RoutingDeclaredToolCounts(_RoutingToolKindCounts):
+    total: _Count
+
+    @model_validator(mode="after")
+    def validate_total(self) -> _RoutingDeclaredToolCounts:
+        if self.total != self.function + self.custom + self.hosted:
+            raise ValueError("declared tool total does not match tool-kind counts")
+        return self
+
+
+class _RoutingItemContentModalityCounts(_RoutingObservabilityModel):
+    text: _Count
+    image: _Count
+
+
+class _RoutingContinuationStateCounts(_RoutingObservabilityModel):
+    total: _Count
+    openai_reasoning: _Count
+    anthropic_thinking: _Count
+    anthropic_redacted_thinking: _Count
+
+    @model_validator(mode="after")
+    def validate_total(self) -> _RoutingContinuationStateCounts:
+        if self.total != (
+            self.openai_reasoning
+            + self.anthropic_thinking
+            + self.anthropic_redacted_thinking
+        ):
+            raise ValueError(
+                "continuation-state total does not match state-kind counts"
+            )
+        return self
+
+
+class _RoutingRequestControls(_RoutingObservabilityModel):
+    reasoning_effort: ReasoningEffort | None = None
+    reasoning_enabled: bool | None = None
+    response_format: Literal["text", "json_object", "json_schema"] | None = None
+    tool_choice: (
+        Literal[
+            "any",
+            "auto",
+            "custom",
+            "function",
+            "hosted",
+            "none",
+            "required",
+        ]
+        | None
+    ) = None
+    parallel_tool_calls: bool | None = None
+
+
+class _RoutingRequestObservabilityMetadata(_RoutingObservabilityModel):
+    schema_version: Literal[1]
+    item_counts: _RoutingItemCounts
+    message_role_counts: _RoutingMessageRoleCounts
+    tool_call_counts: _RoutingToolKindCounts
+    declared_tool_counts: _RoutingDeclaredToolCounts
+    item_content_modality_counts: _RoutingItemContentModalityCounts
+    continuation_state_counts: _RoutingContinuationStateCounts
+    instructions_present: bool
+    reasoning_history_present: bool
+    prompt_cache_key_present: bool
+    user_present: bool
+    controls: _RoutingRequestControls
+
+    @model_validator(mode="after")
+    def validate_derived_values(self) -> _RoutingRequestObservabilityMetadata:
+        role_total = (
+            self.message_role_counts.system
+            + self.message_role_counts.developer
+            + self.message_role_counts.user
+            + self.message_role_counts.assistant
+        )
+        if role_total != self.item_counts.message:
+            raise ValueError("message role counts do not match message item count")
+        if (
+            self.message_role_counts.system > 0
+            or self.message_role_counts.developer > 0
+        ) and not self.instructions_present:
+            raise ValueError(
+                "system or developer messages require instructions presence"
+            )
+        tool_call_total = self.item_counts.tool_call + self.item_counts.hosted_tool_call
+        if (
+            self.tool_call_counts.function
+            + self.tool_call_counts.custom
+            + self.tool_call_counts.hosted
+            != tool_call_total
+        ):
+            raise ValueError("tool-call kind counts do not match tool-call items")
+        if self.reasoning_history_present != (self.item_counts.reasoning > 0):
+            raise ValueError(
+                "reasoning-history presence does not match reasoning item count"
+            )
+        return self
+
+
+def sanitize_routing_request_metadata(
+    value: object,
+    *,
+    message_count: int | None = None,
+    has_tools: bool | None = None,
+) -> dict[str, object] | None:
+    """Return only the fixed ZDR-safe schema; discard malformed metadata."""
+    if value is None:
+        return None
+    try:
+        metadata = _RoutingRequestObservabilityMetadata.model_validate(value)
+    except ValidationError:
+        return None
+    if message_count is not None and metadata.item_counts.message != message_count:
+        return None
+    if has_tools is not None and (metadata.declared_tool_counts.total > 0) != has_tools:
+        return None
+    return metadata.model_dump(exclude_none=True)

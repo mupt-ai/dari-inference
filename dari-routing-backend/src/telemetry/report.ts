@@ -9,7 +9,6 @@ import {
   type CandidateCostEstimate,
   type CandidatePruningAudit,
   type ChainHits,
-  type ChatCompletionRequest,
   type PrefixHit,
   type PricingLookup,
   type RoutingDecision,
@@ -29,6 +28,7 @@ import {
 import type { ResolvedRouter } from "../types";
 import { trackBackgroundTelemetry } from "./background";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
+import { extractInteractionObservability } from "./interaction_observability";
 import {
   costString,
   finiteNumber,
@@ -336,12 +336,14 @@ export class RequestReporter {
       );
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
       const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
-      const requestKindValue = requestKind(a.interaction);
+      const observability = extractInteractionObservability(a.interaction);
       const inputTokens = tokenCount(usage?.input) ?? 0;
-      // Existing telemetry consumers expect Chat-shaped request fields. Keep
-      // this compatibility projection local to reporting so it cannot become
-      // an input to routing or provider execution.
-      const legacyTelemetryRequest = interactionToChatCompletions(a.interaction);
+      // Retained request blobs remain Chat-compatible until representation-
+      // aware retention lands. Observability facts never come from this
+      // compatibility serialization.
+      const retainedClientRequest = JSON.stringify(
+        interactionToChatCompletions(a.interaction),
+      );
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       const outputTokens = tokenCount(usage?.output) ?? 0;
@@ -447,7 +449,7 @@ export class RequestReporter {
         api_key_id: a.credentials.api_key_id,
         attributed_user_id: a.credentials.attributed_user_id,
         source_protocol: a.interaction.sourceProtocol,
-        request_kind: requestKindValue,
+        request_kind: observability.requestKind,
         received_at: a.receivedAt.toISOString(),
         completed_at: new Date().toISOString(),
         stream: a.interaction.stream,
@@ -458,16 +460,16 @@ export class RequestReporter {
         conversation_id: a.conversationId,
         prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
-        message_count: legacyTelemetryRequest.messages?.length ?? 0,
-        has_tools: Boolean(legacyTelemetryRequest.tools?.length),
-        request_metadata: safeRequestMetadata(legacyTelemetryRequest),
+        message_count: observability.messageCount,
+        has_tools: observability.hasTools,
+        request_metadata: observability.metadata,
         selected_model: selectedModel,
         selected_provider: selectedProvider,
         provider_key_source: keySource,
         selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
-        client_request_json: JSON.stringify(legacyTelemetryRequest),
+        client_request_json: retainedClientRequest,
         client_response_json:
           outcome.responseBody ? JSON.stringify(outcome.responseBody) : null,
         selector: selectorTrace
@@ -547,7 +549,7 @@ export class RequestReporter {
           router_id: a.routerId,
           api_key_id: a.credentials.api_key_id,
           source_protocol: a.interaction.sourceProtocol,
-          request_kind: requestKindValue,
+          request_kind: observability.requestKind,
           status: outcome.status,
           error_code: outcome.errorCode ?? null,
           stream: a.interaction.stream,
@@ -562,8 +564,8 @@ export class RequestReporter {
           fallback_reasoning_effort:
             this.fallbackDecision?.reasoningEffort ?? null,
           provider_key_source: keySource,
-          message_count: legacyTelemetryRequest.messages?.length ?? 0,
-          tool_count: legacyTelemetryRequest.tools?.length ?? 0,
+          message_count: observability.messageCount,
+          tool_count: observability.metadata.declared_tool_counts.total,
           candidate_count: a.costEstimates.length,
           provider_attempt_count: this.providerAttempts.length,
           prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
@@ -602,40 +604,6 @@ export class RequestReporter {
       console.error("routing report assembly failed", error);
     }
   }
-}
-
-function requestKind(interaction: InteractionRequest): "user_message" | "tool_continuation" | "other" {
-  for (let index = interaction.items.length - 1; index >= 0; index -= 1) {
-    const item = interaction.items[index];
-    if (item.type === "tool_result") return "tool_continuation";
-    if (item.type === "message") {
-      if (item.role === "system" || item.role === "developer") continue;
-      return item.role === "user" ? "user_message" : "other";
-    }
-  }
-  return "other";
-}
-
-// Content-free request shape: roles, counts, and option values, never
-// message or tool content. Safe to persist even for ZDR routers, where it is
-// the only request context retained.
-function safeRequestMetadata(payload: ChatCompletionRequest): Record<string, unknown> {
-  const messages = payload.messages ?? [];
-  const options: Record<string, unknown> = {};
-  if (typeof payload.temperature === "number") options.temperature = payload.temperature;
-  if (typeof payload.top_p === "number") options.top_p = payload.top_p;
-  if (typeof payload.max_tokens === "number") options.max_tokens = payload.max_tokens;
-  if (typeof payload.max_completion_tokens === "number") options.max_completion_tokens = payload.max_completion_tokens;
-  if (payload.response_format?.type) options.response_format = payload.response_format.type;
-  if (payload.tool_choice !== undefined) {
-    options.tool_choice = typeof payload.tool_choice === "string" ? payload.tool_choice : "function";
-  }
-  return {
-    stream: payload.stream === true,
-    message_roles: messages.map((message) => (typeof message.role === "string" ? message.role : "unknown")),
-    tool_count: payload.tools?.length ?? 0,
-    options,
-  };
 }
 
 function selectorIngest(args: {

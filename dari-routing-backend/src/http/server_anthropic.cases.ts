@@ -109,6 +109,59 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
       ],
     },
   });
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)).toMatchObject({
+    source_protocol: "anthropic_messages",
+    request_kind: "user_message",
+    message_count: 1,
+    has_tools: true,
+  });
+  expect(testState.ingestPayloads.at(-1)?.request_metadata).toEqual({
+    schema_version: 1,
+    item_counts: {
+      total: 1,
+      message: 1,
+      reasoning: 0,
+      tool_call: 0,
+      tool_result: 0,
+      hosted_tool_call: 0,
+    },
+    message_role_counts: {
+      system: 0,
+      developer: 0,
+      user: 1,
+      assistant: 0,
+    },
+    tool_call_counts: {
+      function: 0,
+      custom: 0,
+      hosted: 0,
+    },
+    declared_tool_counts: {
+      total: 1,
+      function: 1,
+      custom: 0,
+      hosted: 0,
+    },
+    item_content_modality_counts: {
+      text: 1,
+      image: 1,
+    },
+    continuation_state_counts: {
+      total: 0,
+      openai_reasoning: 0,
+      anthropic_thinking: 0,
+      anthropic_redacted_thinking: 0,
+    },
+    instructions_present: true,
+    reasoning_history_present: false,
+    prompt_cache_key_present: false,
+    user_present: false,
+    controls: {
+      reasoning_effort: "high",
+      reasoning_enabled: true,
+    },
+  });
 });
 
 test("Anthropic Messages endpoint scopes subscription resolution to Claude Code requests", async () => {
