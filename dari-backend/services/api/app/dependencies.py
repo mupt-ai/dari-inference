@@ -261,7 +261,13 @@ async def get_api_key_auth_context(
     token: str = Depends(require_bearer_token),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> AuthenticatedOrganizationApiKey:
-    """Resolve one presented org API key into an auth context."""
+    """Resolve one presented org API key into an auth context.
+
+    The inline last_used_at update is skipped when the stored timestamp is
+    less than one minute old, so the usual request avoids a database write.
+    Persistence completes before the response and does not depend on in-process
+    post-response work.
+    """
     session_factory = get_db_session_factory(request)
     async with session_factory() as session:
         return await _authenticate_organization_api_key(

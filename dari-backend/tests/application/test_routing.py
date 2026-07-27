@@ -5,6 +5,7 @@ import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -1012,7 +1013,19 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 updated_at=NOW,
                 deleted_at=None,
             )
-            session.add(public_eval)
+            second_public_eval = Eval(
+                id="evl_public_terminal_bench_public",
+                organization_id=None,
+                name="Terminal Bench Public",
+                description="Second public benchmark scorecard.",
+                min_score=0,
+                max_score=100,
+                created_by_user_id=None,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add_all([public_eval, second_public_eval])
             session.add_all(
                 [
                     EvalScore(
@@ -1041,6 +1054,19 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         },
                         created_at=NOW,
                     ),
+                    EvalScore(
+                        id="evr_terminal_claude_sonnet",
+                        eval_id=second_public_eval.id,
+                        row_index=0,
+                        model_id="anthropic/claude-sonnet-4-6",
+                        score=51.2,
+                        notes="active terminal row",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                        },
+                        created_at=NOW,
+                    ),
                 ]
             )
             router = await router_service.create_router(
@@ -1051,11 +1077,37 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 enabled_models=["anthropic/claude-sonnet-4-6"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
-                eval_ids=[public_eval.id],
+                eval_ids=[public_eval.id, second_public_eval.id],
             )
-            resolved = await router_service.resolve_router(
-                session, router_id=router.id, plaintext_api_key=routing_key.api_key
+            statements: list[str] = []
+
+            def capture_statements(
+                _connection: object,
+                _cursor: object,
+                statement: str,
+                _parameters: object,
+                _context: object,
+                _executemany: bool,
+            ) -> None:
+                statements.append(statement)
+
+            event.listen(
+                engine.sync_engine,
+                "before_cursor_execute",
+                capture_statements,
             )
+            try:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                )
+            finally:
+                event.remove(
+                    engine.sync_engine,
+                    "before_cursor_execute",
+                    capture_statements,
+                )
     finally:
         await engine.dispose()
 
@@ -1065,6 +1117,18 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     assert [score.model_id for score in resolved.evals[0].scores] == [
         "anthropic/claude-sonnet-4-6"
     ]
+    assert [resolved_eval.id for resolved_eval in resolved.evals] == [
+        public_eval.id,
+        second_public_eval.id,
+    ]
+    assert [score.score for score in resolved.evals[1].scores] == [51.2]
+    score_selects = [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith("SELECT")
+        and "eval_scores" in statement
+    ]
+    assert len(score_selects) == 1
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import json
@@ -25,6 +25,7 @@ from agent_host.contracts import (
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
     Eval,
+    EvalScore,
     ModelRouter,
     ModelRouterEnabledModel,
     ModelRouterEvalImport,
@@ -43,7 +44,7 @@ from .default_router import (
     default_model_router_id,
     materialize_default_router,
 )
-from .eval_scores import visible_eval_score_count, visible_eval_scores
+from .eval_scores import visible_eval_score_count, visible_eval_scores_by_eval
 from .errors import (
     EvalNotFoundError,
     OrganizationCredentialNotFoundError,
@@ -1449,8 +1450,14 @@ class ModelRouterService:
             )
             .order_by(ModelRouterEvalImport.row_index.asc(), Eval.id.asc())
         )
+        imported_evals = result.all()
+        scores_by_eval = await visible_eval_scores_by_eval(
+            session,
+            [eval_record.id for _import_record, eval_record in imported_evals],
+            model_ids=enabled_models,
+        )
         evals: list[ResolvedRouterEval] = []
-        for _import_record, eval_record in result.all():
+        for _import_record, eval_record in imported_evals:
             evals.append(
                 ResolvedRouterEval(
                     id=eval_record.id,
@@ -1459,9 +1466,8 @@ class ModelRouterService:
                     min_score=eval_record.min_score,
                     max_score=eval_record.max_score,
                     scores=tuple(
-                        await self._resolved_eval_scores(
-                            session,
-                            eval_record.id,
+                        self._resolved_eval_scores(
+                            scores_by_eval[eval_record.id],
                             enabled_models,
                             model_configs,
                         )
@@ -1470,10 +1476,9 @@ class ModelRouterService:
             )
         return evals
 
-    async def _resolved_eval_scores(
+    def _resolved_eval_scores(
         self,
-        session: AsyncSession,
-        eval_id: str,
+        scores: Sequence[EvalScore],
         enabled_models: tuple[str, ...],
         model_configs: dict[str, RouterModelExecutionConfig],
     ) -> list[ResolvedRouterEvalScore]:
@@ -1481,9 +1486,10 @@ class ModelRouterService:
             tuple[str, str | None],
             tuple[tuple[int, int], ResolvedRouterEvalScore],
         ] = {}
-        for score in await visible_eval_scores(
-            session, eval_id, model_ids=enabled_models
-        ):
+        enabled_model_set = set(enabled_models)
+        for score in scores:
+            if score.model_id not in enabled_model_set:
+                continue
             source_level = _eval_score_thinking_level(score.metadata_json)
             thinking_level = normalize_router_model_thinking_level(
                 source_level,
