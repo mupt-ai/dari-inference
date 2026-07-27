@@ -1,3 +1,8 @@
+import asyncio
+
+from sqlalchemy import select
+
+from agent_host.db import OrganizationApiKey
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
@@ -69,6 +74,29 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
             headers=auth_headers(token_b),
         )
 
+        async def load_last_used_at() -> dict[str, object]:
+            async with client.app.state.db_session_factory() as session:
+                result = await session.execute(
+                    select(
+                        OrganizationApiKey.id,
+                        OrganizationApiKey.last_used_at,
+                    ).where(
+                        OrganizationApiKey.id.in_(
+                            [
+                                key_a.json()["id"],
+                                key_b.json()["id"],
+                                management_key.json()["id"],
+                            ]
+                        )
+                    )
+                )
+                return {
+                    api_key_id: last_used_at
+                    for api_key_id, last_used_at in result.all()
+                }
+
+        last_used_at = asyncio.run(load_last_used_at())
+
     expected_models = [
         "anthropic/claude-fable-5",
         "openai/gpt-5.6-sol",
@@ -115,6 +143,7 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
     assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is True
     assert protected_update.status_code == 400
     assert protected_delete.status_code == 400
+    assert all(last_used_at.values())
 
 
 def auth_headers(token: str) -> dict[str, str]:

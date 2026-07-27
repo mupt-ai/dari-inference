@@ -140,6 +140,7 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 - Keep branch history linear; do not create merge commits on feature branches.
 - Before reporting merge readiness, run the relevant tests/lint on a branch that can merge cleanly with latest `main`.
 - Before opening/updating a PR that touches this subproject, run `bash scripts/run_predeploy_checks.sh` from `dari-backend/` in an environment with required DB env vars, and fix formatter changes.
+- When adding a new model to `config/router-model-catalog.json`, inherit `average_output_tokens` from the direct predecessor model unless you have measured data justifying different values. Do not pick arbitrary per-level estimates.
 
 ## Current infra defaults
 

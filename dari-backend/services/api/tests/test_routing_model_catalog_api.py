@@ -72,6 +72,8 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
         "anthropic/claude-fable-5",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5",
         "meta/muse-spark-1.1",
     } <= model_ids
     assert {

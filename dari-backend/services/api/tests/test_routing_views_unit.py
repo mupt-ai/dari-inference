@@ -476,13 +476,14 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ),
     )
 
+    router_service = FakeRouterService(result=resolved)
     response = await internal_routing_views.resolve_model_router(
         "rtr_123",
         payload,
         internal_token="internal-token",
         settings=settings,
         session=object(),
-        service=FakeRouterService(result=resolved),
+        service=router_service,
         cost_event_service=FakeCostEventService(),
     )
     assert response.provider_key_sources == {"openai": "managed"}
@@ -493,6 +494,17 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.model_fallback_enabled is False
     assert response.fallback_requires_different_provider is False
     assert response.credit_exhausted is False
+    assert router_service.calls == [
+        (
+            "resolve_router",
+            {
+                "router_id": "rtr_123",
+                "plaintext_api_key": "dak_router",
+                "prefix_hashes": None,
+                "client_harness": None,
+            },
+        )
+    ]
 
     exhausted = await internal_routing_views.resolve_model_router(
         "rtr_123",

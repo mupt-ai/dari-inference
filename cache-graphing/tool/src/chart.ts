@@ -7,9 +7,6 @@ import { shortModelLabel } from "./core/pricing";
 export type ScenarioLabels = {
   stay: string;
   switchWarm: string;
-  switchCold: string;
-  noCache: string;
-  switchColdStart: string;
 };
 
 // Scenario labels woven with the actual model names, shared by the legend, the
@@ -19,10 +16,7 @@ export function scenarioLabels(result: CurveResult): ScenarioLabels {
   const candidate = shortModelLabel(result.candidateModel);
   return {
     stay: `Stay on ${current}, Cached`,
-    switchWarm: `Switch to ${candidate}, Becomes Warm`,
-    switchCold: `Switch to ${candidate}, Always Cold`,
-    noCache: `Stay on ${current}, Never Cached`,
-    switchColdStart: `Switch to ${candidate}, Cold Start`
+    switchWarm: `Switch to ${candidate}, Becomes Warm`
   };
 }
 
@@ -46,18 +40,6 @@ const SERIES: SeriesDef[] = [
     color: "#67c587",
     desc: "Switch to the candidate now. Turn 1 is a cold start (the whole prefix is ingested), then its cache warms up and later turns read cached — the realistic cost of switching."
   },
-  {
-    key: "switchColdCumulative",
-    labelKey: "switchCold",
-    color: "#ef6f6c",
-    desc: "Switch to the candidate but it never gets a cache hit (e.g. cross-provider). The pessimistic upper bound on the switch cost."
-  },
-  {
-    key: "noCacheCumulative",
-    labelKey: "noCache",
-    color: "#6fb7d9",
-    desc: "Prompt caching disabled entirely — every turn pays the full uncached input rate. The baseline that shows how much caching saves."
-  }
 ];
 
 const FONT = "12px 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -778,7 +760,7 @@ export function renderSummary(result: CurveResult): string {
   const first = result.points[0];
   const final = result.points[result.points.length - 1];
   const reference = result.chartBasis === "turns" ? first : final;
-  const switchPenalty = reference.switchColdMarginal - reference.stayMarginal;
+  const switchPenalty = reference.switchWarmMarginal - reference.stayMarginal;
   const finalDelta = final.switchWarmCumulative - final.stayCumulative;
   const deltaHorizon =
     result.chartBasis === "turns"
@@ -791,8 +773,8 @@ export function renderSummary(result: CurveResult): string {
         ? "Candidate starts more expensive because its cache is cold."
         : "Candidate is cheaper immediately."
       : switchPenalty > 0
-        ? "Switch Always Cold is more expensive than Stay Cached at the token-axis maximum."
-        : "Switch Always Cold is cheaper than Stay Cached at the token-axis maximum.";
+        ? "Switch Then Warm is more expensive than Stay Cached at the token-axis maximum."
+        : "Switch Then Warm is cheaper than Stay Cached at the token-axis maximum.";
   const switchWinPanel =
     result.chartBasis === "turns"
       ? `
@@ -820,7 +802,7 @@ export function renderSummary(result: CurveResult): string {
   return `
     <div class="summary-grid" aria-label="Scenario summary">
       <section class="metric-panel">
-        <span>${result.chartBasis === "turns" ? "Switch Penalty Now" : "Cold-Switch Delta"}</span>
+        <span>${result.chartBasis === "turns" ? "Switch Penalty Now" : "Switch Delta"}</span>
         <strong>${formatUsd(switchPenalty)}</strong>
         <p>${switchDeltaCopy}</p>
       </section>

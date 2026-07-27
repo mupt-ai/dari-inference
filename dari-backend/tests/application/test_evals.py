@@ -14,6 +14,7 @@ import pytest
 
 import agent_host.application.evals as evals_module
 from agent_host.application import EvalNotFoundError, EvalService, OrganizationService
+from agent_host.application.eval_scores import visible_eval_scores_by_eval
 from agent_host.application.public_benchmark_evals import HIL_EVAL_ID
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     HIL_SOURCE_URL,
@@ -47,6 +48,21 @@ def _services() -> tuple[OrganizationService, EvalService]:
         ),
         EvalService(),
     )
+
+
+@pytest.mark.asyncio
+async def test_visible_eval_scores_skip_query_for_empty_model_filter() -> None:
+    class _UnexpectedSession:
+        async def execute(self, _statement: object) -> object:
+            raise AssertionError("empty model filters should not query scores")
+
+    scores = await visible_eval_scores_by_eval(
+        _UnexpectedSession(),  # type: ignore[arg-type]
+        ["evl_first", "evl_first", "evl_second"],
+        model_ids=(),
+    )
+
+    assert scores == {"evl_first": [], "evl_second": []}
 
 
 @pytest.mark.asyncio

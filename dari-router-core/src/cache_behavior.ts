@@ -1,4 +1,11 @@
 import { nativeModelId, providerForModel } from "./model_ids.js";
+import type { RouterPrefixHit } from "./types.js";
+
+// Provider prompt caches stop serving a prefix roughly five minutes after it
+// was last written. Stored prefix entries outlive that: a host's lookback
+// keeps them long enough to still name the conversation and the decision it
+// continued from. Only entries inside this window describe warmth.
+export const PREFIX_WARMTH_WINDOW_MS = 5 * 60 * 1000;
 
 // Anthropic checks 20 positions per breakpoint, counting the breakpoint
 // itself as the first, so an old cached breakpoint hits only when at most
@@ -104,6 +111,21 @@ export function providerMinCacheTokens(model: string): number {
   if (isAnthropicFamily(model)) return anthropicMinCacheTokens(model);
   if (isFireworksFamily(model) || isMetaFamily(model)) return 0;
   return OPENAI_MIN_CACHE_TOKENS;
+}
+
+// The stored entries a provider cache can still be re-reading at nowMs. This
+// is the definition of "warm", and every cost estimate rests on it, so an
+// unparseable timestamp reads as cold: warmth is proven, never assumed.
+// nowMs is supplied by the caller because this package reads no clock.
+export function warmPrefixHits(
+  hits: readonly RouterPrefixHit[] | undefined,
+  nowMs: number
+): RouterPrefixHit[] {
+  const cutoffMs = nowMs - PREFIX_WARMTH_WINDOW_MS;
+  return (hits ?? []).filter((hit) => {
+    const updatedAtMs = Date.parse(hit.updated_at);
+    return Number.isFinite(updatedAtMs) && updatedAtMs >= cutoffMs;
+  });
 }
 
 export function providerCacheableTokens(

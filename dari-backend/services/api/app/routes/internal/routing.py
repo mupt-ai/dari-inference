@@ -23,6 +23,8 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RoutingConversationTitleIngestPayload,
     RoutingConversationTitleIngestResponseBody,
+    RoutingPrefixStateIngestPayload,
+    RoutingPrefixStateIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
 )
@@ -242,6 +244,7 @@ async def resolve_model_router(
         prefix_hits=[
             ResolveRouterPrefixHitBody(
                 hash=hit.hash,
+                loose_hash=hit.loose_hash,
                 conversation_id=hit.conversation_id,
                 model=hit.model,
                 next_model=hit.next_model,
@@ -299,6 +302,36 @@ async def ingest_routing_request(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RoutingRequestIngestResponseBody(id=result.id)
+
+
+@router.post(
+    "/prefix-entries",
+    response_model=RoutingPrefixStateIngestResponseBody,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def ingest_routing_prefix_state(
+    payload: RoutingPrefixStateIngestPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+) -> RoutingPrefixStateIngestResponseBody:
+    """Synchronously persist one turn's prefix state ahead of its report.
+
+    The routing runtime holds the response's terminal marker on this write,
+    so it must stay small and fast: no blobs, one bounded transaction.
+    """
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    try:
+        applied = await service.record_prefix_state(session, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return RoutingPrefixStateIngestResponseBody(applied=applied)
 
 
 @router.post(

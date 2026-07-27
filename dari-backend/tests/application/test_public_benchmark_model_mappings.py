@@ -42,12 +42,42 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "gpt-5-6-sol-xhigh",
         "max": "gpt-5-6-sol",
     }
+    assert index.source_wide["artificial_analysis"]["anthropic/claude-sonnet-5"] == {
+        "off": "claude-sonnet-5-non-reasoning",
+        "low": "claude-sonnet-5-low",
+        "medium": "claude-sonnet-5-medium",
+        "high": "claude-sonnet-5-high",
+        "xhigh": "claude-sonnet-5-xhigh",
+        "max": "claude-sonnet-5",
+    }
+    assert index.source_wide["artificial_analysis"]["anthropic/claude-opus-5"] == {
+        "low": "claude-opus-5-low",
+        "medium": "claude-opus-5-medium",
+        "high": "claude-opus-5-high",
+        "xhigh": "claude-opus-5-xhigh",
+        "max": "claude-opus-5",
+    }
+    assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
+        "anthropic/claude-sonnet-5"
+    )
+    assert index.source_reported["vals_ai"]["anthropic/claude-opus-5"] == (
+        "anthropic/claude-opus-5"
+    )
     assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["openai/gpt-5.5"] == {
         "medium": "GPT-5.5"
+    }
+    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["openai/gpt-5.6-sol"] == {
+        "medium": "GPT 5.6 Sol"
+    }
+    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["anthropic/claude-fable-5"] == {
+        "high": "Claude Fable 5"
     }
     assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)][
         "anthropic/claude-opus-4-8"
     ] == {"off": "Claude Opus 4.8"}
+    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)][
+        "fireworks/zai-org/GLM-5.2"
+    ] == {"max": "GLM 5.2"}
     assert index.source_reported["vals_ai"]["openai/gpt-5.5"] == ("openai/gpt-5.5")
     assert index.source_wide["vals_ai"]["openai/gpt-4.1-mini"] == {
         "off": "openai/gpt-4.1-mini-2025-04-14"
@@ -61,6 +91,9 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.eval_scoped[("vals_ai", VALS_VIBE_CODE_BENCH_EVAL_ID)][
         "anthropic/claude-sonnet-4-6"
     ] == {"high": "anthropic/claude-sonnet-4-6-claude-code"}
+    assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)]["openai/gpt-5.6-sol"] == {
+        "medium": "gpt-5.6 (sol)"
+    }
     assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)][
         "anthropic/claude-fable-5"
     ] == {"high": "Claude Fable 5"}
@@ -85,7 +118,6 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
             "openai/o4-mini",
             "openai/gpt-5.4-mini",
             "openai/gpt-5.4-nano",
-            "anthropic/claude-sonnet-5",
             "anthropic/claude-haiku-4-5",
         }
     )

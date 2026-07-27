@@ -67,6 +67,12 @@ Caveats:
 - Use the exact setting in the model page title. For example, the current bare
   GPT-5.5 slug is titled `GPT-5.5 (xhigh)`, while the current Fable, Opus,
   adaptive Sonnet, DeepSeek, and GLM slugs are titled `max` variants.
+- Claude Sonnet 5 has distinct reviewed slugs for non-reasoning and every
+  adaptive effort from `low` through `max`. The non-reasoning row maps to
+  `off`; the dateless `claude-sonnet-5` row is the `max` variant.
+- Claude Opus 5 has distinct reviewed slugs for adaptive-thinking efforts from
+  `low` through `max`; Artificial Analysis currently publishes no
+  non-reasoning row. The dateless `claude-opus-5` row is the `max` variant.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded

@@ -75,6 +75,12 @@ Caveats:
 - Current Claude Code Opus 4.8 and Sonnet 4.6 harness rows are mapped to the
   documented Claude Code default of `high`. The direct Vals model rows keep
   their source-reported levels as separate score rows.
+- Vals' direct Claude Sonnet 5 rows report `compute_effort: max`; they map
+  source-wide through the source-reported alias. MedCode currently has no
+  Sonnet 5 row.
+- Vals' direct Claude Opus 5 rows currently omit both `reasoning_effort` and
+  `compute_effort`. The source-reported alias is ready, but those rows remain
+  intentionally skipped until Vals publishes an exact effort.
 - Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
   Vals model ID on every other current Vals benchmark.
 - GPT-5.5 Codex harness rows remain unmapped because an unpinned Codex run can

@@ -40,6 +40,21 @@
     "anthropic/claude-opus-4-8": {
       "max": "claude-opus-4-8"
     },
+    "anthropic/claude-sonnet-5": {
+      "off": "claude-sonnet-5-non-reasoning",
+      "low": "claude-sonnet-5-low",
+      "medium": "claude-sonnet-5-medium",
+      "high": "claude-sonnet-5-high",
+      "xhigh": "claude-sonnet-5-xhigh",
+      "max": "claude-sonnet-5"
+    },
+    "anthropic/claude-opus-5": {
+      "low": "claude-opus-5-low",
+      "medium": "claude-opus-5-medium",
+      "high": "claude-opus-5-high",
+      "xhigh": "claude-opus-5-xhigh",
+      "max": "claude-opus-5"
+    },
     "anthropic/claude-sonnet-4-6": {
       "off": "claude-sonnet-4-6-non-reasoning-low-effort",
       "max": "claude-sonnet-4-6-adaptive"

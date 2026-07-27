@@ -50,14 +50,29 @@ export function codexConversationIdentity(
 
 export function claudeCodeConversationIdentity(
   headers: Headers,
+  metadataSessionId?: string,
 ): HarnessConversationIdentity | undefined {
-  const sessionId = uuidIdentity(
-    headers.get("x-claude-code-session-id"),
-    "x-claude-code-session-id",
-  );
-  return sessionId === undefined
-    ? undefined
-    : { kind: "claude_code_session", value: sessionId };
+  const candidates = [
+    uuidIdentity(
+      headers.get("x-claude-code-session-id"),
+      "x-claude-code-session-id",
+    ),
+    uuidIdentity(
+      metadataSessionId,
+      "metadata.user_id.session_id",
+    ),
+  ].filter((value): value is string => value !== undefined);
+  if (candidates.length === 0) return undefined;
+  const [sessionId] = candidates;
+  if (candidates.some((candidate) => candidate !== sessionId)) {
+    throw new HttpError(
+      400,
+      "Claude Code session identity fields must agree.",
+      "invalid_request_error",
+      "x-claude-code-session-id",
+    );
+  }
+  return { kind: "claude_code_session", value: sessionId };
 }
 
 function boundedIdentity(value: unknown, field: string): string | undefined {

@@ -209,7 +209,7 @@ export function buildModel(
     throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
   }
   const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
-  const compat = runtimeCompat(provider, registered);
+  const compat = runtimeCompat(provider, registered, modelId);
   return {
     ...(registered ?? {}),
     ...(compat !== undefined ? { compat } : {}),

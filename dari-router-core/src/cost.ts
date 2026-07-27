@@ -2,7 +2,6 @@
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
   CROSS_TOKENIZER_RATIO,
-  anthropicMinCacheTokens,
   isAnthropicFamily,
   isOpenAiFamily,
   openAiCachedPrefixTokens,
@@ -10,7 +9,6 @@ import {
   providerCacheableTokens,
   providerMinCacheTokens,
   tokenizerFamily,
-  type PromptCacheProvider,
 } from "./cache_behavior.js";
 import { reasoningCacheScope, type ReasoningCacheScopeLookup } from "./cache_scope.js";
 import {
@@ -65,6 +63,57 @@ export function deriveModelChainHits(
     ])
   );
   return collectChainHits(hits, (entry) => depthsByModel.get(entry.model)?.get(entry.hash));
+}
+
+// Conversation identity accepts either hash tier: the strict per-model chain
+// (byte-faithful echoes) or the host's loose chain (clients that drop
+// reasoning payloads or rewrite item ids). Warmth estimation must NOT use
+// this — a loose-only match means the provider-visible bytes diverged, so
+// the cache is cold even though the conversation is the same.
+// Loose hashes are not unique: two transcript twins (identical runs whose
+// bytes differ only in reasoning payloads, item ids, or whitespace) can both
+// match at the same depth. Ties are content-equivalent, but the pick must be
+// deterministic: a strict match (byte-identical, provably this transcript)
+// beats a loose-only one, then the most recently active entry wins.
+export function deepestIdentityHit(
+  chainsByModel: ReadonlyMap<string, string[]>,
+  looseChain: readonly string[] | undefined,
+  hits: RouterPrefixHit[] | undefined
+): PrefixHit | undefined {
+  const depthsByModel = new Map(
+    [...chainsByModel].map(([model, chain]) => [
+      model,
+      new Map(chain.map((hash, index) => [hash, index + 1])),
+    ])
+  );
+  const looseDepths = new Map((looseChain ?? []).map((hash, index) => [hash, index + 1]));
+  let deepest: PrefixHit | undefined;
+  let deepestStrict = false;
+  let deepestUpdatedAtMs = Number.NEGATIVE_INFINITY;
+  for (const entry of hits ?? []) {
+    const strictDepth = depthsByModel.get(entry.model)?.get(entry.hash) ?? 0;
+    const looseDepth = (entry.loose_hash && looseDepths.get(entry.loose_hash)) || 0;
+    const depth = Math.max(strictDepth, looseDepth);
+    if (depth === 0) continue;
+    const strict = strictDepth > 0;
+    const parsedUpdatedAtMs = Date.parse(entry.updated_at);
+    const updatedAtMs = Number.isFinite(parsedUpdatedAtMs)
+      ? parsedUpdatedAtMs
+      : Number.NEGATIVE_INFINITY;
+    const wins =
+      !deepest ||
+      depth > deepest.depth ||
+      (depth === deepest.depth &&
+        (strict !== deepestStrict
+          ? strict
+          : updatedAtMs > deepestUpdatedAtMs));
+    if (wins) {
+      deepest = { entry, depth };
+      deepestStrict = strict;
+      deepestUpdatedAtMs = updatedAtMs;
+    }
+  }
+  return deepest;
 }
 
 function collectChainHits(
@@ -199,10 +248,9 @@ export function estimateCandidateCosts(args: {
     let estCost: number | null = null;
     if (price) {
       const remainder = Math.max(0, estPrompt - warmTokens);
-      const canWriteAnthropicCache =
-        anthropicStyle && estPrompt >= anthropicMinCacheTokens(model);
-      const remainderRate = canWriteAnthropicCache ? price.cacheWrite : price.input;
-      estCost = (warmTokens * price.cacheRead + remainder * remainderRate) / 1_000_000;
+      estCost =
+        (warmTokens * price.cacheRead + remainder * freshInputRate(model, price, estPrompt)) /
+        1_000_000;
     }
 
     return {
@@ -247,12 +295,10 @@ function fixedTurnCostEstimate(args: {
     if (turn === 1) {
       totalCost += deterministicTurnCost({
         model: args.model,
-        provider,
         price: args.price,
         inputTokens,
         cachedTokens: args.warmTokens,
         outputTokens,
-        hit: args.warmTokens > 0,
       });
       continue;
     }
@@ -264,33 +310,27 @@ function fixedTurnCostEstimate(args: {
     if (cacheableTokens <= 0) {
       totalCost += deterministicTurnCost({
         model: args.model,
-        provider,
         price: args.price,
         inputTokens,
         cachedTokens: 0,
         outputTokens,
-        hit: false,
       });
       continue;
     }
 
     const hitCost = deterministicTurnCost({
       model: args.model,
-      provider,
       price: args.price,
       inputTokens,
       cachedTokens: cacheableTokens,
       outputTokens,
-      hit: true,
     });
     const missCost = deterministicTurnCost({
       model: args.model,
-      provider,
       price: args.price,
       inputTokens,
       cachedTokens: 0,
       outputTokens,
-      hit: false,
     });
     const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY[provider];
     totalCost += hitCost * hitProbability + missCost * (1 - hitProbability);
@@ -304,36 +344,26 @@ function fixedTurnCostEstimate(args: {
   };
 }
 
+// A caching provider writes whatever the prompt did not read, and several bill
+// that write above their input rate. An effort-keyed cache partitions on effort,
+// so a switch of either model or effort leaves nothing warm and writes it all.
+function freshInputRate(model: string, price: ModelPricing, promptTokens: number): number {
+  return price.cacheWrite > 0 && promptTokens >= providerMinCacheTokens(model)
+    ? price.cacheWrite
+    : price.input;
+}
+
 function deterministicTurnCost(args: {
   model: string;
-  provider: PromptCacheProvider;
   price: ModelPricing;
   inputTokens: number;
   cachedTokens: number;
   outputTokens: number;
-  hit: boolean;
 }): number {
-  const outputCost = (args.outputTokens * args.price.output) / MTOK;
-  if (args.provider === "anthropic") {
-    const cacheWriteTokens =
-      args.hit && args.cachedTokens > 0
-        ? args.inputTokens - args.cachedTokens
-        : args.inputTokens >= anthropicMinCacheTokens(args.model)
-          ? args.inputTokens
-          : 0;
-    const uncachedInputTokens = args.cachedTokens > 0 || cacheWriteTokens > 0 ? 0 : args.inputTokens;
-    return (
-      (args.cachedTokens * args.price.cacheRead) / MTOK +
-      (cacheWriteTokens * args.price.cacheWrite) / MTOK +
-      (uncachedInputTokens * args.price.input) / MTOK +
-      outputCost
-    );
-  }
-
-  const uncachedInputTokens = args.inputTokens - args.cachedTokens;
+  const freshTokens = args.inputTokens - args.cachedTokens;
   return (
     (args.cachedTokens * args.price.cacheRead) / MTOK +
-    (uncachedInputTokens * args.price.input) / MTOK +
-    outputCost
+    (freshTokens * freshInputRate(args.model, args.price, args.inputTokens)) / MTOK +
+    (args.outputTokens * args.price.output) / MTOK
   );
 }

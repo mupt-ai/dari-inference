@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Scope, type BunOptions, type ErrorEvent } from "@sentry/bun";
 
+import { HttpError } from "../http/errors";
 import {
   captureRequestError,
   initSentry,
@@ -212,7 +213,7 @@ test("Sentry event sanitizer removes sensitive request and runtime data", () => 
   }
 });
 
-test("request errors capture only internal failures with sanitized context", () => {
+test("request errors capture server failures with sanitized context", () => {
   const tags: Record<string, string> = {};
   const contexts: Record<string, unknown> = {};
   const captured: unknown[] = [];
@@ -235,12 +236,6 @@ test("request errors capture only internal failures with sanitized context", () 
     sourceProtocol: "openai_responses",
     status: 400,
   });
-  captureRequestError(new Error("expected provider failure"), {
-    request,
-    routerId: "rtr_private",
-    sourceProtocol: "openai_responses",
-    status: 502,
-  });
   captureRequestError(new Error("captured"), {
     request,
     routerId: "rtr_private",
@@ -255,6 +250,7 @@ test("request errors capture only internal failures with sanitized context", () 
     router_id: "rtr_private",
     source_protocol: "openai_responses",
     request_id: "req_1",
+    error_code: "internal_error",
   });
   expect(contexts).toEqual({
     routing_request: {
@@ -266,6 +262,41 @@ test("request errors capture only internal failures with sanitized context", () 
       status: 500,
     },
   });
+});
+
+test("upstream 502 failures reach Sentry grouped by error code", () => {
+  const tags: Record<string, string> = {};
+  const captured: unknown[] = [];
+  const fingerprints: string[][] = [];
+  const sdk = fakeSdk({ tags, captured, fingerprints });
+  initSentry({ SENTRY_DSN: "https://key@sentry.invalid/1" }, sdk);
+  const request = new Request(
+    "https://routing.test/rtr_private/chat/completions",
+    { method: "POST" },
+  );
+
+  // The shape of the 2026-07-27 outage: the GRPO policy service 500s, the
+  // router answers 502, and the service itself stays healthy.
+  captureRequestError(
+    new HttpError(
+      502,
+      "GRPO policy request returned HTTP 500.",
+      "selector_execution_failed",
+    ),
+    {
+      request,
+      routerId: "rtr_private",
+      requestId: "req_2",
+      sourceProtocol: "openai_chat",
+      status: 502,
+    },
+  );
+
+  expect(captured).toHaveLength(1);
+  expect(tags.error_code).toBe("selector_execution_failed");
+  expect(fingerprints).toEqual([
+    ["dari-routing-backend", "502", "selector_execution_failed"],
+  ]);
 });
 
 test("request route sanitizer never preserves query strings or unknown paths", () => {
@@ -290,6 +321,7 @@ function fakeSdk(args: {
   tags?: Record<string, string>;
   contexts?: Record<string, unknown>;
   captured?: unknown[];
+  fingerprints?: string[][];
 }): SentryClientApi {
   const withScope: SentryClientApi["withScope"] = <T>(
     scopeOrCallback: Scope | undefined | ((scope: Scope) => T),
@@ -308,6 +340,9 @@ function fakeSdk(args: {
     const data = scope.getScopeData();
     if (args.tags) Object.assign(args.tags, data.tags);
     if (args.contexts) Object.assign(args.contexts, data.contexts);
+    if (args.fingerprints && data.fingerprint) {
+      args.fingerprints.push(data.fingerprint);
+    }
     return result;
   };
 

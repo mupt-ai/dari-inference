@@ -14,6 +14,21 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
 // reasoning_effort "none" (verified quiet: ~2 output tokens vs ~40 thinking).
 // OpenAI gpt-5.x models need no entry: the pi-ai registry already maps their
 // "off" to wire "none".
+// Models whose catalog metadata is not yet bundled in the installed Pi registry
+// but need explicit compat overrides to produce correct provider payloads.
+const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
+  // Opus 5 is not yet in the installed Pi registry, so all compat keys are here.
+  // Sonnet 5 is in the Pi registry (with forceAdaptiveThinking), but it's missing
+  // supportsTemperature (the Anthropic docs confirm non-default temperature returns 400).
+  "anthropic/claude-opus-5": {
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+  },
+  "anthropic/claude-sonnet-5": {
+    supportsTemperature: false,
+  },
+};
+
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
   "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
@@ -27,8 +42,15 @@ export function contextWindowOverride(modelId: string): number | undefined {
   return MODEL_CONTEXT_OVERRIDES[canonicalModelId(modelId)];
 }
 
-export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined): unknown {
-  if (provider !== "fireworks") return registered?.compat;
+export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined, modelId?: string): unknown {
+  if (provider !== "fireworks") {
+    const compatOverride = modelId ? MODEL_COMPAT_OVERRIDES[canonicalModelId(modelId)] : undefined;
+    if (compatOverride === undefined) return registered?.compat;
+    return {
+      ...(isRecord(registered?.compat) ? registered.compat : {}),
+      ...compatOverride,
+    };
+  }
   // Fireworks needs two compat defaults pi-ai does not detect for it:
   // serverless cache hits ride on session-affinity headers pi-ai only sends
   // when compat asks for them, and several Fireworks chat templates (e.g.

@@ -39,6 +39,9 @@ export type RoutingContext = {
   pricing: PricingLookup;
   conversationId: string;
   isNewConversation: boolean;
+  // Depth of the identity hit that recovered the conversation id (strict or
+  // loose tier, warm or merely recent); null for a fresh conversation.
+  identityMatchDepth: number | null;
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
@@ -65,6 +68,9 @@ export async function buildRoutingContext(args: {
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   explicitConversationId?: string;
+  // Warmth freshness is measured from request arrival; callers without a
+  // request clock (experiments) default to now.
+  receivedAt?: Date;
 }): Promise<RoutingContext> {
   const configuredCandidateModels = validateRoutingRequest(
     args.payload,
@@ -109,8 +115,13 @@ export async function buildRoutingContext(args: {
     ),
     messages: args.payload.messages ?? [],
     chainsByModel: prefix.chainByModel,
-    tailCharsByHashByModel: tailCharsByHashByModel(args.interaction, prefix),
-    prefixHits: args.credentials.prefix_hits,
+    tailCharsFor: tailCharsLookup(args.interaction, prefix),
+    // Resolve returns hits up to the control plane's conversation lookback;
+    // core narrows them to the warmth window for cost estimation and keeps the
+    // rest for conversation identity and the previous decision.
+    prefixHits: args.credentials.prefix_hits ?? [],
+    nowMs: (args.receivedAt ?? new Date()).getTime(),
+    looseChain: prefix.looseChain,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
     previousDecision: args.previousDecision,
@@ -135,33 +146,44 @@ export async function buildRoutingContext(args: {
     pricing,
     conversationId,
     isNewConversation,
+    identityMatchDepth: prepared.identityMatchDepth,
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
     prefix,
   };
 }
 
-function tailCharsByHashByModel(
+/**
+ * Sizes the provider-visible tail that follows a matched prefix hash.
+ *
+ * Routing consults at most one hash per candidate — the anchor it actually
+ * matched — so this resolves on demand. Sizing every hash in every chain up
+ * front re-serialized a slice of the conversation once per message per model,
+ * which grew quadratically and dominated router time on long agent sessions.
+ * The tail depends only on where it starts, so results are shared across
+ * models rather than recomputed per chain.
+ */
+function tailCharsLookup(
   interaction: InteractionRequest,
   prefix: InteractionPrefixContext,
-): ReadonlyMap<string, ReadonlyMap<string, number>> {
-  return new Map(
-    [...prefix.itemIndexByHashByModel].map(([model, itemIndexes]) => [
-      model,
-      new Map(
-        [...itemIndexes].map(([hash, itemIndex]) => {
-          const tail = conversationMessages({
-            messages: interactionToChatCompletions({
-              ...interaction,
-              instructions: undefined,
-              items: interaction.items.slice(itemIndex + 1),
-            }).messages,
-          });
-          return [hash, JSON.stringify(tail).length];
-        }),
-      ),
-    ]),
-  );
+): (model: string, hash: string) => number | undefined {
+  const sizeByItemIndex = new Map<number, number>();
+  return (model, hash) => {
+    const itemIndex = prefix.itemIndexByHashByModel.get(model)?.get(hash);
+    if (itemIndex === undefined) return undefined;
+    const cached = sizeByItemIndex.get(itemIndex);
+    if (cached !== undefined) return cached;
+    const tail = conversationMessages({
+      messages: interactionToChatCompletions({
+        ...interaction,
+        instructions: undefined,
+        items: interaction.items.slice(itemIndex + 1),
+      }).messages,
+    });
+    const size = JSON.stringify(tail).length;
+    sizeByItemIndex.set(itemIndex, size);
+    return size;
+  };
 }
 
 function derivePrefixContext(args: {
@@ -184,6 +206,7 @@ function derivePrefixContext(args: {
         args.candidateModels.map((model) => [model, new Map<string, number>()]),
       ),
       targetByModel: new Map(),
+      looseChain: [],
       fingerprints: { tool_choice_fp: "", response_format_fp: "" },
     };
   }

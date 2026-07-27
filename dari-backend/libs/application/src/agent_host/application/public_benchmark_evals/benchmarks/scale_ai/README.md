@@ -54,16 +54,20 @@ Caveats:
   Claude Code refactoring row is also `high`; Scale labels its distinct
   `xhigh` runs explicitly.
 - MCP Atlas uses default model configuration. Fable 5 therefore maps to its
-  documented default of `high`.
+  documented default of `high`, while GPT-5.6 Sol maps to its default of
+  `medium`.
 - Haiku is intentionally excluded from public eval coverage, including its MCP
   Atlas and SWE-Bench Pro Public rows.
 - GLM 5.2 Mini-SWE-Agent rows remain unmapped because Scale does not publish
   whether the run used `high` or `max` thinking.
 - HiL-Bench is the exception where the published runner passes no reasoning
-  override: GPT-5.5 therefore uses its documented API default (`medium`), and
-  Opus 4.8 runs with thinking disabled (`off`) because adaptive thinking must be
-  enabled explicitly. These mappings should be revisited if HiL publishes
-  model-specific run overrides.
+  override: each model uses its API default. GPT-5.5 → `medium`, Claude
+  Fable 5 → `high`, GPT-5.6 Sol → `medium`, GLM 5.2 → `max`, and Opus 4.8
+  runs with thinking disabled (`off`) because adaptive thinking must be enabled
+  explicitly. These mappings should be revisited if HiL publishes model-specific
+  run overrides.
+- The HiL `GLM 5.2` label is a bare model name with no Mini-SWE-Agent harness
+  suffix, distinct from the GLM Mini-SWE-Agent rows left unmapped elsewhere.
 - SWE-Bench Pro Public currently has no included router-catalog row with a
   verified exact thinking setting. Its empty mapping is allowed so a sync can
   retire the excluded Haiku score without failing the full benchmark sync.
@@ -82,3 +86,5 @@ Caveats:
 - Current SWE-Bench Pro private-set router-model coverage is sparse. Keep
   unmapped rows unmapped unless the source clearly identifies the same exposed
   router model.
+- None of the configured Scale leaderboards currently publishes a Claude
+  Sonnet 5 or Claude Opus 5 row, so there are no Scale mappings for them yet.

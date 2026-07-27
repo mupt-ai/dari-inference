@@ -90,14 +90,23 @@ test("Codex rejects malformed or conflicting thread projections", () => {
 test("Claude Code identity accepts canonical UUID syntax and normalizes case", () => {
   expect(claudeCodeConversationIdentity(
     new Headers({ "x-claude-code-session-id": ` ${THREAD_ID.toUpperCase()} ` }),
+    THREAD_ID,
   )).toEqual({ kind: "claude_code_session", value: THREAD_ID });
 
   expect(claudeCodeConversationIdentity(
-    new Headers({ "x-claude-code-session-id": "00000000-0000-0000-0000-000000000000" }),
+    new Headers(),
+    "00000000-0000-0000-0000-000000000000",
   )).toEqual({
     kind: "claude_code_session",
     value: "00000000-0000-0000-0000-000000000000",
   });
+});
+
+test("Claude Code rejects conflicting header and metadata sessions", () => {
+  expect(() => claudeCodeConversationIdentity(
+    new Headers({ "x-claude-code-session-id": THREAD_ID }),
+    OTHER_THREAD_ID,
+  )).toThrow("Claude Code session identity fields must agree");
 });
 
 test("client identity fields reject malformed and overlong values", () => {
@@ -116,4 +125,8 @@ test("client identity fields reject malformed and overlong values", () => {
   expect(() => claudeCodeConversationIdentity(
     new Headers({ "x-claude-code-session-id": overlong }),
   )).toThrow("x-claude-code-session-id must not exceed 200 characters");
+  expect(() => claudeCodeConversationIdentity(
+    new Headers(),
+    overlong,
+  )).toThrow("metadata.user_id.session_id must not exceed 200 characters");
 });

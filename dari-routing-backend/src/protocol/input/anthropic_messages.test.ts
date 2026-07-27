@@ -249,24 +249,54 @@ test("Anthropic Messages ingress rejects image transports the provider bridge ca
   })).toThrow("use a base64 image source");
 });
 
-test("Anthropic Messages ingress accepts Claude Code xhigh effort", () => {
-  const request = anthropicMessagesToInteraction({
-    model: "dari/routing",
-    max_tokens: 100,
-    output_config: { effort: "xhigh" },
-    messages: [{ role: "user", content: "hello" }],
-  });
+test("Anthropic Messages ingress accepts every Anthropic effort spelling", () => {
+  for (const effort of ["low", "medium", "high", "xhigh", "max"] as const) {
+    const request = anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      thinking: { type: "adaptive" },
+      output_config: { effort },
+      messages: [{ role: "user", content: "hello" }],
+    });
 
-  expect(request.reasoning).toEqual({ effort: "xhigh", enabled: true });
+    expect(request.reasoning).toEqual({ effort, enabled: true });
+  }
 });
 
 test("Anthropic Messages ingress rejects non-Anthropic effort spellings", () => {
-  for (const effort of ["off", "minimal"]) {
-    expect(() => anthropicMessagesToInteraction({
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    output_config: { effort: "minimal" },
+    messages: [{ role: "user", content: "hello" }],
+  })).toThrow("Unsupported Anthropic effort 'minimal'");
+});
+
+test("Anthropic Messages ingress keys the provider cache by Claude Code session id", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 128,
+    metadata: {
+      user_id: JSON.stringify({
+        device_id: "device-shared-across-conversations",
+        account_uuid: "",
+        session_id: "a6251bd4-14d9-49ce-ad66-26cfafd2543a",
+      }),
+    },
+    messages: [{ role: "user", content: "hello" }],
+  });
+  expect(request.promptCacheKey).toBe("a6251bd4-14d9-49ce-ad66-26cfafd2543a");
+});
+
+test("Anthropic Messages ingress ignores a metadata user_id carrying no session", () => {
+  for (const userId of ["plain-account-identifier", JSON.stringify({ device_id: "d" })]) {
+    const request = anthropicMessagesToInteraction({
       model: "dari/routing",
-      max_tokens: 100,
-      output_config: { effort },
+      max_tokens: 128,
+      metadata: { user_id: userId },
       messages: [{ role: "user", content: "hello" }],
-    })).toThrow(`Unsupported Anthropic effort '${effort}'`);
+    });
+    expect(request.user).toBe(userId);
+    expect(request.promptCacheKey).toBeUndefined();
   }
 });

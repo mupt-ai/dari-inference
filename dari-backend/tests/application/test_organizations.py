@@ -672,6 +672,70 @@ async def test_api_key_revoke_and_authentication_edges() -> None:
 
 
 @pytest.mark.asyncio
+async def test_api_key_last_used_touch_is_throttled() -> None:
+    engine, session_factory = await build_sqlite_engine_and_factory()
+    service = _organization_service()
+    try:
+        async with session_factory() as session:
+            response = await service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_deferred_key_touch",
+                    email="deferred-key-touch@example.test",
+                    display_name="Deferred Key Touch",
+                ),
+            )
+            organization_id = response.organizations[0].id
+            issued = await service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="Deferred Touch"),
+                user_id=response.user_id,
+            )
+            record = await session.get(OrganizationApiKey, issued.metadata.id)
+            assert record is not None
+            assert record.last_used_at is None
+
+            authenticated = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+                touch_last_used=False,
+            )
+            await session.refresh(record)
+            assert authenticated is not None
+            assert record.last_used_at is None
+
+            authenticated = await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            await session.refresh(record)
+            assert authenticated is not None
+            assert record.last_used_at is not None
+            first_touch = record.last_used_at
+
+            await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            await session.refresh(record)
+            assert record.last_used_at == first_touch
+
+            stale_touch = datetime.now(tz=UTC) - timedelta(minutes=2)
+            record.last_used_at = stale_touch
+            await session.commit()
+            await service.authenticate_api_key(
+                session,
+                plaintext_key=issued.api_key,
+            )
+            await session.refresh(record)
+            assert record.last_used_at is not None
+            assert record.last_used_at.replace(tzinfo=UTC) > stale_touch
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_api_key_attribution_is_administrative_and_clearable() -> None:
     engine, session_factory = await build_sqlite_engine_and_factory()
     service = _organization_service()

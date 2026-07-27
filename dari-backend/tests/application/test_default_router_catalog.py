@@ -18,6 +18,8 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "openai/gpt-5.5": 1_050_000,
         "openai/gpt-4.1-mini": 1_047_576,
         "anthropic/claude-opus-4-8": 1_000_000,
+        "anthropic/claude-sonnet-5": 1_000_000,
+        "anthropic/claude-opus-5": 1_000_000,
         "anthropic/claude-sonnet-4-6": 1_000_000,
         "anthropic/claude-haiku-4-5": 200_000,
         "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,

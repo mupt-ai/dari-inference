@@ -18,21 +18,44 @@ async def visible_eval_scores(
     *,
     model_ids: Sequence[str] | None = None,
 ) -> list[EvalScore]:
+    scores_by_eval = await visible_eval_scores_by_eval(
+        session,
+        [eval_id],
+        model_ids=model_ids,
+    )
+    return scores_by_eval[eval_id]
+
+
+async def visible_eval_scores_by_eval(
+    session: AsyncSession,
+    eval_ids: Sequence[str],
+    *,
+    model_ids: Sequence[str] | None = None,
+) -> dict[str, list[EvalScore]]:
+    unique_eval_ids = tuple(dict.fromkeys(eval_ids))
+    scores_by_eval: dict[str, list[EvalScore]] = {
+        eval_id: [] for eval_id in unique_eval_ids
+    }
+    if not unique_eval_ids:
+        return scores_by_eval
     if model_ids is not None and len(model_ids) == 0:
-        return []
+        return scores_by_eval
     statement = (
         select(EvalScore)
-        .where(EvalScore.eval_id == eval_id)
-        .order_by(EvalScore.row_index.asc(), EvalScore.id.asc())
+        .where(EvalScore.eval_id.in_(unique_eval_ids))
+        .order_by(
+            EvalScore.eval_id.asc(),
+            EvalScore.row_index.asc(),
+            EvalScore.id.asc(),
+        )
     )
     if model_ids is not None:
         statement = statement.where(EvalScore.model_id.in_(model_ids))
     result = await session.execute(statement)
-    return [
-        score
-        for score in result.scalars()
-        if is_active_public_benchmark_score(score.metadata_json)
-    ]
+    for score in result.scalars():
+        if is_active_public_benchmark_score(score.metadata_json):
+            scores_by_eval[score.eval_id].append(score)
+    return scores_by_eval
 
 
 async def visible_eval_score_count(session: AsyncSession, eval_id: str) -> int:

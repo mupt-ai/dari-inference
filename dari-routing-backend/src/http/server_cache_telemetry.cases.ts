@@ -1114,3 +1114,173 @@ test("reasoning replies keep the conversation sticky across turns", async () => 
   expect(response2.headers.get("x-dari-conversation-id")).toBe(conversationId);
   expect(testState.ingestPayloads[1].conversation_id).toBe(conversationId);
 });
+
+// Identity outlives cache warmth: a hit past the ~5-minute provider-cache
+// window (resolve now returns entries up to the conversation lookback) must
+// reuse the conversation id and previous decision while every candidate is
+// estimated cold and no freshness touch is issued.
+test("stale prefix hits reuse the conversation without claiming warmth", async () => {
+  const { optionsFingerprints, prefixChain } = await import("@dari/router-core");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "back after a pause" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", turn2);
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: chain[1],
+          conversation_id: "c-stale",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "stale but same conversation",
+          updated_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-conversation-id")).toBe("c-stale");
+
+  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.previous_decision).toEqual({
+    model: "openai/gpt-4.1-mini",
+    thinking_level: "off",
+    reason: "stale but same conversation",
+  });
+  for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
+    expect(estimate.warm_tokens).toBe(0);
+  }
+
+  const ingest = testState.ingestPayloads[0];
+  expect(ingest.conversation_id).toBe("c-stale");
+  expect(ingest.prefix_match_depth).toBe(2);
+  expect(ingest.touched_prefix_hash).toBeNull();
+});
+
+// An echo-mutating client misses every strict hash; the loose tier still
+// names the conversation, and warmth correctly stays cold.
+test("loose-tier hits reuse the conversation when strict chains miss", async () => {
+  const { optionsFingerprints } = await import("@dari/router-core");
+  const { chatCompletionsToInteraction } = await import("../protocol/input/chat_completions");
+  const { interactionLooseChain } = await import("../context/interaction_fingerprint");
+  const turn2 = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "continue please" },
+    ],
+  };
+  const looseChain = interactionLooseChain(
+    "rtr_managed",
+    chatCompletionsToInteraction(turn2 as never),
+  );
+  const fps = optionsFingerprints(turn2);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [
+        {
+          hash: "strict-hash-the-echo-mutation-broke",
+          loose_hash: looseChain[1],
+          conversation_id: "c-loose",
+          model: "openai/gpt-4.1-mini",
+          message_depth: 2,
+          prompt_tokens: 2000,
+          input_tokens: 0,
+          cache_read_tokens: 1500,
+          cache_write_tokens: 500,
+          tool_choice_fp: fps.tool_choice_fp,
+          response_format_fp: fps.response_format_fp,
+          reasoning_bucket: "off",
+          reason: "same conversation, mutated echo",
+          updated_at: new Date().toISOString(),
+        },
+      ],
+    },
+  });
+
+  const response = await postChat(turn2);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-conversation-id")).toBe("c-loose");
+
+  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
+    expect(estimate.warm_tokens).toBe(0);
+  }
+  expect(testState.ingestPayloads[0].conversation_id).toBe("c-loose");
+});
+
+// The fast prefix-state write is the split-ingest half of the race fix: the
+// entry (both hash tiers) posts on its own endpoint, and the response is not
+// released until that write settles, so an immediate continuation resolves it.
+test("completed turns post prefix state before the response is released", async () => {
+  testState.prefixStateDelayMs = 100;
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(200);
+  await response.json();
+  // The non-stream response resolves only after the barrier: the delayed
+  // fast write must already be recorded, no sleep required.
+  expect(testState.prefixStatePayloads).toHaveLength(1);
+  const state = testState.prefixStatePayloads[0];
+  expect(state.organization_id).toBe("org_1");
+  expect(state.router_id).toBe("rtr_managed");
+  expect(state.zdr).toBe(false);
+  expect(typeof state.received_at).toBe("string");
+  const entry = state.prefix_entry as Record<string, unknown>;
+  expect(entry.conversation_id).toBe(response.headers.get("x-dari-conversation-id"));
+  expect(typeof entry.prefix_hash).toBe("string");
+  expect(typeof entry.loose_prefix_hash).toBe("string");
+  expect(entry.loose_prefix_hash).not.toBe(entry.prefix_hash);
+
+  await Bun.sleep(0);
+  // The full report still carries the same entry as the fallback writer.
+  const ingestEntry = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
+  expect(ingestEntry.prefix_hash).toBe(entry.prefix_hash);
+  expect(ingestEntry.loose_prefix_hash).toBe(entry.loose_prefix_hash);
+});
+
+// Streaming turns hold [DONE]/EOF on the same barrier.
+test("streamed turns hold the terminal marker until prefix state settles", async () => {
+  testState.prefixStateDelayMs = 100;
+  const response = await postChat({
+    model: "dari/routing",
+    stream: true,
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(200);
+  const text = await response.text();
+  expect(text).toContain("data: [DONE]");
+  // The stream fully closed, so the barrier has provably released — the
+  // delayed prefix-state write must already be visible.
+  expect(testState.prefixStatePayloads).toHaveLength(1);
+  const entry = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
+  expect(typeof entry.prefix_hash).toBe("string");
+  expect(typeof entry.loose_prefix_hash).toBe("string");
+});

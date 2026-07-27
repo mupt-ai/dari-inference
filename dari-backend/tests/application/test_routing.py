@@ -5,6 +5,7 @@ import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -1012,7 +1013,19 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 updated_at=NOW,
                 deleted_at=None,
             )
-            session.add(public_eval)
+            second_public_eval = Eval(
+                id="evl_public_terminal_bench_public",
+                organization_id=None,
+                name="Terminal Bench Public",
+                description="Second public benchmark scorecard.",
+                min_score=0,
+                max_score=100,
+                created_by_user_id=None,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add_all([public_eval, second_public_eval])
             session.add_all(
                 [
                     EvalScore(
@@ -1041,6 +1054,19 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         },
                         created_at=NOW,
                     ),
+                    EvalScore(
+                        id="evr_terminal_claude_sonnet",
+                        eval_id=second_public_eval.id,
+                        row_index=0,
+                        model_id="anthropic/claude-sonnet-4-6",
+                        score=51.2,
+                        notes="active terminal row",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                        },
+                        created_at=NOW,
+                    ),
                 ]
             )
             router = await router_service.create_router(
@@ -1051,11 +1077,37 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 enabled_models=["anthropic/claude-sonnet-4-6"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
-                eval_ids=[public_eval.id],
+                eval_ids=[public_eval.id, second_public_eval.id],
             )
-            resolved = await router_service.resolve_router(
-                session, router_id=router.id, plaintext_api_key=routing_key.api_key
+            statements: list[str] = []
+
+            def capture_statements(
+                _connection: object,
+                _cursor: object,
+                statement: str,
+                _parameters: object,
+                _context: object,
+                _executemany: bool,
+            ) -> None:
+                statements.append(statement)
+
+            event.listen(
+                engine.sync_engine,
+                "before_cursor_execute",
+                capture_statements,
             )
+            try:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                )
+            finally:
+                event.remove(
+                    engine.sync_engine,
+                    "before_cursor_execute",
+                    capture_statements,
+                )
     finally:
         await engine.dispose()
 
@@ -1065,6 +1117,18 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     assert [score.model_id for score in resolved.evals[0].scores] == [
         "anthropic/claude-sonnet-4-6"
     ]
+    assert [resolved_eval.id for resolved_eval in resolved.evals] == [
+        public_eval.id,
+        second_public_eval.id,
+    ]
+    assert [score.score for score in resolved.evals[1].scores] == [51.2]
+    score_selects = [
+        statement
+        for statement in statements
+        if statement.lstrip().upper().startswith("SELECT")
+        and "eval_scores" in statement
+    ]
+    assert len(score_selects) == 1
 
 
 @pytest.mark.asyncio
@@ -2577,6 +2641,79 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
     }
 
 
+def test_default_router_model_catalog_includes_claude_opus_5() -> None:
+    opus = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "anthropic/claude-opus-5"
+    ]
+
+    assert opus.provider == "anthropic"
+    assert opus.context_window == 1_000_000
+    assert opus.max_output_tokens == 128_000
+    assert opus.cost == RouterModelCost(
+        input=5,
+        output=25,
+        cached_input=0.5,
+        cache_write=6.25,
+    )
+    assert opus.supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert opus.default_thinking_level == "high"
+    assert opus.average_output_tokens == {
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465,
+    }
+    assert opus.supports_fast_mode is True
+    assert opus.fast_mode_cost == RouterModelCost(
+        input=10,
+        output=50,
+        cached_input=1,
+        cache_write=12.5,
+    )
+
+
+def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
+    sonnet = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+        "anthropic/claude-sonnet-5"
+    ]
+
+    assert sonnet.provider == "anthropic"
+    assert sonnet.context_window == 1_000_000
+    assert sonnet.cost == RouterModelCost(
+        input=2,
+        output=10,
+        cached_input=0.2,
+        cache_write=2.5,
+    )
+    assert sonnet.supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert sonnet.max_output_tokens == 128_000
+    assert sonnet.default_thinking_level == "high"
+    assert sonnet.average_output_tokens == {
+        "off": 465,
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465,
+    }
+
+
 def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
     muse_spark = {entry.id: entry for entry in default_router_model_catalog_entries()}[
         "meta/muse-spark-1.1"
@@ -2617,6 +2754,14 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
 
     assert entries["openai/gpt-4.1-mini"].supported_thinking_levels == ("off",)
     assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert entries["anthropic/claude-sonnet-5"].supported_thinking_levels == (
         "off",
         "low",
         "medium",

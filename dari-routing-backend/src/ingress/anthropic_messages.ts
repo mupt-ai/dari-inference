@@ -37,7 +37,10 @@ export async function handleAnthropicMessages(
       selectorBackends,
       clientHarness: isClaudeCode ? "claude_code" : undefined,
       harnessConversationIdentity: isClaudeCode
-        ? claudeCodeConversationIdentity(request.headers)
+        ? claudeCodeConversationIdentity(
+            request.headers,
+            payload.promptCacheKey,
+          )
         : undefined,
     });
   } catch (error) {

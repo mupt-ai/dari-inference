@@ -565,6 +565,7 @@ function runtimeResult(
         reasoningBucket: decision.reasoningEffort,
         reason: decision.reason,
         chain,
+        looseChain: prepared.routing.prefix.looseChain,
         target,
         conversationId: prepared.routing.conversationId,
         blockDepth: prepared.routing.blockDepth,

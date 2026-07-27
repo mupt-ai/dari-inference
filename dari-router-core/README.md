@@ -22,7 +22,8 @@ const prepared = prepareRoute({
   pricing: (model) => prices[model] ?? null,      // ModelPricing in $/MTok incl. cache rates
   messages: conversation,                          // OpenAI chat-completions message array
   chainsByModel: new Map(),                        // prefix-hash chains (empty = fresh conversation)
-  prefixHits: [],                                  // warm-prefix entries from your storage
+  prefixHits: [],                                  // stored prefix entries from your storage
+  nowMs: Date.now(),                               // request instant; warmth is measured from it
   toolChoiceFp: "",                                // request-option fingerprints; see
   responseFormatFp: "",                            //   "State between turns" below
   evals: scorecards,                               // RouterEval[]; optional benchmark evidence
@@ -61,7 +62,7 @@ Failures carry a typed `RouterCoreError` with a `kind` (`invalid_request`, `sele
 
 ## State between turns
 
-The cache-aware machinery is a loop: turn N's outcome is turn N+1's input. After serving a turn, a host persists a `RouterPrefixHit` — the served model, the prompt-token count and cache usage reported by the provider, the conversation's prefix hash (extend the chain over the assistant reply with `extendChain`), the effective reasoning effort, and the decision reason. On the next request it recomputes chains with `prefixChain`, looks up stored entries whose hashes appear in those chains, and passes them as `prefixHits`. The `toolChoiceFp`/`responseFormatFp` inputs are fingerprints (from `optionsFingerprints`) of the request's `tool_choice` and `response_format`; they are stored alongside each hit so a mid-conversation flip of either knob downgrades warmth estimates instead of over-claiming. The previous decision also rides in this state — `prepareRoute` recovers it from the deepest hit automatically, or you can pass `previousDecision` explicitly. Passing empty chains, no hits, and empty fingerprints (as in the quick start) simply means every candidate is estimated cold, which is correct for a first turn.
+The cache-aware machinery is a loop: turn N's outcome is turn N+1's input. After serving a turn, a host persists a `RouterPrefixHit` — the served model, the prompt-token count and cache usage reported by the provider, the conversation's prefix hash (extend the chain over the assistant reply with `extendChain`), the effective reasoning effort, and the decision reason. On the next request it recomputes chains with `prefixChain`, looks up stored entries whose hashes appear in those chains, and passes them as `prefixHits` alongside the request instant as `nowMs`. Entries may be older than the provider cache they describe; the library splits them itself against `PREFIX_WARMTH_WINDOW_MS`, so a stale entry still recovers the conversation id and previous decision while contributing no warmth to any cost estimate. The `toolChoiceFp`/`responseFormatFp` inputs are fingerprints (from `optionsFingerprints`) of the request's `tool_choice` and `response_format`; they are stored alongside each hit so a mid-conversation flip of either knob downgrades warmth estimates instead of over-claiming. The previous decision also rides in this state — `prepareRoute` recovers it from the deepest hit automatically, or you can pass `previousDecision` explicitly. Passing empty chains, no hits, and empty fingerprints (as in the quick start) simply means every candidate is estimated cold, which is correct for a first turn.
 
 ## Cache assumptions and conservative unknowns
 

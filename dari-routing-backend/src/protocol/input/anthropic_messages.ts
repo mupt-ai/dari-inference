@@ -26,6 +26,7 @@ export function anthropicMessagesToInteraction(payload: Record<string, unknown>)
   const toolChoice = anthropicToolChoice(payload.tool_choice);
   const maxOutputTokens = requiredPositiveInteger(payload.max_tokens, "max_tokens");
   const stream = optionalBoolean(payload.stream, "stream") ?? false;
+  const sessionId = metadataSessionId(payload.metadata);
 
   return {
     sourceProtocol: "anthropic_messages",
@@ -46,6 +47,7 @@ export function anthropicMessagesToInteraction(payload: Record<string, unknown>)
     stream,
     metadata: optionalRecord(payload.metadata, "metadata"),
     user: metadataUser(payload.metadata),
+    ...(sessionId !== undefined ? { promptCacheKey: sessionId } : {}),
   };
 }
 
@@ -315,13 +317,7 @@ function anthropicEffort(value: unknown): ReasoningEffort | undefined {
   const effort = requiredString(value.effort, "output_config.effort");
   if (
     !isReasoningEffort(effort)
-    || (
-      effort !== "low"
-      && effort !== "medium"
-      && effort !== "high"
-      && effort !== "xhigh"
-      && effort !== "max"
-    )
+    || (effort !== "low" && effort !== "medium" && effort !== "high" && effort !== "xhigh" && effort !== "max")
   ) {
     throw invalidRequest(`Unsupported Anthropic effort '${effort}'.`, "output_config.effort");
   }
@@ -353,6 +349,26 @@ function stopSequences(value: unknown): string[] | undefined {
 
 function metadataUser(value: unknown): string | undefined {
   return isRecord(value) && typeof value.user_id === "string" ? value.user_id : undefined;
+}
+
+/**
+ * Anthropic Messages has no prompt-cache field, but Claude Code packs a JSON
+ * object into metadata.user_id whose session_id changes per conversation. Only
+ * that member identifies a conversation — the surrounding device and account
+ * ids are shared by every conversation on the machine, so keying provider
+ * cache affinity on the raw string would collide across concurrent sessions.
+ */
+function metadataSessionId(value: unknown): string | undefined {
+  const userId = metadataUser(value);
+  if (!userId) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(userId);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || typeof parsed.session_id !== "string") return undefined;
+  return parsed.session_id.trim() || undefined;
 }
 
 function optionalRecord(value: unknown, param: string): Record<string, unknown> | undefined {

@@ -79,6 +79,7 @@ SUPPORTED_API_KEY_TYPES = {
     API_KEY_TYPE_MANAGEMENT,
     API_KEY_TYPE_ROUTING,
 }
+API_KEY_LAST_USED_REFRESH_INTERVAL = timedelta(minutes=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -702,6 +703,7 @@ class OrganizationService:
         plaintext_key: str,
         required_key_type: str | None = API_KEY_TYPE_MANAGEMENT,
         organization_id: str | None = None,
+        touch_last_used: bool = True,
     ) -> AuthenticatedOrganizationApiKey | None:
         """Resolve and mark usage for one presented org API key."""
         key_hash = hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
@@ -737,8 +739,13 @@ class OrganizationService:
         )
         if effective_user is None:
             return None
-        record.last_used_at = now
-        await session.commit()
+        last_used_at = normalize_utc(record.last_used_at)
+        if touch_last_used and (
+            last_used_at is None
+            or last_used_at < now - API_KEY_LAST_USED_REFRESH_INTERVAL
+        ):
+            record.last_used_at = now
+            await session.commit()
         return AuthenticatedOrganizationApiKey(
             organization_id=record.organization_id,
             api_key_id=record.id,
