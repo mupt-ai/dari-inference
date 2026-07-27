@@ -57,6 +57,7 @@ from .constants import (
     DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
     TRIAL_CREDIT_ELIGIBLE_EMAIL_DOMAINS,
 )
+from .initial_router import create_initial_router
 from .errors import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
@@ -810,6 +811,11 @@ class OrganizationService:
                 created_by_user_id=user.id,
             )
             await session.flush()
+            await create_initial_router(
+                session,
+                organization_id=organization.id,
+                created_by_user_id=user.id,
+            )
 
         if record is None:
             record = OrganizationApiKey(
@@ -934,6 +940,11 @@ class OrganizationService:
             )
         )
         await session.flush()
+        await create_initial_router(
+            session,
+            organization_id=organization.id,
+            created_by_user_id=created_by_user_id,
+        )
         return organization
 
     async def _ensure_personal_org_trial_credit(

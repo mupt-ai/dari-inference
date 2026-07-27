@@ -26,6 +26,7 @@ import {
   deleteRouter,
   getRouter,
   listRouterRequests,
+  setDefaultRouter,
   updateRouter,
   type Router as ModelRouter,
   type RouterRequest,
@@ -89,6 +90,8 @@ export default function RouterDetail() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [settingDefault, setSettingDefault] = useState(false);
+  const [defaultError, setDefaultError] = useState<string | null>(null);
   const [requests, setRequests] = useState<RouterRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
   const [requestsLoadingMore, setRequestsLoadingMore] = useState(false);
@@ -188,7 +191,9 @@ export default function RouterDetail() {
   const missingUserProviderKeys =
     modelGroups === null || missingUserKeyProviders.length > 0;
   const endpoint =
-    router && ROUTING_URL ? `${ROUTING_URL}/${router.id}/chat/completions` : "";
+    router && ROUTING_URL
+      ? `${ROUTING_URL}/${router.is_default ? "v1" : router.id}/chat/completions`
+      : "";
   const curlExample = endpoint
     ? `curl -X POST "${endpoint}" \\
   -H "Authorization: Bearer <ROUTING_API_KEY>" \\
@@ -369,6 +374,21 @@ export default function RouterDetail() {
     }
   }
 
+  async function handleSetDefault() {
+    if (!router) return;
+    setSettingDefault(true);
+    setDefaultError(null);
+    try {
+      const updated = await setDefaultRouter(ctx.currentOrg.id, router.id);
+      setDefaultError(null);
+      setRouter(updated);
+      setSettingDefault(false);
+    } catch (e) {
+      setDefaultError(errorMessage(e));
+      setSettingDefault(false);
+    }
+  }
+
   if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
   if (!router) {
     return (
@@ -389,26 +409,46 @@ export default function RouterDetail() {
 
       <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h1 className="truncate text-xl font-medium">{router.name}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="truncate text-xl font-medium">{router.name}</h1>
+            {router.is_default ? (
+              <span className="shrink-0 border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[10px] leading-none text-brand">
+                Default
+              </span>
+            ) : null}
+          </div>
           <p className="mt-1 font-mono text-xs text-muted-foreground">{router.id}</p>
         </div>
-        {hasChanges ? (
-          <Button
-            type="submit"
-            form="router-settings-form"
-            size="sm"
-            disabled={
-              saving ||
-              !name.trim() ||
-              models.length === 0 ||
-              missingUserProviderKeys ||
-              !routingValid
-            }
-            className="w-fit shrink-0"
-          >
-            {saving ? "Saving…" : "Save"}
-          </Button>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-2">
+          {!router.is_default ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={settingDefault || saving || deleting || hasChanges}
+              onClick={handleSetDefault}
+            >
+              {settingDefault ? "Setting…" : "Set As Default"}
+            </Button>
+          ) : null}
+          {hasChanges ? (
+            <Button
+              type="submit"
+              form="router-settings-form"
+              size="sm"
+              disabled={
+                saving ||
+                !name.trim() ||
+                models.length === 0 ||
+                missingUserProviderKeys ||
+                !routingValid
+              }
+              className="w-fit shrink-0"
+            >
+              {saving ? "Saving…" : "Save"}
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <div className="mb-6 flex gap-6 border-b border-border">
@@ -478,15 +518,21 @@ export default function RouterDetail() {
 
           <Separator className="my-6" />
 
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="mr-2 h-3.5 w-3.5" />
-            Delete Router
-          </Button>
+          {router.is_default ? (
+            <p className="text-xs text-muted-foreground">
+              Choose another default router before deleting this router.
+            </p>
+          ) : (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="mr-2 h-3.5 w-3.5" />
+              Delete Router
+            </Button>
+          )}
         </div>
       ) : null}
 
@@ -573,6 +619,12 @@ export default function RouterDetail() {
       {saveError && (
         <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {saveError}
+        </div>
+      )}
+
+      {defaultError && (
+        <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {defaultError}
         </div>
       )}
 

@@ -5,13 +5,13 @@ import pytest
 import agent_host.application.routing_model_catalog as routing_model_catalog_module
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
-    default_router_configuration,
-    default_router_model_catalog_entries,
+    initial_router_configuration,
+    built_in_router_model_catalog_entries,
 )
 
 
 def test_default_router_model_catalog_has_context_windows() -> None:
-    entries = default_router_model_catalog_entries()
+    entries = built_in_router_model_catalog_entries()
 
     assert all(entry.context_window is not None for entry in entries)
     assert {
@@ -28,8 +28,8 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
 
-def test_default_router_configuration_uses_the_slm_policy_candidate_family() -> None:
-    config = default_router_configuration()
+def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> None:
+    config = initial_router_configuration()
 
     assert config.alias == "default"
     assert config.eval_ids == (
@@ -62,12 +62,12 @@ def test_default_router_configuration_uses_the_slm_policy_candidate_family() -> 
     assert config.personal_oauth_fallback_enabled is True
 
 
-def test_default_router_configuration_rejects_invalid_policy_catalogs(
+def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     document = routing_model_catalog_module._catalog_document()
-    entries = default_router_model_catalog_entries()
-    base = document.default_router
+    entries = built_in_router_model_catalog_entries()
+    base = document.initial_router
 
     def assert_invalid(
         update: dict[str, object],
@@ -76,7 +76,7 @@ def test_default_router_configuration_rejects_invalid_policy_catalogs(
         catalog_entries: tuple[RouterModelCatalogEntry, ...] = entries,
     ) -> None:
         invalid_document = document.model_copy(
-            update={"default_router": base.model_copy(update=update)}
+            update={"initial_router": base.model_copy(update=update)}
         )
         monkeypatch.setattr(
             routing_model_catalog_module,
@@ -85,12 +85,12 @@ def test_default_router_configuration_rejects_invalid_policy_catalogs(
         )
         monkeypatch.setattr(
             routing_model_catalog_module,
-            "default_router_model_catalog_entries",
+            "built_in_router_model_catalog_entries",
             lambda: catalog_entries,
         )
-        default_router_configuration.cache_clear()
+        initial_router_configuration.cache_clear()
         with pytest.raises(RuntimeError, match=message):
-            default_router_configuration()
+            initial_router_configuration()
 
     first_model = base.enabled_models[0]
     assert_invalid({"alias": "alternate"}, "stable API contract")
@@ -146,4 +146,4 @@ def test_default_router_configuration_rejects_invalid_policy_catalogs(
         "thinking levels .* are invalid",
     )
     assert_invalid({"primary_retries": -1}, "must be non-negative")
-    default_router_configuration.cache_clear()
+    initial_router_configuration.cache_clear()

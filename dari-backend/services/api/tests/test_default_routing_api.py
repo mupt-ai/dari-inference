@@ -1,3 +1,7 @@
+"""Integration tests for default-routing resolution and router lifecycle."""
+
+from __future__ import annotations
+
 import asyncio
 
 from sqlalchemy import select
@@ -6,7 +10,7 @@ from agent_host.db import OrganizationApiKey
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
-def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -> None:
+def test_default_router_resolves_and_can_be_switched() -> None:
     with build_test_client() as client:
         token_a, organization_a = bootstrap_org(
             client,
@@ -36,6 +40,7 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
             json={"label": "Default B", "key_type": "routing"},
         )
         internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+
         resolved_a = client.post(
             "/internal/routing/routers/default/resolve",
             headers=internal_headers,
@@ -60,19 +65,60 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
             f"/v1/organizations/{organization_b}/routers",
             headers=auth_headers(token_b),
         )
-        protected_update = client.put(
-            f"/v1/organizations/{organization_b}/routers/{resolved_b.json()['router_id']}",
+
+        default_router_b = routers_b.json()["routers"][0]
+        default_router_id_b = default_router_b["id"]
+        assert default_router_b["is_default"] is True
+
+        # The default router cannot be deleted while it is the default.
+        protected_delete = client.delete(
+            f"/v1/organizations/{organization_b}/routers/{default_router_id_b}",
+            headers=auth_headers(token_b),
+        )
+        assert protected_delete.status_code == 400
+
+        # Create a second router and switch the default to it.
+        second = client.post(
+            f"/v1/organizations/{organization_b}/routers",
             headers=auth_headers(token_b),
             json={
-                "name": "Changed",
+                "name": "Second Router",
                 "enabled_models": ["openai/gpt-4.1-mini"],
-                "provider_keys": {"openai": "sk-openai"},
+                "provider_keys": {"openai": "sk-second"},
             },
         )
-        protected_delete = client.delete(
-            f"/v1/organizations/{organization_b}/routers/{resolved_b.json()['router_id']}",
+        assert second.status_code == 201
+        second_id = second.json()["id"]
+
+        set_default = client.post(
+            f"/v1/organizations/{organization_b}/routers/{second_id}/set-default",
             headers=auth_headers(token_b),
         )
+        assert set_default.status_code == 200
+        assert set_default.json()["is_default"] is True
+
+        # The old default is no longer flagged.
+        old = client.get(
+            f"/v1/organizations/{organization_b}/routers/{default_router_id_b}",
+            headers=auth_headers(token_b),
+        )
+        assert old.json()["is_default"] is False
+
+        # /v1 now resolves to the new default.
+        resolved_after_switch = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": key_b.json()["api_key"]},
+        )
+        assert resolved_after_switch.status_code == 200
+        assert resolved_after_switch.json()["router_id"] == second_id
+
+        # Now the old default can be deleted.
+        deleted = client.delete(
+            f"/v1/organizations/{organization_b}/routers/{default_router_id_b}",
+            headers=auth_headers(token_b),
+        )
+        assert deleted.status_code == 200
 
         async def load_last_used_at() -> dict[str, object]:
             async with client.app.state.db_session_factory() as session:
@@ -141,7 +187,6 @@ def test_default_router_resolves_any_valid_api_key_into_isolated_org_routers() -
     ]
     assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is True
     assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is True
-    assert protected_update.status_code == 400
     assert protected_delete.status_code == 400
     assert all(last_used_at.values())
 

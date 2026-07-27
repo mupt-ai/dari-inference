@@ -378,6 +378,27 @@ async def update_router(
     return _router_response_body(updated)
 
 
+@router.post("/{router_id}/set-default", response_model=RouterResponseBody)
+async def set_default_router(
+    router_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RouterResponseBody:
+    try:
+        updated = await service.set_default_router(
+            session,
+            org.organization_id,
+            router_id,
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _router_response_body(updated)
+
+
 @router.delete("/{router_id}", response_model=RouterResponseBody)
 async def delete_router(
     router_id: str,
@@ -406,6 +427,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
         {
             "id": item.id,
             "name": item.name,
+            "is_default": item.is_default,
             "enabled_models": list(item.enabled_models),
             "providers": list(item.providers),
             "provider_key_sources": item.provider_key_sources,

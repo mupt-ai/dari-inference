@@ -8,7 +8,7 @@ import json
 import re
 
 from agent_host.application.routing_model_catalog import (
-    default_router_model_catalog_entries,
+    built_in_router_model_catalog_entries,
 )
 from agent_host.contracts import REASONING_EFFORT_VALUES
 
@@ -190,7 +190,7 @@ def _source_reported_thinking_level(model_id: str, row: object) -> str | None:
     catalog_model = next(
         (
             entry
-            for entry in default_router_model_catalog_entries()
+            for entry in built_in_router_model_catalog_entries()
             if entry.id == model_id
         ),
         None,

@@ -20,13 +20,13 @@ The response is OpenAI-compatible. `dari_routing.selected_model` identifies the 
 
 ## Default Router
 
-The default `/v1` router is ready to use with a [Routing API key](/api-keys#create-a-routing-key) and Dari-managed provider credentials. It currently routes across Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash.
+Every organization starts with a default router at `/v1` that uses Dari-managed provider credentials. An organization is the workspace that owns your routers and Routing API keys. The starter router routes across Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash.
 
-Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
+The default router is an ordinary router. Edit it, or [create another router](/router/create-a-router) and set it as the default to change which router `/v1` uses. Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
 
-## Custom Routers
+## Other Routers
 
-Create a custom router when you want to choose the public models, add [custom models](/router/configure-models#custom-models), select provider credentials, or configure routing behavior and evals. Custom routers use an `rtr_...` endpoint instead of `/v1`.
+Create another router when you want a separate model set, [custom models](/router/configure-models#custom-models), different provider credentials, or different routing behavior and evals. Use its `rtr_...` endpoint directly, or set it as the default for `/v1`.
 
 1. [Create a router](/router/create-a-router).
 2. [Choose models](/router/configure-models) and [provider keys](/router/configure-provider-keys).

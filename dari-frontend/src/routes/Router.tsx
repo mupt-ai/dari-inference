@@ -372,9 +372,16 @@ function RouterCard(props: RouterCardProps) {
           !isTemplate && "pointer-events-none",
         )}
       >
-        <CardTitle data-card-title className="truncate">
-          {item.name}
-        </CardTitle>
+        <div className="flex min-w-0 items-center gap-2">
+          <CardTitle data-card-title className="truncate">
+            {item.name}
+          </CardTitle>
+          {props.kind === "router" && props.item.is_default ? (
+            <span className="shrink-0 border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[10px] leading-none text-brand">
+              Default
+            </span>
+          ) : null}
+        </div>
         <CardDescription className={cn(isTemplate && "line-clamp-2")}>
           {subtitle}
         </CardDescription>

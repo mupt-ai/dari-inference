@@ -91,6 +91,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
     return ModelRouterSummary(
         id="rtr_123",
         name="Router",
+        is_default=False,
         enabled_models=("openai/gpt-4.1-mini",),
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
@@ -290,6 +291,12 @@ async def test_router_views_translate_successes_and_errors() -> None:
         org=_org_context(),
         service=FakeRouterService(result=summary),
     )
+    defaulted = await routing_views.set_default_router(
+        "rtr_123",
+        session=object(),
+        org=_org_context(),
+        service=FakeRouterService(result=summary),
+    )
     deleted = await routing_views.delete_router(
         "rtr_123",
         session=object(),
@@ -338,6 +345,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"
+    assert defaulted.id == "rtr_123"
     assert deleted.deleted_at is not None
     assert catalog.groups[0].models[0].display_name == "gpt-5.5"
     assert templates.templates == []
@@ -401,6 +409,15 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (EvalNotFoundError("missing eval"), 404),
                 (OrganizationCredentialNotFoundError("missing credential"), 400),
                 (ValueError("bad router"), 400),
+            ],
+        ),
+        (
+            "set_default_router",
+            ("rtr_123",),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
             ],
         ),
         (

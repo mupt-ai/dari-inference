@@ -1,5 +1,5 @@
 {
-  "default_router": {
+  "initial_router": {
     "alias": "default",
     "name": "Dari Default",
     "eval_ids": [

@@ -45,11 +45,11 @@ The response appears in your terminal. Its `dari_routing.selected_model` field s
 
 ## Use Different Or Custom Models
 
-The default `/v1` model set is managed by Dari. To choose a different set, [create a custom router](/router/create-a-router). You can use public models from the catalog or [register your own OpenAI-compatible model](/router/configure-models#custom-models), then use that router's `rtr_...` endpoint instead of `/v1`.
+The default router's model set can be edited in the dashboard. You can also [create another router](/router/create-a-router) with different models and set it as the new default for `/v1`, or use its `rtr_...` endpoint directly. Add [custom models](/router/configure-models#custom-models) or [custom provider keys](/router/configure-provider-keys) to any router.
 
 ## If The Request Fails
 
-A `401` usually means the Routing key is invalid. For a custom router, it can also mean the key and router belong to different organizations. For other custom-router errors, verify the copied endpoint and [provider key setup](/router/configure-provider-keys).
+A `401` usually means the Routing key is invalid. For a specific router, it can also mean the key and router belong to different organizations. For other router errors, verify the copied endpoint and [provider key setup](/router/configure-provider-keys).
 
 ## Next Steps
 
@@ -57,4 +57,4 @@ A `401` usually means the Routing key is invalid. For a custom router, it can al
 - [Use Claude Code](/router/coding-agents/claude-code)
 - [Use Codex](/router/coding-agents/codex)
 - [Use Pi](/router/coding-agents/pi)
-- [Create A Custom Router](/router/create-a-router)
+- [Create A Router](/router/create-a-router)

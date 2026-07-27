@@ -101,7 +101,7 @@ class RouterModelExecutionConfig:
 
 
 @dataclass(frozen=True, slots=True)
-class DefaultRouterConfiguration:
+class InitialRouterConfiguration:
     """Deploy-versioned configuration for each organization's default router."""
 
     alias: str
@@ -192,7 +192,7 @@ class _CatalogModel(BaseModel):
     fast_mode_cost: _CatalogCost | None = None
 
 
-class _CatalogDefaultRouter(BaseModel):
+class _CatalogInitialRouter(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     alias: str
@@ -212,7 +212,7 @@ class _CatalogFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     models: tuple[_CatalogModel, ...]
-    default_router: _CatalogDefaultRouter
+    initial_router: _CatalogInitialRouter
 
 
 def provider_label(provider: str) -> str:
@@ -231,7 +231,7 @@ def _short_model_name(model_id: str) -> str:
 
 
 @lru_cache(maxsize=1)
-def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...]:
+def built_in_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...]:
     """Load and validate the deploy-versioned built-in model catalog."""
     document = _catalog_document()
 
@@ -278,10 +278,10 @@ def default_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ...
 
 
 @lru_cache(maxsize=1)
-def default_router_configuration() -> DefaultRouterConfiguration:
-    """Load the candidate set used by the standard `/v1` SLM router."""
-    config = _catalog_document().default_router
-    catalog = {entry.id: entry for entry in default_router_model_catalog_entries()}
+def initial_router_configuration() -> InitialRouterConfiguration:
+    """Load the deploy-versioned template for a new org's first router."""
+    config = _catalog_document().initial_router
+    catalog = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
     if config.alias != DEFAULT_ROUTER_ALIAS:
         raise RuntimeError(
             f"Default router alias must be {DEFAULT_ROUTER_ALIAS!r}; it is a stable API contract."
@@ -325,7 +325,7 @@ def default_router_configuration() -> DefaultRouterConfiguration:
             )
     if config.primary_retries < 0:
         raise RuntimeError("Default router primary retries must be non-negative.")
-    return DefaultRouterConfiguration(
+    return InitialRouterConfiguration(
         alias=config.alias,
         name=config.name,
         eval_ids=config.eval_ids,
@@ -375,7 +375,7 @@ async def list_router_model_catalog(
     *,
     organization_id: str | None = None,
 ) -> tuple[RouterModelCatalogGroup, ...]:
-    entries = list(default_router_model_catalog_entries())
+    entries = list(built_in_router_model_catalog_entries())
     if organization_id is not None:
         records = list(await session.scalars(_catalog_select(organization_id)))
         entries.extend(_entry_from_record(record) for record in records)
@@ -387,7 +387,7 @@ async def router_model_ids(
     *,
     organization_id: str | None = None,
 ) -> frozenset[str]:
-    model_ids = {entry.id for entry in default_router_model_catalog_entries()}
+    model_ids = {entry.id for entry in built_in_router_model_catalog_entries()}
     if organization_id is not None:
         result = await session.scalars(_catalog_ids_select(organization_id))
         model_ids.update(result)
@@ -408,7 +408,7 @@ async def router_model_execution_configs(
     requested = set(normalized)
     configs = {
         entry.id: _execution_config_from_entry(entry)
-        for entry in default_router_model_catalog_entries()
+        for entry in built_in_router_model_catalog_entries()
         if entry.id in requested
     }
     legacy_records = await _catalog_records_for_model_ids(
@@ -447,7 +447,7 @@ async def upsert_custom_router_model(
         )
     await _lock_catalog_model_ids(session, (entry.id,))
     await _lock_catalog_provider(session, organization_id, entry.provider)
-    if entry.id in {model.id for model in default_router_model_catalog_entries()}:
+    if entry.id in {model.id for model in built_in_router_model_catalog_entries()}:
         raise ValueError(f"Router model {entry.id!r} is already defined.")
     await _require_active_credential(
         session, organization_id=organization_id, credential_id=entry.credential_id

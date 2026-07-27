@@ -51,6 +51,6 @@ curl https://routing.dari.dev/v1/responses \
 
 The response follows the OpenAI Responses shape. `dari_routing` adds `selected_model`, `reasoning_effort`, `reason`, and `conversation_id`.
 
-The default `/v1` endpoint uses Dari's managed model set. For a custom router, send the same request to `https://routing.dari.dev/{router_id}/v1/responses`.
+The `/v1` endpoint uses your organization's default router. To address a specific router instead, send the same request to `https://routing.dari.dev/{router_id}/v1/responses`.
 
 This endpoint uses HTTP, not WebSockets. `previous_response_id` is unsupported; resend the full input history.

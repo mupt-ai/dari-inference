@@ -242,6 +242,7 @@ export type RouterCustomConfig = {
 export type Router = {
   id: string;
   name: string;
+  is_default: boolean;
   enabled_models: string[];
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
@@ -674,6 +675,16 @@ export async function updateRouter(
     method: "PUT",
     body: payload,
   });
+}
+
+export async function setDefaultRouter(
+  organizationId: string,
+  routerId: string,
+): Promise<Router> {
+  return apiFetch<Router>(
+    `/v1/organizations/${organizationId}/routers/${routerId}/set-default`,
+    { method: "POST" },
+  );
 }
 
 export async function deleteRouter(

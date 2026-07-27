@@ -45,7 +45,7 @@ from agent_host.application.routing_model_catalog import (
     _required_string,
     _validate_platform_execution_metadata,
     _validate_provider_name,
-    default_router_model_catalog_entries,
+    built_in_router_model_catalog_entries,
     delete_custom_router_model,
     list_router_model_catalog,
     provider_for_model,
@@ -142,6 +142,12 @@ def _services(
     organization_service = OrganizationService(
         invitation_email_sender=_UnexpectedInvitationEmailSender(),
     )
+    if managed_keys is None:
+        managed_keys = {
+            "ANTHROPIC_API_KEY": "managed-anthropic",
+            "FIREWORKS_API_KEY": "managed-fireworks",
+            "OPENAI_API_KEY": "managed-openai",
+        }
     return organization_service, ModelRouterService(
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
@@ -210,6 +216,14 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 user_id=bootstrapped.user_id,
             )
             assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
+            # Capture the default router provisioned at org creation.
+            initial_default_id = (
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id="default",
+                    organization_id=organization_id,
+                )
+            ).router_id
             catalog = await router_service.list_model_catalog(
                 session, organization_id, user_id=bootstrapped.user_id
             )
@@ -427,6 +441,12 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 router_id="rtr_missing",
                 organization_id=organization_id,
             )
+            default_resolved = await router_service.resolve_router(
+                session, router_id="default", plaintext_api_key=routing_key.api_key
+            )
+            invalid_default_resolved = await router_service.resolve_router(
+                session, router_id="default", plaintext_api_key="dak_invalid"
+            )
             deleted = await router_service.delete_router(
                 session, organization_id, router.id, user_id=bootstrapped.user_id
             )
@@ -453,7 +473,11 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert off_only_router.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
-    assert {item.id for item in listed} == {router.id, off_only_router.id}
+    assert {item.id for item in listed} == {
+        initial_default_id,
+        router.id,
+        off_only_router.id,
+    }
     assert found.id == router.id
     assert updated.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
     assert updated.model_thinking_levels == {
@@ -509,6 +533,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert org_resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert wrong_org_resolved is None
     assert missing_org_resolved is None
+    assert default_resolved is not None
+    assert default_resolved.router_id == initial_default_id
+    assert invalid_default_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
 
@@ -2615,7 +2642,7 @@ def test_router_catalog_wraps_invalid_json(
 
 
 def test_default_router_model_catalog_includes_claude_fable() -> None:
-    fable = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+    fable = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
         "anthropic/claude-fable-5"
     ]
 
@@ -2642,7 +2669,7 @@ def test_default_router_model_catalog_includes_claude_fable() -> None:
 
 
 def test_default_router_model_catalog_includes_claude_opus_5() -> None:
-    opus = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+    opus = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
         "anthropic/claude-opus-5"
     ]
 
@@ -2682,7 +2709,7 @@ def test_default_router_model_catalog_includes_claude_opus_5() -> None:
 
 
 def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
-    sonnet = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+    sonnet = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
         "anthropic/claude-sonnet-5"
     ]
 
@@ -2715,7 +2742,7 @@ def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
 
 
 def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
-    muse_spark = {entry.id: entry for entry in default_router_model_catalog_entries()}[
+    muse_spark = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
         "meta/muse-spark-1.1"
     ]
 
@@ -2750,7 +2777,7 @@ def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
 
 
 def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:
-    entries = {entry.id: entry for entry in default_router_model_catalog_entries()}
+    entries = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
 
     assert entries["openai/gpt-4.1-mini"].supported_thinking_levels == ("off",)
     assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
@@ -2789,7 +2816,7 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
 
 
 def test_default_router_model_catalog_has_current_openai_models() -> None:
-    entries = {entry.id: entry for entry in default_router_model_catalog_entries()}
+    entries = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
     model_ids = set(entries)
 
     assert {

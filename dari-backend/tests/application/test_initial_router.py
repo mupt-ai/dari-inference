@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
+
+from agent_host.application import (
+    OrganizationCredentialNotFoundError,
+    OrganizationService,
+)
+from agent_host.application.routing import ModelRouterService
+from agent_host.application.routing_model_catalog import initial_router_configuration
+from agent_host.contracts import BootstrapUserRequest
+from agent_host.db import ModelRouter, metadata
+from agent_host.execution import InsecureTestCredentialCipher
+
+
+class FakeManagedKeyResolver:
+    def __init__(self, keys: dict[str, str]) -> None:
+        self._keys = keys
+
+    def managed_key_for(self, name: str) -> str | None:
+        return self._keys.get(name)
+
+
+class UnexpectedInvitationEmailSender:
+    async def send_organization_invitation(self, invitation: object) -> None:
+        raise AssertionError("this test should not send invitation emails")
+
+
+class MissingUserOAuthResolver:
+    async def resolve_user_oauth(self, *args: object, **kwargs: object) -> object:
+        raise OrganizationCredentialNotFoundError("No user OAuth credential.")
+
+
+@pytest.mark.asyncio
+async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
+    engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        poolclass=StaticPool,
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    organization_service = OrganizationService(
+        invitation_email_sender=UnexpectedInvitationEmailSender(),
+    )
+    service = ModelRouterService(
+        cipher=InsecureTestCredentialCipher(),
+        organization_service=organization_service,
+        managed_key_resolver=FakeManagedKeyResolver(
+            {
+                "ANTHROPIC_API_KEY": "managed-anthropic",
+                "FIREWORKS_API_KEY": "managed-fireworks",
+                "OPENAI_API_KEY": "managed-openai",
+            }
+        ),
+        organization_credential_resolver=MissingUserOAuthResolver(),
+    )
+
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_initial_router",
+                    email="initial-router@example.test",
+                    display_name="Initial Router",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            user_id = bootstrapped.user_id
+
+            routers = await service.list_routers(
+                session,
+                organization_id,
+                user_id=user_id,
+            )
+            assert len(routers) == 1
+            initial = routers[0]
+            config = initial_router_configuration()
+            assert initial.name == config.name
+            assert initial.is_default
+            assert initial.enabled_models == config.enabled_models
+            assert initial.provider_key_sources == {
+                "anthropic": "managed",
+                "fireworks": "managed",
+                "openai": "managed",
+            }
+
+            resolved = await service.resolve_router_for_organization(
+                session,
+                router_id="default",
+                organization_id=organization_id,
+                user_id=user_id,
+            )
+            assert resolved is not None
+            assert resolved.router_id == initial.id
+
+            second = await service.create_router(
+                session,
+                organization_id,
+                user_id=user_id,
+                name="Second Router",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={"openai": "sk-second"},
+            )
+            assert not second.is_default
+
+            switched = await service.set_default_router(
+                session,
+                organization_id,
+                second.id,
+                user_id=user_id,
+            )
+            assert switched.is_default
+            result = await session.execute(
+                select(ModelRouter.id, ModelRouter.is_default).where(
+                    ModelRouter.organization_id == organization_id,
+                    ModelRouter.deleted_at.is_(None),
+                )
+            )
+            flags = dict(result.all())
+            assert flags == {initial.id: False, second.id: True}
+
+            resolved = await service.resolve_router_for_organization(
+                session,
+                router_id="default",
+                organization_id=organization_id,
+                user_id=user_id,
+            )
+            assert resolved is not None
+            assert resolved.router_id == second.id
+
+            edited = await service.update_router(
+                session,
+                organization_id,
+                second.id,
+                user_id=user_id,
+                name="Edited Default",
+                enabled_models=["openai/gpt-4.1-mini"],
+                provider_keys={},
+            )
+            assert edited.name == "Edited Default"
+            assert edited.is_default
+
+            with pytest.raises(ValueError, match="Choose another default router"):
+                await service.delete_router(
+                    session,
+                    organization_id,
+                    second.id,
+                    user_id=user_id,
+                )
+
+            await service.set_default_router(
+                session,
+                organization_id,
+                initial.id,
+                user_id=user_id,
+            )
+            deleted = await service.delete_router(
+                session,
+                organization_id,
+                second.id,
+                user_id=user_id,
+            )
+            assert deleted.deleted_at is not None
+    finally:
+        await engine.dispose()

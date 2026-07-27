@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
-    default_router_model_catalog_entries,
+    built_in_router_model_catalog_entries,
 )
 from agent_host.contracts import REASONING_EFFORT_VALUES
 
@@ -128,7 +128,7 @@ def _validate_mapping_index(index: PublicBenchmarkMappingIndex) -> None:
     from .benchmarks.registry import PUBLIC_BENCHMARK_EVALS
 
     catalog_models = {
-        entry.id: entry for entry in default_router_model_catalog_entries()
+        entry.id: entry for entry in built_in_router_model_catalog_entries()
     }
     source_ids = (
         index.source_wide.keys()

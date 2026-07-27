@@ -4,7 +4,7 @@ description: "Send routed model traffic over HTTP."
 icon: "book"
 ---
 
-Send requests to `https://routing.dari.dev/v1` with a Routing API key and `model: "dari/routing"`. This default router uses Dari's managed model set and does not require router setup.
+Send requests to `https://routing.dari.dev/v1` with a Routing API key and `model: "dari/routing"`. The `/v1` path uses your organization's default router, which starts with Dari's managed model set and requires no setup.
 
 ```bash
 curl https://routing.dari.dev/v1/chat/completions \
@@ -16,9 +16,9 @@ curl https://routing.dari.dev/v1/chat/completions \
   }'
 ```
 
-To choose public or organization-registered custom models, [create a custom router](/router/create-a-router). Endpoint paths vary by protocol:
+Address a specific router by its `rtr_...` ID instead of `/v1`. Both forms accept the same request bodies, and endpoint paths vary by protocol:
 
-| Protocol | Default Router | Custom Router |
+| Protocol | Default Router | Specific Router |
 | --- | --- | --- |
 | Chat Completions | `/v1/chat/completions` | `/{router_id}/chat/completions` |
 | Responses | `/v1/responses` | `/{router_id}/v1/responses` |

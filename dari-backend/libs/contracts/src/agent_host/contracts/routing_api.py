@@ -280,6 +280,7 @@ class RouterResponseBody(BaseModel):
 
     id: str
     name: str
+    is_default: bool
     enabled_models: list[str]
     providers: list[str]
     provider_key_sources: ProviderKeySources
