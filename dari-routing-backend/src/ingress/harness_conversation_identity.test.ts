@@ -1,0 +1,132 @@
+import { expect, test } from "bun:test";
+
+import {
+  claudeCodeConversationIdentity,
+  codexConversationIdentity,
+} from "./harness_conversation_identity";
+
+const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
+const OTHER_THREAD_ID = "019f930c-9394-7ca2-b53b-fde828de11ff";
+
+test("Codex identity accepts agreeing canonical, header, and flat thread projections", () => {
+  expect(codexConversationIdentity(
+    new Headers({
+      "thread-id": THREAD_ID,
+      "session-id": "session-header",
+      "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+    }),
+    {
+      client_metadata: {
+        "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+        thread_id: THREAD_ID,
+        session_id: "session-metadata",
+      },
+    },
+  )).toEqual({ kind: "codex_thread", value: THREAD_ID });
+});
+
+test("Codex identity accepts individual thread projections", () => {
+  expect(codexConversationIdentity(
+    new Headers(),
+    {
+      client_metadata: {
+        "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+      },
+    },
+  )).toEqual({ kind: "codex_thread", value: THREAD_ID });
+
+  expect(codexConversationIdentity(
+    new Headers({
+      "thread-id": THREAD_ID,
+      "x-codex-turn-metadata": JSON.stringify({}),
+    }),
+    {},
+  )).toEqual({ kind: "codex_thread", value: THREAD_ID });
+});
+
+test("generic Responses metadata and Codex session ids are not conversation identities", () => {
+  expect(codexConversationIdentity(
+    new Headers({
+      "thread-id": THREAD_ID,
+      "session-id": "session-header",
+    }),
+    {
+      client_metadata: {
+        thread_id: THREAD_ID,
+        session_id: "session-metadata",
+      },
+    },
+  )).toBeUndefined();
+});
+
+test("Codex rejects malformed or conflicting thread projections", () => {
+  expect(() => codexConversationIdentity(
+    new Headers({
+      "thread-id": "not-a-uuid",
+      "x-codex-turn-metadata": JSON.stringify({}),
+    }),
+    {},
+  )).toThrow("thread-id must be a UUID");
+
+  expect(() => codexConversationIdentity(
+    new Headers({
+      "thread-id": THREAD_ID,
+      "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+    }),
+    { client_metadata: { thread_id: OTHER_THREAD_ID } },
+  )).toThrow("Codex thread identity fields must agree");
+
+  expect(() => codexConversationIdentity(
+    new Headers({ "x-codex-turn-metadata": "not-json" }),
+    {},
+  )).toThrow("must contain a JSON object");
+
+  expect(() => codexConversationIdentity(
+    new Headers(),
+    { client_metadata: { "x-codex-turn-metadata": "not-json" } },
+  )).toThrow("must contain a JSON object");
+});
+
+test("Claude Code identity accepts canonical UUID syntax and normalizes case", () => {
+  expect(claudeCodeConversationIdentity(
+    new Headers({ "x-claude-code-session-id": ` ${THREAD_ID.toUpperCase()} ` }),
+    THREAD_ID,
+  )).toEqual({ kind: "claude_code_session", value: THREAD_ID });
+
+  expect(claudeCodeConversationIdentity(
+    new Headers(),
+    "00000000-0000-0000-0000-000000000000",
+  )).toEqual({
+    kind: "claude_code_session",
+    value: "00000000-0000-0000-0000-000000000000",
+  });
+});
+
+test("Claude Code rejects conflicting header and metadata sessions", () => {
+  expect(() => claudeCodeConversationIdentity(
+    new Headers({ "x-claude-code-session-id": THREAD_ID }),
+    OTHER_THREAD_ID,
+  )).toThrow("Claude Code session identity fields must agree");
+});
+
+test("client identity fields reject malformed and overlong values", () => {
+  expect(() => claudeCodeConversationIdentity(
+    new Headers({ "x-claude-code-session-id": "not-a-uuid" }),
+  )).toThrow("x-claude-code-session-id must be a UUID");
+
+  const overlong = "x".repeat(201);
+  expect(() => codexConversationIdentity(
+    new Headers({
+      "thread-id": overlong,
+      "x-codex-turn-metadata": JSON.stringify({}),
+    }),
+    {},
+  )).toThrow("thread-id must not exceed 200 characters");
+  expect(() => claudeCodeConversationIdentity(
+    new Headers({ "x-claude-code-session-id": overlong }),
+  )).toThrow("x-claude-code-session-id must not exceed 200 characters");
+  expect(() => claudeCodeConversationIdentity(
+    new Headers(),
+    overlong,
+  )).toThrow("metadata.user_id.session_id must not exceed 200 characters");
+});

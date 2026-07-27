@@ -16,6 +16,22 @@ const CLAUDE = {
   model: "claude-sonnet-4-6",
 };
 
+const CLAUDE_CODE_HEADERS = {
+  "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
+  "x-app": "cli",
+  "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
+};
+
+function claudeCodeMetadata(sessionId: string) {
+  return {
+    user_id: JSON.stringify({
+      device_id: "device-shared-across-conversations",
+      account_uuid: "",
+      session_id: sessionId,
+    }),
+  };
+}
+
 test("Claude Code compatibility probe succeeds", async () => {
   const response = await handleRequest(
     new Request("https://routing.test/api/hello", { method: "HEAD" }),
@@ -107,13 +123,106 @@ test("Anthropic Messages endpoint scopes subscription resolution to Claude Code 
       messages: [{ role: "user", content: "hello" }],
     },
     {
-      "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
-      "x-app": "cli",
-      "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
+      ...CLAUDE_CODE_HEADERS,
     },
   );
 
   expect(response.status).toBe(200);
+});
+
+test("Claude Code session identity groups internal and coding requests", async () => {
+  routeToClaude();
+  const first = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      metadata: claudeCodeMetadata("11111111-2222-4333-8444-555555555555"),
+      messages: [{ role: "user", content: "generate a session title" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+  const second = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      metadata: claudeCodeMetadata("11111111-2222-4333-8444-555555555555"),
+      messages: [{ role: "user", content: "actual coding request" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  expect(firstBody.dari_routing.conversation_id).toBe(
+    secondBody.dari_routing.conversation_id,
+  );
+  expect(firstBody.dari_routing.conversation_id).toMatch(
+    /^hconv_[0-9a-f]{64}$/,
+  );
+  expect(firstBody.dari_routing.conversation_id).not.toContain(
+    "11111111-2222-4333-8444-555555555555",
+  );
+});
+
+test("Claude Code rejects conflicting header and metadata session identities", async () => {
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      metadata: claudeCodeMetadata("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"),
+      messages: [{ role: "user", content: "hello" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "Claude Code session identity fields must agree.",
+    },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
+test("Claude Code sessions remain separate", async () => {
+  routeToClaude();
+  const first = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "same prompt" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
+    },
+  );
+  const second = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "same prompt" }],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    },
+  );
+
+  expect((await first.json()).dari_routing.conversation_id).not.toBe(
+    (await second.json()).dari_routing.conversation_id,
+  );
 });
 
 test("Anthropic Messages endpoint does not trust partial Claude Code identity", async () => {
