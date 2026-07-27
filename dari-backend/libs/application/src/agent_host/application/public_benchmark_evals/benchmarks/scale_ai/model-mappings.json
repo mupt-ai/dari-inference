@@ -42,6 +42,9 @@
       },
       "anthropic/claude-sonnet-4-6": {
         "high": "Sonnet 4.6 (Claude Code)"
+      },
+      "fireworks/zai-org/GLM-5.2": {
+        "max": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_refactoring": {
@@ -56,6 +59,9 @@
       },
       "anthropic/claude-sonnet-4-6": {
         "high": "Sonnet-4.6 (Claude Code)"
+      },
+      "fireworks/zai-org/GLM-5.2": {
+        "max": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_tw": {
@@ -70,6 +76,9 @@
       },
       "anthropic/claude-sonnet-4-6": {
         "high": "Sonnet-4.6 (Claude Code)"
+      },
+      "fireworks/zai-org/GLM-5.2": {
+        "max": "GLM 5.2 (Mini-SWE-Agent)"
       }
     }
   }
