@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import {
   postChat,
   postResponses,
+  routerBase,
+  routerFetchMock,
   testState,
 } from "./server_test_fixture";
 
@@ -71,6 +73,97 @@ test("Codex fork threads remain separate even when their session id matches", as
   expect((await first.json()).dari_routing.conversation_id).not.toBe(
     (await fork.json()).dari_routing.conversation_id,
   );
+});
+
+test("Codex threads do not inherit routing continuity from matching foreign prefixes", async () => {
+  const first = await postResponses({
+    model: "dari/routing",
+    input: [{
+      type: "message",
+      role: "user",
+      content: [{ type: "input_text", text: "shared opening turn" }],
+    }],
+  }, CODEX_HEADERS);
+  expect(first.status).toBe(200);
+  await first.json();
+
+  const stored = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      prefix_hits: [{
+        hash: stored.prefix_hash,
+        loose_hash: stored.loose_prefix_hash,
+        conversation_id: stored.conversation_id,
+        model: stored.model,
+        next_model: stored.next_model,
+        next_reasoning_effort: stored.next_reasoning_effort,
+        message_depth: stored.message_depth,
+        block_depth: stored.block_depth,
+        prompt_tokens: stored.prompt_tokens,
+        input_tokens: stored.input_tokens,
+        cache_read_tokens: stored.cache_read_tokens,
+        cache_write_tokens: stored.cache_write_tokens,
+        tool_choice_fp: stored.tool_choice_fp,
+        response_format_fp: stored.response_format_fp,
+        reasoning_bucket: stored.reasoning_bucket,
+        reason: stored.reason,
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const continuation = {
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "shared opening turn" }],
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "hello" }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "different thread continuation" }],
+      },
+    ],
+  };
+  const sameThread = await postResponses(continuation, CODEX_HEADERS);
+  expect(sameThread.status).toBe(200);
+  expect((await sameThread.json()).dari_routing.conversation_id).toBe(
+    stored.conversation_id,
+  );
+  const sameThreadSelector = testState.selectorRequests.at(-1);
+  const sameThreadMessages = sameThreadSelector?.messages as Array<Record<string, unknown>>;
+  const sameThreadPayload = JSON.parse(String(sameThreadMessages[1].content));
+  expect(sameThreadPayload.previous_decision).not.toBeNull();
+  expect(testState.ingestPayloads.at(-1)?.prefix_match_depth).not.toBeNull();
+
+  const foreignThread = await postResponses(continuation, {
+    "thread-id": CODEX_FORK_THREAD_ID,
+    "x-codex-turn-metadata": JSON.stringify({
+      thread_id: CODEX_FORK_THREAD_ID,
+    }),
+  });
+  expect(foreignThread.status).toBe(200);
+  expect((await foreignThread.json()).dari_routing.conversation_id).not.toBe(
+    stored.conversation_id,
+  );
+
+  const selectorRequest = testState.selectorRequests.at(-1);
+  const messages = selectorRequest?.messages as Array<Record<string, unknown>>;
+  const selectorPayload = JSON.parse(String(messages[1].content));
+  expect(selectorPayload.previous_decision).toBeNull();
+  for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
+    expect(estimate.warm_tokens).toBe(0);
+  }
+  expect(testState.ingestPayloads.at(-1)?.prefix_match_depth).toBeNull();
 });
 
 test("Codex rejects conflicting thread identity projections before routing", async () => {

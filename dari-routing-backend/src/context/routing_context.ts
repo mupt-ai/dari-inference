@@ -95,6 +95,12 @@ export async function buildRoutingContext(args: {
     metadataLookup,
   });
   const pricing = pricingLookupForRouter(args.credentials);
+  // A validated harness identity is authoritative. Matching text from another
+  // thread must not contribute cache warmth or selector continuity.
+  const prefixHits = (args.credentials.prefix_hits ?? []).filter(
+    (hit) => args.explicitConversationId === undefined
+      || hit.conversation_id === args.explicitConversationId,
+  );
   const prepared = prepareCandidates({
     candidateModels: configuredCandidateModels,
     metadataLookup: capabilityLookup,
@@ -119,7 +125,7 @@ export async function buildRoutingContext(args: {
     // Resolve returns hits up to the control plane's conversation lookback;
     // core narrows them to the warmth window for cost estimation and keeps the
     // rest for conversation identity and the previous decision.
-    prefixHits: args.credentials.prefix_hits ?? [],
+    prefixHits,
     nowMs: (args.receivedAt ?? new Date()).getTime(),
     looseChain: prefix.looseChain,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
