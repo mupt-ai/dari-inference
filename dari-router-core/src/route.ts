@@ -307,11 +307,19 @@ export type RouteFallbackConfig = {
   requiresDifferentProvider: boolean;
 };
 
-export type RouteInput = CandidatePreparationSharedInput & {
+type RouteAccountingInput =
+  | {
+      promptAccounting: CandidatePromptAccounting;
+      tailCharsFor?: never;
+    }
+  | {
+      promptAccounting?: undefined;
+      tailCharsFor?: LegacyTailCharsFor;
+    };
+
+export type RouteInput = CandidatePreparationSharedInput & RouteAccountingInput & {
   // Full request message list, system messages included.
   messages: ChatMessage[];
-  promptAccounting?: CandidatePromptAccounting;
-  tailCharsFor?: LegacyTailCharsFor;
   evals?: RouterEval[];
   selectorModel: string;
   // Selector context budget in characters (typically the selector model's
