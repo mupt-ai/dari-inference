@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { RouterRequest } from "../src/lib/auth";
+import { resolvedKeySourceLabel } from "../src/lib/providerKeySource";
 
 mock.module("@/components/ui/button", () => ({
   Button: ({ children }: { children: ReactNode }) => <button>{children}</button>,
@@ -11,6 +12,10 @@ mock.module("@/components/ui/button", () => ({
 mock.module("@/lib/api", () => ({
   apiFetchBlob: async () => new Blob([]),
 }));
+
+// Aliased imports must be mocked for bun to resolve them; keep the real
+// labels so the rendered key source is the one users see.
+mock.module("@/lib/providerKeySource", () => ({ resolvedKeySourceLabel }));
 
 mock.module("@/lib/format", () => ({
   formatDateTime: (value: string) => value,
@@ -176,4 +181,29 @@ test("reads pruned models from the SLM candidate-pruning audit", async () => {
   expect(html).toContain("Pruned Models");
   expect(html).toContain("anthropic/claude-fable-5");
   expect(html).toContain("xhigh");
+});
+
+test("names what served the request instead of the raw key source", async () => {
+  const { RouterRequestDetails } = await import(
+    "../src/components/RouterRequestDetails"
+  );
+
+  const managed = renderToStaticMarkup(
+    <RouterRequestDetails request={requestFixture()} />,
+  );
+  expect(managed).toContain("Dari Managed");
+
+  const subscription = renderToStaticMarkup(
+    <RouterRequestDetails
+      request={requestFixture({ provider_key_source: "subscription" })}
+    />,
+  );
+  expect(subscription).toContain("Subscription");
+
+  const unknown = renderToStaticMarkup(
+    <RouterRequestDetails
+      request={requestFixture({ provider_key_source: null })}
+    />,
+  );
+  expect(unknown).not.toContain("Dari Managed");
 });

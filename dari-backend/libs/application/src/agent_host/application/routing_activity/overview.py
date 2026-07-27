@@ -83,6 +83,27 @@ class RoutingActivityApiKey:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutingActivityKeySource:
+    """Usage for one way of paying for inference within the current filters.
+
+    Subscription steps are served by a personal Codex/Claude Code plan, so
+    their spend is what the same traffic would have cost on the provider API,
+    not an amount anyone was charged.
+    """
+
+    key_source: str | None
+    model_steps: int
+    provider_input_tokens: int
+    provider_cache_read_tokens: int
+    provider_cache_write_tokens: int
+    provider_output_tokens: int
+    provider_total_tokens: int
+    provider_spend_usd: str | None
+    priced_model_steps: int
+    unpriced_model_steps: int
+
+
+@dataclass(frozen=True, slots=True)
 class RoutingActivityOverview:
     start: datetime
     end: datetime
@@ -91,6 +112,7 @@ class RoutingActivityOverview:
     series: tuple[RoutingActivitySeriesPoint, ...]
     model_mix: tuple[RoutingActivityModelMix, ...]
     api_keys: tuple[RoutingActivityApiKey, ...]
+    key_sources: tuple[RoutingActivityKeySource, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +159,7 @@ async def load_activity_overview(
         series=activity.series,
         model_mix=_model_mix(activity.series),
         api_keys=await _load_api_keys(session, criteria),
+        key_sources=await _load_key_sources(session, criteria),
     )
 
 
@@ -342,6 +365,57 @@ async def _load_api_keys(
             priced_model_steps=int(row.priced_steps or 0),
             unpriced_model_steps=int(row.unpriced_steps or 0),
             latest_at=row.latest_at,
+        )
+        for row in rows
+    )
+
+
+async def _load_key_sources(
+    session: AsyncSession,
+    criteria: ActivityCriteria,
+) -> tuple[RoutingActivityKeySource, ...]:
+    spend = func.sum(RoutingRequest.provider_total_cost_usd)
+    rows = (
+        await session.execute(
+            select(
+                RoutingRequest.provider_key_source.label("key_source"),
+                func.count(RoutingRequest.id).label("model_steps"),
+                sum_expression(RoutingRequest.provider_input_tokens).label(
+                    "input_tokens"
+                ),
+                sum_expression(RoutingRequest.provider_cache_read_tokens).label(
+                    "cache_read_tokens"
+                ),
+                sum_expression(RoutingRequest.provider_cache_write_tokens).label(
+                    "cache_write_tokens"
+                ),
+                sum_expression(RoutingRequest.provider_output_tokens).label(
+                    "output_tokens"
+                ),
+                sum_expression(RoutingRequest.provider_total_tokens).label(
+                    "total_tokens"
+                ),
+                spend.label("provider_spend"),
+                pricing_count_expression(True).label("priced_steps"),
+                pricing_count_expression(False).label("unpriced_steps"),
+            )
+            .where(*criteria)
+            .group_by(RoutingRequest.provider_key_source)
+            .order_by(spend.desc().nulls_last(), RoutingRequest.provider_key_source)
+        )
+    ).all()
+    return tuple(
+        RoutingActivityKeySource(
+            key_source=row.key_source,
+            model_steps=int(row.model_steps or 0),
+            provider_input_tokens=int(row.input_tokens or 0),
+            provider_cache_read_tokens=int(row.cache_read_tokens or 0),
+            provider_cache_write_tokens=int(row.cache_write_tokens or 0),
+            provider_output_tokens=int(row.output_tokens or 0),
+            provider_total_tokens=int(row.total_tokens or 0),
+            provider_spend_usd=decimal_text(row.provider_spend),
+            priced_model_steps=int(row.priced_steps or 0),
+            unpriced_model_steps=int(row.unpriced_steps or 0),
         )
         for row in rows
     )

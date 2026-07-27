@@ -11,7 +11,10 @@ import type {
 // Control-plane contract types private to the hosted routing runtime. All
 // algorithmic routing types live in @dari/router-core.
 
-export type ProviderKeySource = "user" | "managed";
+// "subscription" is a personal Codex/Claude Code plan serving the request in
+// place of the router's configured key. It bills no tokens, so it never takes
+// the managed-key billing path, and telemetry reports it as its own source.
+export type ProviderKeySource = "user" | "managed" | "subscription";
 
 export type PublicEvalCatalogScore = RouterEvalScore & {
   source_row_name?: string | null;

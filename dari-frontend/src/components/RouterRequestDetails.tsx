@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { apiFetchBlob } from "@/lib/api";
 import type { RouterRequest, RouterRequestUsage } from "@/lib/auth";
 import { formatDateTime as formatDateTimeBase, formatDuration } from "@/lib/format";
+import { resolvedKeySourceLabel } from "@/lib/providerKeySource";
 
 export function RouterRequestDetails({ request }: { request: RouterRequest }) {
   return (
@@ -43,7 +44,14 @@ export function RouterRequestDetails({ request }: { request: RouterRequest }) {
             value={formatModelTarget(request.selected_model, request.selected_reasoning_effort)}
             mono
           />
-          <MetadataItem label="Provider Key" value={request.provider_key_source ?? "—"} />
+          <MetadataItem
+            label="Provider Key"
+            value={
+              request.provider_key_source
+                ? resolvedKeySourceLabel(request.provider_key_source)
+                : "—"
+            }
+          />
           <MetadataItem label="Warm Tokens" value={nullableNumber(request.prefix_warm_tokens)} />
         </dl>
         <SelectorDetails request={request} />

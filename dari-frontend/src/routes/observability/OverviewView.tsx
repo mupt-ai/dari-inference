@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { RoutingActivityOverview } from "@/lib/routingActivity";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { CacheChart } from "@/routes/observability/CacheChart";
+import { KeySourcePanel } from "@/routes/observability/KeySourcePanel";
 import {
   MetricBand,
   Panel,
@@ -103,6 +104,8 @@ export function OverviewView({
         timeRange={timeRange}
         title="Usage & Spend"
       />
+
+      <KeySourcePanel keySources={overview.key_sources} />
 
       <div className="grid gap-6 xl:h-[23.5rem] xl:grid-cols-2">
         <Panel className="h-full p-4">

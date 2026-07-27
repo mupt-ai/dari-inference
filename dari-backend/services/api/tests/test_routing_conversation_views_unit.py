@@ -53,6 +53,7 @@ def _activity_query(*, filtered: bool = True) -> ActivityQuery:
         models=("openai/gpt-4.1-mini",) if filtered else (),
         provider="openai" if filtered else None,
         status="completed" if filtered else None,
+        key_source="subscription" if filtered else None,
     )
 
 

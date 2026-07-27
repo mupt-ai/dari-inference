@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import type { ResolvedProviderKeySource } from "@/lib/auth";
 import { routingActivityParams } from "@/lib/routingActivityParams";
 
 export { routingActivityParams } from "@/lib/routingActivityParams";
@@ -62,6 +63,20 @@ export type RoutingActivityOverview = {
     unpriced_model_steps: number;
     latest_at: string;
   }>;
+  key_sources: RoutingActivityKeySource[];
+};
+
+export type RoutingActivityKeySource = {
+  key_source: ResolvedProviderKeySource | null;
+  model_steps: number;
+  provider_input_tokens: number;
+  provider_cache_read_tokens: number;
+  provider_cache_write_tokens: number;
+  provider_output_tokens: number;
+  provider_total_tokens: number;
+  provider_spend_usd: string | null;
+  priced_model_steps: number;
+  unpriced_model_steps: number;
 };
 
 export type RoutingActivitySeries = {

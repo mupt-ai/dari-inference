@@ -33,6 +33,7 @@ class RoutingConversationFilters:
     models: tuple[str, ...] = ()
     provider: str | None = None
     status: str | None = None
+    key_source: str | None = None
     search: str = ""
     # Singular fields remain for existing internal callers.
     user_id: str | None = None

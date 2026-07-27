@@ -1593,9 +1593,13 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
             assert generic is not None
             assert generic.provider_keys == {"anthropic": "sk-ant-api-fallback"}
             assert generic.fast_models == ("anthropic/claude-opus-4-8",)
+            assert generic.provider_key_sources == {"anthropic": "user"}
             assert claude_code is not None
             assert claude_code.provider_keys == {"anthropic": "sk-ant-oat-personal"}
             assert claude_code.fast_models == ()
+            # The subscription served this request, not the router's own key,
+            # and it bills no tokens — telemetry must be able to tell them apart.
+            assert claude_code.provider_key_sources == {"anthropic": "subscription"}
             config = claude_code.model_configs["anthropic/claude-opus-4-8"]
             assert config.provider == "anthropic"
             assert config.api == "anthropic-messages"

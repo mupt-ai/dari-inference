@@ -31,6 +31,7 @@ from agent_host.application import (
     RoutingActivitySeries,
     RoutingActivitySummary,
     RoutingActivityApiKey,
+    RoutingActivityKeySource,
     RoutingActivityComparisonUser,
     RoutingActivityUserOption,
     RoutingToolSkillActivity,
@@ -124,6 +125,7 @@ def _activity_query(*, filtered: bool = True) -> ActivityQuery:
         models=("openai/gpt-4.1-mini",) if filtered else (),
         provider="openai" if filtered else None,
         status="completed" if filtered else None,
+        key_source="subscription" if filtered else None,
     )
 
 
@@ -186,6 +188,20 @@ def _overview() -> RoutingActivityOverview:
                 priced_model_steps=2,
                 unpriced_model_steps=1,
                 latest_at=NOW,
+            ),
+        ),
+        key_sources=(
+            RoutingActivityKeySource(
+                key_source="subscription",
+                model_steps=3,
+                provider_input_tokens=100,
+                provider_cache_read_tokens=400,
+                provider_cache_write_tokens=50,
+                provider_output_tokens=25,
+                provider_total_tokens=575,
+                provider_spend_usd="0.00125",
+                priced_model_steps=2,
+                unpriced_model_steps=1,
             ),
         ),
     )
@@ -483,10 +499,13 @@ async def test_activity_overview_maps_filters_and_response() -> None:
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.key_source == "subscription"
     assert response.summary.messages_sent == 2
     assert response.summary.provider_spend_usd == "0.00125"
     assert response.series[0].provider_cache_write_tokens == 50
     assert response.api_keys[0].assigned_user_name == "Ada"
+    assert response.key_sources[0].key_source == "subscription"
+    assert response.key_sources[0].provider_spend_usd == "0.00125"
 
 
 @pytest.mark.asyncio

@@ -51,6 +51,7 @@ class RoutingActivityFilters:
     models: tuple[str, ...] = ()
     provider: str | None = None
     status: str | None = None
+    key_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,7 @@ class RoutingActivityModelsFilters:
     models: tuple[str, ...] = ()
     provider: str | None = None
     status: str | None = None
+    key_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +121,7 @@ def validated_filters(filters: RoutingActivityFilters) -> RoutingActivityFilters
         models=tuple(dict.fromkeys(filters.models)),
         provider=filters.provider,
         status=filters.status,
+        key_source=filters.key_source,
     )
 
 
@@ -135,6 +138,7 @@ def validated_models_filters(
         models=tuple(dict.fromkeys(filters.models)),
         provider=filters.provider,
         status=filters.status,
+        key_source=filters.key_source,
     )
 
 
@@ -231,6 +235,8 @@ def route_criteria(
         criteria.append(RoutingRequest.selected_provider == filters.provider)
     if filters.status:
         criteria.append(RoutingRequest.status == filters.status)
+    if filters.key_source:
+        criteria.append(RoutingRequest.provider_key_source == filters.key_source)
     return criteria
 
 

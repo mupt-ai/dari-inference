@@ -11,6 +11,12 @@ import { contextWindowOverride, runtimeCompat } from "../models/runtime_override
 import { buildContext } from "./pi_context";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import {
+  eventsWithSubscriptionCacheWrites,
+  messageWithSubscriptionCacheWrites,
+  modelPricingFromPiModel,
+  type SubscriptionUsageContext,
+} from "./subscription_usage";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ResolvedRouterModelConfig } from "../types";
 
@@ -71,16 +77,33 @@ export async function completeInteractionModel(args: {
     args.sessionId,
     args.selectedReasoningEffort
   );
+  const usageContext = subscriptionUsageContext(args.model, model, source);
   if (options.emitProviderEvents === true) {
     return {
-      message: await completeProviderEventStream(pi.streamSimple(model, context, options)),
+      message: messageWithSubscriptionCacheWrites(
+        await completeProviderEventStream(pi.streamSimple(model, context, options)),
+        usageContext
+      ),
       source,
     };
   }
   return {
-    message: await pi.completeSimple(model, context, options),
+    message: messageWithSubscriptionCacheWrites(
+      await pi.completeSimple(model, context, options),
+      usageContext
+    ),
     source,
   };
+}
+
+function subscriptionUsageContext(
+  modelId: string,
+  model: Record<string, unknown>,
+  source: ProviderIdentity
+): SubscriptionUsageContext {
+  // pi-ai priced this call from model.cost, so the repricing must read it back
+  // rather than the caller's catalog pricing, which fast mode can override.
+  return { api: source.api, model: modelId, pricing: modelPricingFromPiModel(model) };
 }
 
 export async function completeProviderEventStream(
@@ -138,18 +161,21 @@ export async function streamInteractionModel(args: {
   const model = buildModel(pi, args.model, args.pricing, args.config);
   const source = providerIdentityFromModel(model);
   return {
-    events: pi.streamSimple(
-      model,
-      buildContext(args.request, source),
-      buildOptions(
-        args.request,
-        args.apiKey,
-        args.model,
+    events: eventsWithSubscriptionCacheWrites(
+      pi.streamSimple(
         model,
-        pi,
-        args.sessionId,
-        args.selectedReasoningEffort
-      )
+        buildContext(args.request, source),
+        buildOptions(
+          args.request,
+          args.apiKey,
+          args.model,
+          model,
+          pi,
+          args.sessionId,
+          args.selectedReasoningEffort
+        )
+      ),
+      subscriptionUsageContext(args.model, model, source)
     ),
     source,
   };

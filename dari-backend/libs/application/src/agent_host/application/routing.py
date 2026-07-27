@@ -70,6 +70,10 @@ from .routing_model_catalog import (
 
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
+# Routers are configured with a user or managed key, but a personal
+# subscription can serve the request instead; that traffic carries no
+# per-token charge, so it is resolved and reported as its own source.
+ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
 
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
 # useless for warmth prediction. The routing runtime applies this window
@@ -282,7 +286,7 @@ class ResolvedModelRouter:
     attributed_user_id: str | None
     enabled_models: tuple[str, ...]
     provider_keys: dict[str, str]
-    provider_key_sources: dict[str, ProviderKeySource]
+    provider_key_sources: dict[str, ResolvedProviderKeySource]
     zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
     router_id: str
@@ -391,7 +395,7 @@ class RouterRequestClientPayload:
 
 @dataclass(frozen=True, slots=True)
 class _StoredProviderCredential:
-    source: ProviderKeySource
+    source: ResolvedProviderKeySource
     key: str | None = None
     credential_id: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
@@ -1652,7 +1656,7 @@ class ModelRouterService:
             ) from exc
 
         return _StoredProviderCredential(
-            source="user",
+            source="subscription",
             key=stored.value.strip(),
             oauth_provider=oauth_provider,
         )
@@ -1801,7 +1805,9 @@ class ModelRouterService:
     def _resolved_provider_key(
         self, provider: str, credential: _StoredProviderCredential
     ) -> str:
-        if credential.source == "user":
+        # Managed keys are resolved from configuration; every other source
+        # (the org's own key, or a personal subscription token) carries its own.
+        if credential.source != "managed":
             if credential.key is None:
                 raise ValueError(
                     f"Stored router provider key for {provider_label(provider)} is missing."
@@ -2465,6 +2471,11 @@ def _dump_provider_credentials(
         if credential.source == "managed":
             serialized[provider] = {"source": "managed"}
             continue
+        if credential.source == "subscription":
+            raise ValueError(
+                "Personal subscription credentials are resolved per request and "
+                "must not be stored on the router."
+            )
         if credential.credential_id is not None:
             serialized[provider] = {
                 "source": "user",
@@ -2481,7 +2492,7 @@ def _dump_provider_credentials(
 
 def _provider_key_sources(
     credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, ProviderKeySource]:
+) -> dict[str, ResolvedProviderKeySource]:
     return {provider: credentials[provider].source for provider in sorted(credentials)}
 
 

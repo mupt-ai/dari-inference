@@ -77,6 +77,7 @@ def validated_conversation_filters(
             models=filters.models,
             provider=filters.provider,
             status=filters.status,
+            key_source=filters.key_source,
         )
     )
     return RoutingConversationFilters(
@@ -88,6 +89,7 @@ def validated_conversation_filters(
         models=common.models,
         provider=common.provider,
         status=common.status,
+        key_source=common.key_source,
         search=search,
         sort_by=filters.sort_by,
         sort_direction=filters.sort_direction,
@@ -354,6 +356,7 @@ def conversation_criteria(
         models=filters.models,
         provider=filters.provider,
         status=filters.status,
+        key_source=filters.key_source,
     )
     return (
         *base_criteria(organization_id, common),

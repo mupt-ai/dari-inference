@@ -8,6 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, computed_field
 
+from .routing_api import ResolvedProviderKeySource
+
 
 class RoutingActivitySummaryResponseBody(BaseModel):
     """Organization-wide provider usage for the selected activity filters."""
@@ -101,6 +103,27 @@ class RoutingActivityFilterOptionsResponseBody(BaseModel):
     providers: list[str]
 
 
+class RoutingActivityKeySourceResponseBody(BaseModel):
+    """Usage for one way of paying for inference within the current filters.
+
+    `subscription` steps were served by a personal Codex/Claude Code plan:
+    their spend is what the traffic would have cost on the provider API, not
+    an amount that was charged. Null covers steps recorded before key sources
+    were reported, and steps that failed before a provider was chosen.
+    """
+
+    key_source: ResolvedProviderKeySource | None
+    model_steps: int
+    provider_input_tokens: int
+    provider_cache_read_tokens: int
+    provider_cache_write_tokens: int
+    provider_output_tokens: int
+    provider_total_tokens: int
+    provider_spend_usd: str | None
+    priced_model_steps: int
+    unpriced_model_steps: int
+
+
 class RoutingActivityOverviewResponseBody(BaseModel):
     """Overview aggregates for organization Chat Completions activity."""
 
@@ -111,6 +134,7 @@ class RoutingActivityOverviewResponseBody(BaseModel):
     series: list[RoutingActivitySeriesPointResponseBody]
     model_mix: list[RoutingActivityModelMixResponseBody]
     api_keys: list[RoutingActivityApiKeyResponseBody]
+    key_sources: list[RoutingActivityKeySourceResponseBody]
 
 
 class RoutingActivitySeriesResponseBody(BaseModel):

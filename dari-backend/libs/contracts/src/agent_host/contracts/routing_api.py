@@ -20,9 +20,15 @@ from .reasoning_api import ReasoningEffort
 
 ClientHarness = Literal["claude_code"]
 ProviderKeySource = Literal["user", "managed"]
+# What actually served a request. Routers are configured with a user or managed
+# key, but a personal subscription (Codex, Claude Code) can take over at request
+# time, and that traffic is not billed per token — so it is reported separately
+# from the key the router was configured with.
+ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
+ResolvedProviderKeySources = dict[str, ResolvedProviderKeySource]
 RoutingSourceProtocol = Literal[
     "openai_chat",
     "openai_responses",
@@ -375,7 +381,7 @@ class RouterRequestResponseBody(BaseModel):
     selected_model: str | None
     selected_reasoning_effort: ReasoningEffort | None
     selected_provider: str | None
-    provider_key_source: ProviderKeySource | None
+    provider_key_source: ResolvedProviderKeySource | None
     selector: RouterRequestSelectorResponseBody | None
     decision_details: dict[str, Any]
     provider: RouterRequestProviderResponseBody | None
@@ -531,7 +537,7 @@ class ResolveRouterResponseBody(BaseModel):
     attributed_user_id: str | None
     enabled_models: list[str]
     provider_keys: ProviderKeys
-    provider_key_sources: ProviderKeySources
+    provider_key_sources: ResolvedProviderKeySources
     zdr: bool = False
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
@@ -714,7 +720,7 @@ class RoutingRequestIngestPayload(BaseModel):
     request_metadata: dict[str, object] | None = None
     selected_model: str | None = None
     selected_provider: str | None = None
-    provider_key_source: ProviderKeySource | None = None
+    provider_key_source: ResolvedProviderKeySource | None = None
     selector_latency_ms: int | None = None
     provider_latency_ms: int | None = None
     total_latency_ms: int | None = None

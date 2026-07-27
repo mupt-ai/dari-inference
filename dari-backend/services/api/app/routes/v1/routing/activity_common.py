@@ -18,7 +18,7 @@ from agent_host.application import (
     RoutingActivityModelsFilters,
     RoutingConversationFilters,
 )
-from agent_host.contracts import RoutingRequestStatus
+from agent_host.contracts import ResolvedProviderKeySource, RoutingRequestStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +31,7 @@ class ActivityQuery:
     models: tuple[str, ...]
     provider: str | None
     status: RoutingRequestStatus | None
+    key_source: ResolvedProviderKeySource | None
 
     def activity_filters(self, *, bucket_seconds: int) -> RoutingActivityFilters:
         return RoutingActivityFilters(
@@ -43,6 +44,7 @@ class ActivityQuery:
             models=self.models,
             provider=self.provider,
             status=self.status,
+            key_source=self.key_source,
         )
 
     def models_filters(self) -> RoutingActivityModelsFilters:
@@ -55,6 +57,7 @@ class ActivityQuery:
             models=self.models,
             provider=self.provider,
             status=self.status,
+            key_source=self.key_source,
         )
 
     def conversation_filters(
@@ -82,6 +85,7 @@ class ActivityQuery:
             models=self.models,
             provider=self.provider,
             status=self.status,
+            key_source=self.key_source,
             search=search,
             sort_by=sort_by,
             sort_direction=sort_direction,
@@ -102,6 +106,7 @@ def get_activity_query(
         default=None,
         alias="status",
     ),
+    key_source: ResolvedProviderKeySource | None = Query(default=None),
 ) -> ActivityQuery:
     return ActivityQuery(
         start=from_at,
@@ -112,6 +117,7 @@ def get_activity_query(
         models=tuple(model or ()),
         provider=provider,
         status=request_status,
+        key_source=key_source,
     )
 
 

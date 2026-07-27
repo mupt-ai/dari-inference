@@ -19,6 +19,7 @@ from .models import (
 )
 from .overview import (
     RoutingActivityApiKey,
+    RoutingActivityKeySource,
     RoutingActivityModelMix,
     RoutingActivityOverview,
     RoutingActivitySeries,
@@ -69,6 +70,7 @@ __all__ = [
     "PEOPLE_KEYS_MAX_LIMIT",
     "RoutingActivityActivePeoplePoint",
     "RoutingActivityApiKey",
+    "RoutingActivityKeySource",
     "RoutingActivityApiKeyOption",
     "RoutingActivityComparisonUser",
     "RoutingActivityFilterOptions",

@@ -180,6 +180,10 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+// What served a request. A router is configured with a user or managed key,
+// but a personal Codex/Claude Code plan can serve the call instead, and that
+// traffic is not billed per token.
+export type ResolvedProviderKeySource = ProviderKeySource | "subscription";
 
 type RouterModelCost = {
   input: number;
@@ -348,7 +352,7 @@ export type RouterRequest = {
   selected_model: string | null;
   selected_reasoning_effort: ReasoningEffort | null;
   selected_provider: string | null;
-  provider_key_source: ProviderKeySource | null;
+  provider_key_source: ResolvedProviderKeySource | null;
   selector: RouterRequestSelector | null;
   decision_details: Record<string, unknown>;
   provider: RouterRequestProvider | null;

@@ -671,3 +671,130 @@ async def test_overview_uses_request_time_user_attribution_after_key_reassignmen
     )
     assert [item.id for item in person.api_keys] == [activity_env.assigned_key_id]
     assert person.model_steps == 2
+
+
+@pytest.mark.asyncio
+async def test_overview_segments_spend_by_provider_key_source(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 26, tzinfo=UTC)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="managed-1",
+                received_at=start,
+                provider_key_source="managed",
+                input_tokens=10,
+                cache_write_tokens=5,
+                total_tokens=15,
+                cost="0.30",
+            ),
+            make_request(
+                activity_env,
+                suffix="subscription-1",
+                received_at=start + timedelta(minutes=1),
+                provider_key_source="subscription",
+                input_tokens=100,
+                cache_write_tokens=50,
+                total_tokens=150,
+                cost="1.00",
+            ),
+            make_request(
+                activity_env,
+                suffix="subscription-2",
+                received_at=start + timedelta(minutes=2),
+                provider_key_source="subscription",
+                input_tokens=20,
+                total_tokens=20,
+                cost="0.25",
+            ),
+            # Requests that failed before a provider was chosen, plus rows
+            # recorded before key sources were reported, group under null.
+            make_request(
+                activity_env,
+                suffix="unknown-1",
+                received_at=start + timedelta(minutes=3),
+                total_tokens=1,
+                cost=None,
+                pricing_known=False,
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    overview = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            bucket_seconds=1800,
+        ),
+    )
+
+    segments = {item.key_source: item for item in overview.key_sources}
+    assert set(segments) == {"managed", "subscription", None}
+
+    subscription = segments["subscription"]
+    assert subscription.model_steps == 2
+    assert Decimal(subscription.provider_spend_usd or "0") == Decimal("1.25")
+    assert subscription.provider_input_tokens == 120
+    assert subscription.provider_cache_write_tokens == 50
+    assert subscription.priced_model_steps == 2
+
+    assert Decimal(segments["managed"].provider_spend_usd or "0") == Decimal("0.30")
+    assert segments["managed"].model_steps == 1
+
+    assert segments[None].model_steps == 1
+    assert segments[None].provider_spend_usd is None
+    assert segments[None].unpriced_model_steps == 1
+
+    # Highest imputed spend first, so the dominant payment path leads.
+    assert [item.key_source for item in overview.key_sources][0] == "subscription"
+
+
+@pytest.mark.asyncio
+async def test_overview_filters_to_one_provider_key_source(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 26, tzinfo=UTC)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="filter-managed",
+                received_at=start,
+                provider_key_source="managed",
+                total_tokens=10,
+                cost="0.10",
+            ),
+            make_request(
+                activity_env,
+                suffix="filter-subscription",
+                received_at=start + timedelta(minutes=1),
+                provider_key_source="subscription",
+                total_tokens=90,
+                cost="0.90",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    overview = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            bucket_seconds=1800,
+            key_source="subscription",
+        ),
+    )
+
+    assert overview.summary.model_steps == 1
+    assert overview.summary.provider_total_tokens == 90
+    assert Decimal(overview.summary.provider_spend_usd or "0") == Decimal("0.90")
+    assert [item.key_source for item in overview.key_sources] == ["subscription"]

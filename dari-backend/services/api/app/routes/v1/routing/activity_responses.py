@@ -21,6 +21,7 @@ from agent_host.contracts import (
     RoutingActivityComparisonUserResponseBody,
     RoutingActivityFilterOptionsResponseBody,
     RoutingActivityIdentityResponseBody,
+    RoutingActivityKeySourceResponseBody,
     RoutingActivityModelMixResponseBody,
     RoutingActivityModelOptionResponseBody,
     RoutingActivityModelResponseBody,
@@ -61,6 +62,13 @@ def overview_response(
                 from_attributes=True,
             )
             for api_key in overview.api_keys
+        ],
+        key_sources=[
+            RoutingActivityKeySourceResponseBody.model_validate(
+                key_source,
+                from_attributes=True,
+            )
+            for key_source in overview.key_sources
         ],
     )
 
