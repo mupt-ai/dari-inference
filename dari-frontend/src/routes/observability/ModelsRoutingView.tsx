@@ -141,13 +141,13 @@ export function ModelsRoutingView({
         <div className="border-b border-border p-4">
           <SectionHeader
             title="Model Performance"
-            description="Selected route volume, spend, provider latency, and completion status."
+            description="Selected route volume, spend, estimated savings vs the most expensive enabled model, provider latency, and completion status."
           />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[860px] text-left text-xs">
+          <table className="w-full min-w-[940px] text-left text-xs">
             <caption className="sr-only">
-              Model activity, spend, latency, and non-completion rate
+              Model activity, spend, savings, latency, and non-completion rate
             </caption>
             <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
               <tr>
@@ -182,6 +182,7 @@ export function ModelsRoutingView({
                     ["tokens", "Tokens"],
                     ["spend", "Provider Spend"],
                     ["costPerStep", "Cost / Step"],
+                    ["savings", "Savings"],
                     ["latency", "Latency P95"],
                     ["nonCompletion", "Non-Completion"],
                   ] as const
@@ -364,6 +365,15 @@ function ModelPerformanceRow({
           ? "—"
           : formatUsd(Number(model.provider_cost_per_step_usd), true)}
       </td>
+      <td
+        className={
+          isPositiveSavings(model.savings_vs_most_expensive_usd)
+            ? "px-4 py-3 text-right tabular-nums text-emerald-400"
+            : "px-4 py-3 text-right tabular-nums"
+        }
+      >
+        {formatSavings(model.savings_vs_most_expensive_usd)}
+      </td>
       <td className="px-4 py-3 text-right tabular-nums">
         {model.provider_latency_p95_ms === null
           ? "—"
@@ -521,6 +531,17 @@ function formatMilliseconds(value: number): string {
   if (value < 1_000) return `${formatNumber(value)}ms`;
   const seconds = value / 1_000;
   return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)}s`;
+}
+
+function isPositiveSavings(savings: string | null): boolean {
+  return savings !== null && Number(savings) > 0;
+}
+
+function formatSavings(savings: string | null): string {
+  if (savings === null) return "—";
+  const value = Number(savings);
+  if (value <= 0) return formatUsd(0, true);
+  return formatUsd(value, true);
 }
 
 function providerFilterValue(provider: string | null): string {

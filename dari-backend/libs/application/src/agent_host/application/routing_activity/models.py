@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 from math import ceil
@@ -22,6 +23,7 @@ from .query import (
     pricing_count_expression,
     sum_expression,
 )
+from .savings import load_savings_estimates
 from .sql import activity_conversation_id
 
 MAX_MODEL_TRANSITIONS = 200
@@ -34,6 +36,7 @@ class RoutingActivityModelsSummary:
     switched_conversations: int
     model_switches: int
     cross_provider_switches: int
+    savings_vs_most_expensive_usd: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +54,7 @@ class RoutingActivityModel:
     unpriced_model_steps: int
     provider_latency_p95_ms: int | None
     non_completed_steps: int
+    savings_vs_most_expensive_usd: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +83,7 @@ async def load_models_activity(
     filters: RoutingActivityModelsFilters,
     base_criteria: ActivityCriteria,
     filtered_criteria: ActivityCriteria,
+    organization_id: str,
 ) -> RoutingActivityModels:
     models = await _load_model_activity(session, filtered_criteria)
     transition_rows = _transition_rows(
@@ -90,6 +95,28 @@ async def load_models_activity(
         cross_provider_switches,
         switched_conversations,
     ) = await _load_transition_summary(session, transition_rows)
+
+    # Compute savings vs most expensive model per router
+    savings = await load_savings_estimates(
+        session,
+        organization_id=organization_id,
+        criteria=filtered_criteria,
+    )
+    models_with_savings: list[RoutingActivityModel] = []
+    for model in models:
+        savings_for_model = (
+            savings.by_model.get((model.model, model.provider))
+            if model.provider is not None
+            else None
+        )
+        models_with_savings.append(
+            dataclasses.replace(
+                model,
+                savings_vs_most_expensive_usd=savings_for_model,
+            )
+        )
+    models = tuple(models_with_savings)
+
     return RoutingActivityModels(
         start=filters.start,
         end=filters.end,
@@ -102,6 +129,7 @@ async def load_models_activity(
             switched_conversations=switched_conversations,
             model_switches=model_switches,
             cross_provider_switches=cross_provider_switches,
+            savings_vs_most_expensive_usd=savings.total,
         ),
         models=models,
         transitions=await _load_model_transitions(session, transition_rows),

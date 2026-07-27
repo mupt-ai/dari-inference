@@ -52,6 +52,7 @@ class ActivityEnv:
         session: AsyncSession,
         service: RoutingActivityService,
         organization_service: OrganizationService,
+        router_service: ModelRouterService,
         organization_id: str,
         other_organization_id: str,
         router_id: str,
@@ -63,6 +64,7 @@ class ActivityEnv:
         self.session = session
         self.service = service
         self.organization_service = organization_service
+        self.router_service = router_service
         self.organization_id = organization_id
         self.other_organization_id = other_organization_id
         self.router_id = router_id
@@ -138,6 +140,7 @@ async def activity_env() -> AsyncIterator[ActivityEnv]:
             session=session,
             service=RoutingActivityService(),
             organization_service=organization_service,
+            router_service=router_service,
             organization_id=organization_id,
             other_organization_id=other_owner.organizations[0].id,
             router_id=router.id,
@@ -155,6 +158,7 @@ def make_request(
     suffix: str,
     received_at: datetime,
     organization_id: str | None = None,
+    router_id: str | None = None,
     source_protocol: str = "openai_chat",
     request_kind: str | None = "user_message",
     api_key_id: str | None = None,
@@ -180,7 +184,7 @@ def make_request(
     return RoutingRequest(
         id=f"rr_{suffix}",
         organization_id=organization_id or env.organization_id,
-        router_id=env.router_id if organization_id is None else None,
+        router_id=(router_id or env.router_id) if organization_id is None else None,
         api_key_id=api_key_id,
         attributed_user_id=attributed_user_id,
         request_id=f"request-{suffix}",

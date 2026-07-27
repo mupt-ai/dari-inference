@@ -26,6 +26,7 @@ class RoutingActivitySummaryResponseBody(BaseModel):
     unpriced_model_steps: int
     predicted_warm_requests: int
     predicted_warm_without_cache_read: int
+    savings_vs_most_expensive_usd: str | None = None
 
 
 class RoutingActivitySeriesPointResponseBody(BaseModel):
@@ -155,6 +156,7 @@ class RoutingActivityModelsSummaryResponseBody(BaseModel):
     switched_conversations: int
     model_switches: int
     cross_provider_switches: int
+    savings_vs_most_expensive_usd: str | None = None
 
     @computed_field
     @property
@@ -185,6 +187,7 @@ class RoutingActivityModelResponseBody(BaseModel):
     unpriced_model_steps: int
     provider_latency_p95_ms: int | None
     non_completed_steps: int
+    savings_vs_most_expensive_usd: str | None = None
 
     @computed_field
     @property

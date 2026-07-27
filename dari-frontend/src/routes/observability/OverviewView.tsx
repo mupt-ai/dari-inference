@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Binary, Coins, DatabaseZap, KeyRound, MessageSquareText } from "lucide-react";
+import { Binary, Coins, DatabaseZap, KeyRound, MessageSquareText, PiggyBank } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -67,6 +67,10 @@ export function OverviewView({
     ? summary.provider_cache_read_tokens / promptTokens
     : 0;
   const providerSpend = Number(summary.provider_spend_usd ?? 0);
+  const estimatedSavings =
+    summary.savings_vs_most_expensive_usd === null
+      ? null
+      : Number(summary.savings_vs_most_expensive_usd);
 
   return (
     <div className="space-y-6">
@@ -83,6 +87,13 @@ export function OverviewView({
             value: formatUsd(providerSpend),
             detail: "Selected Model Inference",
             icon: Coins,
+          },
+          {
+            label: "Estimated Savings",
+            value: estimatedSavings === null ? "—" : formatUsd(estimatedSavings),
+            detail: "Vs Most Expensive Enabled Model",
+            tone: estimatedSavings !== null && estimatedSavings > 0 ? "good" : "default",
+            icon: PiggyBank,
           },
           {
             label: "Provider Tokens",
@@ -287,8 +298,8 @@ function peopleKeyHref(apiKeyId: string, filters: DashboardFilters): string {
 function OverviewSkeleton() {
   return (
     <div className="space-y-6" aria-label="No activity in this range">
-      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
+      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-5">
+        {Array.from({ length: 5 }, (_, index) => (
           <div key={index} className="bg-card px-4 py-3">
             <Skeleton className="h-3 w-28" />
             <Skeleton className="mt-2 h-6 w-20" />

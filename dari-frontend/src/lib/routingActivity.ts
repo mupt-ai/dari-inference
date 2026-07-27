@@ -20,6 +20,7 @@ export type RoutingActivitySummary = {
   unpriced_model_steps: number;
   predicted_warm_requests: number;
   predicted_warm_without_cache_read: number;
+  savings_vs_most_expensive_usd: string | null;
 };
 
 export type RoutingActivitySeriesPoint = {
@@ -134,6 +135,7 @@ export type RoutingActivityModel = {
   provider_latency_p95_ms: number | null;
   non_completed_steps: number;
   non_completion_rate: number;
+  savings_vs_most_expensive_usd: string | null;
 };
 
 export type RoutingActivityModelTransition = {

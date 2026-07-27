@@ -257,6 +257,7 @@ def _models() -> RoutingActivityModels:
             switched_conversations=1,
             model_switches=2,
             cross_provider_switches=1,
+            savings_vs_most_expensive_usd="0.394",
         ),
         models=(
             RoutingActivityModel(
@@ -273,6 +274,7 @@ def _models() -> RoutingActivityModels:
                 unpriced_model_steps=0,
                 provider_latency_p95_ms=1200,
                 non_completed_steps=0,
+                savings_vs_most_expensive_usd="0.394",
             ),
         ),
         transitions=(
@@ -553,6 +555,8 @@ async def test_activity_models_maps_filters_and_response() -> None:
         "0.0004166666666666666666666666667"
     )
     assert payload["models"][0]["non_completion_rate"] == 0
+    assert payload["models"][0]["savings_vs_most_expensive_usd"] == "0.394"
+    assert payload["summary"]["savings_vs_most_expensive_usd"] == "0.394"
     assert payload["transitions"][0]["switch_share"] == 1
     assert payload["transitions_truncated"] is False
 

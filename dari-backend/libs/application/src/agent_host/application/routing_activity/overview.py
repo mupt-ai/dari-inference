@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+import dataclasses
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -21,6 +22,7 @@ from .query import (
     pricing_count_expression,
     sum_expression,
 )
+from .savings import load_savings_estimates
 from .sql import activity_bucket_index
 
 
@@ -38,6 +40,7 @@ class RoutingActivitySummary:
     unpriced_model_steps: int
     predicted_warm_requests: int
     predicted_warm_without_cache_read: int
+    savings_vs_most_expensive_usd: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,21 +148,47 @@ async def load_activity_overview(
     *,
     filters: RoutingActivityFilters,
     criteria: ActivityCriteria,
+    organization_id: str,
 ) -> RoutingActivityOverview:
     activity = await load_activity_series(
         session,
         filters=filters,
         criteria=criteria,
     )
+    summary = await _summary_with_savings(
+        session,
+        activity.summary,
+        criteria=criteria,
+        organization_id=organization_id,
+    )
     return RoutingActivityOverview(
         start=activity.start,
         end=activity.end,
         bucket_seconds=activity.bucket_seconds,
-        summary=activity.summary,
+        summary=summary,
         series=activity.series,
         model_mix=_model_mix(activity.series),
         api_keys=await _load_api_keys(session, criteria),
         key_sources=await _load_key_sources(session, criteria),
+    )
+
+
+async def _summary_with_savings(
+    session: AsyncSession,
+    summary: RoutingActivitySummary,
+    *,
+    criteria: ActivityCriteria,
+    organization_id: str,
+) -> RoutingActivitySummary:
+    """Augment the summary with aggregate savings vs each router's benchmark."""
+    savings = await load_savings_estimates(
+        session,
+        organization_id=organization_id,
+        criteria=criteria,
+    )
+    return dataclasses.replace(
+        summary,
+        savings_vs_most_expensive_usd=savings.total,
     )
 
 

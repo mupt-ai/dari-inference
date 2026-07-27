@@ -13,6 +13,7 @@ export type ModelSortColumn =
   | "tokens"
   | "spend"
   | "costPerStep"
+  | "savings"
   | "latency"
   | "nonCompletion";
 export type TransitionSortColumn = "occurrences" | "conversations";
@@ -24,6 +25,7 @@ export const MODEL_SORT_DEFAULTS: Record<ModelSortColumn, TableSortDirection> =
     tokens: "desc",
     spend: "desc",
     costPerStep: "desc",
+    savings: "desc",
     latency: "desc",
     nonCompletion: "desc",
   };
@@ -108,6 +110,11 @@ function modelSortValue(
     return model.provider_cost_per_step_usd === null
       ? null
       : Number(model.provider_cost_per_step_usd);
+  }
+  if (column === "savings") {
+    return model.savings_vs_most_expensive_usd === null
+      ? null
+      : Number(model.savings_vs_most_expensive_usd);
   }
   if (column === "latency") return model.provider_latency_p95_ms;
   return model.non_completion_rate;
