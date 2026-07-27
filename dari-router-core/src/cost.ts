@@ -255,6 +255,17 @@ export function estimateCandidateCosts(args: {
       estPrompt,
       reusesStoredPromptTokens ? warmTokens + newTokens : warmTokens,
     );
+    // An unanchored hit (for example, a legacy row) leaves only a coarse
+    // complete-prompt estimate. If that estimate undercuts the confirmed warm
+    // prefix, its fresh/cached split is unknowable. Conservatively charge the
+    // coarse estimate as fresh instead of making the fresh portion free.
+    if (
+      warmTokens > 0
+      && !reusesStoredPromptTokens
+      && newTokens <= warmTokens
+    ) {
+      estPrompt = warmTokens + newTokens;
+    }
 
     let estCost: number | null = null;
     if (price) {

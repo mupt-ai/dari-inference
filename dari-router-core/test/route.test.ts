@@ -297,6 +297,36 @@ test("legacy output identity rows use a conservative full prompt estimate", () =
   expect(mini?.warm_tokens).toBe(1_920);
 });
 
+test("legacy output identity rows price a fresh tail when full estimates undercut warmth", () => {
+  const baseHit = routeInput().prefixHits?.[0];
+  if (!baseHit) throw new Error("expected prefix fixture");
+  const prepared = prepareRoute(routeInput({
+    prefixHits: [{
+      ...baseHit,
+      hash: "mini-h2",
+      message_depth: 2,
+      prompt_anchor_depth: null,
+      prompt_tokens: 2_000,
+    }],
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (_model, anchor) => ({
+        chars: anchor ? 40_000 : 4_000,
+        reusesStoredPromptTokens: anchor !== undefined,
+      }),
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(mini?.est_prompt_tokens).toBe(2_920);
+  expect(mini?.warm_tokens).toBe(1_920);
+  expect(mini?.est_input_cost_usd).toBeCloseTo(0.000592, 12);
+});
+
 test("prepareCandidates preserves legacy messages and tailCharsFor inputs", () => {
   const prepared = prepareRoute(routeInput({
     promptAccounting: undefined,
