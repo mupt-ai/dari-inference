@@ -114,7 +114,6 @@ export async function buildRoutingContext(args: {
     request: args.interaction,
     prefix,
     targetsByModel,
-    selectorMessages,
   });
   const pricing = pricingLookupForRouter(args.credentials);
   // A validated harness identity is authoritative. Matching text from another

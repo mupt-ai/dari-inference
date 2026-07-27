@@ -1,3 +1,4 @@
+import { conversationBlockCount } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
 import type { InteractionPrefixContext } from "./interaction_fingerprint";
@@ -134,7 +135,6 @@ test("computes an anchored tail from the same candidate-visible projection", () 
       [OPENAI_MODEL, OPENAI],
       [CLAUDE_MODEL, CLAUDE],
     ]),
-    selectorMessages: selectorMessagesForInteraction(request),
   });
 
   const full = promptMetrics(request, OPENAI).serializedChars;
@@ -165,7 +165,6 @@ test("uses the full provider-visible prompt when an anchor cannot be mapped", ()
       itemIndexByHashByModel: new Map(),
     },
     targetsByModel: new Map([[OPENAI_MODEL, OPENAI]]),
-    selectorMessages: selectorMessagesForInteraction(request),
   });
 
   expect(
@@ -185,12 +184,51 @@ test("fails closed when a candidate has no provider target", () => {
     request,
     prefix: prefixContext(request),
     targetsByModel: new Map(),
-    selectorMessages: selectorMessagesForInteraction(request),
   });
 
   expect(() => accounting.providerBlockDepthFor(OPENAI_MODEL)).toThrow(
     `missing provider target for ${OPENAI_MODEL}`,
   );
+});
+
+test("keeps legacy block depth compatible when reasoning follows a tool call", () => {
+  const request: InteractionRequest = {
+    sourceProtocol: "openai_responses",
+    items: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "Inspect the repository." }],
+        contentShape: "parts",
+      },
+      {
+        type: "tool_call",
+        callId: "call_1",
+        kind: "function",
+        name: "read_file",
+        input: { path: "README.md" },
+      },
+      {
+        type: "reasoning",
+        summary: ["The file needs another pass."],
+        content: [],
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: true,
+  };
+  const selectorDepth = conversationBlockCount({
+    messages: selectorMessagesForInteraction(request),
+  });
+  const accounting = providerPromptAccounting({
+    request,
+    prefix: prefixContext(request),
+    targetsByModel: new Map([[OPENAI_MODEL, OPENAI]]),
+  });
+
+  expect(selectorDepth).toBe(3);
+  expect(accounting.defaultBlockDepth).toBe(2);
 });
 
 test("uses a bounded detail-aware estimate instead of raw image bytes", () => {

@@ -3,7 +3,6 @@ import {
   isRecord,
   stableStringify,
   type CandidatePromptAccounting,
-  type ChatMessage,
 } from "@dari/router-core";
 
 import { toolsByWireName } from "../interaction/tool_identity";
@@ -12,6 +11,7 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../interaction/types";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import { buildContext } from "../providers/pi_context";
 import { isOpenAIResponsesApi } from "../providers/model_capabilities";
 import type { InteractionPrefixContext } from "./interaction_fingerprint";
@@ -32,13 +32,12 @@ const CHARS_PER_ESTIMATED_TOKEN = 4;
 
 // Cost and cache-lookback estimates are candidate-specific because compatible
 // continuation state and provider serialization can change what each model
-// sees. Selector messages supply only the rolling-deployment-safe legacy block
-// depth; prompt size and provider block depth always come from the IR.
+// sees. The Chat projection supplies only the rolling-deployment-safe legacy
+// block depth; prompt size and provider block depth always come from the IR.
 export function providerPromptAccounting(args: {
   request: InteractionRequest;
   prefix: InteractionPrefixContext;
   targetsByModel: ReadonlyMap<string, ProviderIdentity>;
-  selectorMessages: ChatMessage[];
 }): CandidatePromptAccounting {
   const fullByModel = new Map<string, PromptMetrics>();
   const prefixCharsByModelAndItem = new Map<string, number>();
@@ -62,7 +61,7 @@ export function providerPromptAccounting(args: {
   return {
     anchorSemantics: "stored_input",
     defaultBlockDepth: conversationBlockCount({
-      messages: args.selectorMessages,
+      messages: interactionToChatCompletions(args.request).messages,
     }),
     providerBlockDepthFor: (model) => fullMetrics(model).blockDepth,
     promptEstimateFor: (model, anchor) => {
