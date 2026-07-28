@@ -54,6 +54,72 @@ test("generates and reports a title only for a new retained conversation", async
   ]);
 });
 
+test("generates a title only on the first turn of a harness conversation", async () => {
+  const sessionId = "019fa509-bb20-78f3-8a4b-10d77a30dbab";
+  const first = await postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Debug missing conversation titles." }],
+    },
+    { "x-session-affinity": sessionId },
+  );
+  await drainBackgroundTelemetry();
+
+  expect(first.status).toBe(200);
+  const firstBody = await first.json();
+  expect(firstBody.dari_routing.conversation_id).toMatch(/^hconv_[0-9a-f]{58}$/);
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toEqual([
+    { requestId: "rreq_test", title: "Inspect Repository Files" },
+  ]);
+
+  const stored = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      prefix_hits: [{
+        hash: stored.prefix_hash,
+        loose_hash: stored.loose_prefix_hash,
+        conversation_id: stored.conversation_id,
+        model: stored.model,
+        next_model: stored.next_model,
+        next_reasoning_effort: stored.next_reasoning_effort,
+        message_depth: stored.message_depth,
+        block_depth: stored.block_depth,
+        prompt_tokens: stored.prompt_tokens,
+        input_tokens: stored.input_tokens,
+        cache_read_tokens: stored.cache_read_tokens,
+        cache_write_tokens: stored.cache_write_tokens,
+        tool_choice_fp: stored.tool_choice_fp,
+        response_format_fp: stored.response_format_fp,
+        reasoning_bucket: stored.reasoning_bucket,
+        reason: stored.reason,
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+  const second = await postChat(
+    {
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "Debug missing conversation titles." },
+        { role: "assistant", content: "hello" },
+        { role: "user", content: "Now verify later turns." },
+      ],
+    },
+    { "x-session-affinity": sessionId },
+  );
+  await drainBackgroundTelemetry();
+
+  expect(second.status).toBe(200);
+  expect((await second.json()).dari_routing.conversation_id).toBe(
+    firstBody.dari_routing.conversation_id,
+  );
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toHaveLength(1);
+});
+
 test("does not generate a title for a recovered conversation or ZDR request", async () => {
   const recovered = {
     model: "dari/routing",

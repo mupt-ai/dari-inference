@@ -140,8 +140,11 @@ export async function buildRoutingContext(args: {
   const conversationId = args.explicitConversationId
     ?? prepared.conversationId
     ?? randomUUID();
-  const isNewConversation = args.explicitConversationId === undefined
-    && prepared.conversationId === null;
+  // A harness identity always produces an explicit conversation id, so it
+  // cannot distinguish a brand-new session from a recovered one on its own.
+  // Prefix lookup is already scoped to that id; no recovered conversation
+  // therefore means this is its first observed turn.
+  const isNewConversation = prepared.conversationId === null;
   return {
     blockDepth: prepared.blockDepth,
     hits: prepared.hits,
