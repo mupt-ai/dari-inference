@@ -145,6 +145,11 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
         role: "assistant",
         content: [{ type: "output_text", text: "hello" }],
       },
+      ...Array.from({ length: 9 }, () => ({
+        type: "message",
+        role: "assistant",
+        content: [{ type: "output_text", text: "padding" }],
+      })),
       {
         type: "message",
         role: "user",

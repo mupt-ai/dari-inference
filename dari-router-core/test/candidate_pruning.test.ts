@@ -100,6 +100,103 @@ test("keeps a cold pair whose projected savings clear the threshold", () => {
 
   expect(result.candidates).toEqual(candidates);
   expect(result.audit.pruned_candidates).toEqual([]);
+  expect(result.audit.kept_candidates).toContainEqual({
+    model: "cold",
+    reasoning_effort: "off",
+    reason: "saves_more_than_threshold",
+    savings_ratio: 0.5,
+  });
+});
+
+test("prunes a same-model lower-effort switch when its cold start erases the savings", () => {
+  const candidates = [candidate("sol", "high"), candidate("sol", "xhigh")];
+  const result = pruneSwitchCandidates({
+    candidates,
+    costEstimates: [
+      estimate("sol", 1.79, { effort: "high", outputPrice: 30 }),
+      estimate("sol", 1.07, {
+        effort: "xhigh",
+        warmTokens: 120_000,
+        outputPrice: 30,
+      }),
+    ],
+    previousDecision: {
+      model: "sol",
+      reasoningEffort: "xhigh",
+      reason: "stay warm",
+    },
+    minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
+  });
+
+  expect(result.candidates).toEqual([candidate("sol", "xhigh")]);
+  expect(result.costEstimates.map((item) => item.reasoning_effort)).toEqual([
+    "xhigh",
+  ]);
+  expect(result.audit.pruned_candidates).toEqual([
+    {
+      model: "sol",
+      reasoning_effort: "high",
+      fixed_turn_cost_usd: 1.79,
+      savings_ratio: expect.closeTo((1.07 - 1.79) / 1.07),
+    },
+  ]);
+});
+
+test("keeps a same-model higher-effort capability upgrade", () => {
+  const candidates = [candidate("sol", "high"), candidate("sol", "xhigh")];
+  const result = pruneSwitchCandidates({
+    candidates,
+    costEstimates: [
+      estimate("sol", 1, {
+        effort: "high",
+        warmTokens: 10_000,
+        outputPrice: 30,
+      }),
+      estimate("sol", 1.5, { effort: "xhigh", outputPrice: 30 }),
+    ],
+    previousDecision: {
+      model: "sol",
+      reasoningEffort: "high",
+      reason: "stay warm",
+    },
+    minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
+  });
+
+  expect(result.candidates).toEqual(candidates);
+  expect(result.audit.kept_candidates).toContainEqual({
+    model: "sol",
+    reasoning_effort: "xhigh",
+    reason: "same_model_upgrade",
+  });
+});
+
+test("keeps a same-model lower-effort switch with material projected savings", () => {
+  const candidates = [candidate("sol", "high"), candidate("sol", "xhigh")];
+  const result = pruneSwitchCandidates({
+    candidates,
+    costEstimates: [
+      estimate("sol", 0.7, { effort: "high", outputPrice: 30 }),
+      estimate("sol", 1, {
+        effort: "xhigh",
+        warmTokens: 10_000,
+        outputPrice: 30,
+      }),
+    ],
+    previousDecision: {
+      model: "sol",
+      reasoningEffort: "xhigh",
+      reason: "stay warm",
+    },
+    minSwitchSavingsRatio: MIN_SWITCH_SAVINGS_RATIO,
+  });
+
+  expect(result.candidates).toEqual(candidates);
+  expect(result.audit.kept_candidates).toContainEqual({
+    model: "sol",
+    reasoning_effort: "high",
+    reason: "saves_more_than_threshold",
+    savings_ratio: expect.closeTo(0.3),
+  });
 });
 
 test("does not mistake another effort on the same model for the incumbent", () => {

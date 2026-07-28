@@ -27,6 +27,7 @@ import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { requireCandidateModels } from "../models/ids";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
 import type { ClientHarness, ResolvedRouter } from "../types";
+import { deriveFallbackDecision } from "./fallback_decision";
 
 export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
   validateChatCompletionsRequest(request);
@@ -296,23 +297,15 @@ function validateSelectorRun(run: SelectorRun, args: SelectModelArgs): SelectorR
     );
   }
   const { fallbackDecision: _selectorFallback, ...primaryRun } = run;
-  if (!args.modelFallbackEnabled) return primaryRun;
-  const selectedProvider = providerForModel(selected.model);
-  const fallback = args.candidates.find(
-    (candidate) =>
-      candidate.model !== selected.model &&
-      (!args.fallbackRequiresDifferentProvider ||
-        providerForModel(candidate.model) !== selectedProvider),
-  );
-  if (!fallback) return primaryRun;
-  return {
-    ...primaryRun,
-    fallbackDecision: {
-      selectedModel: fallback.model,
-      reasoningEffort: fallback.reasoningEffort,
-      reason: "Runtime-selected fallback for the routed primary decision.",
-    },
-  };
+  const fallbackDecision = deriveFallbackDecision({
+    candidates: args.candidates,
+    selected,
+    enabled: args.modelFallbackEnabled,
+    requiresDifferentProvider: args.fallbackRequiresDifferentProvider,
+  });
+  return fallbackDecision
+    ? { ...primaryRun, fallbackDecision }
+    : primaryRun;
 }
 
 function requiredSelectorConfig(value: string, label: string): string {

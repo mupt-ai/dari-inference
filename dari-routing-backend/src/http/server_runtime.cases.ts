@@ -1,3 +1,4 @@
+import { optionsFingerprints, prefixChain } from "@dari/router-core";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";
@@ -14,8 +15,179 @@ import {
   DEFAULT_SELECTOR_MODEL,
   postChat,
   routerBase,
+  routerFetchMock,
   testState,
 } from "./server_test_fixture";
+
+test("production SLM requests reuse the leased decision without invoking the selector", async () => {
+  const payload = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "continue" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fingerprints = optionsFingerprints(payload);
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      prefix_hits: [{
+        hash: chain[1],
+        conversation_id: "c-routing-lease",
+        model: "openai/gpt-4.1-mini",
+        reasoning_bucket: "off",
+        message_depth: 2,
+        block_depth: 1,
+        prompt_tokens: 2000,
+        input_tokens: 0,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 500,
+        tool_choice_fp: fingerprints.tool_choice_fp,
+        response_format_fp: fingerprints.response_format_fp,
+        reason: "initial selector decision",
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const response = await postChat(payload);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+  ]);
+  expect(testState.ingestPayloads[0].decision_details).toMatchObject({
+    routing_lease: {
+      lease_turns: 10,
+      completed_turns: 1,
+      turn_in_lease: 2,
+    },
+  });
+});
+
+test("credit exhaustion bypasses the lease so the selector can choose a user-owned key", async () => {
+  const payload = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "continue" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fingerprints = optionsFingerprints(payload);
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: "anthropic/claude-sonnet-4-6",
+        reasoning_effort: "medium",
+        reason: "use the available user key",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...twoModelCredentials({
+        credit_exhausted: true,
+        provider_keys: {
+          openai: "sk-managed-openai",
+          anthropic: "sk-user-anthropic",
+        },
+        provider_key_sources: { openai: "managed", anthropic: "user" },
+      }),
+      prefix_hits: [{
+        hash: chain[1],
+        conversation_id: "c-exhausted-lease",
+        model: "openai/gpt-4.1-mini",
+        reasoning_bucket: "off",
+        message_depth: 2,
+        block_depth: 1,
+        prompt_tokens: 2000,
+        input_tokens: 0,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 500,
+        tool_choice_fp: fingerprints.tool_choice_fp,
+        response_format_fp: fingerprints.response_format_fp,
+        reason: "managed-key incumbent",
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const response = await postChat(payload);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    DEFAULT_SELECTOR_MODEL,
+    "anthropic/claude-sonnet-4-6",
+  ]);
+  expect(response.headers.get("x-dari-provider-key-source")).toBe("user");
+  expect(testState.ingestPayloads[0].decision_details).not.toHaveProperty(
+    "routing_lease",
+  );
+});
+
+test("leased fallback becomes the next leased model after the primary fails", async () => {
+  const payload = {
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: "hi" },
+      { role: "user", content: "continue" },
+    ],
+  };
+  const chain = prefixChain("rtr_managed", payload);
+  const fingerprints = optionsFingerprints(payload);
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...twoModelCredentials({
+        model_fallback_enabled: true,
+        fallback_requires_different_provider: true,
+        primary_retries: 0,
+      }),
+      prefix_hits: [{
+        hash: chain[1],
+        conversation_id: "c-leased-fallback",
+        model: "openai/gpt-4.1-mini",
+        reasoning_bucket: "off",
+        message_depth: 2,
+        block_depth: 1,
+        prompt_tokens: 2000,
+        input_tokens: 0,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 500,
+        tool_choice_fp: fingerprints.tool_choice_fp,
+        response_format_fp: fingerprints.response_format_fp,
+        reason: "leased primary",
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const response = await postChat(payload);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+  });
+});
 
 test("production handler continues through the default production selector", async () => {
   const response = await postChat({

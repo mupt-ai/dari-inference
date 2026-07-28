@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  FIXED_TURN_COST_PROJECTED_TURNS,
   isRecord,
   sameRoutingCandidate,
   type ChatCompletionRequest,
@@ -34,6 +35,7 @@ import {
   type StartedCompletion,
   type StartedStream,
 } from "../providers/execution";
+import { deriveFallbackDecision } from "../strategies/fallback_decision";
 import {
   resolveRouter,
   type SelectorBackend,
@@ -45,6 +47,7 @@ import { conversationTitleForRequest } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
 import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
+import { leasedRoutingDecision } from "./routing_lease.js";
 import type { RoutedProtocol } from "./routed_protocol";
 import {
   createExperimentRoutedRuntimeReporter,
@@ -310,29 +313,33 @@ async function prepareRuntimeExecution(args: {
   requireSelectorDecision?: boolean;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
-  const speculative = await startSpeculativeExecution(prepared);
-  let primary: ProviderChoice;
-  let selectionPromise: Promise<RoutedDecision>;
-  let reportBarrier: Promise<RoutedDecision> | undefined;
-  if (speculative) {
-    prepared.reporter.attachDecision(speculative.decision);
-    primary = {
-      decision: speculative.decision,
-      execution: speculative.execution,
-      role: "primary",
-    };
-    selectionPromise = selectDecision(
-      prepared,
-      speculative.decision,
-      args.selectorBackend,
-      args.requireSelectorDecision === true,
-    );
-    reportBarrier = selectionPromise;
-  } else {
-    const selected = await selectDecision(prepared, null, args.selectorBackend);
-    selectionPromise = Promise.resolve(selected);
-    primary = providerChoice(prepared, selected.decision, "primary");
+
+  // Explicit in-process runs are selector experiments. They must observe the
+  // selector even when production traffic is inside a lease.
+  const leased = args.requireSelectorDecision
+    ? null
+    : leasedDecision(prepared);
+  const speculative = leased
+    ? null
+    : await startSpeculativeExecution(prepared);
+  if (!speculative) {
+    const selected = leased
+      ?? await selectDecision(prepared, null, args.selectorBackend);
+    return selectedExecutionPlan(prepared, selected);
   }
+
+  prepared.reporter.attachDecision(speculative.decision);
+  const primary: ProviderChoice = {
+    decision: speculative.decision,
+    execution: speculative.execution,
+    role: "primary",
+  };
+  const selectionPromise = selectDecision(
+    prepared,
+    speculative.decision,
+    args.selectorBackend,
+    args.requireSelectorDecision === true,
+  );
   let fallbackPromise: Promise<ProviderChoice | null> | null = null;
   const resolveFallback = (): Promise<ProviderChoice | null> => {
     fallbackPromise ??= selectionPromise.then((selected) => {
@@ -342,19 +349,80 @@ async function prepareRuntimeExecution(args: {
     });
     return fallbackPromise;
   };
-  const primaryRetries = configuredPrimaryRetries(prepared.credentials.primary_retries);
   return {
     primary,
-    primaryRetries,
+    primaryRetries: configuredPrimaryRetries(
+      prepared.credentials.primary_retries,
+    ),
     resolveFallback,
-    reportBarrier,
+    reportBarrier: selectionPromise,
     startedCompletion:
-      speculative?.transport === "completion" ? speculative.started : undefined,
-    startedStream: speculative?.transport === "stream" ? speculative.started : undefined,
+      speculative.transport === "completion" ? speculative.started : undefined,
+    startedStream:
+      speculative.transport === "stream" ? speculative.started : undefined,
     initialStreamError:
-      speculative?.transport === "stream"
+      speculative.transport === "stream"
         ? speculative.initialError
         : undefined,
+  };
+}
+
+// The selector's ten-turn projection is only valid when its action owns ten
+// turns. Deriving lease position from the request keeps production behavior
+// stateless across Cloud Run instances and process restarts.
+function leasedDecision(
+  prepared: PreparedRoutedCompletion,
+): RoutedDecision | null {
+  const lease = leasedRoutingDecision({
+    strategy: prepared.routing.candidateResolution.strategy,
+    messages: prepared.payload.messages ?? [],
+    previousDecision: prepared.routing.previousDecision,
+  });
+  if (!lease) return null;
+
+  // Billable traffic must reselect when credits are exhausted so a managed
+  // incumbent cannot hide an available user-owned key behind the lease.
+  if (prepared.billable && prepared.credentials.credit_exhausted) return null;
+
+  const fallbackDecision = deriveFallbackDecision({
+    candidates: prepared.routing.candidateResolution.candidates,
+    selected: {
+      model: lease.decision.selectedModel,
+      reasoningEffort: lease.decision.reasoningEffort,
+    },
+    enabled: prepared.credentials.model_fallback_enabled !== false,
+    requiresDifferentProvider:
+      prepared.credentials.fallback_requires_different_provider !== false,
+  });
+  // Use attachServingDecision rather than attachDecision so next_model
+  // follows the model that actually serves.  When fallback handles a
+  // primary failure, nextDecision would otherwise remain pinned to the
+  // failed primary and cause subsequent leased turns to retry it.
+  prepared.reporter.attachServingDecision(lease.decision);
+  prepared.reporter.attachFallbackDecision(fallbackDecision);
+  prepared.reporter.attachDecisionDetails({
+    routing_lease: {
+      lease_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      completed_turns: lease.completedTurns,
+      turn_in_lease: lease.turnInLease,
+    },
+  });
+  return { decision: lease.decision, fallbackDecision };
+}
+
+function selectedExecutionPlan(
+  prepared: PreparedRoutedCompletion,
+  selected: RoutedDecision,
+): RuntimeExecutionPlan {
+  return {
+    primary: providerChoice(prepared, selected.decision, "primary"),
+    primaryRetries: configuredPrimaryRetries(
+      prepared.credentials.primary_retries,
+    ),
+    resolveFallback: async () =>
+      selected.fallbackDecision
+        ? providerChoice(prepared, selected.fallbackDecision, "fallback")
+        : null,
   };
 }
 

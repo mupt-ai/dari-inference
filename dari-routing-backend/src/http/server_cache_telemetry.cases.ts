@@ -213,6 +213,8 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       prefix_hits: [
         {
           hash: chain[1],
@@ -306,6 +308,8 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: model, thinking_level: "off" }] },
       model_thinking_levels: { [model]: ["off"] },
       model_prices: {
         [model]: { input: 1, output: 4, cached_input: 0.1, cache_write: 0 },
@@ -431,6 +435,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   };
   const chain = prefixChain("rtr_managed", turn);
   const fps = optionsFingerprints(turn);
+  turn.messages.push(...Array.from({ length: 7 }, () => ({ role: "assistant", content: "pad" })));
   const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
     hash,
     conversation_id: "c-three-provider",
@@ -575,6 +580,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   };
   const chain = prefixChain("rtr_managed", turn2);
   const fps = optionsFingerprints(turn2);
+  turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: incumbent, reasoning_effort: "medium", reason: "stay warm" }) }],
@@ -716,6 +722,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   };
   const chain = prefixChain("rtr_managed", turn2);
   const fps = optionsFingerprints(turn2);
+  turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.modelMetadataById = {
     ...testState.modelMetadataById,
     [incumbent]: {
@@ -840,6 +847,8 @@ test("zdr routers report metadata but never content", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       zdr: true,
       prefix_hits: [
         {
@@ -1134,6 +1143,8 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       prefix_hits: [
         {
           hash: chain[1],
@@ -1195,6 +1206,7 @@ test("loose-tier hits reuse the conversation when strict chains miss", async () 
     chatCompletionsToInteraction(turn2 as never),
   );
   const fps = optionsFingerprints(turn2);
+  turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,

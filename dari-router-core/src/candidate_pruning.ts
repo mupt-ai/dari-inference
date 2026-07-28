@@ -2,8 +2,12 @@
 // model/thinking-level pair is still warm, a nominally cheaper pair can be a
 // fake-cheap switch: the cold start erases most of the sticker-price saving.
 
-import { decideCacheSwitch } from "./cache_switch_decision.js";
 import {
+  decideCacheSwitch,
+  type CacheSwitchDecision,
+} from "./cache_switch_decision.js";
+import {
+  REASONING_EFFORTS,
   routingCandidateKey,
   type CandidateCostEstimate,
   type PreviousDecision,
@@ -20,6 +24,28 @@ type PrunedCandidate = {
   savings_ratio: number;
 };
 
+type CandidateSwitchKeepDecision = {
+  action: "keep";
+  reason:
+    | Extract<CacheSwitchDecision, { action: "keep" }>["reason"]
+    | "same_model_upgrade";
+  fixedTurnCostUsd?: number;
+  savingsRatio?: number;
+};
+
+type CandidateSwitchDecision =
+  | CandidateSwitchKeepDecision
+  | Extract<CacheSwitchDecision, { action: "prune" }>;
+
+type KeptReason = "incumbent" | CandidateSwitchKeepDecision["reason"];
+
+type KeptCandidate = {
+  model: string;
+  reasoning_effort: ReasoningEffort;
+  reason: KeptReason;
+  savings_ratio?: number;
+};
+
 export type CandidatePruningAudit = {
   min_switch_savings_ratio: number;
   incumbent_model: string | null;
@@ -31,6 +57,7 @@ export type CandidatePruningAudit = {
     | "incumbent_unpriced"
     | null;
   pruned_candidates: PrunedCandidate[];
+  kept_candidates: KeptCandidate[];
 };
 
 export type CandidatePruning = {
@@ -67,7 +94,7 @@ export function pruneSwitchCandidates(args: {
   const incumbent = incumbentKey && candidateKeys.has(incumbentKey)
     ? estimateByKey.get(incumbentKey)
     : undefined;
-  if (!incumbent) {
+  if (!incumbent || !incumbentCandidate) {
     return keepAll(args, incumbentCandidate, "no_previous_decision");
   }
   if (incumbent.warm_tokens <= 0) {
@@ -84,23 +111,36 @@ export function pruneSwitchCandidates(args: {
   }
 
   const prunedCandidates: PrunedCandidate[] = [];
+  const keptCandidates: KeptCandidate[] = [];
   const survivors = args.candidates.filter((candidate) => {
     const key = routingCandidateKey(candidate);
-    if (key === incumbentKey) return true;
-    const estimate = estimateByKey.get(key);
-    const decision = decideCacheSwitch({
-      warmIncumbent: {
-        fixedTurnCostUsd: incumbentCost,
-        outputCostPerMtok: incumbentOutputPrice,
-      },
-      switchCandidate: {
-        fixedTurnCostUsd:
-          estimate?.fixed_turn_cost_estimate?.total_cost_usd ?? null,
-        outputCostPerMtok: estimate?.output_cost_per_mtok ?? null,
-      },
+    if (key === incumbentKey) {
+      keptCandidates.push({
+        model: candidate.model,
+        reasoning_effort: candidate.reasoningEffort,
+        reason: "incumbent",
+      });
+      return true;
+    }
+    const decision = candidateSwitchDecision({
+      candidate,
+      estimate: estimateByKey.get(key),
+      incumbent: incumbentCandidate,
+      incumbentCost,
+      incumbentOutputPrice,
       minSwitchSavingsRatio: args.minSwitchSavingsRatio,
     });
-    if (decision.action === "keep") return true;
+    if (decision.action === "keep") {
+      keptCandidates.push({
+        model: candidate.model,
+        reasoning_effort: candidate.reasoningEffort,
+        reason: decision.reason,
+        ...(decision.savingsRatio === undefined
+          ? {}
+          : { savings_ratio: decision.savingsRatio }),
+      });
+      return true;
+    }
     prunedCandidates.push({
       model: candidate.model,
       reasoning_effort: candidate.reasoningEffort,
@@ -123,13 +163,66 @@ export function pruneSwitchCandidates(args: {
     ),
     audit: {
       min_switch_savings_ratio: args.minSwitchSavingsRatio,
-      incumbent_model: incumbentCandidate?.model ?? null,
-      incumbent_reasoning_effort: incumbentCandidate?.reasoningEffort ?? null,
+      incumbent_model: incumbentCandidate.model,
+      incumbent_reasoning_effort: incumbentCandidate.reasoningEffort,
       incumbent_fixed_turn_cost_usd: incumbentCost,
       skip_reason: null,
       pruned_candidates: prunedCandidates,
+      kept_candidates: keptCandidates,
     },
   };
+}
+
+function candidateSwitchDecision(args: {
+  candidate: RoutingCandidate;
+  estimate?: CandidateCostEstimate;
+  incumbent: RoutingCandidate;
+  incumbentCost: number;
+  incumbentOutputPrice: number;
+  minSwitchSavingsRatio: number;
+}): CandidateSwitchDecision {
+  const candidateCost =
+    args.estimate?.fixed_turn_cost_estimate?.total_cost_usd ?? null;
+  if (args.candidate.model !== args.incumbent.model) {
+    return decideCacheSwitch({
+      warmIncumbent: {
+        fixedTurnCostUsd: args.incumbentCost,
+        outputCostPerMtok: args.incumbentOutputPrice,
+      },
+      switchCandidate: {
+        fixedTurnCostUsd: candidateCost,
+        outputCostPerMtok: args.estimate?.output_cost_per_mtok ?? null,
+      },
+      minSwitchSavingsRatio: args.minSwitchSavingsRatio,
+    });
+  }
+
+  // Output price cannot distinguish thinking levels on one model, so preserve
+  // capability upgrades and judge lower-effort switches by projected cost.
+  if (
+    REASONING_EFFORTS.indexOf(args.candidate.reasoningEffort) >=
+    REASONING_EFFORTS.indexOf(args.incumbent.reasoningEffort)
+  ) {
+    return { action: "keep", reason: "same_model_upgrade" };
+  }
+  if (candidateCost === null) {
+    return { action: "keep", reason: "unknown_switch_cost" };
+  }
+  const savingsRatio =
+    (args.incumbentCost - candidateCost) / args.incumbentCost;
+  return savingsRatio > args.minSwitchSavingsRatio
+    ? {
+        action: "keep",
+        reason: "saves_more_than_threshold",
+        fixedTurnCostUsd: candidateCost,
+        savingsRatio,
+      }
+    : {
+        action: "prune",
+        reason: "insufficient_savings",
+        fixedTurnCostUsd: candidateCost,
+        savingsRatio,
+      };
 }
 
 function keepAll(
@@ -151,6 +244,7 @@ function keepAll(
       incumbent_fixed_turn_cost_usd: null,
       skip_reason: skipReason,
       pruned_candidates: [],
+      kept_candidates: [],
     },
   };
 }

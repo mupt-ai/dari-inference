@@ -248,6 +248,8 @@ test("disabling speculative routing keeps selector-first execution", async () =>
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: false,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-disabled" })],
     },
@@ -267,6 +269,8 @@ test("a failed speculative provider attempt is retried after selection", async (
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-retry" })],
     },
@@ -284,6 +288,8 @@ test("a soft-error speculative result is retried after selection", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-soft-retry" })],
     },
@@ -439,6 +445,8 @@ test("a speculative selector failure keeps the incumbent for non-streaming", asy
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-selector-fallback" })],
     },
@@ -491,6 +499,8 @@ test("speculative stream setup fallback reports a later selector failure without
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
+      routing_strategy: "custom",
+      custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-setup-fallback" })],
     },
@@ -514,6 +524,11 @@ test("credit exhaustion disables speculation when only the incumbent key is user
     resolveResponse: twoModelRouter({
       provider_keys: { openai: "sk-user-openai", anthropic: "sk-managed-anthropic" },
       provider_key_sources: { openai: "user", anthropic: "managed" },
+      routing_strategy: "custom",
+      custom_config: { rules: [
+        { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+        { when: "complex", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
+      ] },
       credit_exhausted: true,
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-exhausted" })],
