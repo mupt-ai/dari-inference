@@ -174,6 +174,13 @@ test("Responses ingress rejects unsupported models at the protocol boundary", ()
   );
 });
 
+test("Responses ingress rejects an empty input array", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [],
+  })).toThrow("input must include at least one item.");
+});
+
 test.each(["function_call", "function_call_output"])(
   "Responses ingress bounds %s call ids used by telemetry indexes",
   (type) => {

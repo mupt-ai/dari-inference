@@ -103,6 +103,9 @@ function responseItems(input: unknown): InteractionItem[] {
   if (!Array.isArray(input)) {
     throw new HttpError(400, "input must be a string or an array.", "invalid_request_error", "input");
   }
+  if (input.length === 0) {
+    throw new HttpError(400, "input must include at least one item.", "invalid_request_error", "input");
+  }
   const hostedReplayIds = hostedReplayIdsByItemIndex(input);
   return input.map((value, itemIndex) => responseItem(value, itemIndex, hostedReplayIds.get(itemIndex)));
 }
