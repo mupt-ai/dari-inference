@@ -6,8 +6,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select
+from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 from sqlalchemy.sql.selectable import Subquery
 
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
@@ -33,6 +34,12 @@ class ConversationTotals:
     conversation_count: int
     model_switches: int
     conversations_with_model_switches: int
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationGroupPage:
+    groups: tuple[ConversationGroupKey, ...]
+    totals: ConversationTotals
 
 
 def validated_conversation_filters(
@@ -103,30 +110,89 @@ async def load_conversation_group_page(
     *,
     organization_id: str,
     filters: RoutingConversationFilters,
-) -> list[ConversationGroupKey]:
-    rows = _searchable_conversation_rows(organization_id, filters)
+) -> ConversationGroupPage:
+    conversation_rows = select(
+        _searchable_conversation_rows(organization_id, filters)
+    ).cte("conversation_rows")
     sort_expression = {
-        "last_active": rows.c.last_at,
-        "messages": rows.c.messages_sent,
-        "model_steps": rows.c.model_steps,
-        "model_switches": rows.c.model_switches,
-        "spend": func.coalesce(rows.c.provider_spend, Decimal("0")),
-        "tokens": rows.c.provider_tokens,
+        "last_active": conversation_rows.c.last_at,
+        "messages": conversation_rows.c.messages_sent,
+        "model_steps": conversation_rows.c.model_steps,
+        "model_switches": conversation_rows.c.model_switches,
+        "spend": func.coalesce(
+            conversation_rows.c.provider_spend,
+            Decimal("0"),
+        ),
+        "tokens": conversation_rows.c.provider_tokens,
     }[filters.sort_by]
     ordered_sort = (
         sort_expression.asc()
         if filters.sort_direction == "asc"
         else sort_expression.desc()
     )
-    statement = select(rows).order_by(
-        ordered_sort,
-        rows.c.last_at.desc(),
-        rows.c.conversation_key,
+    page_rows = (
+        select(conversation_rows)
+        .order_by(
+            ordered_sort,
+            conversation_rows.c.last_at.desc(),
+            conversation_rows.c.conversation_key,
+        )
+        .offset(filters.offset)
+        .limit(filters.limit + 1)
+        .cte("conversation_page")
     )
+    totals = (
+        select(
+            func.count().label("conversation_count"),
+            func.coalesce(func.sum(conversation_rows.c.model_switches), 0).label(
+                "total_model_switches"
+            ),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (conversation_rows.c.model_switches > 0, 1),
+                        else_=0,
+                    )
+                ),
+                0,
+            ).label("conversations_with_model_switches"),
+        )
+        .select_from(conversation_rows)
+        .cte("conversation_totals")
+    )
+    page_sort_expression = {
+        "last_active": page_rows.c.last_at,
+        "messages": page_rows.c.messages_sent,
+        "model_steps": page_rows.c.model_steps,
+        "model_switches": page_rows.c.model_switches,
+        "spend": func.coalesce(page_rows.c.provider_spend, Decimal("0")),
+        "tokens": page_rows.c.provider_tokens,
+    }[filters.sort_by]
+    ordered_page_sort = (
+        page_sort_expression.asc()
+        if filters.sort_direction == "asc"
+        else page_sort_expression.desc()
+    )
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
     result_rows = (
-        await session.execute(statement.offset(filters.offset).limit(filters.limit + 1))
+        await session.execute(
+            select(
+                page_rows,
+                totals.c.conversation_count,
+                totals.c.total_model_switches,
+                totals.c.conversations_with_model_switches,
+            )
+            .select_from(totals.outerjoin(page_rows, true()))
+            .order_by(
+                ordered_page_sort,
+                page_rows.c.last_at.desc(),
+                page_rows.c.conversation_key,
+            )
+        )
     ).all()
-    return [
+    totals_row = result_rows[0]
+    groups = tuple(
         ConversationGroupKey(
             conversation_key=str(row.conversation_key),
             router_id=row.router_id,
@@ -134,7 +200,18 @@ async def load_conversation_group_page(
             attributed_user_id=row.attributed_user_id,
         )
         for row in result_rows
-    ]
+        if row.conversation_key is not None
+    )
+    return ConversationGroupPage(
+        groups=groups,
+        totals=ConversationTotals(
+            conversation_count=int(totals_row.conversation_count),
+            model_switches=int(totals_row.total_model_switches),
+            conversations_with_model_switches=int(
+                totals_row.conversations_with_model_switches
+            ),
+        ),
+    )
 
 
 def _searchable_conversation_rows(
@@ -198,35 +275,36 @@ def _searchable_conversation_rows(
     )
     switches = _switches_by_conversation(criteria)
     model_switches = func.coalesce(switches.c.model_switches, 0)
-    relation = (
-        grouped.outerjoin(
-            switches,
-            and_(
-                grouped.c.conversation_key == switches.c.conversation_key,
-                nullable_columns_equal(grouped.c.router_id, switches.c.router_id),
-                nullable_columns_equal(grouped.c.api_key_id, switches.c.api_key_id),
-                nullable_columns_equal(
-                    grouped.c.attributed_user_id,
-                    switches.c.attributed_user_id,
-                ),
+    relation = grouped.outerjoin(
+        switches,
+        and_(
+            grouped.c.conversation_key == switches.c.conversation_key,
+            nullable_columns_equal(grouped.c.router_id, switches.c.router_id),
+            nullable_columns_equal(grouped.c.api_key_id, switches.c.api_key_id),
+            nullable_columns_equal(
+                grouped.c.attributed_user_id,
+                switches.c.attributed_user_id,
             ),
-        )
-        .outerjoin(
-            ModelRouter,
-            and_(
-                ModelRouter.id == grouped.c.router_id,
-                ModelRouter.organization_id == organization_id,
-            ),
-        )
-        .outerjoin(
-            OrganizationApiKey,
-            and_(
-                OrganizationApiKey.id == grouped.c.api_key_id,
-                OrganizationApiKey.organization_id == organization_id,
-            ),
-        )
-        .outerjoin(User, User.id == grouped.c.attributed_user_id)
+        ),
     )
+    if filters.search:
+        relation = (
+            relation.outerjoin(
+                ModelRouter,
+                and_(
+                    ModelRouter.id == grouped.c.router_id,
+                    ModelRouter.organization_id == organization_id,
+                ),
+            )
+            .outerjoin(
+                OrganizationApiKey,
+                and_(
+                    OrganizationApiKey.id == grouped.c.api_key_id,
+                    OrganizationApiKey.organization_id == organization_id,
+                ),
+            )
+            .outerjoin(User, User.id == grouped.c.attributed_user_id)
+        )
     statement = select(
         grouped.c.conversation_key,
         grouped.c.router_id,
@@ -266,37 +344,6 @@ def _conversation_search_criterion(
     )
 
 
-async def load_conversation_totals(
-    session: AsyncSession,
-    *,
-    organization_id: str,
-    filters: RoutingConversationFilters,
-) -> ConversationTotals:
-    rows = _searchable_conversation_rows(organization_id, filters)
-    row = (
-        await session.execute(
-            select(
-                func.count(),
-                func.coalesce(func.sum(rows.c.model_switches), 0),
-                func.coalesce(
-                    func.sum(
-                        case(
-                            (rows.c.model_switches > 0, 1),
-                            else_=0,
-                        )
-                    ),
-                    0,
-                ),
-            ).select_from(rows)
-        )
-    ).one()
-    return ConversationTotals(
-        conversation_count=int(row[0]),
-        model_switches=int(row[1]),
-        conversations_with_model_switches=int(row[2]),
-    )
-
-
 async def load_conversation_group_records(
     session: AsyncSession,
     *,
@@ -308,6 +355,26 @@ async def load_conversation_group_records(
         return []
     result = await session.execute(
         select(RoutingRequest)
+        .options(
+            load_only(
+                RoutingRequest.id,
+                RoutingRequest.router_id,
+                RoutingRequest.api_key_id,
+                RoutingRequest.attributed_user_id,
+                RoutingRequest.request_kind,
+                RoutingRequest.conversation_id,
+                RoutingRequest.conversation_title,
+                RoutingRequest.zdr,
+                RoutingRequest.status,
+                RoutingRequest.selected_model,
+                RoutingRequest.selected_provider,
+                RoutingRequest.provider_total_tokens,
+                RoutingRequest.provider_total_cost_usd,
+                RoutingRequest.provider_pricing_known,
+                RoutingRequest.received_at,
+                raiseload=True,
+            )
+        )
         .where(
             *conversation_criteria(organization_id, filters),
             or_(*(group_condition(key) for key in keys)),
@@ -328,6 +395,18 @@ async def load_conversation_titles(
         return {}
     result = await session.execute(
         select(RoutingRequest)
+        .options(
+            load_only(
+                RoutingRequest.id,
+                RoutingRequest.router_id,
+                RoutingRequest.api_key_id,
+                RoutingRequest.attributed_user_id,
+                RoutingRequest.conversation_id,
+                RoutingRequest.conversation_title,
+                RoutingRequest.received_at,
+                raiseload=True,
+            )
+        )
         .where(
             RoutingRequest.organization_id == organization_id,
             RoutingRequest.source_protocol == ACTIVITY_SOURCE_PROTOCOL,

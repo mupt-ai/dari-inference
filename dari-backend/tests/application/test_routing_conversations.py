@@ -344,6 +344,52 @@ async def test_conversation_list_filters_by_api_key_and_paginates(
 
 
 @pytest.mark.asyncio
+async def test_conversation_list_returns_totals_past_last_page(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            limit=1,
+            offset=100,
+        ),
+    )
+
+    assert page.conversations == ()
+    assert page.conversation_count == 3
+    assert page.model_switches == 2
+    assert page.conversations_with_model_switches == 1
+    assert page.next_offset is None
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_uses_only_projected_summary_columns(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    conversation_env.session.expunge_all()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+        ),
+    )
+
+    assert page.conversation_count == 3
+    assert page.conversations[0].model_steps == 1
+    assert page.conversations[-1].model_steps == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("search", "expected_count"),
     [

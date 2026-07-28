@@ -17,7 +17,6 @@ from .conversation_query import (
     load_conversation_group_page,
     load_conversation_group_records,
     load_conversation_titles,
-    load_conversation_totals,
     record_group_key,
     records_by_group,
     validated_conversation_filters,
@@ -58,16 +57,12 @@ class RoutingConversationService:
             user_id=user_id,
         )
         normalized = validated_conversation_filters(filters)
-        group_rows = await load_conversation_group_page(
+        group_page = await load_conversation_group_page(
             session,
             organization_id=organization_id,
             filters=normalized,
         )
-        totals = await load_conversation_totals(
-            session,
-            organization_id=organization_id,
-            filters=normalized,
-        )
+        group_rows = group_page.groups
         visible_groups = group_rows[: normalized.limit]
         keys = tuple(visible_groups)
         records = await load_conversation_group_records(
@@ -93,10 +88,10 @@ class RoutingConversationService:
         )
         return RoutingConversationPage(
             conversations=summaries,
-            conversation_count=totals.conversation_count,
-            model_switches=totals.model_switches,
+            conversation_count=group_page.totals.conversation_count,
+            model_switches=group_page.totals.model_switches,
             conversations_with_model_switches=(
-                totals.conversations_with_model_switches
+                group_page.totals.conversations_with_model_switches
             ),
             limit=normalized.limit,
             offset=normalized.offset,
