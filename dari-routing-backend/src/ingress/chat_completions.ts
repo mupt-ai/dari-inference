@@ -27,6 +27,7 @@ export async function handleChatCompletions(
       selectorBackends,
       harnessConversationIdentity: chatCompletionsConversationIdentity(
         request.headers,
+        payload.prompt_cache_key,
       ),
     });
   } catch (error) {

@@ -121,6 +121,18 @@ test("Chat Completions identity reads the session affinity header", () => {
   )).toEqual({ kind: "openai_chat_session", value: "pi-session-42" });
 });
 
+test("Chat Completions identity falls back to prompt_cache_key", () => {
+  expect(chatCompletionsConversationIdentity(
+    new Headers(),
+    ` ${THREAD_ID} `,
+  )).toEqual({ kind: "openai_chat_session", value: THREAD_ID });
+
+  expect(chatCompletionsConversationIdentity(
+    new Headers({ "x-session-affinity": "affinity-session" }),
+    "different-cache-key",
+  )).toEqual({ kind: "openai_chat_session", value: "affinity-session" });
+});
+
 test("Chat Completions identity ignores non-affinity session headers", () => {
   // Underscored `session_id` is dropped by common proxies, and
   // `x-client-request-id` is per-request scoped, so neither can group turns.
@@ -134,6 +146,7 @@ test("Chat Completions identity ignores non-affinity session headers", () => {
   expect(chatCompletionsConversationIdentity(new Headers())).toBeUndefined();
   expect(chatCompletionsConversationIdentity(
     new Headers({ "x-session-affinity": "   " }),
+    "   ",
   )).toBeUndefined();
 });
 
@@ -160,4 +173,8 @@ test("client identity fields reject malformed and overlong values", () => {
   expect(() => chatCompletionsConversationIdentity(
     new Headers({ "x-session-affinity": overlong }),
   )).toThrow("x-session-affinity must not exceed 200 characters");
+  expect(() => chatCompletionsConversationIdentity(
+    new Headers(),
+    overlong,
+  )).toThrow("prompt_cache_key must not exceed 200 characters");
 });

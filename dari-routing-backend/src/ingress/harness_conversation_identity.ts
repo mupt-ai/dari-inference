@@ -7,11 +7,16 @@ const MAX_ID_CHARS = 200;
 
 export function chatCompletionsConversationIdentity(
   headers: Headers,
+  promptCacheKey?: string,
 ): HarnessConversationIdentity | undefined {
+  // x-session-affinity is the authoritative Chat Completions identity.
+  // Fall back to prompt_cache_key from the request body for callers that
+  // send a stable cache key without the affinity header, so append-only
+  // sessions (growing message history) stay grouped under one conversation.
   const sessionId = boundedIdentity(
     headers.get("x-session-affinity"),
     "x-session-affinity",
-  );
+  ) ?? boundedIdentity(promptCacheKey, "prompt_cache_key");
   return sessionId === undefined
     ? undefined
     : { kind: "openai_chat_session", value: sessionId };

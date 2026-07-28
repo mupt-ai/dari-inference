@@ -235,6 +235,56 @@ test("Chat Completions session affinity groups turns with divergent transcripts"
   expect(firstBody.dari_routing.conversation_id).not.toContain(PI_SESSION_ID);
 });
 
+test("Chat Completions prompt_cache_key groups turns without session affinity", async () => {
+  const promptCacheKey = "pi-prompt-cache-session";
+  const first = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "first" }],
+    prompt_cache_key: promptCacheKey,
+  });
+  const second = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "unrelated post-compaction turn" }],
+    prompt_cache_key: promptCacheKey,
+  });
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  expect(firstBody.dari_routing.conversation_id).toBe(
+    secondBody.dari_routing.conversation_id,
+  );
+  expect(firstBody.dari_routing.conversation_id).toMatch(
+    /^hconv_[0-9a-f]{58}$/,
+  );
+  expect(firstBody.dari_routing.conversation_id).not.toContain(promptCacheKey);
+  expect(testState.providerCalls.at(-1)?.sessionId).toBe(promptCacheKey);
+});
+
+test("Chat Completions session affinity overrides prompt_cache_key identity", async () => {
+  const first = await postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "first" }],
+      prompt_cache_key: "shared-cache-key",
+    },
+    { "x-session-affinity": PI_SESSION_ID },
+  );
+  const second = await postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "second" }],
+      prompt_cache_key: "shared-cache-key",
+    },
+    { "x-session-affinity": PI_OTHER_SESSION_ID },
+  );
+
+  expect((await first.json()).dari_routing.conversation_id).not.toBe(
+    (await second.json()).dari_routing.conversation_id,
+  );
+});
+
 test("Chat Completions sessions stay separate across session ids", async () => {
   const first = await postChat(
     { model: "dari/routing", messages: [{ role: "user", content: "shared" }] },
