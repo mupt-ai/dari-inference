@@ -24,6 +24,7 @@ export function validateChatCompletionsRequest(request: ChatCompletionRequest): 
 }
 
 function validateMessages(messages: unknown[]): void {
+  const pendingToolCallIds = new Set<string>();
   messages.forEach((message, messageIndex) => {
     if (!isRecord(message)) {
       throw new HttpError(400, `messages[${messageIndex}] must be an object.`, "invalid_request_error", `messages.${messageIndex}`);
@@ -34,8 +35,22 @@ function validateMessages(messages: unknown[]): void {
     validateMessageContent(message.content, messageIndex, message.role);
     validateMessageToolCalls(message.tool_calls, messageIndex, message.role);
     validateMessageReasoning(message, messageIndex);
-    if (message.role === "tool" && !isProtocolToolCallId(message.tool_call_id)) {
-      throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages and must not exceed ${TOOL_CALL_ID_MAX_LENGTH} characters.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
+    if (message.role === "tool") {
+      if (!isProtocolToolCallId(message.tool_call_id)) {
+        throw new HttpError(400, `messages[${messageIndex}].tool_call_id is required for tool messages and must not exceed ${TOOL_CALL_ID_MAX_LENGTH} characters.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
+      }
+      if (!pendingToolCallIds.delete(message.tool_call_id)) {
+        throw new HttpError(400, `messages[${messageIndex}].tool_call_id does not match any tool_call.id in the preceding assistant tool-call exchange.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);
+      }
+    } else {
+      pendingToolCallIds.clear();
+      if (message.role === "assistant" && Array.isArray(message.tool_calls)) {
+        for (const toolCall of message.tool_calls) {
+          if (isRecord(toolCall) && isProtocolToolCallId(toolCall.id)) {
+            pendingToolCallIds.add(toolCall.id);
+          }
+        }
+      }
     }
     if (message.role !== "tool" && message.tool_call_id !== undefined) {
       throw new HttpError(400, `messages[${messageIndex}].tool_call_id is only supported for tool messages.`, "invalid_request_error", `messages.${messageIndex}.tool_call_id`);

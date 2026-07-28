@@ -4,6 +4,7 @@ import { optionsFingerprints, prefixChain } from "@dari/router-core";
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
 import type { ChatCompletionRequest } from "@dari/router-core";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
+import { HttpError } from "../http/errors";
 import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";
 import { chatCompletionsToInteraction } from "./input/chat_completions";
 import { interactionToChatCompletions } from "./output/chat_completions_request";
@@ -437,6 +438,64 @@ test("rejects Chat tool fields on incompatible message roles", () => {
       ],
     })
   ).toThrow("no longer than 512 characters");
+});
+
+test("rejects tool messages without a preceding assistant tool call", () => {
+  let caught: unknown;
+  try {
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        { role: "assistant", content: "No tool call here." },
+        { role: "tool", tool_call_id: "synthetic-0", content: "result" },
+      ],
+    });
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(HttpError);
+  expect(caught).toMatchObject({
+    status: 400,
+    code: "invalid_request_error",
+    param: "messages.1.tool_call_id",
+    message: "messages[1].tool_call_id does not match any tool_call.id in the preceding assistant tool-call exchange.",
+  });
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            { id: "call_1", type: "function", function: { name: "read_file", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_1", content: "contents" },
+      ],
+    })
+  ).not.toThrow();
+
+  expect(() =>
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            { id: "call_old", type: "function", function: { name: "read_file", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "call_old", content: "contents" },
+        { role: "assistant", content: "Done." },
+        { role: "tool", tool_call_id: "call_old", content: "replayed" },
+      ],
+    })
+  ).toThrow(
+    "tool_call_id does not match any tool_call.id in the preceding assistant tool-call exchange",
+  );
 });
 
 test("Chat ingress flattens tool_reference blocks in tool-result content", () => {
