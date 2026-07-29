@@ -13,13 +13,13 @@ import {
 test("standard /v1 uses the org-scoped default GRPO policy router", async () => {
   const canonicalRouterId = "rtr_default_org_1";
   const defaultModels = [
-    "anthropic/claude-fable-5",
+    "fireworks/moonshotai/Kimi-K3",
     "openai/gpt-5.6-sol",
     "fireworks/zai-org/GLM-5.2",
     "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   ];
   const defaultThinkingLevels = {
-    "anthropic/claude-fable-5": ["medium", "high"],
+    "fireworks/moonshotai/Kimi-K3": ["high", "max"],
     "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
     "fireworks/zai-org/GLM-5.2": ["high"],
     "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["high"],
@@ -39,12 +39,10 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
       attributed_user_id: "usr_org_1",
       enabled_models: defaultModels,
       provider_keys: {
-        anthropic: "sk-managed-anthropic",
         fireworks: "sk-managed-fireworks",
         openai: "sk-managed-openai",
       },
       provider_key_sources: {
-        anthropic: "managed",
         fireworks: "managed",
         openai: "managed",
       },

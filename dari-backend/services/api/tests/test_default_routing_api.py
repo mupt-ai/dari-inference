@@ -144,13 +144,13 @@ def test_default_router_resolves_and_can_be_switched() -> None:
         last_used_at = asyncio.run(load_last_used_at())
 
     expected_models = [
-        "anthropic/claude-fable-5",
+        "fireworks/moonshotai/Kimi-K3",
         "openai/gpt-5.6-sol",
         "fireworks/zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash",
     ]
     expected_levels = {
-        "anthropic/claude-fable-5": ["medium", "high"],
+        "fireworks/moonshotai/Kimi-K3": ["high", "max"],
         "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
         "fireworks/zai-org/GLM-5.2": ["high"],
         "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["high"],
@@ -166,12 +166,10 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     assert resolved_a.json()["model_thinking_levels"] == expected_levels
     assert resolved_b.json()["model_thinking_levels"] == expected_levels
     assert resolved_a.json()["provider_key_sources"] == {
-        "anthropic": "managed",
         "fireworks": "managed",
         "openai": "managed",
     }
     assert resolved_b.json()["provider_key_sources"] == {
-        "anthropic": "managed",
         "fireworks": "managed",
         "openai": "managed",
     }

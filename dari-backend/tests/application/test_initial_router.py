@@ -84,7 +84,6 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             assert initial.is_default
             assert initial.enabled_models == config.enabled_models
             assert initial.provider_key_sources == {
-                "anthropic": "managed",
                 "fireworks": "managed",
                 "openai": "managed",
             }

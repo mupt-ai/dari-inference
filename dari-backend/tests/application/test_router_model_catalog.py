@@ -70,13 +70,15 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "evl_public_aa_long_context_reasoning",
     )
     assert config.enabled_models == (
-        "anthropic/claude-fable-5",
+        "fireworks/moonshotai/Kimi-K3",
         "openai/gpt-5.6-sol",
         "fireworks/zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash",
     )
     assert config.model_thinking_levels == {
-        "anthropic/claude-fable-5": ("medium", "high"),
+        # Kimi K3 exposes low/high/max natively; its catalog alias maps the
+        # user-facing medium effort to high.
+        "fireworks/moonshotai/Kimi-K3": ("high", "max"),
         "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
         "fireworks/zai-org/GLM-5.2": ("high",),
         "fireworks/deepseek-ai/DeepSeek-V4-Flash": ("high",),
