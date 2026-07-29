@@ -50,6 +50,28 @@ function renderPage(): React.ReactNode {
   return <Landing />;
 }
 
+// The page is client-rendered, so the browser's own fragment scroll runs
+// before the target element exists; retry until React has committed it.
+function scrollToLocationHash(): void {
+  const id = decodeURIComponent(window.location.hash.slice(1));
+  if (!id) {
+    return;
+  }
+  let attempts = 0;
+  const tryScroll = () => {
+    const element = document.getElementById(id);
+    if (element) {
+      element.scrollIntoView();
+      return;
+    }
+    if (attempts < 20) {
+      attempts += 1;
+      window.requestAnimationFrame(tryScroll);
+    }
+  };
+  window.requestAnimationFrame(tryScroll);
+}
+
 if (isAppPath(window.location.pathname)) {
   window.location.replace(
     `${APP_ORIGIN}${window.location.pathname}${window.location.search}${window.location.hash}`
@@ -58,4 +80,5 @@ if (isAppPath(window.location.pathname)) {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>{renderPage()}</React.StrictMode>
   );
+  scrollToLocationHash();
 }

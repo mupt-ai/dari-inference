@@ -178,6 +178,28 @@ const faqItems: { question: string; answer: ReactNode }[] = [
       </p>
     ),
   },
+  {
+    question: "Which models can the router choose from?",
+    answer: (
+      <p>
+        Only the ones you enable. Each router declares its enabled models —
+        OpenAI, Anthropic, and Fireworks-hosted open-weight models — and every
+        request resolves to one of them. Bring your own provider keys or use
+        managed ones.
+      </p>
+    ),
+  },
+  {
+    question: "What do I have to change in my code?",
+    answer: (
+      <p>
+        The base URL and API key. Your OpenAI or Anthropic client, tools,
+        streaming, and agent loop stay exactly as they are, and{" "}
+        <FaqLink href={docsHref}>the docs</FaqLink> cover Claude Code, Codex,
+        and Pi setups.
+      </p>
+    ),
+  },
 ];
 
 function FaqLink({ href, children }: { href: string; children: ReactNode }) {
@@ -195,12 +217,13 @@ function FaqLink({ href, children }: { href: string; children: ReactNode }) {
 
 export default function Landing() {
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="min-h-screen overflow-x-clip bg-background text-foreground">
       <Nav />
       <div className="mx-auto w-full max-w-6xl border-x border-border">
         <Hero />
         <RouterShowcase />
         <Integrations />
+        <Benchmarks />
         <FAQ />
         <CTA />
       </div>
@@ -215,6 +238,14 @@ export function Nav() {
       <nav className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4 sm:px-8">
         <Logo />
         <div className="flex items-center gap-5 sm:gap-6">
+          <a
+            href={docsHref}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand sm:inline"
+          >
+            Docs
+          </a>
           <a
             href="/pricing"
             className="text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
@@ -350,9 +381,9 @@ function TypingCodePanel({ onDone }: { onDone: () => void }) {
 function RouterLog({ active }: { active: boolean }) {
   const reduced = useMemo(prefersReducedMotion, []);
   const [log, setLog] = useState(() => {
-    const entries = reduced
-      ? routedRequests.slice(0, 5).map((request, id) => ({ id, ...request }))
-      : [];
+    const entries = routedRequests
+      .slice(0, reduced ? 5 : 3)
+      .map((request, id) => ({ id, ...request }));
 
     return {
       entries,
@@ -530,7 +561,7 @@ const yamlLines: CodeToken[][] = [
 function SlmPanel() {
   return (
     <div className="flex justify-center">
-      <div className="w-full max-w-xl divide-y divide-border border border-border bg-background">
+      <div className="w-full max-w-2xl divide-y divide-border border border-border bg-background">
         {slmExamples.map((example) => (
           <div key={example.prompt} className="px-4 py-3">
             <div className="flex items-baseline justify-between gap-4">
@@ -555,7 +586,7 @@ function SlmPanel() {
 function YamlPanel() {
   return (
     <div className="flex justify-center">
-      <pre className="w-full max-w-xl overflow-x-auto border border-border bg-background p-4 text-[11px] leading-[18px]">
+      <pre className="w-full max-w-2xl overflow-x-auto border border-border bg-background p-4 text-[11px] leading-[18px]">
         <code>
           {yamlLines.map((line, lineIndex) => (
             <span key={lineIndex} className="block whitespace-pre">
@@ -572,11 +603,43 @@ function YamlPanel() {
   );
 }
 
-function SectionHeading({ children }: { children: ReactNode }) {
+function SectionHeading({
+  kicker,
+  children,
+}: {
+  kicker?: string;
+  children: ReactNode;
+}) {
   return (
-    <h2 className="text-2xl font-medium tracking-tight sm:text-3xl">
-      {children}
-    </h2>
+    <div>
+      {kicker ? (
+        <p className="text-xs uppercase tracking-widest text-brand">{kicker}</p>
+      ) : null}
+      <h2
+        className={[
+          kicker ? "mt-3" : "",
+          "text-2xl font-medium tracking-tight sm:text-3xl",
+        ].join(" ")}
+      >
+        {children}
+      </h2>
+    </div>
+  );
+}
+
+function SectionMarks() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 top-0 hidden select-none min-[1200px]:block"
+    >
+      <span className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 text-sm leading-none text-muted-foreground/50">
+        +
+      </span>
+      <span className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 text-sm leading-none text-muted-foreground/50">
+        +
+      </span>
+    </span>
   );
 }
 
@@ -585,9 +648,10 @@ function RouterShowcase() {
   const activeType = routerTypes[active];
 
   return (
-    <section className="border-t border-border px-4 py-8 sm:px-8 sm:py-12">
+    <section className="relative border-t border-border px-4 py-14 sm:px-8 sm:py-20">
+      <SectionMarks />
       <Reveal>
-        <SectionHeading>
+        <SectionHeading kicker="Routing Policy">
           Your Router. Fully Customizable.
           <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
             Describe Your Router or Use the Finetuned SLM Router.
@@ -885,10 +949,11 @@ function Integrations() {
   return (
     <section
       id="integrations"
-      className="scroll-mt-14 border-t border-border px-4 py-10 sm:px-8 sm:py-14"
+      className="relative scroll-mt-14 border-t border-border px-4 py-14 sm:px-8 sm:py-20"
     >
+      <SectionMarks />
       <Reveal>
-        <SectionHeading>
+        <SectionHeading kicker="Drop-In Setup">
           Same Endpoint. Any Client.
           <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
             OpenAI SDKs, Claude Code, Codex, or Pi.
@@ -957,6 +1022,82 @@ function Integrations() {
               </code>
             </pre>
           </figure>
+        </div>
+      </Reveal>
+    </section>
+  );
+}
+
+const benchmarkNotes = [
+  {
+    index: "01",
+    title: "Open-Weight Router SLM",
+    body: "A small language model post-trained on agent traces predicts the right model for each step, discounted by the cost of the run.",
+  },
+  {
+    index: "02",
+    title: "Speculative Routing",
+    body: "The SLM runs in parallel with the previous step's model and switches on the next step if it disagrees, so routing adds no latency.",
+  },
+  {
+    index: "03",
+    title: "Cache-Aware Switching",
+    body: "Switching models mid-loop resets the prompt cache, so the router weighs cache cost before every switch.",
+  },
+];
+
+function Benchmarks() {
+  return (
+    <section
+      id="benchmarks"
+      className="relative scroll-mt-14 border-t border-border px-4 py-14 sm:px-8 sm:py-20"
+    >
+      <SectionMarks />
+      <Reveal>
+        <SectionHeading kicker="Router Quality">
+          Benchmarks
+          <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
+            79.8% on Terminal-Bench 2.1 for $76 in Total Cost.
+          </span>
+        </SectionHeading>
+      </Reveal>
+      <Reveal delay={90}>
+        <figure className="mt-5 border border-border bg-card sm:mt-6">
+          <img
+            src="/blog/dari-terminal-bench.png"
+            alt="Scatter plot of accuracy versus total cost on Terminal-Bench 2.1. The Dari Router with the mini-SWE harness scores 79.8% accuracy at $76 total cost. Other model runs range from 66% to 84% accuracy at $200 to $2,060 total cost."
+            loading="lazy"
+            className="w-full"
+          />
+          <figcaption className="flex flex-col gap-1 border-t border-border px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+            <span className="text-xs text-muted-foreground">
+              Dari Router with the mini-SWE harness on the full 89-task
+              Terminal-Bench 2.1 suite.
+            </span>
+            <span className="whitespace-nowrap text-[10px] uppercase tracking-widest text-muted-foreground">
+              Accuracy vs Total Cost
+            </span>
+          </figcaption>
+        </figure>
+      </Reveal>
+      <Reveal delay={140}>
+        <div className="mt-4 grid grid-cols-1 divide-y divide-border border border-border sm:mt-5 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          {benchmarkNotes.map((note) => (
+            <div key={note.index} className="bg-card p-4 sm:p-5">
+              <span className="text-xs text-muted-foreground">
+                {note.index}
+              </span>
+              <h3 className="mt-1.5 text-sm font-medium">{note.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {note.body}
+              </p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-8 flex flex-wrap gap-3">
+          <LinkButton href="/blog/auto-routing-models" variant="primary">
+            Read the Benchmark Post
+          </LinkButton>
         </div>
       </Reveal>
     </section>
@@ -1095,9 +1236,10 @@ export function PricingPage() {
 
 function FAQ() {
   return (
-    <section className="border-t border-border px-4 py-14 sm:px-8 sm:py-20">
+    <section className="relative border-t border-border px-4 py-14 sm:px-8 sm:py-20">
+      <SectionMarks />
       <Reveal>
-        <SectionHeading>Frequently Asked Questions</SectionHeading>
+        <SectionHeading kicker="FAQ">Frequently Asked Questions</SectionHeading>
       </Reveal>
       <Reveal delay={90}>
         <div className="mt-8 divide-y divide-border border border-border">
@@ -1125,9 +1267,12 @@ function FAQ() {
 
 function CTA() {
   return (
-    <section className="border-t border-border px-4 py-16 text-center sm:px-8 sm:py-24">
+    <section className="relative border-t border-border px-4 py-20 text-center sm:px-8 sm:py-28">
+      <SectionMarks />
       <Reveal>
-        <SectionHeading>Bring Real Traffic. Leave With a Policy.</SectionHeading>
+        <SectionHeading kicker="Get Started">
+          Bring Real Traffic. Leave With a Policy.
+        </SectionHeading>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
           A 30-minute router audit against your actual workload.
         </p>
@@ -1165,6 +1310,9 @@ export function Footer() {
               Product
             </p>
             <FooterLink href={docsHref}>Docs</FooterLink>
+            <FooterLink href="/#benchmarks" external={false}>
+              Benchmarks
+            </FooterLink>
             <FooterLink href="/pricing" external={false}>
               Pricing
             </FooterLink>
