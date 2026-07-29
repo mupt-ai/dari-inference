@@ -12,6 +12,12 @@ test("classifies only transient provider failures as retryable", () => {
   expect(
     isRetryableProviderFailure({
       stopReason: "error",
+      errorMessage: "Connection error.",
+    }),
+  ).toBe(true);
+  expect(
+    isRetryableProviderFailure({
+      stopReason: "error",
       errorMessage: "deadline exceeded",
     }),
   ).toBe(true);

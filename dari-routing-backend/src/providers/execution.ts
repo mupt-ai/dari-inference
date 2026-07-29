@@ -1,4 +1,5 @@
 import {
+  isRecord,
   providerForModel,
   type ModelPricing,
   type PricingLookup,
@@ -164,6 +165,81 @@ export async function startProviderStream(args: {
     selectedReasoningEffort: args.execution.reasoningEffort,
   });
   return { providerStream, providerStartedMs };
+}
+
+type PrimedStream =
+  | { outcome: "continue"; events: AsyncIterable<Record<string, unknown>> }
+  | { outcome: "error"; error: unknown };
+
+async function primeProviderStream(
+  events: AsyncIterable<Record<string, unknown>>,
+): Promise<PrimedStream> {
+  const iterator = events[Symbol.asyncIterator]();
+  let first: IteratorResult<Record<string, unknown>>;
+  try {
+    first = await iterator.next();
+  } catch (error) {
+    await closeAsyncIterator(iterator);
+    throw error;
+  }
+  if (first.done) {
+    return {
+      outcome: "error",
+      error: new Error("Provider stream ended without a terminal event."),
+    };
+  }
+  const firstEvent = first.value;
+  const errorPayload =
+    firstEvent.type === "error" && isRecord(firstEvent.error)
+      ? firstEvent.error
+      : null;
+  const errorMessage = errorPayload?.errorMessage;
+  if (
+    errorPayload?.stopReason === "error" &&
+    typeof errorMessage === "string" &&
+    errorMessage.trim()
+  ) {
+    await closeAsyncIterator(iterator);
+    return { outcome: "error", error: new Error(errorMessage) };
+  }
+  return continueWithFirst(firstEvent, iterator);
+}
+
+function continueWithFirst(
+  firstEvent: Record<string, unknown>,
+  iterator: AsyncIterator<Record<string, unknown>>,
+): PrimedStream {
+  return {
+    outcome: "continue",
+    events: {
+      async *[Symbol.asyncIterator]() {
+        let exhausted = false;
+        try {
+          yield firstEvent;
+          let result = await iterator.next();
+          while (!result.done) {
+            yield result.value;
+            result = await iterator.next();
+          }
+          exhausted = true;
+        } finally {
+          if (!exhausted) {
+            await closeAsyncIterator(iterator);
+          }
+        }
+      },
+    },
+  };
+}
+
+async function closeAsyncIterator(
+  iterator: AsyncIterator<Record<string, unknown>>,
+): Promise<void> {
+  try {
+    await iterator.return?.();
+  } catch {
+    // Cleanup must not replace the provider failure or client cancellation.
+  }
 }
 
 export async function executeNonStreaming(args: {
@@ -448,7 +524,26 @@ async function prepareChoiceStream(args: {
               interaction: args.interaction,
               execution: args.choice.execution,
             });
-      return { choice: args.choice, started, attempt, failedSetupLatencyMs };
+      // Prime every stream before committing: the prime peeks at the first
+      // provider event to catch connection errors inside the retry loop.
+      // Speculative streams are also primed here (not inside
+      // startProviderStream) so the selector is never delayed.
+      const primed = await primeProviderStream(started.providerStream.events);
+      if (primed.outcome === "error") {
+        throw primed.error;
+      }
+      return {
+        choice: args.choice,
+        started: {
+          providerStartedMs: started.providerStartedMs,
+          providerStream: {
+            events: primed.events,
+            source: started.providerStream.source,
+          },
+        },
+        attempt,
+        failedSetupLatencyMs,
+      };
     } catch (error) {
       lastFailure = providerFailureFromCaught(error);
       const retryable = isRetryableProviderFailure(lastFailure);

@@ -51,7 +51,7 @@ export function isRetryableProviderFailure(value: unknown): boolean {
   return (
     /(?:^|\D)429(?:\D|$)/.test(text) ||
     /(?:^|\D)5\d\d(?:\D|$)/.test(text) ||
-    /rate.?limit|too many requests|timed?\s*out|timeout|deadline exceeded|resource exhausted|temporar(?:ily|y) unavailable|service unavailable|connection reset|socket hang up|fetch failed|network error|econnreset|econnrefused|etimedout|eai_again|stream ended without (?:a )?(?:terminal|completion|finish)|transient (?:soft )?(?:provider )?failure/.test(
+    /rate.?limit|too many requests|timed?\s*out|timeout|deadline exceeded|resource exhausted|temporar(?:ily|y) unavailable|service unavailable|connection reset|connection error|socket hang up|fetch failed|network error|econnreset|econnrefused|etimedout|eai_again|stream ended without (?:a )?(?:terminal|completion|finish)|transient (?:soft )?(?:provider )?failure/.test(
       text,
     )
   );

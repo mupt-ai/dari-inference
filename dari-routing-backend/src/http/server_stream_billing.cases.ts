@@ -42,13 +42,19 @@ test("streamed completions report completed with a prefix entry", async () => {
 
 test("client disconnects mid-stream report aborted without a prefix entry", async () => {
   let release: () => void = () => {};
+  let providerStreamClosed = false;
   testState.streamEvents = () =>
     (async function* () {
-      yield { type: "text_delta", contentIndex: 0, delta: "hel" };
-      // Hold the stream open until the test releases it so cancel() wins.
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      try {
+        yield { type: "text_delta", contentIndex: 0, delta: "hel" };
+        // Hold the stream open until the test releases it so cancel() wins.
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        yield { type: "text_delta", contentIndex: 0, delta: "lo" };
+      } finally {
+        providerStreamClosed = true;
+      }
     })();
 
   const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
@@ -63,6 +69,7 @@ test("client disconnects mid-stream report aborted without a prefix entry", asyn
   const ingest = testState.ingestPayloads[0];
   expect(ingest.status).toBe("aborted");
   expect(ingest.error_code).toBe("client_disconnected");
+  expect(providerStreamClosed).toBe(true);
   // The reply never fully reached the client, so no prefix entry is recorded.
   expect(ingest.prefix_entry).toBeNull();
 });

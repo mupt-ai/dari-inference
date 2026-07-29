@@ -103,6 +103,129 @@ test("retries the primary model before falling back to a different provider", as
   });
 });
 
+test("retries OpenAI connection errors before falling back", async () => {
+  testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
+    "Connection error.",
+  );
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "debug this" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "openai/gpt-4.1-mini",
+  );
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4.1-mini",
+  ]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    selected_model: "openai/gpt-4.1-mini",
+    decision_details: {
+      provider_attempts: [
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 1,
+          outcome: "retryable_error",
+        },
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 2,
+          outcome: "completed",
+        },
+      ],
+    },
+  });
+});
+
+test("retries an OpenAI stream that fails before producing output", async () => {
+  let streamAttempt = 0;
+  let failedStreamClosed = false;
+  testState.streamEvents = () => ({
+    async *[Symbol.asyncIterator]() {
+      streamAttempt += 1;
+      if (streamAttempt === 1) {
+        try {
+          yield {
+            type: "error",
+            error: {
+              stopReason: "error",
+              errorMessage: "Connection error.",
+              content: [],
+            },
+          };
+          await new Promise(() => {});
+        } finally {
+          failedStreamClosed = true;
+        }
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "hello" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          usage: { input: 4, output: 2, totalTokens: 6 },
+        },
+      };
+    },
+  });
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "debug this" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "openai/gpt-4.1-mini",
+  );
+  expect(body).toContain('"delta":{"content":"hello"}');
+  expect(body).not.toContain("provider_execution_failed");
+  expect(failedStreamClosed).toBe(true);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4.1-mini",
+  ]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    selected_model: "openai/gpt-4.1-mini",
+    decision_details: {
+      provider_attempts: [
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 1,
+          outcome: "retryable_error",
+        },
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 2,
+          outcome: "completed",
+        },
+      ],
+    },
+  });
+});
+
 test("omitted fallback setting keeps fallback enabled", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   selectOpenAI();
