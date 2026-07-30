@@ -7,11 +7,13 @@ def decision(tokens: int) -> PreparedDecision:
     return PreparedDecision(
         prompt_ids=list(range(tokens - 1)),
         actions=["A", "B"],
+        lease_turns=[],
         completion_token_ids=[1],
         old_token_logprobs=[-0.5],
         advantage=1.0,
         weight=1.0,
         thinking_token_count=0,
+        forced_thinking_suffix_token_count=0,
     )
 
 

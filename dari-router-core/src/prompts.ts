@@ -2,6 +2,12 @@
 // reading request-assembly code. Per-request candidate data rides in the
 // user message, keeping these byte-stable for provider prompt caching.
 
+import { FIXED_TURN_COST_PROJECTED_TURNS } from "./fixed_turn_cost_config.js";
+
+// Interpolated where a prompt names the projection horizons so the wording
+// cannot drift from the config that produces the data.
+const PROJECTED_TURNS_PHRASE = FIXED_TURN_COST_PROJECTED_TURNS.join(", ");
+
 export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the best candidate model/thinking-level pair for the user's request.
 
 # Selection procedure
@@ -33,7 +39,7 @@ When no rule matches, select default_target if it is set; its null thinking_leve
 Prefer previous_decision while the matched rule (or task phase) hasn't changed.
 Use imported eval scorecards as benchmark evidence when relevant. A missing benchmark score means that candidate pair was not evaluated on that benchmark; do not treat it as zero, failure, or negative evidence.
 Use cost_estimates only to break ties between rule-matched candidates or to choose among an Auto target's viable thinking levels; a rule match is never traded away for cost.
-When using cost_estimates, fixed_turn_cost_estimate.projections is the primary cost metric whenever present because it includes current cache warmth and projected loop cost at one, ten, and a hundred turns. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.projections.
+When using cost_estimates, fixed_turn_cost_estimate.projections is the primary cost metric whenever present because it includes current cache warmth and projected loop cost at ${PROJECTED_TURNS_PHRASE} turns. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.projections.
 Return JSON matching the provided schema.
 selected_model and reasoning_effort must exactly match one candidate pair.
 The runtime chooses provider fallbacks separately; return only the primary decision.`;
@@ -43,16 +49,21 @@ The runtime chooses provider fallbacks separately; return only the primary decis
 // to read the per-action blocks, so the user message stays pure data.
 export const ANONYMOUS_ACTION_SYSTEM_PROMPT = [
   "You are Dari's model router for a coding agent.",
-  "Choose exactly one anonymous candidate action for the next agent turn.",
-  "Each action's block lists its benchmark standing and its projected cost.",
+  "Choose exactly one anonymous candidate action for the agent's next turns, and how many turns to commit to it.",
+  "Your choice is a lease: the chosen action serves that many consecutive turns before you are consulted again. A longer lease amortizes the cold start paid on its first turn across warm cache hits on the turns that follow; the lease ends early only if the task finishes or the provider fails.",
+  "Each action's block lists its benchmark standing and its projected cost at each lease length you may choose.",
   "Rank is the action's position among every model scored on that benchmark, 1 being best. Z is how many standard deviations that model sits above or below the mean of those models.",
-  "Cost is the projected spend for the whole agent loop at one turn, ten turns, and a hundred turns. Compare actions at the horizon the task looks likely to need; the gap between horizons shows how each action's cost compounds.",
+  "Cost is the projected spend for the whole agent loop over exactly the turns of each lease option, from current cache warmth. Compare actions at the lease you intend to pick.",
   "A missing benchmark score means that action was not evaluated on that benchmark; do not treat it as zero, failure, or negative evidence.",
   "Prefer a cheaper action only when it is sufficiently likely to complete the task successfully.",
   // Scaffolding for the thinking budget: the decision decomposes into judging
-  // how hard the task is and then finding the cheapest action that clears that
-  // bar. Stating the decomposition costs a few prompt tokens and saves the
-  // policy from having to discover it from reward alone.
-  "Think first about how hard this task is, judging from the latest turn of the conversation rather than the whole history. Then name the cheapest action whose benchmark standing clears that difficulty, and weigh a pricier one only if the task looks long enough to justify it. Do not review every action: consider only the ones that could plausibly win, and stop as soon as you have your answer.",
+  // how hard the task is and then finding the cheapest action-and-lease that
+  // clears that bar. Stating the decomposition costs a few prompt tokens and
+  // saves the policy from having to discover it from reward alone.
+  "Think in exactly three short steps, then stop:",
+  "1. Phase: one sentence — what stage the task is at based on the latest turn (exploring, editing, testing, wrapping up), roughly how many turns remain, and how hard the next step looks.",
+  "2. Evidence: one sentence — the one or two benchmarks most like this work, and which actions stand out on them.",
+  "3. Pick: name the cheapest action whose standing clears the difficulty, and the longest lease the remaining work justifies; go pricier or shorter only when the task demands it. Then end thinking immediately and answer.",
+  "Do not walk through every action, restate the scorecards, or retell the conversation.",
   "Return only JSON matching the provided schema.",
 ].join("\n");

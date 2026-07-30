@@ -107,6 +107,7 @@ describe("GRPO trajectory turn selector", () => {
       completionTokenIds: [1, 2, 3],
       tokenLogprobs: [-0.1, -0.2, -0.3],
       thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
       policyVersion: 0,
     }));
     const policyClient = { sample } as unknown as GrpoPolicyClient;
@@ -156,6 +157,57 @@ describe("GRPO trajectory turn selector", () => {
     });
   });
 
+  it("holds a leased candidate without consulting the policy until expiry", async () => {
+    const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
+    roots.push(root);
+    const sample = vi.fn(async (_request: { leaseTurns?: number[] }) => ({
+      schemaVersion: 1 as const,
+      kind: "grpo_policy_sample" as const,
+      completion: '{"action":"A","turns":5}',
+      completionTokenIds: [1, 2, 3],
+      tokenLogprobs: [-0.1, -0.2, -0.3],
+      thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
+      policyVersion: 0,
+    }));
+    const state = createRootNodeState({
+      task: { environment: "swebench_verified", taskId: "task-1" },
+      message: "Fix the test.",
+      instructions: "You are a coding agent.",
+    });
+    const selector = new GrpoTrajectoryTurnSelector({
+      experiment: productionExperiment(),
+      evals: [],
+      policyClient: { sample } as unknown as GrpoPolicyClient,
+      groupId: "group-1",
+      groupSeed: 42,
+      trajectoryId: "trajectory-1",
+      artifactsRoot: root,
+      leaseTurns: [5, 10, 30],
+      decisionTurnLag: 2,
+    });
+
+    // Turn 0 samples once and commits to a five-turn lease.
+    await routedModelForTurn(selector, 0, state);
+    expect(sample).toHaveBeenCalledTimes(1);
+    expect(selector.decisions).toHaveLength(1);
+    expect(selector.decisions[0]).toMatchObject({ action: "A", leaseTurns: 5 });
+    expect(sample.mock.calls[0]?.[0]).toMatchObject({ leaseTurns: [5, 10, 30] });
+
+    // Turns 1-4 are covered by the lease: no sampling, no new decisions.
+    for (let turn = 1; turn < 5; turn += 1) {
+      await routedModelForTurn(selector, turn, state);
+    }
+    expect(sample).toHaveBeenCalledTimes(1);
+    expect(selector.decisions).toHaveLength(1);
+
+    // Turn 5 is past the lease: the policy is consulted again.
+    await routedModelForTurn(selector, 5, state);
+    expect(sample).toHaveBeenCalledTimes(2);
+    expect(selector.decisions).toHaveLength(2);
+    expect(selector.decisions[1]).toMatchObject({ turnIndex: 5, leaseTurns: 5 });
+  });
+
   it("rejects a policy update in the middle of a trajectory", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
@@ -171,6 +223,7 @@ describe("GRPO trajectory turn selector", () => {
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           policyVersion: policyVersion++,
         }),
       } as unknown as GrpoPolicyClient,
@@ -203,6 +256,7 @@ describe("GRPO trajectory turn selector", () => {
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           policyVersion: 4,
         }),
       } as unknown as GrpoPolicyClient,
@@ -237,6 +291,7 @@ describe("GRPO trajectory turn selector", () => {
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -305,6 +360,7 @@ describe("GRPO trajectory turn selector", () => {
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -455,6 +511,7 @@ describe("GRPO trajectory turn selector", () => {
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -517,6 +574,7 @@ describe("GRPO trajectory turn selector", () => {
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -586,6 +644,7 @@ describe("GRPO trajectory turn selector", () => {
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
       policyVersion: 7,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -678,6 +737,7 @@ describe("GRPO trajectory turn selector", () => {
             completionTokenIds: [1],
             tokenLogprobs: [-0.1],
             thinkingTokenCount: 0,
+            forcedThinkingSuffixTokenCount: 0,
             policyVersion: 0,
           };
         },
@@ -753,6 +813,7 @@ describe("GRPO trajectory turn selector", () => {
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -812,6 +873,7 @@ describe("GRPO trajectory turn selector", () => {
         completionTokenIds: [1],
         tokenLogprobs: [-0.1],
         thinkingTokenCount: 0,
+        forcedThinkingSuffixTokenCount: 0,
         policyVersion: 0,
       });
     const selectorArgs = {
@@ -898,6 +960,7 @@ describe("GRPO trajectory turn selector", () => {
       completionTokenIds: [1],
       tokenLogprobs: [-0.2],
       thinkingTokenCount: 0,
+      forcedThinkingSuffixTokenCount: 0,
       policyVersion: 3,
     }));
     const original = new GrpoTrajectoryTurnSelector({

@@ -238,8 +238,10 @@ test("projects every configured loop horizon from one accumulation", () => {
   for (let index = 1; index < costs.length; index += 1) {
     expect(costs[index]!).toBeGreaterThan(costs[index - 1]!);
   }
-  expect(costs[2]! / costs[1]!).toBeGreaterThan(10);
-  expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, 1)).toBe(costs[0]);
+  // 30 turns costs a multiple of 10, superlinearly per turn as output folds
+  // back into input, though less than the 10x a 10-to-100 jump showed.
+  expect(costs[2]! / costs[1]!).toBeGreaterThan(3);
+  expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, 5)).toBe(costs[0]);
   expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, 7)).toBeNull();
 });
 

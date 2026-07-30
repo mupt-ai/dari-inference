@@ -9,10 +9,14 @@ from typing import Any, Sequence
 import torch
 
 
-def action_completion(action: str) -> str:
+def action_completion(action: str, lease_turns: int | None = None) -> str:
     if not action or not action.isascii() or not action.isalpha() or not action.isupper():
         raise ValueError(f"invalid anonymous GRPO action {action!r}")
-    return json.dumps({"action": action}, separators=(",", ":"))
+    if lease_turns is None:
+        return json.dumps({"action": action}, separators=(",", ":"))
+    if not isinstance(lease_turns, int) or isinstance(lease_turns, bool) or lease_turns <= 0:
+        raise ValueError(f"invalid GRPO lease turns {lease_turns!r}")
+    return json.dumps({"action": action, "turns": lease_turns}, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -37,12 +41,28 @@ class ConstrainedChoices:
         raise ValueError(f"generated completion is outside constrained choices: {list(token_ids)}")
 
 
-def constrained_choices(tokenizer: Any, actions: Sequence[str]) -> ConstrainedChoices:
+def constrained_choices(
+    tokenizer: Any,
+    actions: Sequence[str],
+    lease_turns: Sequence[int] = (),
+) -> ConstrainedChoices:
+    """Enumerates every legal completion as one categorical choice.
+
+    Without leases each action is one completion; with a lease menu the
+    choices are the full action-by-lease cross product, so the policy picks
+    the model and its commitment length in a single exact categorical draw.
+    """
     if len(actions) < 2:
         raise ValueError("GRPO sampling requires at least two actions")
     if len(set(actions)) != len(actions):
         raise ValueError("GRPO actions must be unique")
-    completions = tuple(action_completion(action) for action in actions)
+    if len(set(lease_turns)) != len(lease_turns):
+        raise ValueError("GRPO lease turns must be unique")
+    completions = tuple(
+        action_completion(action, lease)
+        for action in actions
+        for lease in (lease_turns if lease_turns else (None,))
+    )
     token_ids = tuple(
         tuple(int(token) for token in tokenizer.encode(completion, add_special_tokens=False))
         for completion in completions
@@ -55,6 +75,26 @@ def constrained_choices(tokenizer: Any, actions: Sequence[str]) -> ConstrainedCh
 
 
 THINKING_END_TOKEN = "</think>"
+
+# The Qwen3 report's sanctioned budget-exhaustion protocol: when thinking hits
+# the budget, this transition is inserted before the closer so the model
+# commits to an answer from its accumulated reasoning instead of being cut off
+# mid-thought. The ability is emergent from thinking-mode fusion, not trained,
+# but it is the interface the model family is documented to honor.
+THINKING_TRUNCATION_TEXT = (
+    "\nConsidering the limited time by the user, I have to give the solution"
+    " based on the thinking directly now.\n"
+)
+
+
+def thinking_truncation_token_ids(tokenizer: Any) -> list[int]:
+    token_ids = [
+        int(token)
+        for token in tokenizer.encode(THINKING_TRUNCATION_TEXT, add_special_tokens=False)
+    ]
+    if not token_ids:
+        raise ValueError("GRPO thinking truncation text must not tokenize to nothing")
+    return token_ids
 
 
 def thinking_end_token_id(tokenizer: Any) -> int:
@@ -102,6 +142,11 @@ class PolicySample:
     # Leading tokens of the completion that form the thinking segment. The
     # remainder is the constrained action JSON.
     thinking_token_count: int = 0
+    # Trailing thinking tokens that were forced rather than sampled: the closer
+    # alone when the model stopped on its own, or the budget-exhaustion
+    # transition plus the closer when it ran out. Forced tokens carry logprob 0
+    # on both the sampling and recompute sides, so they never enter the ratio.
+    forced_thinking_suffix_token_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -109,6 +154,8 @@ class ActionSampleRequest:
     messages: list[dict[str, Any]]
     actions: Sequence[str]
     seed: int
+    # Lease lengths the policy may commit to; empty menus sample bare actions.
+    lease_turns: Sequence[int] = ()
 
 
 @torch.inference_mode()
@@ -147,7 +194,10 @@ def sample_constrained_actions(
                 f"GRPO selector prompt has {len(prompt_ids)} tokens; limit is {max_prompt_tokens}"
             )
         prompts.append(prompt_ids)
-    choices = [constrained_choices(tokenizer, request.actions) for request in requests]
+    choices = [
+        constrained_choices(tokenizer, request.actions, request.lease_turns)
+        for request in requests
+    ]
     eos_token_id = tokenizer.eos_token_id
     if eos_token_id is None:
         raise ValueError("GRPO tokenizer must define eos_token_id")
@@ -173,11 +223,11 @@ def sample_constrained_actions(
                 device,
             )
             if thinking
-            else [([], []) for _ in prompts]
+            else [([], [], 0) for _ in prompts]
         )
         action_prompts = [
             prompt + segment
-            for prompt, (segment, _) in zip(prompts, thinking_segments, strict=True)
+            for prompt, (segment, _, _) in zip(prompts, thinking_segments, strict=True)
         ]
         input_ids, attention_mask, width = _left_pad(
             action_prompts, pad_token_id, device
@@ -185,6 +235,12 @@ def sample_constrained_actions(
 
         def allowed_tokens(batch_id: int, generated: torch.Tensor) -> list[int]:
             prefix = generated[width:].tolist()
+            # Completions differ in token length once leases join the action,
+            # so rows finish at different steps and generation keeps invoking
+            # this for finished rows as it pads them out. Everything from the
+            # row's own eos onward is padding, not choice prefix.
+            if int(eos_token_id) in prefix:
+                return [pad_token_id]
             return choices[batch_id].allowed_tokens(prefix, int(eos_token_id))
 
         generated = model.generate(
@@ -205,7 +261,9 @@ def sample_constrained_actions(
         )
 
     samples: list[PolicySample] = []
-    for row, (thinking_ids, thinking_logprobs) in enumerate(thinking_segments):
+    for row, (thinking_ids, thinking_logprobs, forced_suffix) in enumerate(
+        thinking_segments
+    ):
         action_ids = _truncate_at(
             generated.sequences[row, width:].tolist(), int(eos_token_id)
         )
@@ -217,6 +275,7 @@ def sample_constrained_actions(
                 thinking_ids + action_ids,
                 thinking_logprobs + action_logprobs,
                 len(thinking_ids),
+                forced_suffix,
             )
         )
     return samples
@@ -230,18 +289,21 @@ def _sample_thinking_batch(
     max_thinking_tokens: int,
     pad_token_id: int,
     device: Any,
-) -> list[tuple[list[int], list[float]]]:
+) -> list[tuple[list[int], list[float], int]]:
     """Samples a bounded thinking segment per row, each ending in `</think>`.
 
-    Free generation gets the budget minus one token and each row stops early on
-    `</think>`; the closer is then appended with logprob 0 whether the row
-    reached it or ran out of budget. Recomputing that position under the same
-    single-token constraint also gives exactly 0, so the forced closer
-    contributes nothing to the policy ratio and truncation needs no separate
-    bookkeeping. Rows that stop early are padded out by generation and are cut
+    Rows that emit `</think>` within the budget keep their own reasoning and
+    get only the closer forced. Rows that exhaust the budget get the Qwen
+    budget-exhaustion transition forced in before the closer, so the model
+    answers from its accumulated thinking instead of an abrupt cut. Every
+    forced token carries logprob 0; recomputing those positions against
+    themselves also gives exactly 0, so forced text never enters the policy
+    ratio. Returns per row: token ids, logprobs, and how many trailing tokens
+    were forced. Rows that stop early are padded out by generation and are cut
     back to their own closer here.
     """
     end_token_id = thinking_end_token_id(tokenizer)
+    truncation_ids = thinking_truncation_token_ids(tokenizer)
     input_ids, attention_mask, width = _left_pad(prompts, pad_token_id, device)
     generated = model.generate(
         input_ids=input_ids,
@@ -255,13 +317,14 @@ def _sample_thinking_batch(
         output_scores=True,
         renormalize_logits=True,
     )
-    segments: list[tuple[list[int], list[float]]] = []
+    segments: list[tuple[list[int], list[float], int]] = []
     for row in range(len(prompts)):
-        produced = _truncate_at(
-            generated.sequences[row, width:].tolist(), end_token_id
-        )
+        raw = generated.sequences[row, width:].tolist()
+        produced = _truncate_at(raw, end_token_id)
         logprobs = _row_logprobs(generated.scores, row, produced)
-        segments.append((produced + [end_token_id], logprobs + [0.0]))
+        stopped_early = end_token_id in raw
+        forced = [end_token_id] if stopped_early else truncation_ids + [end_token_id]
+        segments.append((produced + forced, logprobs + [0.0] * len(forced), len(forced)))
     return segments
 
 
@@ -313,12 +376,24 @@ class CompletionLogprobRequest:
     completion_ids: Sequence[int]
     choices: ConstrainedChoices
     thinking_token_count: int = 0
+    # Trailing thinking tokens that were forced at sampling time (closer, plus
+    # the budget-exhaustion transition when the budget ran out).
+    forced_thinking_suffix_token_count: int = 0
 
 
 def _validated_request(request: CompletionLogprobRequest) -> None:
     if not request.prompt_ids:
         raise ValueError("GRPO update prompt must not be empty")
-    action = request.completion_ids[request.thinking_token_count :]
+    thinking = request.thinking_token_count
+    forced = request.forced_thinking_suffix_token_count
+    if thinking == 0 and forced != 0:
+        raise ValueError("GRPO update forced thinking suffix requires a thinking segment")
+    if thinking > 0 and not 0 < forced <= thinking:
+        raise ValueError(
+            "GRPO update forced thinking suffix must cover at least the closer"
+            " and fit inside the thinking segment"
+        )
+    action = request.completion_ids[thinking:]
     if tuple(action) not in request.choices.token_ids:
         raise ValueError("GRPO update completion is outside constrained choices")
 
@@ -332,18 +407,19 @@ def _completion_token_logprob(
     """Per-token logprob under the same distribution the sampler drew from.
 
     Thinking tokens were sampled free-form, so they are scored over the whole
-    vocabulary; the closer that ends the segment was forced, so it is scored
-    against itself and contributes exactly 0; the action tokens keep the
-    constrained log-softmax that makes the action a closed categorical draw.
+    vocabulary; the forced suffix that ends the segment (transition text and
+    closer) is scored against itself and contributes exactly 0; the action
+    tokens keep the constrained log-softmax that makes the action a closed
+    categorical draw.
     """
     scaled = logits.float() / temperature
     token_id = request.completion_ids[index]
     thinking = request.thinking_token_count
-    if index < thinking - 1:
+    if index < thinking - request.forced_thinking_suffix_token_count:
         return torch.log_softmax(scaled, dim=-1)[token_id]
     allowed = (
         [token_id]
-        if index == thinking - 1
+        if index < thinking
         else request.choices.allowed_tokens(
             list(request.completion_ids[thinking:index]), eos_token_id=-1
         )
@@ -360,9 +436,14 @@ def constrained_completion_logprobs(
     choices: ConstrainedChoices,
     temperature: float,
     thinking_token_count: int = 0,
+    forced_thinking_suffix_token_count: int = 0,
 ) -> torch.Tensor:
     request = CompletionLogprobRequest(
-        prompt_ids, completion_ids, choices, thinking_token_count
+        prompt_ids,
+        completion_ids,
+        choices,
+        thinking_token_count,
+        forced_thinking_suffix_token_count,
     )
     _validated_request(request)
     device = next(model.parameters()).device
@@ -453,6 +534,7 @@ def clipped_grpo_loss(
     advantage: float,
     clip_epsilon: float,
     thinking_token_count: int = 0,
+    forced_thinking_suffix_token_count: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Clipped surrogate over the action, plus the thinking segment when present.
 
@@ -476,6 +558,10 @@ def clipped_grpo_loss(
         raise ValueError("GRPO clip epsilon must be positive")
     if thinking_token_count < 0 or thinking_token_count >= new_token_logprobs.numel():
         raise ValueError("GRPO update requires at least one action token")
+    if not 0 <= forced_thinking_suffix_token_count <= thinking_token_count:
+        raise ValueError(
+            "GRPO forced thinking suffix must fit inside the thinking segment"
+        )
     advantage_tensor = torch.as_tensor(
         advantage,
         dtype=new_token_logprobs.dtype,
@@ -485,9 +571,13 @@ def clipped_grpo_loss(
     objective, clipped = _clipped_objective(
         log_ratios[thinking_token_count:].sum(), advantage_tensor, clip_epsilon
     )
-    if thinking_token_count > 0:
+    # Forced tokens (the budget-exhaustion transition and closer) carry zero
+    # log-ratio on both sides; averaging over them would pull the thinking
+    # surrogate toward neutral, so the mean covers only policy-chosen tokens.
+    chosen_thinking_count = thinking_token_count - forced_thinking_suffix_token_count
+    if chosen_thinking_count > 0:
         thinking_objective, thinking_clipped = _clipped_objective(
-            log_ratios[:thinking_token_count].mean(), advantage_tensor, clip_epsilon
+            log_ratios[:chosen_thinking_count].mean(), advantage_tensor, clip_epsilon
         )
         objective = objective + thinking_objective
         clipped = (clipped + thinking_clipped) / 2

@@ -212,6 +212,12 @@ function createGroupOptions(
     ...(args.options.routerHistoryCharBudget === undefined
       ? {}
       : { routerHistoryCharBudget: args.options.routerHistoryCharBudget }),
+    ...(args.options.leaseTurns.length === 0
+      ? {}
+      : {
+          leaseTurns: args.options.leaseTurns,
+          decisionTurnLag: args.options.decisionTurnLag,
+        }),
     run: {
       task: prepared.bundle.task,
       message: prepared.bundle.prompt,

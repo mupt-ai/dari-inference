@@ -12,17 +12,20 @@ class SampleRequest:
     messages: list[dict[str, Any]]
     actions: list[str]
     seed: int
+    lease_turns: list[int]
 
 
 @dataclass(frozen=True)
 class UpdateDecision:
     messages: list[dict[str, Any]]
     actions: list[str]
+    lease_turns: list[int]
     completion_token_ids: list[int]
     old_token_logprobs: list[float]
     advantage: float
     weight: float
     thinking_token_count: int
+    forced_thinking_suffix_token_count: int
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,7 @@ def parse_sample_request(body: dict[str, Any]) -> SampleRequest:
         messages=_messages(body.get("messages")),
         actions=_actions(body.get("actions")),
         seed=_non_negative_integer(body.get("seed"), "seed"),
+        lease_turns=_lease_turns(body.get("leaseTurns")),
     )
 
 
@@ -76,14 +80,31 @@ def _update_decision(value: Any) -> UpdateDecision:
     )
     if thinking_token_count >= len(completion_token_ids):
         raise ValueError("thinkingTokenCount must leave at least one action token")
+    forced_thinking_suffix_token_count = _non_negative_integer(
+        value.get("forcedThinkingSuffixTokenCount"),
+        "forcedThinkingSuffixTokenCount",
+    )
+    if thinking_token_count == 0 and forced_thinking_suffix_token_count != 0:
+        raise ValueError(
+            "forcedThinkingSuffixTokenCount requires a thinking segment"
+        )
+    if thinking_token_count > 0 and not (
+        0 < forced_thinking_suffix_token_count <= thinking_token_count
+    ):
+        raise ValueError(
+            "forcedThinkingSuffixTokenCount must cover at least the closer"
+            " and fit inside the thinking segment"
+        )
     return UpdateDecision(
         messages=_messages(value.get("messages")),
         actions=_actions(value.get("actions")),
+        lease_turns=_lease_turns(value.get("leaseTurns")),
         completion_token_ids=completion_token_ids,
         old_token_logprobs=old_token_logprobs,
         advantage=_finite_number(value.get("advantage"), "advantage"),
         weight=weight,
         thinking_token_count=thinking_token_count,
+        forced_thinking_suffix_token_count=forced_thinking_suffix_token_count,
     )
 
 
@@ -106,6 +127,21 @@ def _actions(value: Any) -> list[str]:
         raise ValueError("actions must be a list of at least two strings")
     if len(set(value)) != len(value):
         raise ValueError("actions must be unique")
+    return value
+
+
+def _lease_turns(value: Any) -> list[int]:
+    if value is None:
+        return []
+    if (
+        not isinstance(value, list)
+        or any(
+            not isinstance(entry, int) or isinstance(entry, bool) or entry <= 0
+            for entry in value
+        )
+        or len(set(value)) != len(value)
+    ):
+        raise ValueError("leaseTurns must be a list of unique positive integers")
     return value
 
 

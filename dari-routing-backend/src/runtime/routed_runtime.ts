@@ -225,12 +225,22 @@ export async function runExplicitRoutedInteraction(
 }
 
 export async function loadProductionRoutedRuntimeExperiment(
-  args: { routerId: string; organizationId: string },
+  args: {
+    routerId: string;
+    organizationId: string;
+    // A router resolution captured earlier, so an experiment can run against a
+    // fixed router without the control plane. Must already carry
+    // public_eval_catalog, which live resolution requests explicitly.
+    frozenCredentials?: ResolvedRouter;
+  },
 ): Promise<ProductionRoutedRuntimeExperiment> {
-  const credentials = await resolveRouter({
-    ...args,
-    includePublicEvalCatalog: true,
-  });
+  const credentials =
+    args.frozenCredentials ??
+    (await resolveRouter({
+      routerId: args.routerId,
+      organizationId: args.organizationId,
+      includePublicEvalCatalog: true,
+    }));
   const publicEvalCatalog = credentials.public_eval_catalog;
   if (publicEvalCatalog === undefined || publicEvalCatalog === null) {
     throw new Error("Router resolution did not return the public eval catalog");

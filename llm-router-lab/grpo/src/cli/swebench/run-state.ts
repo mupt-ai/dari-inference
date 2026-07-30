@@ -41,13 +41,14 @@ export interface GrpoRunState {
 }
 
 interface GrpoRunManifest {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
   kind: "swebench_grpo_run";
   mode: "train" | "evaluation";
   continueGrpoCheckpoint: boolean;
   runId: string;
   routerId: string;
   sourceRoutingStrategy: string | null;
+  frozenResolveSha256?: string | null;
   experimentRoutingStrategy: "slm";
   identityKind: "organization_id";
   policyEndpoint: string;
@@ -60,6 +61,8 @@ interface GrpoRunManifest {
   seed: number;
   groupSeeds: number[];
   agentStepPenaltyWeight: number;
+  leaseTurns: number[];
+  decisionTurnLag: number;
   agentStepPenaltyBasis: "extra_model_calls";
   thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
@@ -163,13 +166,14 @@ function createRunManifest(
   policyAtLaunch: GrpoPolicyHealth,
 ): GrpoRunManifest {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "swebench_grpo_run",
     mode: options.mode,
     continueGrpoCheckpoint: options.continueGrpoCheckpoint,
     runId: options.runId,
     routerId: options.routerId,
     sourceRoutingStrategy: experiment.sourceRoutingStrategy,
+    frozenResolveSha256: options.frozenResolveSha256 ?? null,
     experimentRoutingStrategy: "slm",
     identityKind: "organization_id",
     policyEndpoint: options.policyEndpoint,
@@ -182,6 +186,8 @@ function createRunManifest(
     seed: options.seed,
     groupSeeds: options.groupSeeds,
     agentStepPenaltyWeight: options.agentStepPenaltyWeight,
+    leaseTurns: options.leaseTurns,
+    decisionTurnLag: options.decisionTurnLag,
     agentStepPenaltyBasis: "extra_model_calls",
     thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: options.preferenceBonusWeight,
@@ -200,7 +206,7 @@ function assertRunManifest(
   options: RunGrpoOptions,
   experiment: ProductionRoutingExperiment,
 ): void {
-  if (manifest.schemaVersion !== 1 && manifest.schemaVersion !== 2) {
+  if (![1, 2, 3].includes(manifest.schemaVersion)) {
     throw new Error("Existing GRPO run manifest has an unsupported schema version");
   }
   const expected = createRunManifest(options, experiment, manifest.policyAtLaunch);
@@ -210,6 +216,29 @@ function assertRunManifest(
     budgetUsd: manifest.budgetUsd,
     createdAt: manifest.createdAt,
   };
+  // Manifests written before schema 3 never recorded the resolve hash, so a
+  // frozen-resolve resume against them cannot be verified. Refuse instead of
+  // silently accepting whatever file the caller passed; live resumes stay
+  // comparable by dropping the field both sides never had.
+  if (manifest.schemaVersion < 3) {
+    if (options.frozenResolveSha256 !== undefined) {
+      throw new Error(
+        "Existing GRPO run manifest predates frozen-resolve pinning; verify the " +
+          "resolve file is the original and add its frozenResolveSha256 to the " +
+          "manifest (schemaVersion 3) before resuming",
+      );
+    }
+    delete stableExpected.frozenResolveSha256;
+  }
+  // Lease fields arrived without a schema bump. Forgive their absence only
+  // when the requested options are the per-turn defaults; a lease flag against
+  // a pre-lease run must still mismatch.
+  if (!("leaseTurns" in manifest) && expected.leaseTurns.length === 0) {
+    delete (stableExpected as Partial<GrpoRunManifest>).leaseTurns;
+  }
+  if (!("decisionTurnLag" in manifest) && expected.decisionTurnLag === 0) {
+    delete (stableExpected as Partial<GrpoRunManifest>).decisionTurnLag;
+  }
   if (JSON.stringify(manifest) !== JSON.stringify(stableExpected)) {
     throw new Error("Existing GRPO run manifest does not match requested options");
   }

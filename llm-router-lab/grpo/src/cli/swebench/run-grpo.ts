@@ -43,6 +43,14 @@ export async function main(argv: string[]): Promise<void> {
     const experiment = await loadProductionRoutingExperiment({
       routerId: options.routerId,
       organizationId: options.organizationId,
+      ...(options.frozenResolvePath === undefined
+        ? {}
+        : {
+            frozenResolvePath: options.frozenResolvePath,
+            ...(options.frozenResolveSha256 === undefined
+              ? {}
+              : { frozenResolveSha256: options.frozenResolveSha256 }),
+          }),
     });
     const state = await loadOrCreateRunState(options, flags, experiment, policyClient);
     await assertPolicyContinuity(options, state.rows, state.policyAtLaunch, policyClient);

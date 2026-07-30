@@ -23,6 +23,11 @@ export interface RunGrpoTaskGroupOptions {
   preferenceBonusWeight?: number;
   preferredModels?: string[];
   routerHistoryCharBudget?: number;
+  // Turn commitments offered to the policy; absent or empty routes per turn.
+  leaseTurns?: number[];
+  // Turns before lease expiry at which the next decision's observation is
+  // captured, mirroring a deployment that prefetches the reroute.
+  decisionTurnLag?: number;
 }
 
 export interface GrpoGroupResult extends JsonObject {

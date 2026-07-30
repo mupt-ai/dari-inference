@@ -98,9 +98,18 @@ function buildPolicyUpdateDecisions(
     return selector.decisions.map((decision) => ({
       messages: decision.anonymousState.policyPrompt.messages,
       actions: decision.anonymousState.policyPrompt.actions,
+      leaseTurns: decision.anonymousState.policyPrompt.leaseTurns ?? [],
       completionTokenIds: decision.sample.completionTokenIds,
       oldTokenLogprobs: decision.sample.tokenLogprobs,
-      thinkingTokenCount: decision.sample.thinkingTokenCount,
+      thinkingTokenCount: decision.sample.thinkingTokenCount ?? 0,
+      // Decisions recorded before the budget-exhaustion protocol carry no
+      // forced-suffix count. The server requires a thinking segment to end in
+      // a forced closer, so legacy thinking samples count their natural
+      // closer as the forced token; masking that one token from the loss is
+      // the cost of replaying them at all.
+      forcedThinkingSuffixTokenCount:
+        decision.sample.forcedThinkingSuffixTokenCount ??
+        Math.min(1, decision.sample.thinkingTokenCount ?? 0),
       advantage: reward.advantage,
       weight,
     }));

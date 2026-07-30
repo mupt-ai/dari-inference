@@ -126,7 +126,7 @@ describe("SWE-bench GRPO run state", () => {
       schemaVersion: number;
       groupSeeds: number[];
     };
-    expect(manifest).toMatchObject({ schemaVersion: 2, groupSeeds });
+    expect(manifest).toMatchObject({ schemaVersion: 3, groupSeeds });
     const persistedPermutations = (await readFile(join(outDir, "eval-groups.jsonl"), "utf8"))
       .trim()
       .split("\n")
@@ -173,6 +173,8 @@ describe("SWE-bench GRPO run state", () => {
         seed: 42,
         groupSeeds: [42],
         agentStepPenaltyWeight: 0.005,
+        leaseTurns: [],
+        decisionTurnLag: 0,
         agentStepPenaltyBasis: "extra_model_calls",
         thinkingTokenPenaltyWeight: 0,
         preferenceBonusWeight: 0,
@@ -245,6 +247,8 @@ function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
     continueGrpoCheckpoint: false,
     routerId: "router-1",
     organizationId: "org-1",
+    frozenResolvePath: undefined,
+    frozenResolveSha256: undefined,
     policyEndpoint: "https://policy.example.test",
     policyBearerToken: undefined,
     policyTimeoutMs: 60_000,
@@ -259,6 +263,8 @@ function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
     seed: 42,
     groupSeeds: [42],
     agentStepPenaltyWeight: 0.005,
+    leaseTurns: [],
+    decisionTurnLag: 0,
     thinkingTokenPenaltyWeight: 0,
     preferenceBonusWeight: 0,
     preferredModels: [],

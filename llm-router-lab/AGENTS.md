@@ -24,6 +24,18 @@ The lab imports `@dari/routing-backend` source in-process, which depends on the 
 (cd ../dari-routing-backend && bun install --frozen-lockfile)
 ```
 
+Whenever `dari-router-core` changes after that, re-sync the backend's copy
+before running anything here. The `file:` dependency is a **copy**, not a
+symlink, and `bun install` alone will not refresh it:
+
+```bash
+(cd ../dari-router-core && bun run build)
+(cd ../dari-routing-backend && rm -rf node_modules/@dari/router-core && bun install)
+```
+
+Skipping this is silent: every project's own suite still passes against its own
+build, and only the in-process path the lab actually runs sees the stale core.
+
 Then run from `llm-router-lab/`:
 
 ```bash

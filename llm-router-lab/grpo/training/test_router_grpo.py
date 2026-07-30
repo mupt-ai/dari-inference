@@ -128,6 +128,7 @@ class RouterGrpoTest(unittest.TestCase):
             choices=choices,
             temperature=1.0,
             thinking_token_count=2,
+            forced_thinking_suffix_token_count=1,
         )
 
         # The first thinking token competes with the whole vocabulary, so a
@@ -225,7 +226,7 @@ class RouterGrpoTest(unittest.TestCase):
             CompletionLogprobRequest([4, 4], [2, 4], choices),
             CompletionLogprobRequest([6, 5, 4, 3, 2, 1], [2, 3], choices),
             # A thinking segment shifts where the constrained action starts.
-            CompletionLogprobRequest([7, 7], [6, 5, 2, 4], choices, 2),
+            CompletionLogprobRequest([7, 7], [6, 5, 2, 4], choices, 2, 1),
         ]
 
         batched = batched_constrained_completion_logprobs(model, decisions, temperature=1.0)
@@ -239,6 +240,7 @@ class RouterGrpoTest(unittest.TestCase):
                 choices=request.choices,
                 temperature=1.0,
                 thinking_token_count=request.thinking_token_count,
+                forced_thinking_suffix_token_count=request.forced_thinking_suffix_token_count,
             )
             torch.testing.assert_close(batched_row, sequential, rtol=1e-6, atol=1e-6)
             loss_batched, clip_batched = clipped_grpo_loss(
@@ -281,7 +283,7 @@ class RouterGrpoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             batched_constrained_completion_logprobs(
                 NeverCalled(),
-                [CompletionLogprobRequest([1, 1], [2, 3], choices, 2)],
+                [CompletionLogprobRequest([1, 1], [2, 3], choices, 2, 1)],
                 temperature=1.0,
             )
 
@@ -300,8 +302,14 @@ class ScriptedTokenizer:
         self.enable_thinking = enable_thinking
         return [[1, 2, 3]]
 
-    def encode(self, completion, add_special_tokens=False):
-        return [4, 5] if completion.endswith('"A"}') else [4, 6]
+    def encode(self, text, add_special_tokens=False):
+        from router_grpo import THINKING_TRUNCATION_TEXT
+
+        if text == THINKING_TRUNCATION_TEXT:
+            return [11, 12]
+        if text.endswith('"A"}'):
+            return [4, 5]
+        return [4, 6, 6] if '"BB"' in text else [4, 6]
 
     def convert_tokens_to_ids(self, token):
         return 9 if token == "</think>" else 0
@@ -367,6 +375,67 @@ class ScriptedBatchModel:
         )()
 
 
+class LeaseChoicesTest(unittest.TestCase):
+    def test_lease_menu_expands_to_the_cross_product(self) -> None:
+        from router_grpo import constrained_choices
+
+        class Tok:
+            def encode(self, text, add_special_tokens=False):
+                # Distinct ids per full completion string.
+                return [hash(text) % 10_000, len(text)]
+
+        choices = constrained_choices(Tok(), ["A", "B"], [5, 10, 30])
+        self.assertEqual(len(choices.completions), 6)
+        self.assertIn('{"action":"A","turns":5}', choices.completions)
+        self.assertIn('{"action":"B","turns":30}', choices.completions)
+
+    def test_finished_rows_stay_inside_the_constraint_while_padding(self) -> None:
+        """Rows that finish early keep being queried while longer rows decode;
+        everything after the row's eos is padding, not choice prefix."""
+        import torch as t
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
+
+        tokenizer = ScriptedBatchTokenizer()
+
+        class CheckingModel(ScriptedBatchModel):
+            def generate(self, input_ids, **kwargs):
+                fn = kwargs.get("prefix_allowed_tokens_fn")
+                produced = self.scripts[len(self.calls)]
+                if fn is not None:
+                    for row, tokens in enumerate(produced):
+                        for step in range(1, len(tokens) + 1):
+                            grown = t.cat(
+                                [input_ids[row], t.tensor(tokens[:step], dtype=t.long)]
+                            )
+                            allowed = fn(row, grown)
+                            if not allowed:
+                                raise AssertionError("constraint returned no tokens")
+                return super().generate(input_ids, **kwargs)
+
+        # Row 0 finishes in 3 tokens; row 1 needs 4, so row 0 is padded with
+        # eos (15) while row 1 still decodes and the constraint keeps firing.
+        model = CheckingModel([[4, 5, 15, 15], [4, 6, 6, 15]])
+        samples = sample_constrained_actions(
+            model,
+            tokenizer,
+            [
+                ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
+                ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "BB"], 2),
+            ],
+            temperature=1.0,
+            max_prompt_tokens=64,
+        )
+        self.assertEqual(samples[0].completion, '{"action":"A"}')
+
+    def test_empty_menu_keeps_bare_actions(self) -> None:
+        from router_grpo import action_completion
+
+        self.assertEqual(action_completion("A"), '{"action":"A"}')
+        self.assertEqual(action_completion("A", 10), '{"action":"A","turns":10}')
+        with self.assertRaises(ValueError):
+            action_completion("A", 0)
+
+
 class SampleBatchedConstrainedActionTest(unittest.TestCase):
     def test_rows_keep_their_own_thinking_action_and_logprobs(self) -> None:
         from router_grpo import ActionSampleRequest, sample_constrained_actions
@@ -389,16 +458,19 @@ class SampleBatchedConstrainedActionTest(unittest.TestCase):
             max_thinking_tokens=5,
         )
 
-        # The early closer does not absorb the longer row's trailing padding.
+        # The early closer does not absorb the longer row's trailing padding,
+        # and the exhausted row gets the transition [11, 12] plus the closer.
         self.assertEqual(samples[0].thinking_token_count, 2)
-        self.assertEqual(samples[1].thinking_token_count, 5)
+        self.assertEqual(samples[1].thinking_token_count, 7)
+        self.assertEqual(samples[0].forced_thinking_suffix_token_count, 1)
+        self.assertEqual(samples[1].forced_thinking_suffix_token_count, 3)
         self.assertEqual(samples[0].completion_token_ids, [7, 9, 4, 5])
-        self.assertEqual(samples[1].completion_token_ids, [7, 8, 8, 8, 9, 4, 6])
+        self.assertEqual(samples[1].completion_token_ids, [7, 8, 8, 8, 11, 12, 9, 4, 6])
         self.assertEqual(samples[0].completion, '{"action":"A"}')
         self.assertEqual(samples[1].completion, '{"action":"B"}')
-        # Each row's forced closer still contributes nothing to the ratio.
+        # Each row's forced suffix still contributes nothing to the ratio.
         self.assertEqual(samples[0].token_logprobs[1], 0.0)
-        self.assertEqual(samples[1].token_logprobs[4], 0.0)
+        self.assertEqual(samples[1].token_logprobs[4:7], [0.0, 0.0, 0.0])
 
         # Logprobs are read from each row's own column.
         self.assertAlmostEqual(samples[0].token_logprobs[0], 0.0, places=3)
@@ -445,17 +517,20 @@ class SampleConstrainedActionTest(unittest.TestCase):
         )[0]
         return sampled, tokenizer
 
-    def test_truncated_thinking_still_ends_in_the_closer(self) -> None:
+    def test_truncated_thinking_gets_the_transition_and_closer_forced(self) -> None:
         model = ScriptedModel([7, 8], [4, 5, 15])
         sampled, tokenizer = self.sample(model, max_thinking_tokens=5)
 
         self.assertTrue(tokenizer.enable_thinking)
         self.assertEqual(model.calls[0]["max_new_tokens"], 4)
         self.assertEqual(sampled.completion, '{"action":"A"}')
-        self.assertEqual(sampled.completion_token_ids, [7, 8, 9, 4, 5])
-        self.assertEqual(sampled.thinking_token_count, 3)
-        # The forced closer contributes nothing to the policy ratio.
-        self.assertEqual(sampled.token_logprobs[2], 0.0)
+        # Budget exhausted: the transition text [11, 12] and closer [9] are
+        # forced in so the model answers from its accumulated thinking.
+        self.assertEqual(sampled.completion_token_ids, [7, 8, 11, 12, 9, 4, 5])
+        self.assertEqual(sampled.thinking_token_count, 5)
+        self.assertEqual(sampled.forced_thinking_suffix_token_count, 3)
+        # Forced tokens contribute nothing to the policy ratio.
+        self.assertEqual(sampled.token_logprobs[2:5], [0.0, 0.0, 0.0])
         self.assertLess(sampled.token_logprobs[0], 0.0)
 
     def test_emitted_closer_is_not_duplicated(self) -> None:
@@ -464,6 +539,7 @@ class SampleConstrainedActionTest(unittest.TestCase):
 
         self.assertEqual(sampled.completion_token_ids, [7, 9, 4, 6])
         self.assertEqual(sampled.thinking_token_count, 2)
+        self.assertEqual(sampled.forced_thinking_suffix_token_count, 1)
         self.assertEqual(sampled.token_logprobs[1], 0.0)
         self.assertEqual(sampled.completion, '{"action":"B"}')
 

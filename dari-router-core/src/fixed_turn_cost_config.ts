@@ -1,8 +1,14 @@
-// Loop horizons every candidate is projected at, ascending. One turn is the
-// next request alone; the longer horizons show how the loop compounds, which
-// is where cache behavior and output pricing separate models that look alike
-// on a single turn.
-export const FIXED_TURN_COST_PROJECTED_TURNS = [1, 10, 100] as const;
+// Loop horizons every candidate is projected at, ascending. These match the
+// lease lengths the selector can commit to, so every option is priced at
+// exactly the horizon its action would hold for — the longer horizons are
+// where cache behavior and output pricing separate models that look alike on
+// a single turn.
+export const FIXED_TURN_COST_PROJECTED_TURNS = [5, 10, 30] as const;
+
+// Turn commitments the selector may choose between: how many turns the routed
+// model keeps serving before the router reconsiders. Committing amortizes the
+// cold start it pays on the first turn across the warm turns that follow.
+export const SELECTOR_LEASE_TURNS = [5, 10, 30] as const;
 
 // The horizon used wherever a single scalar cost is needed rather than the
 // whole curve, notably warm-incumbent pruning.

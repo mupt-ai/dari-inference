@@ -52,6 +52,7 @@ export class GrpoPolicyClient {
     messages: JsonObject[];
     actions: string[];
     seed: number;
+    leaseTurns?: number[];
   }): Promise<GrpoPolicySample> {
     return parsePolicySample(
       await this.request("/sample", {
@@ -59,6 +60,7 @@ export class GrpoPolicyClient {
         messages: args.messages,
         actions: args.actions,
         seed: args.seed,
+        leaseTurns: args.leaseTurns ?? [],
       }),
     );
   }

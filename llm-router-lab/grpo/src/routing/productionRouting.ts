@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+
 import { jsonRecord, requiredString } from "@dari/router-core";
 
 import type { JsonObject, JsonValue } from "../types.js";
@@ -101,11 +104,42 @@ type RoutedRuntime = {
 };
 
 export async function loadProductionRoutingExperiment(
-  args: { routerId: string; organizationId: string },
+  args: {
+    routerId: string;
+    organizationId: string;
+    // Path to a router resolution captured earlier. Runs the experiment against
+    // a fixed router with no control-plane call, which is what makes an offline
+    // training run reproducible: the candidate set, pricing, and eval catalog
+    // cannot shift underneath it mid-run.
+    frozenResolvePath?: string;
+    // Digest the resolve was pinned at (run manifest); the loader hashes the
+    // bytes it actually parses so a swapped file fails here, not mid-run.
+    frozenResolveSha256?: string;
+  },
 ): Promise<ProductionRoutingExperiment> {
   const runtime = await routedRuntime();
+  let frozenCredentials: JsonObject | undefined;
+  if (args.frozenResolvePath !== undefined) {
+    const bytes = await readFile(args.frozenResolvePath);
+    if (args.frozenResolveSha256 !== undefined) {
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      if (digest !== args.frozenResolveSha256) {
+        throw new Error(
+          `Frozen resolve ${args.frozenResolvePath} does not match its pinned ` +
+            `sha256 (expected ${args.frozenResolveSha256}, got ${digest})`,
+        );
+      }
+    }
+    frozenCredentials = withEnvironmentProviderKeys(
+      JSON.parse(bytes.toString("utf8")) as JsonObject,
+    );
+  }
   const loaded = record(
-    await runtime.loadProductionRoutedRuntimeExperiment(args),
+    await runtime.loadProductionRoutedRuntimeExperiment({
+      routerId: args.routerId,
+      organizationId: args.organizationId,
+      ...(frozenCredentials === undefined ? {} : { frozenCredentials }),
+    }),
     "production routed runtime experiment",
   );
   const publicEvalCatalog = jsonRecordArray(
@@ -137,6 +171,58 @@ export async function loadProductionRoutingExperiment(
     runRoutedChatCompletion: async (runtimeArgs) =>
       productionRoutedInteractionResult(await runRoutedChatCompletion(runtimeArgs)),
   };
+}
+
+// A frozen resolve is an artifact that gets copied around and committed by
+// accident, so it carries no provider keys. The run supplies them from the
+// environment instead, and fails loudly here rather than as a 401 from the
+// provider partway through a trajectory.
+const FROZEN_PROVIDER_KEY_ENV: Record<string, string> = {
+  openai: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+  fireworks: "FIREWORKS_API_KEY",
+};
+
+export function withEnvironmentProviderKeys(credentials: JsonObject): JsonObject {
+  const enabledModels = credentials["enabled_models"] as string[] | undefined ?? [];
+  if (enabledModels.length === 0) {
+    throw new Error(
+      "Frozen resolve has no enabled_models; refusing to run without validating provider keys",
+    );
+  }
+  const providers = new Set(
+    enabledModels.map((model) => {
+      const slash = model.indexOf("/");
+      if (slash <= 0) {
+        // The runtime itself rejects provider-less ids; failing here names the
+        // malformed resolve entry instead of surfacing a puzzling missing-key.
+        throw new Error(
+          `Frozen resolve enabled_models entry "${model}" has no provider prefix`,
+        );
+      }
+      return model.slice(0, slash);
+    }),
+  );
+  const keys: Record<string, string> = {
+    ...((credentials["provider_keys"] as Record<string, string> | undefined) ?? {}),
+  };
+  const missing: string[] = [];
+  for (const provider of providers) {
+    if (keys[provider]) continue;
+    const variable = FROZEN_PROVIDER_KEY_ENV[provider];
+    const value = variable === undefined ? undefined : process.env[variable];
+    if (value === undefined || value.length === 0) {
+      missing.push(variable ?? provider);
+      continue;
+    }
+    keys[provider] = value;
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `Frozen resolve needs provider keys from the environment: ${missing.join(", ")}`,
+    );
+  }
+  return { ...credentials, provider_keys: keys };
 }
 
 async function routedRuntime(): Promise<RoutedRuntime> {

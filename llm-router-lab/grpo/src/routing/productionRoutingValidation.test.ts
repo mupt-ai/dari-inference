@@ -137,6 +137,54 @@ async function loadWithExperiment(overrides: Record<string, unknown>) {
   });
 }
 
+describe("frozen resolve provider keys", () => {
+  const env = { ...process.env };
+
+  afterEach(() => {
+    process.env = { ...env };
+  });
+
+  it("fills missing provider keys from the environment", async () => {
+    process.env.OPENAI_API_KEY = "sk-env";
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    const credentials = withEnvironmentProviderKeys({
+      enabled_models: ["openai/gpt-test", "fireworks/model-x"],
+      provider_keys: { fireworks: "fw-existing" },
+    });
+
+    expect(credentials.provider_keys).toEqual({
+      fireworks: "fw-existing",
+      openai: "sk-env",
+    });
+  });
+
+  it("fails loudly when a needed environment key is absent", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    expect(() =>
+      withEnvironmentProviderKeys({ enabled_models: ["anthropic/claude-test"] }),
+    ).toThrow("Frozen resolve needs provider keys from the environment: ANTHROPIC_API_KEY");
+  });
+
+  it("names unknown providers when no environment variable maps to them", async () => {
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    expect(() =>
+      withEnvironmentProviderKeys({ enabled_models: ["mysteryco/model-y"] }),
+    ).toThrow("Frozen resolve needs provider keys from the environment: mysteryco");
+  });
+
+  it("refuses a resolve without enabled_models", async () => {
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    expect(() => withEnvironmentProviderKeys({})).toThrow(
+      "Frozen resolve has no enabled_models",
+    );
+  });
+});
+
 async function loadWithRuntime(runtime: Record<string, unknown>) {
   vi.resetModules();
   vi.doMock(RUNTIME_MODULE, () => runtime);

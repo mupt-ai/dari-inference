@@ -14,6 +14,7 @@ import type { RunTrajectoryResult } from "../agent/trajectoryTypes.js";
 import type { SandboxRunOptions } from "../agent/types.js";
 import { DEFAULT_UPLOAD_EXCLUDES } from "../sandbox/defaults.js";
 import { resolveUploadExcludes } from "../sandbox/uploadExcludes.js";
+import type { ProductionRoutingState } from "../routing/productionRouting.js";
 import { pathExists, writeJson } from "../storage/json.js";
 import type { JsonObject } from "../types.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
@@ -29,7 +30,11 @@ import {
   createGroupManifestSpec,
   readCompletedGroup,
   readGroupManifest,
+  assertContiguousDecisions,
+  readLeaseObservation,
+  readPrefixHits,
   readRecordedDecisions,
+  recordedDecisionTurnCoverage,
   readStoredTrajectoryResult,
   resumableTrajectoryResult,
 } from "./groupArtifacts.js";
@@ -232,7 +237,11 @@ async function hasRecordedDecisionPrefix(
 ): Promise<boolean> {
   if (turnCount <= 0) return false;
   try {
-    return (await readRecordedDecisions(artifactsRoot, trajectoryId)).length >= turnCount;
+    const decisions = (await readRecordedDecisions(artifactsRoot, trajectoryId)).filter(
+      (decision) => decision.turnIndex < turnCount,
+    );
+    assertContiguousDecisions(decisions, trajectoryId);
+    return recordedDecisionTurnCoverage(decisions) >= turnCount;
   } catch (error) {
     if (
       error instanceof Error &&
@@ -257,10 +266,30 @@ async function createTurnSelectors(
       const existing = existingResults[index];
       const existingDecisions = existing === undefined
         ? undefined
-        : (await readRecordedDecisions(artifacts.artifactsRoot, id)).slice(
-            0,
-            existing.record.turns,
+        : (await readRecordedDecisions(artifacts.artifactsRoot, id)).filter(
+            (decision) => decision.turnIndex < existing.record.turns,
           );
+      if (existingDecisions !== undefined) {
+        assertContiguousDecisions(existingDecisions, id);
+      }
+      const lastDecision = existingDecisions?.at(-1);
+      const lastDecisionTurn = lastDecision?.turnIndex ?? -1;
+      // The next decision fires when the last recorded commitment runs out.
+      const nextDecisionTurn =
+        lastDecision === undefined
+          ? 0
+          : lastDecision.turnIndex + (lastDecision.leaseTurns ?? 1);
+      const restoredLeaseObservation = existingDecisions === undefined
+        ? undefined
+        : await readLeaseObservation(
+            artifacts.artifactsRoot,
+            id,
+            lastDecisionTurn,
+            nextDecisionTurn,
+          );
+      const restoredPrefixState = existingDecisions === undefined
+        ? undefined
+        : await readPrefixHits(artifacts.artifactsRoot, id);
       return new GrpoTrajectoryTurnSelector({
         experiment,
         evals: options.evalPermutation.evals,
@@ -270,7 +299,27 @@ async function createTurnSelectors(
         trajectoryId: id,
         artifactsRoot: artifacts.artifactsRoot,
         routerHistoryCharBudget: options.routerHistoryCharBudget,
+        leaseTurns: options.leaseTurns,
+        decisionTurnLag: options.decisionTurnLag,
         existingDecisions,
+        ...(restoredLeaseObservation === undefined
+          ? {}
+          : {
+              restoredLeaseObservation:
+                restoredLeaseObservation as unknown as ProductionRoutingState,
+            }),
+        ...(restoredPrefixState === undefined
+          ? {}
+          : { restoredPrefixHits: restoredPrefixState.hits }),
+        ...(restoredPrefixState?.lastServedCandidate == null
+          ? {}
+          : {
+              restoredServedCandidate:
+                restoredPrefixState.lastServedCandidate as unknown as {
+                  model: string;
+                  reasoningEffort: string;
+                },
+            }),
       });
     }),
   );
@@ -354,9 +403,16 @@ function trajectoryOutcomes(
           }),
       // Always recorded, penalty or not: how much the policy actually thought
       // is the first thing to look at when a run's router latency moves.
-      thinkingTokenCount: decisions.reduce(
-        (total, decision) => total + decision.sample.thinkingTokenCount,
-        0,
+      // Averaged per decision rather than summed, so this measures how verbose
+      // each decision was and not how many turns the trajectory ran. Summing
+      // would make a concise long trajectory look worse than a rambling short
+      // one, and would double-count what the agent step penalty already grades.
+      thinkingTokenCount: Math.round(
+        decisions.reduce(
+          (total, decision) => total + (decision.sample.thinkingTokenCount ?? 0),
+          0,
+        ) /
+          Math.max(decisions.length, 1),
       ),
     };
   });
@@ -433,6 +489,20 @@ function validateOptions(options: RunGrpoTaskGroupOptions): void {
       options.routerHistoryCharBudget < 512)
   ) {
     throw new Error("GRPO router history character budget must be an integer of at least 512");
+  }
+  const leaseTurns = options.leaseTurns ?? [];
+  if (leaseTurns.some((turns) => !Number.isSafeInteger(turns) || turns <= 0)) {
+    throw new Error("GRPO lease turns must be positive safe integers");
+  }
+  if (new Set(leaseTurns).size !== leaseTurns.length) {
+    throw new Error("GRPO lease turns must be unique");
+  }
+  const lag = options.decisionTurnLag ?? 0;
+  if (!Number.isSafeInteger(lag) || lag < 0) {
+    throw new Error("GRPO decision turn lag must be a non-negative safe integer");
+  }
+  if (leaseTurns.length > 0 && lag >= Math.min(...leaseTurns)) {
+    throw new Error("GRPO decision turn lag must be shorter than the shortest lease");
   }
   if (
     !Number.isInteger(options.trajectoryConcurrency) ||

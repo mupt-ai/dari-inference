@@ -43,13 +43,14 @@ describe("GRPO policy client", () => {
       completionTokenIds: [7, 9, 4, 5],
       tokenLogprobs: [-0.4, 0, -0.1, -0.2],
       thinkingTokenCount: 2,
+      forcedThinkingSuffixTokenCount: 1,
       policyVersion: 3,
     };
     const request = { messages: [{ role: "user" as const, content: "route" }], actions: ["A", "B"], seed: 1 };
 
     await expect(
       new GrpoPolicyClient(await serveJson(sample)).sample(request),
-    ).resolves.toMatchObject({ thinkingTokenCount: 2 });
+    ).resolves.toMatchObject({ thinkingTokenCount: 2, forcedThinkingSuffixTokenCount: 1 });
   });
 
   it("returns the last durable update result from policy health", async () => {
@@ -142,9 +143,11 @@ describe("GRPO policy client", () => {
           {
             messages: [{ role: "user", content: "route" }],
             actions: ["A", "B"],
+            leaseTurns: [],
             completionTokenIds: [1],
             oldTokenLogprobs: [-0.5],
             thinkingTokenCount: 0,
+            forcedThinkingSuffixTokenCount: 0,
             advantage: 1,
             weight: 1,
           },
@@ -185,9 +188,11 @@ describe("GRPO policy client", () => {
       decisions: [{
         messages: [{ role: "user", content: "route" }],
         actions: ["A", "B"],
+        leaseTurns: [],
         completionTokenIds: [1],
         oldTokenLogprobs: [-0.5],
         thinkingTokenCount: 0,
+        forcedThinkingSuffixTokenCount: 0,
         advantage: 1,
         weight: 1,
       }],
@@ -215,9 +220,11 @@ describe("GRPO policy client", () => {
         decisions: [{
           messages: [{ role: "user", content: "route" }],
           actions: ["A", "B"],
+          leaseTurns: [],
           completionTokenIds: [1],
           oldTokenLogprobs: [-0.5],
           thinkingTokenCount: 0,
+          forcedThinkingSuffixTokenCount: 0,
           advantage: 1,
           weight: 1,
         }],

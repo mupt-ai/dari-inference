@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 
 def load_router_model(
@@ -17,11 +18,23 @@ def load_router_model(
     lora_r: int = 32,
     lora_alpha: int = 64,
 ) -> tuple[Any, Any]:
+    quant = os.environ.get("GRPO_QUANT", "bf16")
+    if quant not in ("bf16", "nf4"):
+        raise ValueError(f"unsupported GRPO_QUANT {quant!r}")
+    if quant == "nf4" and trainable:
+        raise ValueError("GRPO_QUANT=nf4 is inference-only; train in bf16")
     tokenizer = AutoTokenizer.from_pretrained(model_name)
     base_model = AutoModelForCausalLM.from_pretrained(
         model_name,
         dtype=torch.bfloat16,
         device_map="auto",
+        quantization_config=BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
+        if quant == "nf4"
+        else None,
     )
     model = _load_adapter(
         base_model,

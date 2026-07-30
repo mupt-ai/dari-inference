@@ -47,6 +47,10 @@ class GrpoPolicyConfig:
     # almost nothing per extra row and multiplies sampling throughput.
     max_sample_batch_size: int = 8
     sample_batch_wait_seconds: float = 0.05
+    # Total prompt volume allowed in one decode. Late-turn routing prompts grow
+    # to tens of thousands of tokens; a full-width batch of them OOMs two H100s
+    # and leaves cuDNN wedged, so long-prompt batches shrink instead.
+    max_sample_batch_prompt_chars: int = 120_000
     update_batch_size: int = 1
     update_batch_token_budget: int = 0
     max_update_prompt_tokens: int = 16_384
@@ -58,11 +62,13 @@ class GrpoPolicyConfig:
 class PreparedDecision:
     prompt_ids: list[int]
     actions: list[str]
+    lease_turns: list[int]
     completion_token_ids: list[int]
     old_token_logprobs: list[float]
     advantage: float
     weight: float
     thinking_token_count: int
+    forced_thinking_suffix_token_count: int
 
 
 @dataclass
@@ -73,6 +79,10 @@ class _PendingSample:
     event: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] = field(default_factory=dict)
     error: Exception | None = None
+
+
+def _pending_prompt_chars(pending: _PendingSample) -> int:
+    return sum(len(str(message.get("content", ""))) for message in pending.request.messages)
 
 
 class GrpoPolicyRuntime:
@@ -143,17 +153,32 @@ class GrpoPolicyRuntime:
         return pending.result
 
     def _drain_sample_queue(self) -> None:
+        carried: _PendingSample | None = None
         while True:
-            batch = [self._sample_queue.get()]
+            batch = [carried if carried is not None else self._sample_queue.get()]
+            carried = None
             deadline = time.monotonic() + self.config.sample_batch_wait_seconds
+            # Batches are capped by prompt volume as well as row count: late-turn
+            # prompts run to tens of thousands of tokens, and a full-width batch
+            # of them is what drove the H100s into OOM and a wedged cuDNN state.
+            prompt_chars = _pending_prompt_chars(batch[0])
             while len(batch) < self.config.max_sample_batch_size:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
                 try:
-                    batch.append(self._sample_queue.get(timeout=remaining))
+                    pending = self._sample_queue.get(timeout=remaining)
                 except queue.Empty:
                     break
+                # A row that would push the batch over the cap seeds the next
+                # batch instead of riding along past the budget.
+                if prompt_chars + _pending_prompt_chars(pending) > (
+                    self.config.max_sample_batch_prompt_chars
+                ):
+                    carried = pending
+                    break
+                batch.append(pending)
+                prompt_chars += _pending_prompt_chars(pending)
             self._run_sample_batch(batch)
 
     def _run_sample_batch(self, batch: list[_PendingSample]) -> None:
@@ -177,6 +202,7 @@ class GrpoPolicyRuntime:
                             pending.request.messages,
                             pending.request.actions,
                             pending.request.seed,
+                            pending.request.lease_turns,
                         )
                         for pending in batch
                     ],
@@ -193,6 +219,9 @@ class GrpoPolicyRuntime:
                     "completionTokenIds": sampled.completion_token_ids,
                     "tokenLogprobs": sampled.token_logprobs,
                     "thinkingTokenCount": sampled.thinking_token_count,
+                    "forcedThinkingSuffixTokenCount": (
+                        sampled.forced_thinking_suffix_token_count
+                    ),
                     "policyVersion": policy_version,
                 }
             elapsed = time.monotonic() - started
@@ -206,6 +235,11 @@ class GrpoPolicyRuntime:
                 if not pending.result:
                     pending.error = error
         finally:
+            # Each batch churns through several GiB of transient score tensors;
+            # releasing them back to the driver keeps hours-long serving from
+            # creeping into the OOM that wedges cuDNN.
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             for pending in batch:
                 pending.event.set()
 
@@ -268,8 +302,11 @@ class GrpoPolicyRuntime:
                         CompletionLogprobRequest(
                             decision.prompt_ids,
                             decision.completion_token_ids,
-                            constrained_choices(self.tokenizer, decision.actions),
+                            constrained_choices(
+                                self.tokenizer, decision.actions, decision.lease_turns
+                            ),
                             decision.thinking_token_count,
+                            decision.forced_thinking_suffix_token_count,
                         )
                         for decision in chunk
                     ],
@@ -288,6 +325,7 @@ class GrpoPolicyRuntime:
                         decision.advantage,
                         self.config.clip_epsilon,
                         decision.thinking_token_count,
+                        decision.forced_thinking_suffix_token_count,
                     )
                     normalized_weight = decision.weight / total_weight
                     weighted = loss * normalized_weight
@@ -346,11 +384,15 @@ class GrpoPolicyRuntime:
                 PreparedDecision(
                     prompt_ids=prompt_ids,
                     actions=decision.actions,
+                    lease_turns=decision.lease_turns,
                     completion_token_ids=decision.completion_token_ids,
                     old_token_logprobs=decision.old_token_logprobs,
                     advantage=decision.advantage,
                     weight=decision.weight,
                     thinking_token_count=decision.thinking_token_count,
+                    forced_thinking_suffix_token_count=(
+                        decision.forced_thinking_suffix_token_count
+                    ),
                 )
             )
         if not prepared:
@@ -364,7 +406,7 @@ class GrpoPolicyRuntime:
         self,
         decision: PreparedDecision,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        choices = constrained_choices(self.tokenizer, decision.actions)
+        choices = constrained_choices(self.tokenizer, decision.actions, decision.lease_turns)
         new_logprobs = constrained_completion_logprobs(
             self.model,
             decision.prompt_ids,
@@ -372,6 +414,7 @@ class GrpoPolicyRuntime:
             choices,
             self.config.temperature,
             decision.thinking_token_count,
+            decision.forced_thinking_suffix_token_count,
         )
         old_logprobs = torch.tensor(
             decision.old_token_logprobs,
@@ -384,6 +427,7 @@ class GrpoPolicyRuntime:
             decision.advantage,
             self.config.clip_epsilon,
             decision.thinking_token_count,
+            decision.forced_thinking_suffix_token_count,
         )
 
     def _checkpoint_path(self) -> Path:

@@ -227,6 +227,27 @@ test("resolves the strict JSON action back to the real pair", () => {
   );
 });
 
+test("parses the lease turns beside the action when a menu is offered", () => {
+  const slots = assignAnonymousActions(CANDIDATES, rng(42));
+  const menu = [5, 10, 30];
+
+  const selection = parseAnonymousActionSelection('{"action":"B","turns":10}', slots, menu);
+  expect(selection.action).toBe("B");
+  expect(selection.turns).toBe(10);
+
+  // With a menu the turns field is mandatory and must be on the menu.
+  expect(() => parseAnonymousActionSelection('{"action":"B"}', slots, menu)).toThrow(
+    "must contain exactly",
+  );
+  expect(() =>
+    parseAnonymousActionSelection('{"action":"B","turns":7}', slots, menu),
+  ).toThrow("must be one of 5, 10, 30");
+  // Without a menu the turns field is rejected, preserving the strict shape.
+  expect(() =>
+    parseAnonymousActionSelection('{"action":"B","turns":10}', slots),
+  ).toThrow("must contain exactly");
+});
+
 test("supports more than 26 anonymous actions", () => {
   const candidates = Array.from({ length: 53 }, (_, index) => ({
     model: `fireworks/model-${index}`,
@@ -296,6 +317,18 @@ test("rejects malformed or identity-leaking selector shapes", () => {
   ];
   expect(() => anonymizeSelectorInput(staleEval, slots)).toThrow(
     "references unavailable candidate openai/not-a-candidate/low",
+  );
+});
+
+test("an empty lease menu parses per-turn completions", () => {
+  const slots = assignAnonymousActions(CANDIDATES, rng(42));
+
+  expect(parseAnonymousActionSelection('{"action":"A"}', slots, [])).toEqual({
+    action: "A",
+    candidate: slots[0]!.candidate,
+  });
+  expect(() => parseAnonymousActionSelection('{"action":"A","turns":5}', slots, [])).toThrow(
+    'must contain exactly {"action":...}',
   );
 });
 

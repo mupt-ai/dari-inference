@@ -43,6 +43,9 @@ export type AnonymousPolicyPrompt = {
 export type AnonymousActionSelection = {
   action: string;
   candidate: AnonymousActionCandidate;
+  // Turns the selection commits to when the caller offered a lease menu;
+  // absent for single-turn selectors.
+  turns?: number;
 };
 
 // The de-identified selector input. Every field is JSON-serializable so it can
@@ -222,11 +225,13 @@ function isRecordValue(value: unknown): value is Record<string, JsonValue> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Parses a policy completion of the exact shape {"action":"B"} against the
-// permutation's slots.
+// Parses a policy completion against the permutation's slots. Without a lease
+// menu the exact shape is {"action":"B"}; with one it is
+// {"action":"B","turns":10} and turns must be on the menu.
 export function parseAnonymousActionSelection(
   completion: string,
   slots: readonly AnonymousActionSlot[],
+  leaseTurns?: readonly number[],
 ): AnonymousActionSelection {
   let parsed: unknown;
   try {
@@ -236,8 +241,16 @@ export function parseAnonymousActionSelection(
   }
   const record = jsonRecord(parsed, "anonymous action completion");
   const keys = Object.keys(record);
-  if (keys.length !== 1 || keys[0] !== "action") {
-    throw new Error('Anonymous action completion must contain exactly {"action":"..."}');
+  // An empty menu means the caller routes one turn at a time, same as no menu.
+  const offeredLeaseTurns =
+    leaseTurns !== undefined && leaseTurns.length > 0 ? leaseTurns : undefined;
+  const expected = offeredLeaseTurns === undefined ? ["action"] : ["action", "turns"];
+  if (keys.length !== expected.length || expected.some((key, i) => keys[i] !== key)) {
+    throw new Error(
+      `Anonymous action completion must contain exactly {${expected
+        .map((key) => `"${key}":...`)
+        .join(",")}}`,
+    );
   }
   const action = record["action"];
   if (typeof action !== "string") {
@@ -247,7 +260,14 @@ export function parseAnonymousActionSelection(
   if (slot === undefined) {
     throw new Error(`Anonymous action completion selected unavailable action ${action}`);
   }
-  return { action, candidate: slot.candidate };
+  if (offeredLeaseTurns === undefined) return { action, candidate: slot.candidate };
+  const turns = record["turns"];
+  if (typeof turns !== "number" || !offeredLeaseTurns.includes(turns)) {
+    throw new Error(
+      `Anonymous action completion turns must be one of ${offeredLeaseTurns.join(", ")}`,
+    );
+  }
+  return { action, candidate: slot.candidate, turns };
 }
 
 // Fisher-Yates copy, drawing from the end, matching d3-array's shuffler so an

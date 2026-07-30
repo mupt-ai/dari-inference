@@ -559,7 +559,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       projections: Array<{ projected_turns: number; total_cost_usd: number }>;
     };
     expect(fixed.projections.map((projection) => projection.projected_turns)).toEqual([
-      1, 10, 100,
+      5, 10, 30,
     ]);
     for (const projection of fixed.projections) {
       expect(projection.total_cost_usd).toBeGreaterThan(0);

@@ -1,4 +1,4 @@
-"""Deploy the clean-base GRPO policy server on one Modal H100."""
+"""Deploy the clean-base GRPO policy server on two Modal H100s."""
 
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ MODEL_ID = "Qwen/Qwen3.6-35B-A3B"
 # directly. Every token here lands on router latency at serving time, so raise
 # it deliberately and keep the deployed serving budget in step with it.
 MAX_THINKING_TOKENS = int(os.environ.get("GRPO_MAX_THINKING_TOKENS", "256"))
+QUANT = os.environ.get("GRPO_QUANT", "bf16")
 CHECKPOINT_ROOT = Path("/checkpoints/run")
 TRAINING_DIR = Path(__file__).parent
 
@@ -46,6 +47,15 @@ image = (
             "HF_HOME": "/model-cache/huggingface",
             "HF_XET_HIGH_PERFORMANCE": "1",
             "PYTHONPATH": "/root",
+            # Module constants are read inside the container, where deploy-time
+            # shell exports do not exist; bake the budget into the image env so
+            # the deployed value is the one the deployer chose.
+            "GRPO_MAX_THINKING_TOKENS": str(MAX_THINKING_TOKENS),
+            "GRPO_QUANT": QUANT,
+            # Hours of long-prompt batches fragment the caching allocator into
+            # an OOM that wedges cuDNN; expandable segments let freed blocks be
+            # reshaped instead of stranded.
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
         }
     )
     .add_local_file(str(TRAINING_DIR / "router_grpo.py"), "/root/router_grpo.py")
@@ -59,7 +69,9 @@ app = modal.App(APP_NAME)
 
 @app.cls(
     image=image,
-    gpu="H100",
+    # bf16 needs two H100s (67 GiB of weights plus update activations); NF4
+    # inference-only deployments fit one.
+    gpu=os.environ.get("GRPO_MODAL_GPU", "H100:2"),
     min_containers=1,
     max_containers=1,
     startup_timeout=60 * 60,
@@ -71,7 +83,10 @@ app = modal.App(APP_NAME)
         "/model-cache": model_cache_volume,
     },
 )
-@modal.concurrent(max_inputs=1)
+# Concurrent requests must reach the runtime together or its sample-batching
+# worker only ever sees batches of one and every decision pays a full solo
+# decode. The runtime serializes GPU work internally under its own lock.
+@modal.concurrent(max_inputs=16)
 class RouterGrpoPolicy:
     @modal.enter()
     def load(self) -> None:
@@ -89,8 +104,16 @@ class RouterGrpoPolicy:
                 clip_epsilon=0.2,
                 temperature=1.0,
                 max_prompt_tokens=131_072,
-                max_update_prompt_tokens=8_192,
+                # Router prompts grow with conversation history and cross
+                # 8k tokens around turn 14; a lower cap silently drops those
+                # decisions from every update.
+                max_update_prompt_tokens=16_384,
                 max_thinking_tokens=MAX_THINKING_TOKENS,
+                # A decode at the full thinking budget runs minutes, so waiting
+                # tens of seconds to coalesce the concurrent trajectories into
+                # one batch is trivially worth it.
+                max_sample_batch_size=8,
+                sample_batch_wait_seconds=20.0,
                 max_grad_norm=1.0,
                 seed=7,
             )
@@ -107,6 +130,7 @@ class RouterGrpoPolicy:
     @modal.asgi_app()
     def web(self):
         from fastapi import FastAPI, HTTPException, Request
+        from fastapi.concurrency import run_in_threadpool
         from policy_requests import parse_sample_request, parse_update_request
 
         web_app = FastAPI()
@@ -121,9 +145,13 @@ class RouterGrpoPolicy:
                 raise HTTPException(status_code=400, detail="Request body must be an object")
             return parsed
 
-        def invoke(operation):
+        # Runtime calls block for minutes; run them in the threadpool so the
+        # event loop keeps accepting the other trajectories' requests. Blocking
+        # the loop would serialize requests before the sample-batching worker
+        # ever saw them.
+        async def invoke(operation):
             try:
-                return operation()
+                return await run_in_threadpool(operation)
             except (ValueError, KeyError, TypeError) as error:
                 raise HTTPException(status_code=400, detail=str(error)) from error
             except Exception as error:
@@ -140,7 +168,7 @@ class RouterGrpoPolicy:
         @web_app.post("/sample")
         async def sample(request: Request):
             body = await request_body(request)
-            return invoke(lambda: self.runtime.sample(parse_sample_request(body)))
+            return await invoke(lambda: self.runtime.sample(parse_sample_request(body)))
 
         @web_app.post("/update")
         async def update(request: Request):
@@ -159,7 +187,7 @@ class RouterGrpoPolicy:
                     raise RuntimeError(message) from error
                 return result
 
-            return invoke(apply_and_commit)
+            return await invoke(apply_and_commit)
 
         return web_app
 

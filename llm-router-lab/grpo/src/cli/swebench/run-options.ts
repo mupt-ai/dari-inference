@@ -1,4 +1,8 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+
+import { FIXED_TURN_COST_PROJECTED_TURNS } from "@dari/router-core";
 
 import { DEFAULT_SWEBENCH_MAX_TURNS } from "../../adapters/swebench/defaults.js";
 import { defaultRunId } from "../../utils/ids.js";
@@ -44,7 +48,10 @@ export const GRPO_RUN_FLAGS = [
   "group-seeds",
   "evaluation",
   "continue-grpo-checkpoint",
+  "frozen-resolve",
   "agent-step-penalty-weight",
+  "lease-turns",
+  "decision-turn-lag",
   "thinking-token-penalty-weight",
   "preference-bonus-weight",
   "preferred-models",
@@ -58,6 +65,8 @@ export interface RunGrpoOptions {
   continueGrpoCheckpoint: boolean;
   routerId: string;
   organizationId: string;
+  frozenResolvePath: string | undefined;
+  frozenResolveSha256: string | undefined;
   policyEndpoint: string;
   policyBearerToken: string | undefined;
   policyTimeoutMs: number;
@@ -72,6 +81,8 @@ export interface RunGrpoOptions {
   seed: number;
   groupSeeds: number[];
   agentStepPenaltyWeight: number;
+  leaseTurns: number[];
+  decisionTurnLag: number;
   thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   preferredModels: string[];
@@ -127,6 +138,32 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   }
   const seed = positiveInteger(numberFlag(flags, "seed") ?? DEFAULT_SEED, "seed");
   const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), taskCount, seed);
+  const leaseTurns = (stringValueFlag(flags, "lease-turns") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => positiveInteger(Number(entry), "lease-turns"));
+  if (new Set(leaseTurns).size !== leaseTurns.length) {
+    throw new Error("--lease-turns must be unique");
+  }
+  // The prompt prices every action at the projected cost horizons; a lease
+  // length without a matching projection would ask the policy to commit to a
+  // horizon whose cost it cannot see.
+  const unpriced = leaseTurns.filter(
+    (turns) => !(FIXED_TURN_COST_PROJECTED_TURNS as readonly number[]).includes(turns),
+  );
+  if (unpriced.length > 0) {
+    throw new Error(
+      `--lease-turns must be priced cost horizons (${FIXED_TURN_COST_PROJECTED_TURNS.join(", ")}); ` +
+        `got ${unpriced.join(", ")}`,
+    );
+  }
+  const decisionTurnLag = leaseTurns.length === 0
+    ? 0
+    : positiveIntegerOrZero(numberFlag(flags, "decision-turn-lag") ?? 0, "decision-turn-lag");
+  if (leaseTurns.length > 0 && decisionTurnLag >= Math.min(...leaseTurns)) {
+    throw new Error("--decision-turn-lag must be shorter than the shortest lease");
+  }
   const agentStepPenaltyWeight = numberFlag(flags, "agent-step-penalty-weight") ?? 0;
   if (!Number.isFinite(agentStepPenaltyWeight) || agentStepPenaltyWeight < 0) {
     throw new Error("--agent-step-penalty-weight must be finite and non-negative");
@@ -165,14 +202,31 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     numberFlag(flags, "policy-timeout-ms") ?? DEFAULT_POLICY_TIMEOUT_MS,
     "policy-timeout-ms",
   );
-  const organizationId = requiredStringFlag(flags, "organization-id");
+  const frozenResolvePath = stringValueFlag(flags, "frozen-resolve");
+  // The manifest pins the resolve by content so a resume cannot silently run
+  // against a different candidate set, catalog, or pricing than launch froze.
+  const frozenResolveSha256 = frozenResolvePath === undefined
+    ? undefined
+    : createHash("sha256").update(readFileSync(frozenResolvePath)).digest("hex");
+  // A frozen resolve carries the organization and every routing input with it,
+  // and skips router resolution entirely, so neither identifier is read.
+  // routerId still namespaces prefix-hit hashes, so it only has to be stable
+  // across the run, not real.
+  const organizationId = frozenResolvePath === undefined
+    ? requiredStringFlag(flags, "organization-id")
+    : stringValueFlag(flags, "organization-id") ?? "frozen-resolve";
+  const routerId = frozenResolvePath === undefined
+    ? requiredStringFlag(flags, "router-id")
+    : stringValueFlag(flags, "router-id") ?? "frozen-resolve-router";
   const policyTokenEnv = stringFlag(flags, "policy-token-env") ?? "GRPO_POLICY_TOKEN";
 
   return {
     mode,
     continueGrpoCheckpoint,
-    routerId: requiredStringFlag(flags, "router-id"),
+    routerId,
     organizationId,
+    frozenResolvePath,
+    frozenResolveSha256,
     policyEndpoint: requiredStringFlag(flags, "policy-endpoint").replace(/\/$/, ""),
     policyBearerToken: process.env[policyTokenEnv],
     policyTimeoutMs,
@@ -187,6 +241,8 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     seed,
     groupSeeds,
     agentStepPenaltyWeight,
+    leaseTurns,
+    decisionTurnLag,
     thinkingTokenPenaltyWeight,
     preferenceBonusWeight,
     preferredModels,
@@ -209,6 +265,14 @@ function resolveGroupSeeds(value: string | undefined, taskCount: number, seed: n
   }
   return seeds;
 }
+
+function positiveIntegerOrZero(value: number, flag: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`--${flag} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
 
 function positiveInteger(value: number, flag: string): number {
   if (!Number.isSafeInteger(value) || value <= 0) {

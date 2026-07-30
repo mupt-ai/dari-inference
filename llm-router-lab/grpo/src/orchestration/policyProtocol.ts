@@ -11,6 +11,9 @@ export interface GrpoPolicySample extends JsonObject {
   // Leading completion tokens forming the thinking segment; the rest is the
   // constrained action.
   thinkingTokenCount: number;
+  // Trailing thinking tokens the server forced rather than sampled (the
+  // closer, plus the budget-exhaustion transition when the budget ran out).
+  forcedThinkingSuffixTokenCount: number;
   policyVersion: number;
 }
 
@@ -32,9 +35,13 @@ export interface GrpoPolicyHealth extends JsonObject {
 export interface GrpoPolicyUpdateDecision extends JsonObject {
   messages: JsonObject[];
   actions: string[];
+  // The lease menu the decision sampled against; the recompute side rebuilds
+  // the same action-by-lease completion set from it.
+  leaseTurns: number[];
   completionTokenIds: number[];
   oldTokenLogprobs: number[];
   thinkingTokenCount: number;
+  forcedThinkingSuffixTokenCount: number;
   advantage: number;
   weight: number;
 }
@@ -118,6 +125,18 @@ export function parsePolicySample(value: unknown): GrpoPolicySample {
     response["thinkingTokenCount"],
     "GRPO policy sample thinkingTokenCount",
   );
+  const forcedThinkingSuffixTokenCount = nonNegativeInteger(
+    response["forcedThinkingSuffixTokenCount"],
+    "GRPO policy sample forcedThinkingSuffixTokenCount",
+  );
+  if (
+    forcedThinkingSuffixTokenCount > thinkingTokenCount ||
+    (thinkingTokenCount > 0 && forcedThinkingSuffixTokenCount === 0)
+  ) {
+    throw new Error(
+      "GRPO policy sample forced thinking suffix must cover the closer and fit the thinking segment",
+    );
+  }
   return {
     schemaVersion: 1,
     kind: "grpo_policy_sample",
@@ -125,6 +144,7 @@ export function parsePolicySample(value: unknown): GrpoPolicySample {
     completionTokenIds,
     tokenLogprobs,
     thinkingTokenCount,
+    forcedThinkingSuffixTokenCount,
     policyVersion: nonNegativeInteger(
       response["policyVersion"],
       "GRPO policy sample policyVersion",

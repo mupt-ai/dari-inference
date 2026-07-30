@@ -44,6 +44,9 @@ export interface GrpoSelectorMessage extends JsonObject {
 export interface GrpoPolicyPrompt extends JsonObject {
   messages: [system: GrpoSelectorMessage, user: GrpoSelectorMessage];
   actions: string[];
+  // Turn commitments the policy chooses between alongside the action; empty
+  // means the run routes one turn at a time.
+  leaseTurns: number[];
 }
 
 export interface GrpoAnonymousRoutingState extends JsonObject {
@@ -56,11 +59,13 @@ export interface GrpoAnonymousRoutingState extends JsonObject {
 export interface GrpoActionSelection extends JsonObject {
   action: string;
   candidate: ProductionRoutingCandidate;
+  leaseTurns?: number;
 }
 
 export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
+  leaseTurns?: readonly number[];
 }): GrpoAnonymousRoutingState {
   assertSafeSeed(args.seed);
   const candidates = readRoutingCandidates(args.state);
@@ -83,6 +88,7 @@ export function createGrpoAnonymousRoutingState(args: {
         { role: "user", content: policyPrompt.messages[1].content },
       ],
       actions: [...policyPrompt.actions],
+      leaseTurns: [...(args.leaseTurns ?? [])],
     },
   };
 }
@@ -90,14 +96,20 @@ export function createGrpoAnonymousRoutingState(args: {
 export function parseGrpoActionSelection(
   completion: string,
   permutation: GrpoActionPermutation,
+  leaseTurns?: readonly number[],
 ): GrpoActionSelection {
-  const selection = parseAnonymousActionSelection(completion, permutation.slots.map(coreSlot));
+  const selection = parseAnonymousActionSelection(
+    completion,
+    permutation.slots.map(coreSlot),
+    leaseTurns !== undefined && leaseTurns.length > 0 ? leaseTurns : undefined,
+  );
   return {
     action: selection.action,
     candidate: {
       model: selection.candidate.model,
       reasoningEffort: selection.candidate.reasoningEffort,
     },
+    ...(selection.turns === undefined ? {} : { leaseTurns: selection.turns }),
   };
 }
 

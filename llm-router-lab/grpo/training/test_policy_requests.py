@@ -9,6 +9,7 @@ class PolicyRequestsTest(unittest.TestCase):
             {
                 "messages": [{"role": "user", "content": "route this"}],
                 "actions": ["A", "B"],
+                "leaseTurns": [5, 10],
                 "seed": 7,
             }
         )
@@ -25,9 +26,11 @@ class PolicyRequestsTest(unittest.TestCase):
                     {
                         "messages": [{"role": "user", "content": "route this"}],
                         "actions": ["A", "B"],
+                "leaseTurns": [5, 10],
                         "completionTokenIds": [10, 11],
                         "oldTokenLogprobs": [-0.1, -0.2],
                         "thinkingTokenCount": 1,
+                "forcedThinkingSuffixTokenCount": 1,
                         "advantage": 1.5,
                         "weight": 0.5,
                     }
@@ -53,9 +56,11 @@ class PolicyRequestsTest(unittest.TestCase):
                         {
                             "messages": [{"role": "user", "content": "route this"}],
                             "actions": ["A", "B"],
+                "leaseTurns": [5, 10],
                             "completionTokenIds": [10, 11],
                             "oldTokenLogprobs": [-0.1],
                             "thinkingTokenCount": 0,
+                "forcedThinkingSuffixTokenCount": 0,
                             "advantage": 1,
                             "weight": 1,
                         }

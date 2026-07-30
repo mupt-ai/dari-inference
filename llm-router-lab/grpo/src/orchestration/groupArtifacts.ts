@@ -1,9 +1,11 @@
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RunTrajectoryResult } from "../agent/trajectoryTypes.js";
 import type { SandboxRunOptions } from "../agent/types.js";
 import type { TrajectoryRunManager } from "../sandbox/runtime.js";
 import { pathExists, readJson } from "../storage/json.js";
+import type { JsonObject } from "../types.js";
 import type { GrpoCandidateCoverageAudit } from "./candidateCoverage.js";
 import type { GrpoEvalPermutation } from "./evalPermutation.js";
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
@@ -162,28 +164,139 @@ export async function readRecordedDecisions(
   artifactsRoot: string,
   trajectoryId: string,
 ): Promise<GrpoTurnDecision[]> {
+  // Leased runs record a decision only at each commitment's anchor turn, so
+  // the turn directories with decisions are sparse; scan instead of walking
+  // consecutive turn numbers.
+  const trajectoryDir = join(artifactsRoot, trajectoryId);
+  let entries: string[] = [];
+  try {
+    entries = await readdir(trajectoryDir);
+  } catch {
+    entries = [];
+  }
   const decisions: GrpoTurnDecision[] = [];
-  for (let turnIndex = 0; ; turnIndex += 1) {
-    const path = join(
-      artifactsRoot,
-      trajectoryId,
-      `turn-${String(turnIndex + 1).padStart(3, "0")}`,
-      "routing-decision.json",
-    );
-    if (!(await pathExists(path))) break;
+  for (const entry of entries) {
+    const match = /^turn-(\d+)$/.exec(entry);
+    if (match === null) continue;
+    const path = join(trajectoryDir, entry, "routing-decision.json");
+    if (!(await pathExists(path))) continue;
     const decision = await readJson<GrpoTurnDecision>(path);
     if (
       decision.schemaVersion !== 1 ||
       decision.kind !== "grpo_turn_decision" ||
       decision.trajectoryId !== trajectoryId ||
-      decision.turnIndex !== turnIndex
+      decision.turnIndex !== Number(match[1]) - 1
     ) {
       throw new Error(`Invalid GRPO routing decision: ${path}`);
     }
     decisions.push(decision);
   }
+  decisions.sort((left, right) => left.turnIndex - right.turnIndex);
   if (decisions.length === 0) {
     throw new Error(`Completed GRPO trajectory ${trajectoryId} has no recorded policy decisions`);
   }
   return decisions;
+}
+
+// Each decision must start where the previous commitment ended or the replay
+// has a hole. Callers filter to the turns they will actually replay before
+// asserting, so stale artifacts beyond that window cannot block a resume.
+export function assertContiguousDecisions(
+  decisions: GrpoTurnDecision[],
+  trajectoryId: string,
+): void {
+  let expectedTurnIndex = 0;
+  for (const decision of decisions) {
+    if (decision.turnIndex !== expectedTurnIndex) {
+      throw new Error(
+        `GRPO trajectory ${trajectoryId} decision at turn index ${decision.turnIndex} ` +
+          `does not continue the previous commitment (expected ${expectedTurnIndex})`,
+      );
+    }
+    expectedTurnIndex = decision.turnIndex + (decision.leaseTurns ?? 1);
+  }
+}
+
+// The latest lag-captured observation stashed after the given decision, so a
+// resumed trajectory's post-lease policy call keeps training's information
+// set. Returns undefined when no stash survived (the decision then falls back
+// to its own turn's state, as before persistence existed).
+export async function readLeaseObservation(
+  artifactsRoot: string,
+  trajectoryId: string,
+  afterTurnIndex: number,
+  forTurn: number,
+): Promise<JsonObject | undefined> {
+  const trajectoryDir = join(artifactsRoot, trajectoryId);
+  let entries: string[] = [];
+  try {
+    entries = await readdir(trajectoryDir);
+  } catch {
+    return undefined;
+  }
+  let latest: { turnIndex: number; state: JsonObject } | undefined;
+  for (const entry of entries) {
+    if (!/^turn-\d+$/.test(entry)) continue;
+    const path = join(trajectoryDir, entry, "lease-observation.json");
+    if (!(await pathExists(path))) continue;
+    const observation = await readJson<{
+      schemaVersion: number;
+      kind: string;
+      trajectoryId: string;
+      turnIndex: number;
+      forTurn?: number;
+      state: JsonObject;
+    }>(path);
+    // Leftover artifacts from earlier attempts or later anchors must not win:
+    // the observation is only valid for the exact decision turn it was
+    // captured for.
+    if (
+      observation.schemaVersion !== 1 ||
+      observation.kind !== "grpo_lease_observation" ||
+      observation.trajectoryId !== trajectoryId ||
+      observation.turnIndex <= afterTurnIndex ||
+      observation.forTurn !== forTurn
+    ) {
+      continue;
+    }
+    if (latest === undefined || observation.turnIndex > latest.turnIndex) {
+      latest = { turnIndex: observation.turnIndex, state: observation.state };
+    }
+  }
+  return latest?.state;
+}
+
+// The warm prefix chain a resumed selector starts from; undefined when the
+// trajectory predates chain persistence.
+export async function readPrefixHits(
+  artifactsRoot: string,
+  trajectoryId: string,
+): Promise<
+  { hits: JsonObject[]; lastServedCandidate: JsonObject | null } | undefined
+> {
+  const path = join(artifactsRoot, trajectoryId, "prefix-hits.json");
+  if (!(await pathExists(path))) return undefined;
+  const stored = await readJson<{
+    schemaVersion: number;
+    kind: string;
+    trajectoryId: string;
+    hits: JsonObject[];
+    lastServedCandidate?: JsonObject | null;
+  }>(path);
+  if (
+    stored.schemaVersion !== 1 ||
+    stored.kind !== "grpo_prefix_hits" ||
+    stored.trajectoryId !== trajectoryId ||
+    !Array.isArray(stored.hits)
+  ) {
+    throw new Error(`Invalid GRPO prefix-hit artifact: ${path}`);
+  }
+  return { hits: stored.hits, lastServedCandidate: stored.lastServedCandidate ?? null };
+}
+
+// Turns covered by a decision list: each decision commits from its anchor
+// through its lease (one turn when the run routes per turn).
+export function recordedDecisionTurnCoverage(decisions: GrpoTurnDecision[]): number {
+  const last = decisions[decisions.length - 1];
+  return last === undefined ? 0 : last.turnIndex + (last.leaseTurns ?? 1);
 }
