@@ -36,9 +36,33 @@ function productionState(): ProductionRoutingState {
           min_score: 0,
           max_score: 100,
           scores: [
-            { model_id: CHEAP, thinking_level: "low", score: 40, notes: "cheap model" },
-            { model_id: STRONG, thinking_level: "high", score: 90, notes: "strong model" },
-            { model_id: MEDIUM, thinking_level: "medium", score: 70, notes: "medium model" },
+            {
+              model_id: CHEAP,
+              thinking_level: "low",
+              score: 40,
+              rank: 22,
+              rank_total: 28,
+              z_score: -0.94,
+              notes: "cheap model",
+            },
+            {
+              model_id: STRONG,
+              thinking_level: "high",
+              score: 90,
+              rank: 1,
+              rank_total: 28,
+              z_score: 1.6,
+              notes: "strong model",
+            },
+            {
+              model_id: MEDIUM,
+              thinking_level: "medium",
+              score: 70,
+              rank: 5,
+              rank_total: 28,
+              z_score: 1.13,
+              notes: "medium model",
+            },
           ],
         },
       ],
@@ -52,24 +76,33 @@ function productionState(): ProductionRoutingState {
           model: CHEAP,
           reasoning_effort: "low",
           pricing_known: true,
-          fixed_turn_cost_estimate: { total_cost_usd: 0.01 },
+          fixed_turn_cost_estimate: { projections: loopCost(0.01) },
         },
         {
           model: STRONG,
           reasoning_effort: "high",
           pricing_known: true,
-          fixed_turn_cost_estimate: { total_cost_usd: 0.05 },
+          fixed_turn_cost_estimate: { projections: loopCost(0.05) },
         },
         {
           model: MEDIUM,
           reasoning_effort: "medium",
           pricing_known: true,
-          fixed_turn_cost_estimate: { total_cost_usd: 0.03 },
+          fixed_turn_cost_estimate: { projections: loopCost(0.03) },
         },
       ],
       messages: [{ role: "user", content: "Fix the failing test." }],
     },
   };
+}
+
+// Loop cost at the three projected horizons, anchored on the ten-turn figure.
+function loopCost(tenTurnCostUsd: number) {
+  return [
+    { projected_turns: 1, total_cost_usd: tenTurnCostUsd / 8 },
+    { projected_turns: 10, total_cost_usd: tenTurnCostUsd },
+    { projected_turns: 100, total_cost_usd: tenTurnCostUsd * 15 },
+  ];
 }
 
 describe("GRPO action permutation", () => {
@@ -81,16 +114,10 @@ describe("GRPO action permutation", () => {
     expect(first.actionPermutation.slots.map((slot) => slot.action)).toEqual(["A", "B", "C"]);
 
     const [systemMessage, userMessage] = first.policyPrompt.messages;
-    const promptInput = JSON.parse(userMessage.content);
     expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT });
     expect(systemMessage.content).toContain(
       "A missing benchmark score means that action was not evaluated",
     );
-    expect(promptInput["candidate_actions"]).toEqual([
-      { action: "A" },
-      { action: "B" },
-      { action: "C" },
-    ]);
     expect(first.policyPrompt.actions).toEqual(["A", "B", "C"]);
 
     const prompt = userMessage.content;
@@ -100,8 +127,15 @@ describe("GRPO action permutation", () => {
     expect(prompt).not.toContain("thinking_level");
     expect(prompt).not.toContain("reasoning_effort");
     expect(prompt).not.toContain("cheap model");
-    expect(prompt).toContain('"previous_action"');
-    expect(prompt).toContain('"cost_estimates"');
+    expect(prompt).toContain("<benchmarks>\n- SWE-bench: Coding reliability\n</benchmarks>");
+    expect(prompt).toContain("## Action A");
+    expect(prompt).toContain("## Action B");
+    expect(prompt).toContain("## Action C");
+    // Every action has loop projections here, so each block carries one cost
+    // line covering the same three horizons.
+    expect(prompt.match(/^- Cost: 1 turn \$.+, 10 turns \$.+, 100 turns \$.+$/gm)).toHaveLength(3);
+    expect(prompt).toContain("<previous_action>");
+    expect(prompt).toContain("<conversation>");
   });
 
   it("changes the mapping across seeds while retaining the same candidates", () => {

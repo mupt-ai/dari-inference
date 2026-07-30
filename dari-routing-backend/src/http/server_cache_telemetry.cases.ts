@@ -515,7 +515,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   expect(testState.providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
   const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
-  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.projections");
   const selectorPayload = JSON.parse(String(selectorMessages[1].content));
   expect(selectorPayload.candidate_pairs).toEqual(
     candidates.map((model) => ({ model, thinking_level: "medium" })),
@@ -534,7 +534,6 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     warm_tokens: 2048,
     est_prompt_tokens: 2048 + newTailTokens(2),
     fixed_turn_cost_estimate: {
-      projected_turns: 10,
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
     },
@@ -543,7 +542,6 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     warm_tokens: 5000,
     est_prompt_tokens: 5000 + newTailTokens(4),
     fixed_turn_cost_estimate: {
-      projected_turns: 10,
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
     },
@@ -552,15 +550,20 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     warm_tokens: 1200,
     est_prompt_tokens: 1200 + newTailTokens(6),
     fixed_turn_cost_estimate: {
-      projected_turns: 10,
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
     },
   });
   for (const estimate of byModel.values()) {
-    const fixed = estimate.fixed_turn_cost_estimate as Record<string, unknown>;
-    expect(typeof fixed.total_cost_usd).toBe("number");
-    expect(fixed.total_cost_usd as number).toBeGreaterThan(0);
+    const fixed = estimate.fixed_turn_cost_estimate as {
+      projections: Array<{ projected_turns: number; total_cost_usd: number }>;
+    };
+    expect(fixed.projections.map((projection) => projection.projected_turns)).toEqual([
+      1, 10, 100,
+    ]);
+    for (const projection of fixed.projections) {
+      expect(projection.total_cost_usd).toBeGreaterThan(0);
+    }
   }
 });
 
@@ -678,6 +681,9 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
           model_id: incumbent,
           thinking_level: "medium",
           score: 71,
+          rank: 2,
+          rank_total: 2,
+          z_score: -1,
           notes: null,
         },
       ],
@@ -818,8 +824,9 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   const switchEstimate = byModel.get(coldSwitch) as Record<string, unknown>;
   expect(incumbentEstimate).toMatchObject({ warm_tokens: 1_000_000 });
   expect(switchEstimate).toMatchObject({ warm_tokens: 0 });
-  const incumbentFixed = (incumbentEstimate.fixed_turn_cost_estimate as Record<string, number>).total_cost_usd;
-  const switchFixed = (switchEstimate.fixed_turn_cost_estimate as Record<string, number>).total_cost_usd;
+  // Pruning compares at the ten-turn horizon, so the savings threshold does too.
+  const incumbentFixed = tenTurnCostUsd(incumbentEstimate);
+  const switchFixed = tenTurnCostUsd(switchEstimate);
   expect(switchFixed).toBeLessThan(incumbentFixed * 0.9);
 
   const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
@@ -1296,3 +1303,12 @@ test("streamed turns hold the terminal marker until prefix state settles", async
   expect(typeof entry.prefix_hash).toBe("string");
   expect(typeof entry.loose_prefix_hash).toBe("string");
 });
+
+function tenTurnCostUsd(estimate: Record<string, unknown>): number {
+  const fixed = estimate.fixed_turn_cost_estimate as {
+    projections: Array<{ projected_turns: number; total_cost_usd: number }>;
+  };
+  const projection = fixed.projections.find((entry) => entry.projected_turns === 10);
+  if (projection === undefined) throw new Error("missing ten-turn cost projection");
+  return projection.total_cost_usd;
+}

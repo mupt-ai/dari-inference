@@ -14,9 +14,9 @@ export const SELECTOR_SYSTEM_PROMPT = `You are Dari's model router. Pick the bes
 
 # Cost comparison rules
 
-- fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever it is present. It estimates a fixed request-count agent loop from this decision point using current cache warmth, provider cache rules, cache hit probabilities, and output tokens folded into later requests.
+- fixed_turn_cost_estimate.projections is the primary cost metric whenever it is present. Each entry estimates the whole agent loop from this decision point out to projected_turns requests, using current cache warmth, provider cache rules, cache hit probabilities, and output tokens folded into later requests. Compare candidates at the horizon the task looks likely to need.
 - Candidates with fixed_turn_cost_estimate are the preferred cost-comparison pool when capability is otherwise comparable.
-- Do not rank candidates by output_cost_per_mtok or est_input_cost_usd ahead of fixed_turn_cost_estimate.total_cost_usd. Do not discard those estimates just because some candidates lack them.
+- Do not rank candidates by output_cost_per_mtok or est_input_cost_usd ahead of fixed_turn_cost_estimate.projections. Do not discard those estimates just because some candidates lack them.
 - For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence, and select such a candidate only when its capability and fallback pricing make it a better fit than candidates with fixed-turn estimates.
 
 # Output
@@ -33,18 +33,21 @@ When no rule matches, select default_target if it is set; its null thinking_leve
 Prefer previous_decision while the matched rule (or task phase) hasn't changed.
 Use imported eval scorecards as benchmark evidence when relevant. A missing benchmark score means that candidate pair was not evaluated on that benchmark; do not treat it as zero, failure, or negative evidence.
 Use cost_estimates only to break ties between rule-matched candidates or to choose among an Auto target's viable thinking levels; a rule match is never traded away for cost.
-When using cost_estimates, fixed_turn_cost_estimate.total_cost_usd is the primary cost metric whenever present because it includes current cache warmth and projected loop cost. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.total_cost_usd.
+When using cost_estimates, fixed_turn_cost_estimate.projections is the primary cost metric whenever present because it includes current cache warmth and projected loop cost at one, ten, and a hundred turns. For candidates without fixed_turn_cost_estimate, use est_input_cost_usd and output_cost_per_mtok as fallback cost evidence. Do not rank by output_cost_per_mtok ahead of fixed_turn_cost_estimate.projections.
 Return JSON matching the provided schema.
 selected_model and reasoning_effort must exactly match one candidate pair.
 The runtime chooses provider fallbacks separately; return only the primary decision.`;
 
 // System prompt for the anonymous candidate-action protocol (see
-// anonymous_actions.ts).
+// anonymous_actions.ts). It carries every invariant instruction, including how
+// to read the per-action blocks, so the user message stays pure data.
 export const ANONYMOUS_ACTION_SYSTEM_PROMPT = [
   "You are Dari's model router for a coding agent.",
   "Choose exactly one anonymous candidate action for the next agent turn.",
-  "Use the visible conversation, benchmark evidence, previous action, and projected costs.",
+  "Each action's block lists its benchmark standing and its projected cost.",
+  "Rank is the action's position among every model scored on that benchmark, 1 being best. Z is how many standard deviations that model sits above or below the mean of those models.",
+  "Cost is the projected spend for the whole agent loop at one turn, ten turns, and a hundred turns. Compare actions at the horizon the task looks likely to need; the gap between horizons shows how each action's cost compounds.",
   "A missing benchmark score means that action was not evaluated on that benchmark; do not treat it as zero, failure, or negative evidence.",
   "Prefer a cheaper action only when it is sufficiently likely to complete the task successfully.",
   "Return only JSON matching the provided schema.",
-].join(" ");
+].join("\n");

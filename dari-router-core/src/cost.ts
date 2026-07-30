@@ -9,6 +9,7 @@ import {
   providerCacheableTokens,
   providerMinCacheTokens,
   tokenizerFamily,
+  type PromptCacheProvider,
 } from "./cache_behavior.js";
 import { reasoningCacheScope, type ReasoningCacheScopeLookup } from "./cache_scope.js";
 import {
@@ -24,6 +25,7 @@ import type {
   ReasoningEffort,
   RouterPrefixHit,
   RoutingCandidate,
+  TurnCostProjection,
 } from "./types.js";
 
 export const CHARS_PER_TOKEN = 4;
@@ -286,62 +288,94 @@ function fixedTurnCostEstimate(args: {
   const provider = promptCacheProviderForModel(args.model);
   if (!provider || args.outputTokens === undefined) return null;
 
-  const projectedTurns = FIXED_TURN_COST_PROJECTED_TURNS;
+  // One pass to the longest horizon, snapshotting the running total at each
+  // shorter one: turn N's cost depends on every turn before it, so the
+  // horizons are prefixes of the same accumulation rather than separate runs.
+  const horizons: number[] = [...FIXED_TURN_COST_PROJECTED_TURNS].sort(
+    (left, right) => left - right,
+  );
+  const longestHorizon = horizons[horizons.length - 1] ?? 0;
+  const projections: TurnCostProjection[] = [];
   const outputTokens = args.outputTokens;
   let totalCost = 0;
 
-  for (let turn = 1; turn <= projectedTurns; turn += 1) {
+  for (let turn = 1; turn <= longestHorizon; turn += 1) {
     const inputTokens = args.estPromptTokens + (turn - 1) * outputTokens;
-    if (turn === 1) {
-      totalCost += deterministicTurnCost({
-        model: args.model,
-        price: args.price,
-        inputTokens,
-        cachedTokens: args.warmTokens,
-        outputTokens,
-      });
-      continue;
+    totalCost +=
+      turn === 1
+        ? deterministicTurnCost({
+            model: args.model,
+            price: args.price,
+            inputTokens,
+            cachedTokens: args.warmTokens,
+            outputTokens,
+          })
+        : laterTurnCost({
+            model: args.model,
+            price: args.price,
+            provider,
+            inputTokens,
+            // Later requests can only read prefixes that appeared in prior
+            // request inputs. The immediately previous output is fresh on the
+            // next request.
+            reusablePrefix: args.estPromptTokens + (turn - 2) * outputTokens,
+            outputTokens,
+          });
+    if (horizons.includes(turn)) {
+      projections.push({ projected_turns: turn, total_cost_usd: totalCost });
     }
-
-    // Later requests can only read prefixes that appeared in prior request
-    // inputs. The immediately previous output is fresh on the next request.
-    const reusablePrefix = args.estPromptTokens + (turn - 2) * outputTokens;
-    const cacheableTokens = providerCacheableTokens(args.model, provider, reusablePrefix);
-    if (cacheableTokens <= 0) {
-      totalCost += deterministicTurnCost({
-        model: args.model,
-        price: args.price,
-        inputTokens,
-        cachedTokens: 0,
-        outputTokens,
-      });
-      continue;
-    }
-
-    const hitCost = deterministicTurnCost({
-      model: args.model,
-      price: args.price,
-      inputTokens,
-      cachedTokens: cacheableTokens,
-      outputTokens,
-    });
-    const missCost = deterministicTurnCost({
-      model: args.model,
-      price: args.price,
-      inputTokens,
-      cachedTokens: 0,
-      outputTokens,
-    });
-    const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY[provider];
-    totalCost += hitCost * hitProbability + missCost * (1 - hitProbability);
   }
 
   return {
-    projected_turns: projectedTurns,
     output_tokens_per_turn: outputTokens,
     assumed_reasoning_effort: args.reasoningEffort,
-    total_cost_usd: totalCost,
+    projections,
   };
+}
+
+function laterTurnCost(args: {
+  model: string;
+  price: ModelPricing;
+  provider: PromptCacheProvider;
+  inputTokens: number;
+  reusablePrefix: number;
+  outputTokens: number;
+}): number {
+  const cacheableTokens = providerCacheableTokens(
+    args.model,
+    args.provider,
+    args.reusablePrefix,
+  );
+  const missCost = deterministicTurnCost({
+    model: args.model,
+    price: args.price,
+    inputTokens: args.inputTokens,
+    cachedTokens: 0,
+    outputTokens: args.outputTokens,
+  });
+  if (cacheableTokens <= 0) return missCost;
+
+  const hitCost = deterministicTurnCost({
+    model: args.model,
+    price: args.price,
+    inputTokens: args.inputTokens,
+    cachedTokens: cacheableTokens,
+    outputTokens: args.outputTokens,
+  });
+  const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY[args.provider];
+  return hitCost * hitProbability + missCost * (1 - hitProbability);
+}
+
+// The loop cost at one horizon, for callers that need a single scalar rather
+// than the whole curve.
+export function turnCostUsdAt(
+  estimate: FixedTurnCostEstimate | null | undefined,
+  turns: number,
+): number | null {
+  const projection = estimate?.projections.find(
+    (entry) => entry.projected_turns === turns,
+  );
+  return projection?.total_cost_usd ?? null;
 }
 
 // A caching provider writes whatever the prompt did not read, and several bill

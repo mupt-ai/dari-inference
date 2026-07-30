@@ -150,8 +150,35 @@ function matchingEvalScores(
         model_id: candidate.model,
         thinking_level: candidate.reasoningEffort,
         score: match.score,
+        ...normalizedScore(match.score, scores),
         notes: match.notes ?? null,
       },
     ];
   });
+}
+
+// Positions a candidate's score against every model on the scorecard, not just
+// the candidates that survived pruning. Candidate-relative normalization would
+// move with the pruned set (with two candidates a z-score is always +/-1), so
+// the selector would read pure ordering as if it carried magnitude.
+function normalizedScore(
+  score: number,
+  population: RouterEvalScore[],
+): { rank: number; rank_total: number; z_score: number } {
+  const values = population.map((entry) => entry.score);
+  const mean = values.reduce((total, value) => total + value, 0) / values.length;
+  const variance =
+    values.reduce((total, value) => total + (value - mean) ** 2, 0) /
+    values.length;
+  const stdDev = Math.sqrt(variance);
+  return {
+    // Competition ranking, best score first; tied scores share the low rank.
+    rank: 1 + values.filter((value) => value > score).length,
+    rank_total: values.length,
+    z_score: stdDev === 0 ? 0 : round2((score - mean) / stdDev),
+  };
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }

@@ -169,11 +169,17 @@ export type ChainHits = {
   perModelBuckets: Map<string, Map<string | null, PrefixHit>>;
 };
 
-export type FixedTurnCostEstimate = {
+export type TurnCostProjection = {
   projected_turns: number;
+  total_cost_usd: number;
+};
+
+export type FixedTurnCostEstimate = {
   output_tokens_per_turn: number;
   assumed_reasoning_effort: ReasoningEffort;
-  total_cost_usd: number;
+  // Cumulative loop cost at each horizon in FIXED_TURN_COST_PROJECTED_TURNS,
+  // ascending by turn count.
+  projections: TurnCostProjection[];
 };
 
 export type CandidateCostEstimate = {

@@ -11,10 +11,10 @@ import {
   jsonRecord,
   jsonValue,
   requiredString,
-  withoutKeys,
   type JsonObject,
   type JsonValue,
 } from "./json.js";
+import type { TurnCostProjection } from "./types.js";
 
 // Deterministic random source in [0, 1). Callers own seeding so experiment
 // harnesses can reproduce recorded permutations with their own PRNG.
@@ -43,6 +43,36 @@ export type AnonymousPolicyPrompt = {
 export type AnonymousActionSelection = {
   action: string;
   candidate: AnonymousActionCandidate;
+};
+
+// The de-identified selector input. Every field is JSON-serializable so it can
+// cross a process boundary, but it is a concrete type rather than a bag: it is
+// produced by anonymizeSelectorInput and consumed by the prompt formatter, so
+// nothing downstream needs to re-parse it.
+export type AnonymousEvalScore = {
+  action: string;
+  rank: number;
+  rank_total: number;
+  z_score: number;
+};
+
+export type AnonymousEvalCard = {
+  name: string;
+  description: string | null;
+  scores: AnonymousEvalScore[];
+};
+
+export type AnonymousActionCost = {
+  action: string;
+  projections: TurnCostProjection[];
+};
+
+export type AnonymousSelectorInput = {
+  candidate_actions: Array<{ action: string }>;
+  imported_evals: AnonymousEvalCard[];
+  previous_action: { action: string } | null;
+  cost_estimates: AnonymousActionCost[];
+  messages: JsonValue;
 };
 
 // Shuffles candidates into spreadsheet-style action slots A..Z, AA..AZ, ...
@@ -82,7 +112,7 @@ function actionForIndex(index: number): string {
 export function anonymizeSelectorInput(
   selectorInput: JsonObject,
   slots: readonly AnonymousActionSlot[],
-): JsonObject {
+): AnonymousSelectorInput {
   const input = jsonRecord(structuredClone(selectorInput), "selector input");
   const byCandidate = new Map(
     slots.map((slot) => [candidateKey(slot.candidate.model, slot.candidate.reasoningEffort), slot.action]),
@@ -99,16 +129,97 @@ export function anonymizeSelectorInput(
 }
 
 export function buildAnonymousPolicyPrompt(
-  anonymousSelectorInput: JsonObject,
+  anonymousSelectorInput: AnonymousSelectorInput,
   slots: readonly AnonymousActionSlot[],
 ): AnonymousPolicyPrompt {
   return {
     messages: [
       { role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT },
-      { role: "user", content: JSON.stringify(anonymousSelectorInput) },
+      { role: "user", content: formatAnonymousPolicyInput(anonymousSelectorInput) },
     ],
     actions: slots.map((slot) => slot.action),
   };
+}
+
+// Renders the anonymous selector input as sectioned text rather than raw JSON.
+// One block per action carries that action's benchmark standing and its
+// projected cost, so the policy compares like against like instead of
+// re-deriving comparisons from scores on incomparable scales and six cost
+// fields. How to read those blocks lives in ANONYMOUS_ACTION_SYSTEM_PROMPT,
+// keeping this message pure data. The conversation goes last: it is the only
+// section that grows turn over turn, so keeping it at the end preserves the
+// shared prefix.
+export function formatAnonymousPolicyInput(input: AnonymousSelectorInput): string {
+  const sections = [
+    ...(input.imported_evals.length > 0
+      ? [section("benchmarks", input.imported_evals.map(glossaryLine).join("\n"))]
+      : []),
+    section(
+      "candidates",
+      input.candidate_actions
+        .map((candidate) => candidateBlock(candidate.action, input))
+        .join("\n\n"),
+    ),
+    ...(input.previous_action === null
+      ? []
+      : [section("previous_action", input.previous_action.action)]),
+    section("conversation", JSON.stringify(input.messages)),
+  ];
+  return sections.join("\n\n");
+}
+
+function section(name: string, body: string): string {
+  return `<${name}>\n${body}\n</${name}>`;
+}
+
+function candidateBlock(action: string, input: AnonymousSelectorInput): string {
+  const cost = input.cost_estimates.find((entry) => entry.action === action);
+  const lines = [`## Action ${action}`];
+  if (cost !== undefined) lines.push(costLine(cost));
+  for (const card of input.imported_evals) {
+    const score = card.scores.find((entry) => entry.action === action);
+    if (score !== undefined) {
+      lines.push(
+        `- ${card.name}: Rank ${score.rank}/${score.rank_total}, Z ${signed(score.z_score)}`,
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+// One line, one unit, the same horizons for every action.
+function costLine(cost: AnonymousActionCost): string {
+  const horizons = cost.projections.map(
+    (projection) =>
+      `${projection.projected_turns} turn${projection.projected_turns === 1 ? "" : "s"} ${usd(projection.total_cost_usd)}`,
+  );
+  return `- Cost: ${horizons.join(", ")}`;
+}
+
+function signed(value: number): string {
+  return value >= 0 ? `+${value.toFixed(2)}` : value.toFixed(2);
+}
+
+function usd(value: number): string {
+  if (value >= 1) return `$${value.toFixed(2)}`;
+  const trimmed = value.toPrecision(3).replace(/0+$/, "").replace(/\.$/, "");
+  return `$${trimmed}`;
+}
+
+function glossaryLine(card: AnonymousEvalCard): string {
+  return card.description === null ? `- ${card.name}` : `- ${card.name}: ${card.description}`;
+}
+
+function previousAction(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return requiredString(
+    jsonRecord(value, "anonymous previous_action")["action"],
+    "anonymous previous_action.action",
+  );
+}
+
+function isRecordValue(value: unknown): value is Record<string, JsonValue> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // Parses a policy completion of the exact shape {"action":"B"} against the
@@ -180,7 +291,7 @@ function assertSelectorCandidates(
 function anonymizeEvals(
   value: unknown,
   byCandidate: ReadonlyMap<string, string>,
-): JsonValue[] {
+): AnonymousEvalCard[] {
   if (!Array.isArray(value)) {
     throw new Error("Selector input imported_evals must be an array");
   }
@@ -191,26 +302,21 @@ function anonymizeEvals(
       throw new Error(`selector eval[${evalIndex}].scores must be an array`);
     }
     return {
-      ...withoutKeys(card, ["scores"]),
+      name: requiredString(card["name"], `selector eval[${evalIndex}].name`),
+      description: typeof card["description"] === "string" ? card["description"] : null,
+      // Explicit allowlist: notes and any future field can name the model.
       scores: scores.map((entryScore, scoreIndex) => {
-        const score = jsonRecord(
-          entryScore,
-          `selector eval[${evalIndex}].scores[${scoreIndex}]`,
-        );
-        const model = requiredString(
-          score["model_id"],
-          `selector eval[${evalIndex}].scores[${scoreIndex}].model_id`,
-        );
-        const thinkingLevel = requiredString(
-          score["thinking_level"],
-          `selector eval[${evalIndex}].scores[${scoreIndex}].thinking_level`,
-        );
+        const label = `selector eval[${evalIndex}].scores[${scoreIndex}]`;
+        const score = jsonRecord(entryScore, label);
         return {
-          action: actionForCandidate(byCandidate, model, thinkingLevel),
-          score: jsonValue(
-            score["score"],
-            `selector eval[${evalIndex}].scores[${scoreIndex}].score`,
+          action: actionForCandidate(
+            byCandidate,
+            requiredString(score["model_id"], `${label}.model_id`),
+            requiredString(score["thinking_level"], `${label}.thinking_level`),
           ),
+          rank: requiredNumber(score["rank"], `${label}.rank`),
+          rank_total: requiredNumber(score["rank_total"], `${label}.rank_total`),
+          z_score: requiredNumber(score["z_score"], `${label}.z_score`),
         };
       }),
     };
@@ -220,7 +326,7 @@ function anonymizeEvals(
 function anonymizePreviousDecision(
   value: unknown,
   byCandidate: ReadonlyMap<string, string>,
-): JsonValue {
+): { action: string } | null {
   if (value === null || value === undefined) return null;
   const previous = jsonRecord(value, "selector previous_decision");
   const model = requiredString(previous["model"], "selector previous_decision.model");
@@ -236,26 +342,59 @@ function anonymizePreviousDecision(
 function anonymizeCosts(
   value: unknown,
   byCandidate: ReadonlyMap<string, string>,
-): JsonValue {
-  if (value === null || value === undefined) return null;
+): AnonymousActionCost[] {
+  if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) {
     throw new Error("Selector input cost_estimates must be an array or null");
   }
-  return value.map((entry, index) => {
-    const cost = jsonRecord(entry, `selector cost_estimates[${index}]`);
-    const model = requiredString(
-      cost["model"],
-      `selector cost_estimates[${index}].model`,
+  // Only the loop projections survive. The per-request fields the prompt does
+  // not show would be dead weight, and assumed_reasoning_effort names the
+  // candidate's thinking level, which the protocol exists to hide.
+  return value.flatMap((entry, index) => {
+    const label = `selector cost_estimates[${index}]`;
+    const cost = jsonRecord(entry, label);
+    const action = actionForCandidate(
+      byCandidate,
+      requiredString(cost["model"], `${label}.model`),
+      requiredString(cost["reasoning_effort"], `${label}.reasoning_effort`),
     );
-    const thinkingLevel = requiredString(
-      cost["reasoning_effort"],
-      `selector cost_estimates[${index}].reasoning_effort`,
-    );
-    return {
-      action: actionForCandidate(byCandidate, model, thinkingLevel),
-      ...withoutKeys(cost, ["model", "reasoning_effort"]),
-    };
+    const fixedTurn = cost["fixed_turn_cost_estimate"];
+    if (fixedTurn === null || fixedTurn === undefined) return [];
+    if (!isRecordValue(fixedTurn) || !Array.isArray(fixedTurn["projections"])) {
+      // A present estimate without projections is the pre-projection schema.
+      // Reject it loudly: silently dropping it would show "Cost: unavailable"
+      // for a candidate whose cost the caller thinks it supplied.
+      throw new Error(
+        `${label}.fixed_turn_cost_estimate must carry a projections array`,
+      );
+    }
+    return [
+      {
+        action,
+        projections: fixedTurn["projections"].map((projection, projectionIndex) => {
+          const projectionLabel = `${label}.fixed_turn_cost_estimate.projections[${projectionIndex}]`;
+          const record = jsonRecord(projection, projectionLabel);
+          return {
+            projected_turns: requiredNumber(
+              record["projected_turns"],
+              `${projectionLabel}.projected_turns`,
+            ),
+            total_cost_usd: requiredNumber(
+              record["total_cost_usd"],
+              `${projectionLabel}.total_cost_usd`,
+            ),
+          };
+        }),
+      },
+    ];
   });
+}
+
+function requiredNumber(value: JsonValue | undefined, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${label} must be a finite number`);
+  }
+  return value;
 }
 
 function actionForCandidate(

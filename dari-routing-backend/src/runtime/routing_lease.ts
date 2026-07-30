@@ -1,5 +1,5 @@
 import {
-  FIXED_TURN_COST_PROJECTED_TURNS,
+  FIXED_TURN_COST_COMPARISON_TURNS,
   type ChatMessage,
   type PreviousDecision,
   type RoutingDecision,
@@ -23,7 +23,7 @@ export function leasedRoutingDecision(args: {
   const completedTurns = args.messages.filter(
     (message) => message.role === "assistant",
   ).length;
-  const completedInLease = completedTurns % FIXED_TURN_COST_PROJECTED_TURNS;
+  const completedInLease = completedTurns % FIXED_TURN_COST_COMPARISON_TURNS;
   if (completedInLease === 0) return null;
 
   return {
@@ -32,7 +32,7 @@ export function leasedRoutingDecision(args: {
       reasoningEffort: args.previousDecision.reasoningEffort,
       reason:
         args.previousDecision.reason ||
-        `Continuing the current ${FIXED_TURN_COST_PROJECTED_TURNS}-turn routing lease.`,
+        `Continuing the current ${FIXED_TURN_COST_COMPARISON_TURNS}-turn routing lease.`,
     },
     completedTurns,
     turnInLease: completedInLease + 1,

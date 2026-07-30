@@ -71,7 +71,7 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
   });
   expect(policyBody).toMatchObject({ model: policyModel, temperature: 0 });
   const serializedPrompt = JSON.stringify(policyBody?.messages);
-  expect(serializedPrompt).toContain("candidate_actions");
+  expect(serializedPrompt).toContain("## Action A");
   for (const candidate of candidates) {
     expect(serializedPrompt).not.toContain(candidate.model);
   }

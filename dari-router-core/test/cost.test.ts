@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   deriveModelChainHits,
   estimateCandidateCosts,
+  turnCostUsdAt,
   type PricingLookup,
 } from "../src/cost.js";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../src/cache_behavior.js";
 import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
+  FIXED_TURN_COST_COMPARISON_TURNS,
   FIXED_TURN_COST_PROJECTED_TURNS,
 } from "../src/fixed_turn_cost_config.js";
 import { routingCandidateKey } from "../src/types.js";
@@ -117,7 +119,7 @@ function expectedOpenAiFixedTurnCost(args: {
   outputTokens: number;
 }): number {
   let expected = 0;
-  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+  for (let turn = 1; turn <= FIXED_TURN_COST_COMPARISON_TURNS; turn += 1) {
     const inputTokens = args.estPromptTokens + (turn - 1) * args.outputTokens;
     const outputCost = (args.outputTokens * args.price.output) / 1e6;
     if (turn === 1) {
@@ -171,7 +173,7 @@ test("anthropic fixed-turn full cache hits do not also pay standard input", () =
   const price = PRICING["anthropic/claude-sonnet-4-6"];
   const outputTokens = OUTPUT_TOKENS.off;
   let expected = 0;
-  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+  for (let turn = 1; turn <= FIXED_TURN_COST_COMPARISON_TURNS; turn += 1) {
     const inputTokens = 2000 + (turn - 1) * outputTokens;
     const outputCost = (outputTokens * price.output) / 1e6;
     if (turn === 1) {
@@ -189,7 +191,7 @@ test("anthropic fixed-turn full cache hits do not also pay standard input", () =
   }
 
   expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * price.cacheRead) / 1e6, 10);
-  expect(sonnet.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(expected, 10);
+  expect(turnCostUsdAt(sonnet.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeCloseTo(expected, 10);
 });
 
 test("fixed-turn estimates use reasoning output buckets and include output cost", () => {
@@ -205,19 +207,40 @@ test("fixed-turn estimates use reasoning output buckets and include output cost"
   });
 
   expect(low.fixed_turn_cost_estimate).toMatchObject({
-    projected_turns: 10,
     output_tokens_per_turn: 1800,
     assumed_reasoning_effort: "low",
   });
   expect(high.fixed_turn_cost_estimate).toMatchObject({
-    projected_turns: 10,
     output_tokens_per_turn: 4000,
     assumed_reasoning_effort: "high",
   });
-  expect(high.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(
-    low.fixed_turn_cost_estimate?.total_cost_usd ?? 0
+  expect(turnCostUsdAt(high.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeGreaterThan(
+    turnCostUsdAt(low.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS) ?? 0
   );
-  expect(low.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+  expect(turnCostUsdAt(low.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeGreaterThan(low.est_input_cost_usd ?? 0);
+});
+
+test("projects every configured loop horizon from one accumulation", () => {
+  const [gpt] = estimates({
+    candidates: ["openai/gpt-5.2"],
+    hits: [hit({ model: "openai/gpt-5.2", prompt_tokens: 2006 })],
+    reasoningEffort: "low",
+  });
+  const projections = gpt.fixed_turn_cost_estimate?.projections ?? [];
+
+  expect(projections.map((projection) => projection.projected_turns)).toEqual([
+    ...FIXED_TURN_COST_PROJECTED_TURNS,
+  ]);
+  // Each horizon is a prefix of the same loop, so cost rises with turns, and
+  // it rises faster than linearly because every turn folds the previous
+  // output back into the next request's input.
+  const costs = projections.map((projection) => projection.total_cost_usd);
+  for (let index = 1; index < costs.length; index += 1) {
+    expect(costs[index]!).toBeGreaterThan(costs[index - 1]!);
+  }
+  expect(costs[2]! / costs[1]!).toBeGreaterThan(10);
+  expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, 1)).toBe(costs[0]);
+  expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, 7)).toBeNull();
 });
 
 test("fixed-turn estimates use model-specific output-token averages", () => {
@@ -262,11 +285,10 @@ test("openai fixed-turn estimates cross the cache threshold after short prompts"
   expect(openAiCachedPrefixTokens(100)).toBe(0);
   expect(openAiCachedPrefixTokens(100 + outputTokens)).toBe(1280);
   expect(gpt.fixed_turn_cost_estimate).toMatchObject({
-    projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
     output_tokens_per_turn: outputTokens,
     assumed_reasoning_effort: "off",
   });
-  expect(gpt.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(
+  expect(turnCostUsdAt(gpt.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeCloseTo(
     expectedOpenAiFixedTurnCost({
       price: PRICING["openai/gpt-5.2"],
       estPromptTokens: 100,
@@ -291,12 +313,15 @@ test("fixed-turn estimates stay finite for very long prompts across cache provid
     expect(estimate.warm_tokens).toBe(0);
     expect(estimate.est_prompt_tokens).toBe(100_000);
     expect(estimate.fixed_turn_cost_estimate).toMatchObject({
-      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
       output_tokens_per_turn: OUTPUT_TOKENS.high,
       assumed_reasoning_effort: "high",
     });
-    expect(Number.isFinite(estimate.fixed_turn_cost_estimate?.total_cost_usd)).toBe(true);
-    expect(estimate.fixed_turn_cost_estimate?.total_cost_usd ?? 0).toBeGreaterThan(estimate.est_input_cost_usd ?? 0);
+    const loopCost = turnCostUsdAt(
+      estimate.fixed_turn_cost_estimate,
+      FIXED_TURN_COST_COMPARISON_TURNS,
+    );
+    expect(Number.isFinite(loopCost)).toBe(true);
+    expect(loopCost ?? 0).toBeGreaterThan(estimate.est_input_cost_usd ?? 0);
   }
 
   const anthropic = results.find((item) => item.model === "anthropic/claude-sonnet-4-6");
@@ -364,11 +389,10 @@ test("fireworks fixed-turn estimates use cached-input pricing without write fees
   expect(fireworks.est_prompt_tokens).toBe(3000);
   expect(fireworks.est_input_cost_usd).toBeCloseTo((2000 * 0.14 + 1000 * 1.4) / 1e6, 10);
   expect(fireworks.fixed_turn_cost_estimate).toMatchObject({
-    projected_turns: 10,
     output_tokens_per_turn: 1200,
     assumed_reasoning_effort: "off",
   });
-  expect(fireworks.fixed_turn_cost_estimate?.total_cost_usd).toBeGreaterThan(0);
+  expect(turnCostUsdAt(fireworks.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeGreaterThan(0);
 });
 
 test("meta fixed-turn estimates use the measured follow-up cache probability", () => {
@@ -386,7 +410,7 @@ test("meta fixed-turn estimates use the measured follow-up cache probability", (
   const price = PRICING[model];
   const hitProbability = FIXED_TURN_CACHE_HIT_PROBABILITY.meta;
   let expected = 0;
-  for (let turn = 1; turn <= FIXED_TURN_COST_PROJECTED_TURNS; turn += 1) {
+  for (let turn = 1; turn <= FIXED_TURN_COST_COMPARISON_TURNS; turn += 1) {
     const inputTokens = 20_000 + (turn - 1) * outputTokens;
     const outputCost = (outputTokens * price.output) / 1e6;
     if (turn === 1) {
@@ -403,11 +427,10 @@ test("meta fixed-turn estimates use the measured follow-up cache probability", (
   }
 
   expect(meta.fixed_turn_cost_estimate).toMatchObject({
-    projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
     output_tokens_per_turn: outputTokens,
     assumed_reasoning_effort: "minimal",
   });
-  expect(meta.fixed_turn_cost_estimate?.total_cost_usd).toBeCloseTo(expected, 10);
+  expect(turnCostUsdAt(meta.fixed_turn_cost_estimate, FIXED_TURN_COST_COMPARISON_TURNS)).toBeCloseTo(expected, 10);
 });
 
 test("switch-back uses per-model deepest hits", () => {
@@ -579,8 +602,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   });
   for (const estimate of results) {
     expect(estimate.fixed_turn_cost_estimate).toMatchObject({
-      projected_turns: FIXED_TURN_COST_PROJECTED_TURNS,
-      output_tokens_per_turn: OUTPUT_TOKENS.medium,
+            output_tokens_per_turn: OUTPUT_TOKENS.medium,
       assumed_reasoning_effort: "medium",
     });
   }

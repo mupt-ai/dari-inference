@@ -435,16 +435,24 @@ test("passes imported eval scorecards to the selector", async () => {
       min_score: 0,
       max_score: 100,
       scores: [
+        // Rank and z-score come from every model on the card, including the
+        // one that is not an enabled candidate.
         {
           model_id: "openai/gpt-4.1-mini",
           thinking_level: "medium",
           score: 67,
+          rank: 3,
+          rank_total: 3,
+          z_score: -1.17,
           notes: "fast",
         },
         {
           model_id: "anthropic/claude-sonnet-4-6",
           thinking_level: "medium",
           score: 81,
+          rank: 2,
+          rank_total: 3,
+          z_score: -0.1,
           notes: null,
         },
       ],
@@ -522,8 +530,24 @@ test("passes only matching thinking-level eval scores to the selector", async ()
       min_score: 0,
       max_score: 100,
       scores: [
-        { model_id: "openai/gpt-4.1-mini", score: 67, notes: "high row", thinking_level: "high" },
-        { model_id: "anthropic/claude-sonnet-4-6", score: 22, notes: "off row", thinking_level: "off" },
+        {
+          model_id: "openai/gpt-4.1-mini",
+          score: 67,
+          rank: 2,
+          rank_total: 4,
+          z_score: 0.74,
+          notes: "high row",
+          thinking_level: "high",
+        },
+        {
+          model_id: "anthropic/claude-sonnet-4-6",
+          score: 22,
+          rank: 3,
+          rank_total: 4,
+          z_score: -0.79,
+          notes: "off row",
+          thinking_level: "off",
+        },
       ],
     },
   ]);
@@ -598,6 +622,9 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
           model_id: "openai/gpt-4.1-mini",
           thinking_level: "medium",
           score: 67,
+          rank: 2,
+          rank_total: 2,
+          z_score: -1,
           notes: null,
         },
       ],
@@ -749,10 +776,13 @@ test("selector payload carries previous decision, cost estimates, and the cost d
         output_cost_per_mtok: 14,
         pricing_known: true,
         fixed_turn_cost_estimate: {
-          projected_turns: 10,
           output_tokens_per_turn: 2500,
           assumed_reasoning_effort: "medium",
-          total_cost_usd: 0.014,
+          projections: [
+            { projected_turns: 1, total_cost_usd: 0.002 },
+            { projected_turns: 10, total_cost_usd: 0.014 },
+            { projected_turns: 100, total_cost_usd: 0.31 },
+          ],
         },
       },
     ],
@@ -770,7 +800,7 @@ test("selector payload carries previous decision, cost estimates, and the cost d
     "A missing benchmark score means that candidate pair was not evaluated",
   );
   expect(systemText).toContain("Prefer the previous_decision pair");
-  expect(systemText).toContain("fixed_turn_cost_estimate.total_cost_usd");
+  expect(systemText).toContain("fixed_turn_cost_estimate.projections");
   expect(systemText).toContain("preferred cost-comparison pool");
   expect(systemText).toContain("Do not discard those estimates just because some candidates lack them");
   expect(systemText).toContain("fallback cost evidence");
@@ -784,7 +814,13 @@ test("selector payload carries previous decision, cost estimates, and the cost d
   expect(payload.cost_estimates[0]).toMatchObject({
     warm_tokens: 2000,
     output_cost_per_mtok: 14,
-    fixed_turn_cost_estimate: { projected_turns: 10, total_cost_usd: 0.014 },
+    fixed_turn_cost_estimate: {
+      projections: [
+        { projected_turns: 1, total_cost_usd: 0.002 },
+        { projected_turns: 10, total_cost_usd: 0.014 },
+        { projected_turns: 100, total_cost_usd: 0.31 },
+      ],
+    },
   });
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
 });

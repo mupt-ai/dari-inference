@@ -45,9 +45,33 @@ function selectorInput(): JsonObject {
         min_score: 0,
         max_score: 100,
         scores: [
-          { model_id: CHEAP, thinking_level: "low", score: 40, notes: "cheap model" },
-          { model_id: STRONG, thinking_level: "high", score: 90, notes: "strong model" },
-          { model_id: MEDIUM, thinking_level: "medium", score: 70, notes: "medium model" },
+          {
+            model_id: CHEAP,
+            thinking_level: "low",
+            score: 40,
+            rank: 22,
+            rank_total: 28,
+            z_score: -0.94,
+            notes: "cheap model",
+          },
+          {
+            model_id: STRONG,
+            thinking_level: "high",
+            score: 90,
+            rank: 1,
+            rank_total: 28,
+            z_score: 1.6,
+            notes: "strong model",
+          },
+          {
+            model_id: MEDIUM,
+            thinking_level: "medium",
+            score: 70,
+            rank: 5,
+            rank_total: 28,
+            z_score: 1.13,
+            notes: "medium model",
+          },
         ],
       },
     ],
@@ -57,9 +81,43 @@ function selectorInput(): JsonObject {
       reason: `previously selected ${MEDIUM}`,
     },
     cost_estimates: [
-      { model: CHEAP, reasoning_effort: "low", pricing_known: true },
-      { model: STRONG, reasoning_effort: "high", pricing_known: true },
-      { model: MEDIUM, reasoning_effort: "medium", pricing_known: true },
+      {
+        model: CHEAP,
+        reasoning_effort: "low",
+        pricing_known: true,
+        fixed_turn_cost_estimate: {
+          output_tokens_per_turn: 700,
+          assumed_reasoning_effort: "low",
+          projections: [
+            { projected_turns: 1, total_cost_usd: 0.006 },
+            { projected_turns: 10, total_cost_usd: 0.0432 },
+            { projected_turns: 100, total_cost_usd: 0.55 },
+          ],
+        },
+      },
+      {
+        model: STRONG,
+        reasoning_effort: "high",
+        pricing_known: true,
+        fixed_turn_cost_estimate: {
+          output_tokens_per_turn: 700,
+          assumed_reasoning_effort: "high",
+          projections: [
+            { projected_turns: 1, total_cost_usd: 0.02 },
+            { projected_turns: 10, total_cost_usd: 0.191 },
+            { projected_turns: 100, total_cost_usd: 2.4 },
+          ],
+        },
+      },
+      // No configured average output tokens means no loop projection at all.
+      {
+        model: MEDIUM,
+        reasoning_effort: "medium",
+        pricing_known: true,
+        est_input_cost_usd: 0.09,
+        output_cost_per_mtok: 75,
+        fixed_turn_cost_estimate: null,
+      },
     ],
     messages: [{ role: "user", content: "Fix the failing test." }],
   };
@@ -78,21 +136,74 @@ test("deterministically anonymizes every candidate-bearing selector field", () =
   expect(prompt.actions).toEqual(["A", "B", "C"]);
 
   const serialized = userMessage.content;
-  const promptInput = JSON.parse(serialized) as JsonObject;
-  expect(promptInput["candidate_actions"]).toEqual([
-    { action: "A" },
-    { action: "B" },
-    { action: "C" },
-  ]);
   expect(serialized).not.toContain(CHEAP);
   expect(serialized).not.toContain(STRONG);
   expect(serialized).not.toContain(MEDIUM);
   expect(serialized).not.toContain("thinking_level");
   expect(serialized).not.toContain("reasoning_effort");
   expect(serialized).not.toContain("cheap model");
-  expect(serialized).toContain('"previous_action"');
-  expect(serialized).toContain('"cost_estimates"');
+  expect(serialized).toContain("## Action A");
+  expect(serialized).toContain("## Action B");
+  expect(serialized).toContain("## Action C");
+  expect(serialized).toContain("<conversation>");
+  expect(serialized).toContain("Fix the failing test.");
 });
+
+test("renders each action as a block of benchmark standing and one projected cost", () => {
+  const slots = assignAnonymousActions(CANDIDATES, rng(42));
+  const anonymous = anonymizeSelectorInput(selectorInput(), slots);
+  const prompt = buildAnonymousPolicyPrompt(anonymous, slots);
+  const serialized = prompt.messages[1].content;
+
+  expect(serialized).toContain("<benchmarks>\n- SWE-bench: Coding reliability\n</benchmarks>");
+  expect(block(serialized, actionFor(slots, CHEAP))).toEqual([
+    "- Cost: 1 turn $0.006, 10 turns $0.0432, 100 turns $0.55",
+    "- SWE-bench: Rank 22/28, Z -0.94",
+  ]);
+  expect(block(serialized, actionFor(slots, STRONG))).toEqual([
+    "- Cost: 1 turn $0.02, 10 turns $0.191, 100 turns $2.40",
+    "- SWE-bench: Rank 1/28, Z +1.60",
+  ]);
+  // An action with no loop projection simply has no cost line; per-request
+  // rates would be a different unit from every other block.
+  expect(block(serialized, actionFor(slots, MEDIUM))).toEqual([
+    "- SWE-bench: Rank 5/28, Z +1.13",
+  ]);
+  expect(serialized).toContain(`<previous_action>\n${actionFor(slots, MEDIUM)}\n</previous_action>`);
+});
+
+test("omits benchmark sections and cost details it has no data for", () => {
+  const slots = assignAnonymousActions(CANDIDATES, rng(42));
+  const bare = {
+    ...selectorInput(),
+    imported_evals: [],
+    previous_decision: null,
+    cost_estimates: null,
+  };
+  const prompt = buildAnonymousPolicyPrompt(anonymizeSelectorInput(bare, slots), slots);
+  const serialized = prompt.messages[1].content;
+
+  expect(serialized).not.toContain("<benchmarks>");
+  expect(serialized).not.toContain("<previous_action>");
+  expect(block(serialized, "A")).toEqual([]);
+});
+
+function actionFor(slots: ReturnType<typeof assignAnonymousActions>, model: string): string {
+  const slot = slots.find((entry) => entry.candidate.model === model);
+  if (slot === undefined) throw new Error(`no slot for ${model}`);
+  return slot.action;
+}
+
+// The lines of one action's block, so assertions do not depend on the order
+// the rng shuffled the candidates into.
+function block(prompt: string, action: string): string[] {
+  const lines = prompt.split("\n");
+  const start = lines.indexOf(`## Action ${action}`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const body = lines.slice(start + 1);
+  const end = body.findIndex((line) => line === "" || line === "</candidates>");
+  return body.slice(0, end === -1 ? undefined : end);
+}
 
 test("different rng streams change the mapping but keep the candidates", () => {
   const first = assignAnonymousActions(CANDIDATES, rng(42));
@@ -166,6 +277,17 @@ test("rejects malformed or identity-leaking selector shapes", () => {
   const badCosts = { ...selectorInput(), cost_estimates: {} };
   expect(() => anonymizeSelectorInput(badCosts, slots)).toThrow(
     "cost_estimates must be an array or null",
+  );
+
+  // Pre-projection estimates (a bare scalar shape) must fail loudly instead of
+  // silently rendering the candidate's cost as unavailable.
+  const legacyCost = selectorInput();
+  (legacyCost["cost_estimates"] as JsonObject[])[0]!["fixed_turn_cost_estimate"] = {
+    projected_turns: 10,
+    total_cost_usd: 0.05,
+  };
+  expect(() => anonymizeSelectorInput(legacyCost, slots)).toThrow(
+    "fixed_turn_cost_estimate must carry a projections array",
   );
 
   const staleEval = selectorInput();

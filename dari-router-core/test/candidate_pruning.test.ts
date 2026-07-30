@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { FIXED_TURN_COST_COMPARISON_TURNS } from "../src/fixed_turn_cost_config.js";
+
 import {
   MIN_SWITCH_SAVINGS_RATIO,
   pruneSwitchCandidates,
@@ -39,10 +41,14 @@ function estimate(
       cost === null
         ? null
         : {
-            projected_turns: 4,
             output_tokens_per_turn: 1000,
             assumed_reasoning_effort: effort,
-            total_cost_usd: cost,
+            projections: [
+              {
+                projected_turns: FIXED_TURN_COST_COMPARISON_TURNS,
+                total_cost_usd: cost,
+              },
+            ],
           },
   };
 }

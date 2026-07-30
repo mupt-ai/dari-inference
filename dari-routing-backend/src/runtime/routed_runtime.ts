@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  FIXED_TURN_COST_PROJECTED_TURNS,
+  FIXED_TURN_COST_COMPARISON_TURNS,
   isRecord,
   sameRoutingCandidate,
   type ChatCompletionRequest,
@@ -402,7 +402,7 @@ function leasedDecision(
   prepared.reporter.attachFallbackDecision(fallbackDecision);
   prepared.reporter.attachDecisionDetails({
     routing_lease: {
-      lease_turns: FIXED_TURN_COST_PROJECTED_TURNS,
+      lease_turns: FIXED_TURN_COST_COMPARISON_TURNS,
       completed_turns: lease.completedTurns,
       turn_in_lease: lease.turnInLease,
     },

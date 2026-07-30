@@ -6,6 +6,8 @@ import {
   decideCacheSwitch,
   type CacheSwitchDecision,
 } from "./cache_switch_decision.js";
+import { turnCostUsdAt } from "./cost.js";
+import { FIXED_TURN_COST_COMPARISON_TURNS } from "./fixed_turn_cost_config.js";
 import {
   REASONING_EFFORTS,
   routingCandidateKey,
@@ -100,10 +102,13 @@ export function pruneSwitchCandidates(args: {
   if (incumbent.warm_tokens <= 0) {
     return keepAll(args, incumbentCandidate, "incumbent_not_warm");
   }
-  const incumbentCost = incumbent.fixed_turn_cost_estimate?.total_cost_usd;
+  const incumbentCost = turnCostUsdAt(
+    incumbent.fixed_turn_cost_estimate,
+    FIXED_TURN_COST_COMPARISON_TURNS,
+  );
   const incumbentOutputPrice = incumbent.output_cost_per_mtok;
   if (
-    incumbentCost === undefined ||
+    incumbentCost === null ||
     incumbentCost <= 0 ||
     incumbentOutputPrice === null
   ) {
@@ -181,8 +186,10 @@ function candidateSwitchDecision(args: {
   incumbentOutputPrice: number;
   minSwitchSavingsRatio: number;
 }): CandidateSwitchDecision {
-  const candidateCost =
-    args.estimate?.fixed_turn_cost_estimate?.total_cost_usd ?? null;
+  const candidateCost = turnCostUsdAt(
+    args.estimate?.fixed_turn_cost_estimate,
+    FIXED_TURN_COST_COMPARISON_TURNS,
+  );
   if (args.candidate.model !== args.incumbent.model) {
     return decideCacheSwitch({
       warmIncumbent: {
