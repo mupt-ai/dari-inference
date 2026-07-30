@@ -689,3 +689,93 @@ def test_prefix_state_endpoint_applies_entry_and_resolves_by_either_tier() -> No
             },
         )
         assert cross_org.status_code == 400
+
+
+def test_pending_lease_stamp_clear_and_auth() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.lease",
+            subject="sup_ingest_lease",
+            email="ingest-lease@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        payload = _ingest_payload(
+            organization_id=organization_id, router_id=router["id"]
+        )
+        assert (
+            client.post(
+                "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+            ).status_code
+            == 202
+        )
+
+        unauthorized = client.post(
+            "/internal/routing/prefix-entries/pending-lease",
+            json={
+                "router_id": router["id"],
+                "conversation_id": "c-123",
+                "decided_at_depth": 4,
+                "pending_lease": None,
+            },
+        )
+        assert unauthorized.status_code == 401
+
+        stamped = client.post(
+            "/internal/routing/prefix-entries/pending-lease",
+            headers=INTERNAL_HEADERS,
+            json={
+                "router_id": router["id"],
+                "conversation_id": "c-123",
+                "decided_at_depth": 4,
+                "pending_lease": {
+                    "model": "openai/gpt-test",
+                    "reasoning_effort": "medium",
+                    "turns": 10,
+                    "reason": "policy leased for 10 turns",
+                },
+            },
+        )
+        assert stamped.status_code == 200
+        assert stamped.json() == {"updated_rows": 1}
+
+        resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "prefix_hashes": [PREFIX_HASH],
+            },
+        )
+        hit = resolved.json()["prefix_hits"][0]
+        assert hit["pending_lease_model"] == "openai/gpt-test"
+        assert hit["pending_lease_turns"] == 10
+
+        # A stale write decided shallower than the clear is fenced out.
+        cleared = client.post(
+            "/internal/routing/prefix-entries/pending-lease",
+            headers=INTERNAL_HEADERS,
+            json={
+                "router_id": router["id"],
+                "conversation_id": "c-123",
+                "decided_at_depth": 6,
+                "pending_lease": None,
+            },
+        )
+        assert cleared.json() == {"updated_rows": 1}
+        stale = client.post(
+            "/internal/routing/prefix-entries/pending-lease",
+            headers=INTERNAL_HEADERS,
+            json={
+                "router_id": router["id"],
+                "conversation_id": "c-123",
+                "decided_at_depth": 4,
+                "pending_lease": {
+                    "model": "openai/stale",
+                    "reasoning_effort": "medium",
+                    "turns": 5,
+                    "reason": None,
+                },
+            },
+        )
+        assert stale.json() == {"updated_rows": 0}

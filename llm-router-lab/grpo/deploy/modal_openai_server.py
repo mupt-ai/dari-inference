@@ -189,10 +189,19 @@ def validate_request(body: dict[str, Any]) -> list[str]:
 def action_completions(
     tokenizer: Any,
     actions: list[str],
+    lease_turns: list[int] | None = None,
 ) -> tuple[list[str], list[list[int]]]:
-    completions = [
-        json.dumps({"action": action}, separators=(",", ":")) for action in actions
-    ]
+    # Lease requests constrain over the full action x turns cross-product so
+    # the sampled completion always carries a commitment from the offered menu.
+    completions = (
+        [json.dumps({"action": action}, separators=(",", ":")) for action in actions]
+        if not lease_turns
+        else [
+            json.dumps({"action": action, "turns": turns}, separators=(",", ":"))
+            for action in actions
+            for turns in lease_turns
+        ]
+    )
     token_ids = [
         [
             int(token)
@@ -371,8 +380,8 @@ class Nf4Model:
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
         import torch
 
-        actions = validate_request(body)
-        completions, choices = action_completions(self.tokenizer, actions)
+        actions, lease_turns = validate_request(body)
+        completions, choices = action_completions(self.tokenizer, actions, lease_turns)
         validate_output_limit(body, choices)
         prompt_ids = validated_prompt_token_ids(self.tokenizer, body["messages"])
         eos_token_id = self.tokenizer.eos_token_id
@@ -576,6 +585,10 @@ def web():
                     "object": "model",
                     "created": 0,
                     "owned_by": "private",
+                    # The routing backend follows the deployed policy's
+                    # protocol: true switches it to lease negotiation with
+                    # its own constant menu.
+                    "lease_protocol": bool(SERVICE.get("lease_protocol", False)),
                 }
             ],
         }
@@ -595,8 +608,8 @@ def web():
                 status_code=400, detail="request body must be an object"
             )
         try:
-            actions = validate_request(body)
-            _, choices = action_completions(gateway_tokenizer, actions)
+            actions, lease_turns = validate_request(body)
+            _, choices = action_completions(gateway_tokenizer, actions, lease_turns)
             validate_output_limit(body, choices)
             validated_prompt_token_ids(gateway_tokenizer, body["messages"])
         except LookupError as error:

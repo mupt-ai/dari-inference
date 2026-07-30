@@ -137,6 +137,83 @@ test("prepareRoute recovers conversation state and builds the selector request",
   expect(selectorPreparation.selectorRequest.reasoning_effort).toBe("off");
 });
 
+test("an unexpired lease surfaces only while its target is still a candidate", () => {
+  const leasedHit = {
+    ...routeInput().prefixHits![0]!,
+    lease_turns_remaining: 4,
+  };
+
+  const prepared = prepareRoute(routeInput({ prefixHits: [leasedHit] }));
+  expect(prepared.activeLease).toEqual({
+    model: MINI,
+    reasoningEffort: "medium",
+    turnsRemaining: 4,
+  });
+
+  // An exhausted countdown means the lease expired: decide fresh.
+  const expired = prepareRoute(
+    routeInput({ prefixHits: [{ ...leasedHit, lease_turns_remaining: 0 }] }),
+  );
+  expect(expired.activeLease).toBeUndefined();
+
+  // The leased target dropping out of the candidate set dissolves the lease.
+  const narrowed = prepareRoute(
+    routeInput({
+      prefixHits: [leasedHit],
+      candidateModels: [SONNET],
+      chainsByModel: new Map([[SONNET, ["sonnet-h1", "sonnet-h2"]]]),
+    }),
+  );
+  expect(narrowed.activeLease).toBeUndefined();
+});
+
+test("a prefetched lease is recovered from any recent conversation row", () => {
+  const base = routeInput().prefixHits![0]!;
+  // The prefetch landed on a shallower row; a later turn appended the deeper
+  // row without it.
+  const stamped = {
+    ...base,
+    hash: "mini-h1",
+    updated_at: HIT_WRITTEN_AT,
+    pending_lease_model: MINI,
+    pending_lease_reasoning_effort: "medium" as const,
+    pending_lease_turns: 10,
+    pending_lease_reason: "prefetched",
+  };
+  // The final hold turn writes a zero countdown; adoption keys on it.
+  const deeper = {
+    ...base,
+    hash: "mini-h2",
+    message_depth: 2,
+    lease_turns_remaining: 0,
+  };
+
+  const prepared = prepareRoute(routeInput({ prefixHits: [stamped, deeper] }));
+  expect(prepared.pendingLease).toEqual({
+    model: MINI,
+    reasoningEffort: "medium",
+    turns: 10,
+    reason: "prefetched",
+  });
+
+  // A pending lease whose pair is no longer a candidate dissolves.
+  const narrowed = prepareRoute(
+    routeInput({
+      prefixHits: [{ ...stamped, pending_lease_model: "openai/gone" }, deeper],
+    }),
+  );
+  expect(narrowed.pendingLease).toBeUndefined();
+
+  // A fallback-served turn writes no countdown: the broken commitment must
+  // not be resurrected by the stale prefetch on older rows.
+  const broken = prepareRoute(
+    routeInput({
+      prefixHits: [stamped, { ...base, hash: "mini-h2", message_depth: 2 }],
+    }),
+  );
+  expect(broken.pendingLease).toBeUndefined();
+});
+
 test("cross-model anchors size the tail from the candidate's chain", () => {
   const prepared = prepareRoute(routeInput({
     tailCharsFor: (model, hash) =>

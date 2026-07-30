@@ -7,7 +7,7 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_ as sa_or, select, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import json
 
 from agent_host.contracts import (
+    RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
     RoutingPrefixStateIngestPayload,
     RoutingRequestIngestPayload,
@@ -34,6 +35,7 @@ from agent_host.db import (
     RoutingToolSkillEvent,
     RoutingToolResultObservation,
 )
+from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 
@@ -59,6 +61,13 @@ ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
 CONVERSATION_TITLE_MAX_CHARS = 80
 REASONING_BUCKET_MAX_CHARS = 32
+
+
+def _scalar_max(session: AsyncSession, left, right):
+    """Dialect-portable scalar max: PostgreSQL only has aggregate max."""
+    if session.get_bind().dialect.name == "postgresql":
+        return func.greatest(left, right)
+    return func.max(left, right)
 
 
 def _prefix_entry_insert(session: AsyncSession):
@@ -229,6 +238,57 @@ class RoutingRequestLogService:
             await session.rollback()
             return False
         return True
+
+    async def record_pending_lease(
+        self,
+        session: AsyncSession,
+        payload: RoutingPendingLeaseIngestPayload,
+    ) -> int:
+        """Stamp or clear the conversation's prefetched lease decision.
+
+        Every recent row of the conversation is updated: the prefetch lands
+        asynchronously, and the expiry turn's resolve must find the result on
+        whichever row is deepest by then.
+        """
+        lease = payload.pending_lease
+        zdr = bool(
+            await session.scalar(
+                select(ModelRouter.zdr).where(ModelRouter.id == payload.router_id)
+            )
+        )
+        cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
+        result = await session.execute(
+            update(RoutingPrefixEntry)
+            .where(
+                RoutingPrefixEntry.router_id == payload.router_id,
+                RoutingPrefixEntry.conversation_id == payload.conversation_id,
+                RoutingPrefixEntry.updated_at > cutoff,
+                # Generation fence: a write decided at a shallower conversation
+                # depth than the last applied one is a stale prefetch.
+                sa_or(
+                    RoutingPrefixEntry.pending_lease_decided_at_depth.is_(None),
+                    RoutingPrefixEntry.pending_lease_decided_at_depth
+                    <= payload.decided_at_depth,
+                ),
+            )
+            # The in-Python criteria evaluator chokes on naive-vs-aware
+            # datetime comparison under SQLite; fetch-free synchronization is
+            # correct here because no loaded entries are reused after this.
+            .execution_options(synchronize_session=False)
+            .values(
+                pending_lease_model=None if lease is None else lease.model,
+                pending_lease_reasoning_effort=(
+                    None if lease is None else lease.reasoning_effort
+                ),
+                pending_lease_turns=None if lease is None else lease.turns,
+                pending_lease_reason=(
+                    None if lease is None or zdr else lease.reason
+                ),
+                pending_lease_decided_at_depth=payload.decided_at_depth,
+            )
+        )
+        await session.commit()
+        return int(result.rowcount or 0)
 
     async def record_conversation_title(
         self,
@@ -493,6 +553,16 @@ class RoutingRequestLogService:
                     entry.reasoning_bucket,
                     max_chars=REASONING_BUCKET_MAX_CHARS,
                 ),
+                "lease_turns_remaining": entry.lease_turns_remaining,
+                "pending_lease_model": entry.pending_lease_model,
+                "pending_lease_reasoning_effort": entry.pending_lease_reasoning_effort,
+                "pending_lease_turns": entry.pending_lease_turns,
+                "pending_lease_reason": entry.pending_lease_reason,
+                # Every row carries a fence at its own conversation depth so a
+                # slow prefetch decided earlier cannot stamp rows appended
+                # after a newer clear or stamp (the fence column is never
+                # NULL-writable on post-feature rows).
+                "pending_lease_decided_at_depth": entry.block_depth,
                 "reason": (
                     clip_optional_string(entry.reason, max_chars=REASON_MAX_CHARS)
                     if not zdr
@@ -513,9 +583,33 @@ class RoutingRequestLogService:
                 insert_entry.values(**values).on_conflict_do_update(
                     index_elements=[RoutingPrefixEntry.prefix_hash],
                     set_={
-                        key: value
-                        for key, value in values.items()
-                        if key != "prefix_hash"
+                        **{
+                            key: value
+                            for key, value in values.items()
+                            # Pending-lease state is owned by record_pending_lease;
+                            # a turn's re-application must not wipe a stamp that
+                            # landed between the fast write and the full report.
+                            if key
+                            not in (
+                                "prefix_hash",
+                                "pending_lease_model",
+                                "pending_lease_reasoning_effort",
+                                "pending_lease_turns",
+                                "pending_lease_reason",
+                                "pending_lease_decided_at_depth",
+                            )
+                        },
+                        # Re-application must not lower a fence a deeper
+                        # clear or stamp already raised on this row. Scalar
+                        # two-argument max is `greatest` on PostgreSQL and
+                        # `max` on SQLite.
+                        "pending_lease_decided_at_depth": _scalar_max(
+                            session,
+                            func.coalesce(
+                                RoutingPrefixEntry.pending_lease_decided_at_depth, 0
+                            ),
+                            entry.block_depth,
+                        ),
                     },
                     where=RoutingPrefixEntry.updated_at < cache_clock,
                 )

@@ -98,14 +98,19 @@ class GrpoPolicyRuntime:
             if config.resume_checkpoint is not None
             else None
         )
+        # Quantized deployments serve a pinned checkpoint: no optimizer, no
+        # /update. Training stays bf16.
+        self.inference_only = os.environ.get("GRPO_QUANT", "bf16") != "bf16"
         self.tokenizer, self.model = load_router_model(
             config.model_name,
             adapter,
-            trainable=True,
+            trainable=not self.inference_only,
             lora_r=config.lora_r,
             lora_alpha=config.lora_alpha,
         )
-        self.optimizer = optimizer_for(self.model, config.learning_rate)
+        self.optimizer = (
+            None if self.inference_only else optimizer_for(self.model, config.learning_rate)
+        )
         self.policy_version = 0
         self.applied_updates: dict[str, dict[str, Any]] = {}
         self._fatal_error: str | None = None
@@ -246,6 +251,10 @@ class GrpoPolicyRuntime:
     def update(self, request: UpdateRequest) -> dict[str, Any]:
         with self._lock:
             self._require_healthy()
+            if self.inference_only:
+                raise ValueError(
+                    "this deployment serves a pinned quantized checkpoint and does not train"
+                )
             previous_result = self.applied_updates.get(request.update_id)
             if previous_result is not None:
                 return previous_result
@@ -257,7 +266,8 @@ class GrpoPolicyRuntime:
             try:
                 result = self._apply_update(request)
             except Exception:
-                self.optimizer.zero_grad(set_to_none=True)
+                if self.optimizer is not None:
+                    self.optimizer.zero_grad(set_to_none=True)
                 self.model.eval()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
@@ -269,6 +279,8 @@ class GrpoPolicyRuntime:
         self._fatal_error = message
 
     def _apply_update(self, request: UpdateRequest) -> dict[str, Any]:
+        if self.optimizer is None:
+            raise RuntimeError("updates require a trainable (bf16) deployment")
         decisions, skipped_count = self._prepare_decisions(request.decisions)
         total_weight = sum(decision.weight for decision in decisions)
         if total_weight <= 0:
@@ -442,6 +454,8 @@ class GrpoPolicyRuntime:
         update_id: str,
         update_result: dict[str, Any],
     ) -> None:
+        if self.optimizer is None:
+            raise RuntimeError("checkpoints require a trainable (bf16) deployment")
         checkpoint = self._checkpoint_path()
         staging = self.config.output_dir / f".{checkpoint.name}.{os.getpid()}.tmp"
         if checkpoint.exists():
@@ -494,11 +508,15 @@ class GrpoPolicyRuntime:
             map_location="cpu",
             weights_only=False,
         )
-        self.optimizer.load_state_dict(state["optimizer"])
+        if self.optimizer is not None:
+            self.optimizer.load_state_dict(state["optimizer"])
         self.policy_version = int(state["policyVersion"])
         self.applied_updates = dict(state.get("appliedUpdates", {}))
         torch.set_rng_state(state["torchRng"])
-        torch.cuda.set_rng_state_all(state["cudaRng"])
+        # A checkpoint from an N-GPU trainer can restore onto fewer devices
+        # (e.g. quantized single-GPU serving); extra per-device states are
+        # irrelevant there because sampling seeds per request.
+        torch.cuda.set_rng_state_all(state["cudaRng"][: torch.cuda.device_count()])
 
 
 def _pack_decision_chunks(

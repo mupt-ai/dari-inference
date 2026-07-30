@@ -1,6 +1,8 @@
 import {
   prepareCandidates,
   conversationMessages,
+  type ActiveLease,
+  type PendingLease,
   type CandidateCostEstimate,
   type CandidateModelMetadata,
   type ChainHits,
@@ -36,6 +38,11 @@ export type RoutingContext = {
   hits: ChainHits;
   reportingCostEstimates: CandidateCostEstimate[];
   previousDecision?: PreviousDecision;
+  // Unexpired lease commitment recovered from this conversation's prefix
+  // chain; the runtime serves it without consulting the selector.
+  activeLease?: ActiveLease;
+  // Next lease prefetched before expiry; adopted when no lease is active.
+  pendingLease?: PendingLease;
   pricing: PricingLookup;
   conversationId: string;
   isNewConversation: boolean;
@@ -152,6 +159,8 @@ export async function buildRoutingContext(args: {
     ...(prepared.previousDecision !== undefined
       ? { previousDecision: prepared.previousDecision }
       : {}),
+    ...(prepared.activeLease !== undefined ? { activeLease: prepared.activeLease } : {}),
+    ...(prepared.pendingLease !== undefined ? { pendingLease: prepared.pendingLease } : {}),
     pricing,
     conversationId,
     isNewConversation,

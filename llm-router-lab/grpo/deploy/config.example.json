@@ -16,7 +16,8 @@
     "servedModel": "router-grpo-v10-nf4",
     "maxPromptTokens": 65536,
     "maxActions": 26,
-    "maxThinkingTokens": 0
+    "maxThinkingTokens": 0,
+    "leaseProtocol": false
   },
   "modal": {
     "appName": "router-grpo-v10-nf4",
@@ -24,7 +25,7 @@
     "apiSecretName": "router-grpo-v10-nf4",
     "modelCacheVolume": "router-grpo-huggingface-cache",
     "gpu": "H100",
-    "gpuMinContainers": 0,
+    "gpuMinContainers": 1,
     "gpuMaxContainers": 1,
     "gpuScaledownWindowSeconds": 60,
     "gpuStartupTimeoutSeconds": 420,

@@ -137,6 +137,10 @@ export type SelectorBackend = {
   contextWindowChars: () => Promise<number>;
   prepareMessages?: (messages: ChatMessage[]) => ChatMessage[];
   select: SelectorAdapter;
+  // Turn commitments this backend's deployed policy advertises; empty or
+  // absent means per-turn decisions (the runtime then applies its stateless
+  // hold). Async because the menu is discovered from the policy endpoint.
+  negotiatedLeaseTurns?: () => Promise<readonly number[]>;
 };
 
 export type SelectorBackends = {

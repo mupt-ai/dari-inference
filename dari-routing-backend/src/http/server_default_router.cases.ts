@@ -65,6 +65,20 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
   });
   let policyCalls = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) === "https://policy.example.test/models") {
+      return Response.json({
+        object: "list",
+        data: [
+          {
+            id: "router-grpo-fullctx150-nf4",
+            object: "model",
+            created: 0,
+            owned_by: "private",
+            lease_protocol: false,
+          },
+        ],
+      });
+    }
     if (String(input) !== "https://policy.example.test/chat/completions") {
       return await backendFetch(input, init);
     }

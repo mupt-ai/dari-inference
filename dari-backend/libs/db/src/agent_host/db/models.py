@@ -2388,6 +2388,14 @@ class RoutingPrefixEntry(Base):
     # omitted/off payloads). Effort-keyed provider caches keep one warm
     # partition per bucket; NULL on entries written before buckets existed.
     reasoning_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lease_turns_remaining: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pending_lease_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_lease_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_lease_turns: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pending_lease_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_lease_decided_at_depth: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

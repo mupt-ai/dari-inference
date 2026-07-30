@@ -41,6 +41,10 @@ class ServiceConfig:
     max_prompt_tokens: int
     max_actions: int
     max_thinking_tokens: int
+    # Whether this adapter speaks the lease protocol ({"action","turns"}).
+    # Advertised on /v1/models; the routing backend then offers its own
+    # SELECTOR_LEASE_TURNS menu, so no lease lengths live in deploy config.
+    lease_protocol: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,8 +162,9 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
     service = _object(raw["service"], "service")
     _exact_keys(
         service,
-        {"servedModel", "maxPromptTokens", "maxActions", "maxThinkingTokens"},
+        {"servedModel", "maxPromptTokens", "maxActions", "maxThinkingTokens", "leaseProtocol"},
         "service",
+        optional={"leaseProtocol"},
     )
     max_thinking_tokens = service["maxThinkingTokens"]
     # 0 answers with the action directly.
@@ -178,6 +183,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             service["maxActions"], "service.maxActions", 2, MAX_ROUTER_ACTIONS
         ),
         max_thinking_tokens=max_thinking_tokens,
+        lease_protocol=_lease_protocol(service.get("leaseProtocol")),
     )
 
     modal = _object(raw["modal"], "modal")
@@ -372,12 +378,26 @@ def _object(value: Any, label: str) -> dict[str, Any]:
     return value
 
 
-def _exact_keys(value: dict[str, Any], expected: set[str], label: str) -> None:
+def _exact_keys(
+    value: dict[str, Any],
+    expected: set[str],
+    label: str,
+    optional: set[str] | None = None,
+) -> None:
     actual = set(value)
-    if actual != expected:
-        missing = sorted(expected - actual)
+    required = expected - (optional or set())
+    if not required <= actual or not actual <= expected:
+        missing = sorted(required - actual)
         unknown = sorted(actual - expected)
         raise ValueError(f"{label} keys mismatch; missing={missing}, unknown={unknown}")
+
+
+def _lease_protocol(value: Any) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError("service.leaseProtocol must be a boolean")
+    return value
 
 
 def _string(value: Any, label: str) -> str:

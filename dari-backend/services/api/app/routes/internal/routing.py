@@ -23,6 +23,8 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RoutingConversationTitleIngestPayload,
     RoutingConversationTitleIngestResponseBody,
+    RoutingPendingLeaseIngestPayload,
+    RoutingPendingLeaseIngestResponseBody,
     RoutingPrefixStateIngestPayload,
     RoutingPrefixStateIngestResponseBody,
     RoutingRequestIngestPayload,
@@ -258,6 +260,11 @@ async def resolve_model_router(
                 tool_choice_fp=hit.tool_choice_fp,
                 response_format_fp=hit.response_format_fp,
                 reasoning_bucket=hit.reasoning_bucket,
+                lease_turns_remaining=hit.lease_turns_remaining,
+                pending_lease_model=hit.pending_lease_model,
+                pending_lease_reasoning_effort=hit.pending_lease_reasoning_effort,
+                pending_lease_turns=hit.pending_lease_turns,
+                pending_lease_reason=hit.pending_lease_reason,
                 reason=hit.reason,
                 updated_at=hit.updated_at,
             )
@@ -332,6 +339,28 @@ async def ingest_routing_prefix_state(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RoutingPrefixStateIngestResponseBody(applied=applied)
+
+
+@router.post(
+    "/prefix-entries/pending-lease",
+    response_model=RoutingPendingLeaseIngestResponseBody,
+)
+async def ingest_routing_pending_lease(
+    payload: RoutingPendingLeaseIngestPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+) -> RoutingPendingLeaseIngestResponseBody:
+    """Stamp or clear a conversation's prefetched lease decision."""
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    updated = await service.record_pending_lease(session, payload)
+    return RoutingPendingLeaseIngestResponseBody(updated_rows=updated)
 
 
 @router.post(

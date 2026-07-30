@@ -296,9 +296,18 @@ export class RequestReporter {
       const decision = this.decision;
       const selectedModel = decision?.selectedModel ?? null;
       const reasoningBucket = decision?.reasoningEffort ?? null;
-      const nextModel = this.nextDecision?.selectedModel ?? selectedModel;
-      const nextReasoningEffort =
-        this.nextDecision?.reasoningEffort ?? reasoningBucket;
+      // A completed fallback attempt means the intended pair failed this
+      // turn: the next-turn recommendation and any lease countdown follow the
+      // pair that actually served instead of re-pinning the failed one.
+      const fallbackServed = this.providerAttempts.some(
+        (attempt) => attempt.role === "fallback" && attempt.outcome === "completed",
+      );
+      const nextModel = fallbackServed
+        ? selectedModel
+        : this.nextDecision?.selectedModel ?? selectedModel;
+      const nextReasoningEffort = fallbackServed
+        ? reasoningBucket
+        : this.nextDecision?.reasoningEffort ?? reasoningBucket;
       const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
       const keySource = selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
@@ -327,6 +336,15 @@ export class RequestReporter {
               nextModel,
               nextReasoningEffort,
               reasoningBucket,
+              // The strategy stamps remaining = turns - 1 assuming the
+              // granting turn served the leased pair. A speculative switch
+              // serves the previous pair instead, so the commitment has not
+              // started: credit the turn back.
+              leaseTurnsRemaining: leaseCountdownForPrefix({
+                served: decision ?? null,
+                next: this.nextDecision,
+                fallbackServed,
+              }),
               reason: a.zdr ? null : (this.nextDecision?.reason ?? decision?.reason ?? null),
               chain: selectedChain,
               looseChain: a.looseChain,
@@ -358,6 +376,20 @@ export class RequestReporter {
       // resolves this turn's conversation id and next-model prediction.
       // The full report below re-applies the same state idempotently, so a
       // lost or timed-out fast write only degrades to the old ordering.
+      // A completed fallback breaks any lease commitment, prefetched ones
+      // included: without this clear, a stale stamp could outlive the broken
+      // lease and be adopted after a later lease whose own prefetch failed.
+      // The depth fence orders it safely against in-flight prefetch writes.
+      if (fallbackServed) {
+        trackBackgroundTelemetry(
+          reportPendingLease({
+            routerId: a.routerId,
+            conversationId: a.conversationId,
+            decidedAtDepth: a.blockDepth,
+            lease: null,
+          }),
+        );
+      }
       if (prefixEntry !== null || touchedHash !== null) {
         this.prefixStatePromise = reportPrefixState({
           organization_id: a.credentials.organization_id,
@@ -531,6 +563,8 @@ export function buildCompletedPrefixHit(args: {
   nextModel: string | null;
   nextReasoningEffort: ReasoningEffort | null;
   reasoningBucket: ReasoningEffort | null;
+  // Countdown persisted by lease-aware routing; null when deciding per turn.
+  leaseTurnsRemaining: number | null;
   reason: string | null;
   chain: string[];
   looseChain: readonly string[];
@@ -568,8 +602,63 @@ export function buildCompletedPrefixHit(args: {
     tool_choice_fp: args.fingerprints.tool_choice_fp,
     response_format_fp: args.fingerprints.response_format_fp,
     reasoning_bucket: args.reasoningBucket,
+    lease_turns_remaining: args.leaseTurnsRemaining,
     reason: args.reason,
   };
+}
+
+export function leaseCountdownForPrefix(args: {
+  served: RoutingDecision | null;
+  next: RoutingDecision | null;
+  // True when a completed fallback attempt served this turn: the granted
+  // pair failed, so no countdown survives regardless of who granted it.
+  fallbackServed?: boolean;
+}): number | null {
+  if (args.fallbackServed === true) return null;
+  const granted = args.next ?? args.served;
+  const remaining = granted?.leaseTurnsRemaining;
+  if (remaining === undefined || remaining === null) return null;
+  const servedGrantedPair =
+    args.next === null ||
+    (args.served !== null &&
+      args.served.selectedModel === args.next.selectedModel &&
+      args.served.reasoningEffort === args.next.reasoningEffort);
+  return servedGrantedPair ? remaining : remaining + 1;
+}
+
+export async function reportPendingLease(args: {
+  routerId: string;
+  conversationId: string;
+  // Conversation depth this write was decided at; the control plane fences
+  // out writes decided shallower than the last applied one.
+  decidedAtDepth: number;
+  lease: {
+    model: string;
+    reasoningEffort: string;
+    turns: number;
+    reason: string;
+  } | null;
+}): Promise<void> {
+  try {
+    const response = await internalBackendFetch("/internal/routing/prefix-entries/pending-lease", {
+      router_id: args.routerId,
+      conversation_id: args.conversationId,
+      decided_at_depth: args.decidedAtDepth,
+      pending_lease: args.lease === null
+        ? null
+        : {
+            model: args.lease.model,
+            reasoning_effort: args.lease.reasoningEffort,
+            turns: args.lease.turns,
+            reason: args.lease.reason,
+          },
+    });
+    if (!response.ok) {
+      console.error(`pending-lease ingest failed with status ${response.status}`);
+    }
+  } catch (error) {
+    console.error("pending-lease ingest failed", error);
+  }
 }
 
 function prefixEntryForIngest(hit: CompletedPrefixHit): Record<string, unknown> {

@@ -15,6 +15,7 @@ import {
   FIXED_TURN_CACHE_HIT_PROBABILITY,
   FIXED_TURN_COST_COMPARISON_TURNS,
   FIXED_TURN_COST_PROJECTED_TURNS,
+  SELECTOR_LEASE_TURNS,
 } from "../src/fixed_turn_cost_config.js";
 import { routingCandidateKey } from "../src/types.js";
 import type { ReasoningEffort, RouterPrefixHit } from "../src/types.js";
@@ -865,4 +866,12 @@ test("a provider that does not bill writes still prices fresh tokens as input", 
   });
 
   expect(estimate.est_input_cost_usd).toBeCloseTo((estimate.est_prompt_tokens * 1.4) / 1_000_000, 10);
+});
+
+test("every selector lease length is a priced cost horizon", () => {
+  // The serving menu is the code constant; the prompt prices actions at the
+  // projected horizons, so the menu must never offer an unpriced commitment.
+  for (const turns of SELECTOR_LEASE_TURNS) {
+    expect(FIXED_TURN_COST_PROJECTED_TURNS).toContain(turns);
+  }
 });

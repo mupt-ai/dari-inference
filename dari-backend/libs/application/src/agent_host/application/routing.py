@@ -275,6 +275,11 @@ class ResolvedRoutingPrefixHit:
     tool_choice_fp: str
     response_format_fp: str
     reasoning_bucket: str | None
+    lease_turns_remaining: int | None
+    pending_lease_model: str | None
+    pending_lease_reasoning_effort: str | None
+    pending_lease_turns: int | None
+    pending_lease_reason: str | None
     reason: str | None
     updated_at: datetime
 
@@ -1165,6 +1170,11 @@ class ModelRouterService:
                     model_id=entry.model,
                     model_configs=model_configs,
                 ),
+                lease_turns_remaining=entry.lease_turns_remaining,
+                pending_lease_model=entry.pending_lease_model,
+                pending_lease_reasoning_effort=entry.pending_lease_reasoning_effort,
+                pending_lease_turns=entry.pending_lease_turns,
+                pending_lease_reason=None if zdr else entry.pending_lease_reason,
                 # ZDR ingest already stores NULL reasons, but entries written
                 # before a router toggled ZDR on may still carry one; never
                 # serve reasons for a ZDR router.

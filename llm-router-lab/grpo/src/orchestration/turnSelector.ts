@@ -273,7 +273,11 @@ export class GrpoTrajectoryTurnSelector {
     candidates: ProductionRoutingCandidate[],
     request: JsonObject,
   ): ModelTurnSelection {
-    const leasedCandidate = decision.servedCandidate ?? decision.candidate;
+    // Holds serve the policy-committed pair, matching production where held
+    // turns follow next_model. What actually served (speculative or fallback)
+    // still reaches routing state via lastServedCandidate; the commitment
+    // itself stays on the credited action.
+    const leasedCandidate = decision.candidate;
     if (!candidates.some((candidate) => sameCandidate(candidate, leasedCandidate))) {
       throw new Error("GRPO leased candidate left the production candidate set mid-lease");
     }

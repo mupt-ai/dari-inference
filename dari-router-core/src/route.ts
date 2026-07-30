@@ -15,7 +15,14 @@ import {
 import { warmPrefixHits } from "./cache_behavior.js";
 import type { ReasoningCacheScopeLookup } from "./cache_scope.js";
 import { RouterCoreError } from "./errors.js";
-import { compatiblePreviousDecision, previousDecisionFromHit } from "./previous_decision.js";
+import {
+  activeLeaseFromHit,
+  compatiblePreviousDecision,
+  pendingLeaseFromHit,
+  previousDecisionFromHit,
+  type ActiveLease,
+  type PendingLease,
+} from "./previous_decision.js";
 import {
   resolveStrategyCandidates,
   type StrategyCandidateResolution,
@@ -103,6 +110,12 @@ export type CandidatePreparation = {
   // Depth of that identity hit, for host reporting. Null when no hit.
   identityMatchDepth: number | null;
   previousDecision?: PreviousDecision;
+  // Unexpired lease recovered from the identity hit, when its target is still
+  // a compatible candidate. The host may serve it without consulting the
+  // selector.
+  activeLease?: ActiveLease;
+  // Next lease prefetched before expiry; adopted when activeLease is absent.
+  pendingLease?: PendingLease;
   // Pre-strategy estimates for every compatible candidate, kept for
   // reporting/audit even when pruning later narrows the candidate set.
   costEstimates: CandidateCostEstimate[];
@@ -136,6 +149,8 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
   );
   let conversationId: string | null = null;
   let identityMatchDepth: number | null = null;
+  let activeLease: ActiveLease | undefined;
+  let pendingLease: PendingLease | undefined;
 
   try {
     // Warmth: strict chains over hits still inside the warmth window — cost
@@ -159,6 +174,22 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
         compatible.candidates,
         zdr,
       );
+      activeLease = activeLeaseFromHit(identityHit.entry, compatible.candidates);
+      // The prefetch write lands on whatever rows existed when the policy
+      // finished, and later turns append rows without it, so the pending
+      // lease is recovered from any recent row of this conversation — but
+      // only when the previous lease ran to completion. The final hold turn
+      // writes a zero countdown; a fallback-served turn writes none, and its
+      // broken commitment must not be resurrected by a stale prefetch.
+      if (identityHit.entry.lease_turns_remaining === 0) {
+        const conversationHits = (input.prefixHits ?? [])
+          .filter((hit) => hit.conversation_id === identityHit.entry.conversation_id)
+          .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+        for (const hit of conversationHits) {
+          pendingLease = pendingLeaseFromHit(hit, compatible.candidates);
+          if (pendingLease !== undefined) break;
+        }
+      }
     }
 
     const conversation = conversationMessages({ messages: input.messages });
@@ -213,6 +244,8 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     conversationId,
     identityMatchDepth,
     ...(previousDecision !== undefined ? { previousDecision } : {}),
+    ...(activeLease !== undefined ? { activeLease } : {}),
+    ...(pendingLease !== undefined ? { pendingLease } : {}),
     costEstimates,
     candidateResolution,
     warnings,

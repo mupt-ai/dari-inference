@@ -1,5 +1,6 @@
 import {
   CHARS_PER_TOKEN,
+  SELECTOR_LEASE_TURNS,
   anonymizeSelectorInput,
   assignAnonymousActions,
   buildAnonymousPolicyPrompt,
@@ -67,18 +68,32 @@ export function createGrpoPolicySelectorBackend(
       "GRPO policy timeout",
     ),
   };
+  // The menu itself is the code constant SELECTOR_LEASE_TURNS; the endpoint
+  // only advertises whether the deployed policy speaks the lease protocol
+  // (/v1/models lease_protocol). Cached for the process lifetime; a failed
+  // discovery fails the request loudly and retries on the next one.
+  let advertisedProtocol: Promise<boolean> | undefined;
+  const negotiatedLeaseTurns = (): Promise<readonly number[]> => {
+    advertisedProtocol ??= fetchLeaseProtocol(config).catch((error) => {
+      advertisedProtocol = undefined;
+      throw error;
+    });
+    return advertisedProtocol.then((leases) => (leases ? SELECTOR_LEASE_TURNS : []));
+  };
   return {
     selectorModel: "grpo-policy",
+    negotiatedLeaseTurns,
     contextWindowChars: async () => config.maxPromptTokens * CHARS_PER_TOKEN,
     prepareMessages: (messages) =>
       compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
-    select: (args) => callGrpoPolicy(args, config),
+    select: (args) => callGrpoPolicy(args, config, negotiatedLeaseTurns),
   };
 }
 
 async function callGrpoPolicy(
   args: SelectorAdapterArgs,
   config: Required<GrpoPolicyConfig>,
+  negotiatedLeaseTurns: () => Promise<readonly number[]>,
 ): Promise<SelectorRun> {
   if (args.candidates.length === 1) {
     const only = args.candidates[0]!;
@@ -98,6 +113,8 @@ async function callGrpoPolicy(
     };
   }
 
+  const menu = await negotiatedLeaseTurns();
+  const leaseTurns = menu.length > 0 ? [...menu] : undefined;
   const slots = assignAnonymousActions(args.candidates, randomUnitInterval);
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
@@ -105,11 +122,12 @@ async function callGrpoPolicy(
     config.model,
     policyPrompt.messages,
     policyPrompt.actions,
+    leaseTurns,
   );
   const sample = await requestPolicyCompletion(config, selectorRequest);
   let selected: ReturnType<typeof parseAnonymousActionSelection>;
   try {
-    selected = parseAnonymousActionSelection(sample.completion, slots);
+    selected = parseAnonymousActionSelection(sample.completion, slots, leaseTurns);
   } catch {
     throw invalidPolicyResponse();
   }
@@ -122,7 +140,14 @@ async function callGrpoPolicy(
   const decision: RoutingDecision = {
     selectedModel: selectedCandidate.model,
     reasoningEffort: selectedCandidate.reasoningEffort,
-    reason: `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`,
+    reason:
+      selected.turns === undefined
+        ? `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`
+        : `Policy leased ${selectedCandidate.model}/${selectedCandidate.reasoningEffort} ` +
+          `for ${selected.turns} turns.`,
+    ...(selected.turns === undefined
+      ? {}
+      : { leaseTurnsRemaining: selected.turns - 1 }),
   };
   const selectorModel = `grpo-policy/${sample.model}@${sample.hfAdapterRevision.slice(0, 12)}`;
 
@@ -142,6 +167,7 @@ async function callGrpoPolicy(
       thinking_token_count: sample.thinkingTokens,
       inference_latency_ms: sample.inferenceLatencyMs,
       selected_action: selected.action,
+      ...(selected.turns === undefined ? {} : { selected_lease_turns: selected.turns }),
     },
     latencyMs: Date.now() - args.startedAt,
   };
@@ -151,6 +177,7 @@ function policySelectorRequest(
   model: string,
   messages: ChatCompletionRequest["messages"],
   actions: string[],
+  leaseTurns: number[] | undefined,
 ): ChatCompletionRequest {
   return {
     model,
@@ -164,8 +191,13 @@ function policySelectorRequest(
         schema: {
           type: "object",
           additionalProperties: false,
-          properties: { action: { type: "string", enum: actions } },
-          required: ["action"],
+          properties: {
+            action: { type: "string", enum: actions },
+            ...(leaseTurns === undefined
+              ? {}
+              : { turns: { type: "integer", enum: leaseTurns } }),
+          },
+          required: leaseTurns === undefined ? ["action"] : ["action", "turns"],
         },
       },
     },
@@ -213,6 +245,47 @@ function requiredConfigValue(value: string, label: string): string {
   const normalized = value.trim();
   if (!normalized) throw configurationError(`${label} is required.`);
   return normalized;
+}
+
+async function fetchLeaseProtocol(
+  config: Required<GrpoPolicyConfig>,
+): Promise<boolean> {
+  let response: Response;
+  try {
+    response = await fetch(`${config.endpoint}/models`, {
+      headers: { authorization: `Bearer ${config.bearerToken}` },
+      signal: AbortSignal.timeout(config.timeoutMs),
+    });
+  } catch {
+    throw new HttpError(
+      502,
+      "GRPO policy protocol discovery failed.",
+      "selector_execution_failed",
+    );
+  }
+  if (!response.ok) {
+    throw new HttpError(
+      502,
+      `GRPO policy protocol discovery returned HTTP ${response.status}.`,
+      "selector_execution_failed",
+    );
+  }
+  const body = (await response.json().catch(() => null)) as {
+    data?: Array<{ id?: string; lease_protocol?: unknown }>;
+  } | null;
+  const entry = body?.data?.find((model) => model.id === config.model);
+  if (entry === undefined) {
+    throw new HttpError(
+      502,
+      `GRPO policy endpoint does not serve ${config.model}.`,
+      "selector_execution_failed",
+    );
+  }
+  // Absent means a legacy per-turn deployment; anything but a boolean is a
+  // malformed advertisement.
+  const advertised = entry.lease_protocol ?? false;
+  if (typeof advertised !== "boolean") throw invalidPolicyResponse();
+  return advertised;
 }
 
 function positiveIntegerConfig(

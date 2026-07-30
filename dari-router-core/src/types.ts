@@ -77,6 +77,10 @@ export type RoutingDecision = {
   selectedModel: string;
   reasoningEffort: ReasoningEffort;
   reason: string;
+  // Turns still committed to this selection after the current one, when a
+  // lease-aware policy made (or is holding) a commitment. The serving layer
+  // persists the countdown on the conversation's prefix chain.
+  leaseTurnsRemaining?: number;
 };
 
 export type RouterEvalScore = {
@@ -124,6 +128,17 @@ export type RouterPrefixHit = {
   // Effective reasoning bucket the serving request ran with ("off" groups
   // omitted/off payloads). Null on entries written before buckets existed.
   reasoning_bucket?: string | null;
+  // Turns still committed to next_model/next_reasoning_effort by a lease-aware
+  // policy. Positive while a lease holds; absent or null when routing decides
+  // per turn.
+  lease_turns_remaining?: number | null;
+  // Next lease decided ahead of expiry (the serving-side analogue of
+  // training's n-lag prefetch). Adopted when the active lease runs out, so the
+  // expiry turn pays no decision latency.
+  pending_lease_model?: string | null;
+  pending_lease_reasoning_effort?: ReasoningEffort | null;
+  pending_lease_turns?: number | null;
+  pending_lease_reason?: string | null;
   reason: string | null;
   updated_at: string;
 };

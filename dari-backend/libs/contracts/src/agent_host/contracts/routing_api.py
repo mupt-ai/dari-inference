@@ -524,6 +524,15 @@ class ResolveRouterPrefixHitBody(BaseModel):
     # Effective reasoning bucket the entry was written under ("off" groups
     # omitted/off payloads); None on entries stored before buckets existed.
     reasoning_bucket: str | None = None
+    # Turns still committed to next_model by a lease-aware policy; None when
+    # routing decides per turn.
+    lease_turns_remaining: int | None = None
+    # Next lease decided ahead of the active one's expiry; adopted by the
+    # routing runtime when the countdown runs out.
+    pending_lease_model: str | None = None
+    pending_lease_reasoning_effort: ReasoningEffort | None = None
+    pending_lease_turns: int | None = None
+    pending_lease_reason: str | None = None
     reason: str | None
     updated_at: datetime
 
@@ -656,6 +665,15 @@ class RoutingPrefixEntryIngest(BaseModel):
     # Effective reasoning bucket the serving request ran with ("off" groups
     # omitted/off payloads). Effort-keyed provider caches partition by this.
     reasoning_bucket: str | None = None
+    # Turns still committed to next_model by a lease-aware policy; None when
+    # routing decides per turn.
+    lease_turns_remaining: int | None = None
+    # Next lease decided ahead of the active one's expiry; adopted by the
+    # routing runtime when the countdown runs out.
+    pending_lease_model: str | None = None
+    pending_lease_reasoning_effort: ReasoningEffort | None = None
+    pending_lease_turns: int | None = None
+    pending_lease_reason: str | None = None
     reason: str | None = None
 
 
@@ -794,6 +812,43 @@ class RoutingPrefixStateIngestResponseBody(BaseModel):
     """Acknowledgement for one applied prefix-state write."""
 
     applied: bool
+
+
+class RoutingPendingLeaseBody(BaseModel):
+    """One prefetched lease decision awaiting adoption at expiry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str
+    reasoning_effort: ReasoningEffort
+    turns: int = Field(gt=0)
+    reason: str | None = None
+
+
+class RoutingPendingLeaseIngestPayload(BaseModel):
+    """Stamp (or clear, with null) the conversation's prefetched lease.
+
+    The write targets every recent prefix row of the conversation because the
+    prefetch completes asynchronously: rows appended after the policy call
+    started must also carry the result for the expiry turn's resolve to see.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str
+    conversation_id: str
+    # Conversation block depth when this write was decided (the prefetch's
+    # firing turn, or the adoption turn for a clear). Writes decided at a
+    # shallower depth than the last applied one are stale and ignored, so a
+    # slow prefetch cannot overwrite a newer stamp or a consume-clear.
+    decided_at_depth: int = Field(ge=0)
+    pending_lease: RoutingPendingLeaseBody | None = None
+
+
+class RoutingPendingLeaseIngestResponseBody(BaseModel):
+    """Acknowledgement with the number of prefix rows updated."""
+
+    updated_rows: int
 
 
 class RoutingConversationTitleIngestPayload(BaseModel):

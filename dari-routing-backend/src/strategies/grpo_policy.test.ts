@@ -21,10 +21,13 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
   });
   let policyBody: Record<string, unknown> | undefined;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    expect(String(input)).toBe("https://policy.example.test/chat/completions");
     expect(new Headers(init?.headers).get("authorization")).toBe(
       "Bearer policy-secret",
     );
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    expect(String(input)).toBe("https://policy.example.test/chat/completions");
     policyBody = JSON.parse(String(init?.body));
     const actions = policyActions(policyBody);
     return Response.json(
@@ -84,7 +87,10 @@ test("compacts long policy history exactly like GRPO training", async () => {
     model: policyModel,
   });
   let policyBody: Record<string, unknown> | undefined;
-  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
     policyBody = JSON.parse(String(init?.body));
     const actions = policyActions(policyBody);
     return Response.json(
@@ -163,16 +169,117 @@ test("constructs both selector backends at the environment boundary", () => {
   expect(backends.grpoPolicy.selectorModel).toBe("grpo-policy");
 });
 
+test("negotiates a lease when the policy advertises turn commitments", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test/",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let policyBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement(true));
+    }
+    policyBody = JSON.parse(String(init?.body));
+    const actions = policyActions(policyBody);
+    return Response.json(
+      policyResponse(JSON.stringify({ action: actions[0], turns: 10 }), 6),
+    );
+  }) as typeof fetch;
+
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "fix this deadlock" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+
+  const schema = (policyBody?.response_format as {
+    json_schema: { schema: { properties: Record<string, unknown>; required: string[] } };
+  }).json_schema.schema;
+  expect(schema.required).toEqual(["action", "turns"]);
+  expect(schema.properties.turns).toEqual({ type: "integer", enum: [5, 10, 30] });
+  expect(run.decision.leaseTurnsRemaining).toBe(9);
+  expect(run.decision.reason).toBe(
+    `Policy leased ${run.decision.selectedModel}/${run.decision.reasoningEffort} for 10 turns.`,
+  );
+  expect(run.usage).toMatchObject({ selected_lease_turns: 10 });
+});
+
+test("rejects a malformed lease-protocol advertisement", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json({
+        object: "list",
+        data: [{ id: policyModel, lease_protocol: [5, 10, 30] }],
+      });
+    }
+    throw new Error("unexpected request");
+  }) as typeof fetch;
+
+  const selection = selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+    selectorBackend,
+  });
+  await expect(selection).rejects.toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+});
+
+test("rejects a bare action completion when a lease was required", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement(true));
+    }
+    return Response.json(policyResponse('{"action":"A"}'));
+  }) as unknown as typeof fetch;
+
+  const selection = selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+  await expect(selection).rejects.toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+});
+
 test("rejects invalid GRPO policy actions", async () => {
   const selectorBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test",
     bearerToken: "policy-secret",
     model: policyModel,
   });
-  globalThis.fetch = (async () =>
-    Response.json(
-      policyResponse('{"action":"Z"}', 1),
-    )) as unknown as typeof fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    return Response.json(policyResponse('{"action":"Z"}', 1));
+  }) as unknown as typeof fetch;
 
   const selection = selectModel({
     request: {
@@ -236,6 +343,21 @@ function policyActions(body: Record<string, unknown> | undefined): string[] {
     json_schema: { schema: { properties: { action: { enum: string[] } } } };
   };
   return responseFormat.json_schema.schema.properties.action.enum;
+}
+
+function modelsAdvertisement(leaseProtocol = false) {
+  return {
+    object: "list",
+    data: [
+      {
+        id: policyModel,
+        object: "model",
+        created: 0,
+        owned_by: "private",
+        lease_protocol: leaseProtocol,
+      },
+    ],
+  };
 }
 
 function policyResponse(content: string, completionTokens = 3, thinkingTokens = 0) {
