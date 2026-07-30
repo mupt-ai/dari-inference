@@ -1,6 +1,7 @@
 // Routing-only cost estimates for comparing candidate models before selection.
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
+  CROSS_TOKENIZER_RATIO,
   isAnthropicFamily,
   isOpenAiFamily,
   openAiCachedPrefixTokens,
@@ -210,9 +211,22 @@ export function estimateCandidateCosts(args: {
         `missing prompt estimate for ${model}/${reasoningEffort}`,
       );
     }
-    const newTokens = Math.ceil(promptEstimate.chars / CHARS_PER_TOKEN);
     const anchor = selectPromptAnchor(args.hits, model, reasoningEffort, cacheScope);
     const reusesStoredPromptTokens = promptEstimate.reusesStoredPromptTokens;
+    const serializedTokens = Math.ceil(
+      promptEstimate.chars / CHARS_PER_TOKEN,
+    );
+    const tokenizerReference = anchor ?? args.hits.deepest;
+    const crossesTokenizerFamilies =
+      tokenizerReference !== undefined
+      && tokenizerFamily(model)
+        !== tokenizerFamily(tokenizerReference.entry.model);
+    // Candidate-specific serialization captures provider wire-shape
+    // differences. Preserve the separate pessimistic margin for tokenizer
+    // differences without borrowing the foreign model's measured token count.
+    const newTokens = crossesTokenizerFamilies
+      ? Math.round(serializedTokens * CROSS_TOKENIZER_RATIO)
+      : serializedTokens;
 
     let estPrompt = newTokens;
     if (anchor && reusesStoredPromptTokens) {

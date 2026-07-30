@@ -237,7 +237,7 @@ test("cross-model history uses the candidate's full provider-visible prompt", ()
   );
 
   expect(estimateByModel.get(MINI)?.est_prompt_tokens).toBe(2049);
-  expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(100);
+  expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(110);
 });
 
 test("stored input depth separates prompt accounting from output identity", () => {

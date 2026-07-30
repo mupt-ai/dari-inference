@@ -8,6 +8,7 @@ import {
 } from "../src/cost.js";
 import {
   ANTHROPIC_LOOKBACK_BLOCKS,
+  CROSS_TOKENIZER_RATIO,
   openAiCachedPrefixTokens,
 } from "../src/cache_behavior.js";
 import {
@@ -159,10 +160,14 @@ test("warm anthropic candidate pays read on prefix and write on tail", () => {
   expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * 0.3 + 1000 * 3.75) / 1e6, 10);
 
   // Foreign-model token counts are not evidence for this provider-visible
-  // prompt, so the cold candidate uses its full 1000-token estimate.
+  // prompt. The cold candidate reserializes the full prompt as 1000 tokens,
+  // then applies the cross-tokenizer safety margin.
   expect(gpt.warm_tokens).toBe(0);
-  expect(gpt.est_prompt_tokens).toBe(1000);
-  expect(gpt.est_input_cost_usd).toBeCloseTo((1000 * 1.75) / 1e6, 10);
+  expect(gpt.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
+  expect(gpt.est_input_cost_usd).toBeCloseTo(
+    (1000 * CROSS_TOKENIZER_RATIO * 1.75) / 1e6,
+    10,
+  );
   expect(gpt.output_cost_per_mtok).toBe(14);
 });
 
@@ -477,7 +482,7 @@ test("effort-keyed candidates ignore warm prefixes from other reasoning buckets"
   expect(sonnetHigh.warm_tokens).toBe(0);
   expect(gptHigh.warm_tokens).toBe(0);
   expect(sonnetHigh.est_prompt_tokens).toBe(1000);
-  expect(gptHigh.est_prompt_tokens).toBe(1000);
+  expect(gptHigh.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
 
   const [sonnetOff, gptOff] = estimates({ hits, reasoningEffort: "off" });
   expect(sonnetOff.warm_tokens).toBe(2000);
@@ -619,7 +624,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   }
 });
 
-test("foreign-model history does not seed provider prompt token estimates", () => {
+test("foreign-tokenizer history adds a margin to the provider's full prompt estimate", () => {
   const [glm] = estimates({
     candidates: ["fireworks/zai-org/GLM-5.2"],
     hits: [
@@ -637,7 +642,7 @@ test("foreign-model history does not seed provider prompt token estimates", () =
   });
 
   expect(glm.warm_tokens).toBe(0);
-  expect(glm.est_prompt_tokens).toBe(1000);
+  expect(glm.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
 });
 
 test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
