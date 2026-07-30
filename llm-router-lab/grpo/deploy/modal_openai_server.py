@@ -221,9 +221,18 @@ def validate_output_limit(body: dict[str, Any], choices: list[list[int]]) -> Non
     )
     if field is None:
         return
-    required_tokens = max(len(choice) for choice in choices) + 1
+    required_tokens = (
+        max(len(choice) for choice in choices) + 1 + SERVICE["max_thinking_tokens"]
+    )
     if body[field] < required_tokens:
         raise ValueError(f"{field} must be at least {required_tokens}")
+
+
+def thinking_end_token_id(tokenizer: Any) -> int:
+    token_id = tokenizer.convert_tokens_to_ids("</think>")
+    if token_id is None or token_id == getattr(tokenizer, "unk_token_id", None):
+        raise RuntimeError("tokenizer has no </think> token for the thinking budget")
+    return int(token_id)
 
 
 def validated_prompt_token_ids(
@@ -234,7 +243,7 @@ def validated_prompt_token_ids(
         messages,
         tokenize=True,
         add_generation_prompt=True,
-        enable_thinking=False,
+        enable_thinking=SERVICE["max_thinking_tokens"] > 0,
     )
     if hasattr(encoded, "keys") and "input_ids" in encoded:
         encoded = encoded["input_ids"]
@@ -329,6 +338,35 @@ class Nf4Model:
             "top_logprobs": top,
         }
 
+    def think(self, prompt_ids: list[int], pad_token_id: int) -> list[int]:
+        """Greedy thinking segment, always terminated by `</think>`.
+
+        Mirrors training: free generation gets the budget minus one token and
+        stops early on the closer, which is then appended either way, so the
+        action is always sampled from a well-formed closed thinking block.
+        """
+        import torch
+
+        budget = SERVICE["max_thinking_tokens"]
+        if budget == 0:
+            return []
+        end_token_id = thinking_end_token_id(self.tokenizer)
+        generated = self.model.generate(
+            input_ids=torch.tensor([prompt_ids], dtype=torch.long, device=self.device),
+            do_sample=False,
+            max_new_tokens=budget - 1,
+            eos_token_id=end_token_id,
+            pad_token_id=pad_token_id,
+            return_dict_in_generate=True,
+            use_cache=True,
+        )
+        produced = [
+            int(token) for token in generated.sequences[0, len(prompt_ids) :].tolist()
+        ]
+        if produced and produced[-1] == end_token_id:
+            produced.pop()
+        return produced + [end_token_id]
+
     @modal.method()
     def complete(self, body: dict[str, Any]) -> dict[str, Any]:
         import torch
@@ -340,8 +378,18 @@ class Nf4Model:
         eos_token_id = self.tokenizer.eos_token_id
         if eos_token_id is None:
             raise RuntimeError("tokenizer has no eos token")
-        inputs = torch.tensor([prompt_ids], dtype=torch.long, device=self.device)
-        prompt_length = len(prompt_ids)
+        pad_token_id = (
+            self.tokenizer.pad_token_id
+            if self.tokenizer.pad_token_id is not None
+            else eos_token_id
+        )
+        started = time.perf_counter()
+        # The thinking segment is internal to the policy: it conditions the
+        # action and is never returned as message content, which stays the bare
+        # action JSON the routing backend parses.
+        thinking_ids = self.think(prompt_ids, pad_token_id)
+        action_prompt = prompt_ids + thinking_ids
+        prompt_length = len(action_prompt)
 
         def allowed_tokens(_batch_id: int, sequence: torch.Tensor) -> list[int]:
             prefix = sequence[prompt_length:].tolist()
@@ -352,17 +400,12 @@ class Nf4Model:
                 return [int(eos_token_id)]
             return sorted({choice[len(prefix)] for choice in matching})
 
-        started = time.perf_counter()
         generated = self.model.generate(
-            input_ids=inputs,
+            input_ids=torch.tensor([action_prompt], dtype=torch.long, device=self.device),
             do_sample=False,
             max_new_tokens=max(len(choice) for choice in choices) + 1,
             eos_token_id=eos_token_id,
-            pad_token_id=(
-                self.tokenizer.pad_token_id
-                if self.tokenizer.pad_token_id is not None
-                else eos_token_id
-            ),
+            pad_token_id=pad_token_id,
             prefix_allowed_tokens_fn=allowed_tokens,
             return_dict_in_generate=True,
             output_scores=True,
@@ -396,7 +439,7 @@ class Nf4Model:
             scores = generated.scores[index][0].float()
             probabilities = torch.log_softmax(scores, dim=-1)
             prefix = visible_ids[:index]
-            allowed = allowed_tokens(0, torch.tensor(prompt_ids + prefix))
+            allowed = allowed_tokens(0, torch.tensor(action_prompt + prefix))
             ranked = sorted(
                 (
                     (allowed_id, float(probabilities[allowed_id]))
@@ -451,8 +494,13 @@ class Nf4Model:
             ],
             "usage": {
                 "prompt_tokens": len(prompt_ids),
-                "completion_tokens": len(generated_with_eos),
-                "total_tokens": len(prompt_ids) + len(generated_with_eos),
+                # Thinking tokens are real decode work and real latency, so they
+                # are billed as completion tokens even though only the action
+                # JSON is visible in the message content.
+                "completion_tokens": len(thinking_ids) + len(generated_with_eos),
+                "total_tokens": len(prompt_ids)
+                + len(thinking_ids)
+                + len(generated_with_eos),
             },
             "x_modal": {
                 "runtime": "transformers-bitsandbytes-nf4",
@@ -463,6 +511,7 @@ class Nf4Model:
                     json.dumps(prompt_ids, separators=(",", ":")).encode()
                 ).hexdigest(),
                 "completion_token_ids": generated_with_eos,
+                "thinking_tokens": len(thinking_ids),
                 "inference_latency_ms": latency_ms,
             },
         }

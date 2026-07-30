@@ -15,7 +15,8 @@
   "service": {
     "servedModel": "router-grpo-v10-nf4",
     "maxPromptTokens": 65536,
-    "maxActions": 26
+    "maxActions": 26,
+    "maxThinkingTokens": 0
   },
   "modal": {
     "appName": "router-grpo-v10-nf4",

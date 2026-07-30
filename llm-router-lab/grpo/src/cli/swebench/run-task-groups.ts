@@ -63,6 +63,7 @@ export interface GrpoRunSummary {
   budgetScope: "model_provider_cost";
   agentStepPenaltyWeight: number;
   agentStepPenaltyBasis: "extra_model_calls";
+  thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   lastPolicyVersion: number;
   groups: GrpoGroupResult[];
@@ -205,6 +206,7 @@ function createGroupOptions(
     trajectoryConcurrency: args.options.trajectoryConcurrency,
     updatePolicy: args.options.mode === "train",
     agentStepPenaltyWeight: args.options.agentStepPenaltyWeight,
+    thinkingTokenPenaltyWeight: args.options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: args.options.preferenceBonusWeight,
     preferredModels: args.options.preferredModels,
     ...(args.options.routerHistoryCharBudget === undefined
@@ -439,6 +441,7 @@ export function createRunSummary(
     budgetScope: "model_provider_cost",
     agentStepPenaltyWeight: options.agentStepPenaltyWeight,
     agentStepPenaltyBasis: "extra_model_calls",
+    thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: options.preferenceBonusWeight,
     lastPolicyVersion: groups.at(-1)?.nextPolicyVersion ?? 0,
     groups,

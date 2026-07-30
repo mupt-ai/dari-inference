@@ -139,6 +139,7 @@ async function callGrpoPolicy(
       policy_model: sample.model,
       policy_revision: sample.hfAdapterRevision,
       completion_token_count: sample.completionTokens,
+      thinking_token_count: sample.thinkingTokens,
       inference_latency_ms: sample.inferenceLatencyMs,
       selected_action: selected.action,
     },

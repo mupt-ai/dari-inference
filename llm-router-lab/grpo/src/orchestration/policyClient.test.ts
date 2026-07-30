@@ -35,6 +35,23 @@ describe("GRPO policy client", () => {
     });
   });
 
+  it("reads the thinking segment length off a policy sample", async () => {
+    const sample = {
+      schemaVersion: 1,
+      kind: "grpo_policy_sample",
+      completion: '{"action":"A"}',
+      completionTokenIds: [7, 9, 4, 5],
+      tokenLogprobs: [-0.4, 0, -0.1, -0.2],
+      thinkingTokenCount: 2,
+      policyVersion: 3,
+    };
+    const request = { messages: [{ role: "user" as const, content: "route" }], actions: ["A", "B"], seed: 1 };
+
+    await expect(
+      new GrpoPolicyClient(await serveJson(sample)).sample(request),
+    ).resolves.toMatchObject({ thinkingTokenCount: 2 });
+  });
+
   it("returns the last durable update result from policy health", async () => {
     const result = {
       schemaVersion: 1,
@@ -127,6 +144,7 @@ describe("GRPO policy client", () => {
             actions: ["A", "B"],
             completionTokenIds: [1],
             oldTokenLogprobs: [-0.5],
+            thinkingTokenCount: 0,
             advantage: 1,
             weight: 1,
           },
@@ -169,6 +187,7 @@ describe("GRPO policy client", () => {
         actions: ["A", "B"],
         completionTokenIds: [1],
         oldTokenLogprobs: [-0.5],
+        thinkingTokenCount: 0,
         advantage: 1,
         weight: 1,
       }],
@@ -198,6 +217,7 @@ describe("GRPO policy client", () => {
           actions: ["A", "B"],
           completionTokenIds: [1],
           oldTokenLogprobs: [-0.5],
+          thinkingTokenCount: 0,
           advantage: 1,
           weight: 1,
         }],

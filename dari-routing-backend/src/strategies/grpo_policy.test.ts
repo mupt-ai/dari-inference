@@ -201,7 +201,20 @@ test("decodes a valid policy response without retaining token IDs", () => {
     hfAdapterRevision: policyRevision,
     promptTokens: 100,
     completionTokens: 3,
+    thinkingTokens: 0,
     inferenceLatencyMs: 125.5,
+  });
+});
+
+test("counts a thinking segment that never reaches the message content", () => {
+  // Thinking is billed as completion tokens but never reaches message content,
+  // which stays the bare action JSON.
+  const response = policyResponse('{"action":"A"}', 67, 64);
+
+  expect(parseGrpoPolicyCompletion(response, policyModel)).toMatchObject({
+    completion: '{"action":"A"}',
+    completionTokens: 67,
+    thinkingTokens: 64,
   });
 });
 
@@ -225,7 +238,7 @@ function policyActions(body: Record<string, unknown> | undefined): string[] {
   return responseFormat.json_schema.schema.properties.action.enum;
 }
 
-function policyResponse(content: string, completionTokens = 3) {
+function policyResponse(content: string, completionTokens = 3, thinkingTokens = 0) {
   return {
     id: "chatcmpl-policy",
     object: "chat.completion",
@@ -248,6 +261,7 @@ function policyResponse(content: string, completionTokens = 3) {
         { length: completionTokens },
         (_, index) => 101 + index,
       ),
+      thinking_tokens: thinkingTokens,
       inference_latency_ms: 125.5,
     },
   };

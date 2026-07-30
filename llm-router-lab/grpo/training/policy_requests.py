@@ -22,6 +22,7 @@ class UpdateDecision:
     old_token_logprobs: list[float]
     advantage: float
     weight: float
+    thinking_token_count: int
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,12 @@ def _update_decision(value: Any) -> UpdateDecision:
     weight = _finite_number(value.get("weight"), "weight")
     if weight <= 0:
         raise ValueError("weight must be positive")
+    thinking_token_count = _non_negative_integer(
+        value.get("thinkingTokenCount"),
+        "thinkingTokenCount",
+    )
+    if thinking_token_count >= len(completion_token_ids):
+        raise ValueError("thinkingTokenCount must leave at least one action token")
     return UpdateDecision(
         messages=_messages(value.get("messages")),
         actions=_actions(value.get("actions")),
@@ -76,6 +83,7 @@ def _update_decision(value: Any) -> UpdateDecision:
         old_token_logprobs=old_token_logprobs,
         advantage=_finite_number(value.get("advantage"), "advantage"),
         weight=weight,
+        thinking_token_count=thinking_token_count,
     )
 
 

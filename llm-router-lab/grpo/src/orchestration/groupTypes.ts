@@ -19,6 +19,7 @@ export interface RunGrpoTaskGroupOptions {
   trajectoryConcurrency: number;
   updatePolicy?: boolean;
   agentStepPenaltyWeight?: number;
+  thinkingTokenPenaltyWeight?: number;
   preferenceBonusWeight?: number;
   preferredModels?: string[];
   routerHistoryCharBudget?: number;

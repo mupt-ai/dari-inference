@@ -157,6 +157,71 @@ describe("GRPO trajectory rewards", () => {
     expect(group.preferenceBonusWeight).toBe(0.15);
   });
 
+  it("prices thinking length without letting it outrank a passing test", () => {
+    const group = buildGrpoRewardGroup({
+      outcomes: [
+        {
+          trajectoryId: "terse-success",
+          testsPassed: true,
+          costUsd: 1,
+          thinkingTokenCount: 40,
+        },
+        {
+          trajectoryId: "verbose-success",
+          testsPassed: true,
+          costUsd: 1,
+          thinkingTokenCount: 800,
+        },
+        {
+          trajectoryId: "terse-failure",
+          testsPassed: false,
+          costUsd: 1,
+          thinkingTokenCount: 40,
+        },
+      ],
+      thinkingTokenPenaltyWeight: 0.1,
+    });
+    const byId = new Map(group.trajectories.map((trajectory) => [trajectory.trajectoryId, trajectory]));
+
+    expect(group.thinkingTokenPenaltyWeight).toBe(0.1);
+    expect(byId.get("verbose-success")?.normalizedThinkingTokenCount).toBe(1);
+    expect(byId.get("verbose-success")?.thinkingTokenPenalty).toBeCloseTo(0.1, 10);
+    expect(byId.get("terse-success")?.thinkingTokenPenalty).toBeCloseTo(0.005, 10);
+    expect(byId.get("terse-success")?.reward).toBeGreaterThan(
+      byId.get("verbose-success")?.reward ?? Number.POSITIVE_INFINITY,
+    );
+    expect(byId.get("verbose-success")?.reward).toBeGreaterThan(
+      byId.get("terse-failure")?.reward ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it("leaves rewards untouched when no thinking penalty is configured", () => {
+    const outcomes = [
+      { trajectoryId: "a", testsPassed: true, costUsd: 1, thinkingTokenCount: 800 },
+      { trajectoryId: "b", testsPassed: false, costUsd: 1, thinkingTokenCount: 0 },
+    ];
+
+    expect(buildGrpoRewardGroup({ outcomes }).trajectories.map((t) => t.reward)).toEqual(
+      buildGrpoRewardGroup({
+        outcomes: outcomes.map(({ thinkingTokenCount, ...rest }) => rest),
+      }).trajectories.map((t) => t.reward),
+    );
+  });
+
+  it("refuses reward weights that could outrank a passing test", () => {
+    expect(() =>
+      buildGrpoRewardGroup({
+        outcomes: [
+          { trajectoryId: "a", testsPassed: true, costUsd: 1, thinkingTokenCount: 10 },
+          { trajectoryId: "b", testsPassed: false, costUsd: 1, thinkingTokenCount: 10 },
+        ],
+        costPenaltyWeight: 0.5,
+        agentStepPenaltyWeight: 0.3,
+        thinkingTokenPenaltyWeight: 0.3,
+      }),
+    ).toThrow("sum with other reward weights to less than one");
+  });
+
   it("sums recorded provider costs and rejects invalid values", () => {
     expect(
       trajectoryCostUsd([

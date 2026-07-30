@@ -8,6 +8,9 @@ export interface GrpoPolicySample extends JsonObject {
   completion: string;
   completionTokenIds: number[];
   tokenLogprobs: number[];
+  // Leading completion tokens forming the thinking segment; the rest is the
+  // constrained action.
+  thinkingTokenCount: number;
   policyVersion: number;
 }
 
@@ -31,6 +34,7 @@ export interface GrpoPolicyUpdateDecision extends JsonObject {
   actions: string[];
   completionTokenIds: number[];
   oldTokenLogprobs: number[];
+  thinkingTokenCount: number;
   advantage: number;
   weight: number;
 }
@@ -110,12 +114,17 @@ export function parsePolicySample(value: unknown): GrpoPolicySample {
   if (completionTokenIds.length === 0 || completionTokenIds.length !== tokenLogprobs.length) {
     throw new Error("GRPO policy sample token ids and logprobs must have the same non-zero length");
   }
+  const thinkingTokenCount = nonNegativeInteger(
+    response["thinkingTokenCount"],
+    "GRPO policy sample thinkingTokenCount",
+  );
   return {
     schemaVersion: 1,
     kind: "grpo_policy_sample",
     completion: requiredString(response["completion"], "GRPO policy sample completion"),
     completionTokenIds,
     tokenLogprobs,
+    thinkingTokenCount,
     policyVersion: nonNegativeInteger(
       response["policyVersion"],
       "GRPO policy sample policyVersion",

@@ -92,6 +92,7 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
       x_modal: {
         hf_adapter_revision: "eda01bf907bdf10556d60dbaaf56062ba276319d",
         completion_token_ids: [101],
+        thinking_tokens: 0,
         inference_latency_ms: 125.5,
       },
     });

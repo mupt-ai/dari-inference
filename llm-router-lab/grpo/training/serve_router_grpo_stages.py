@@ -227,21 +227,19 @@ class StageRuntime:
         kind: str,
         metadata: dict[str, Any],
     ) -> dict[str, Any]:
-        from router_grpo import sample_constrained_action
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
 
         started = time.perf_counter()
         with self.lock:
             self.model.set_adapter(self.adapter_names[stage_id])
             self.model.eval()
-            sampled = sample_constrained_action(
+            sampled = sample_constrained_actions(
                 self.model,
                 self.tokenizer,
-                messages,
-                probe.actions,
-                seed,
+                [ActionSampleRequest(messages, probe.actions, seed)],
                 self.args.temperature,
                 self.args.max_prompt_tokens,
-            )
+            )[0]
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         action = required_string(json.loads(sampled.completion).get("action"), "sampled action")
         slot = next((slot for slot in probe.slots if slot.get("action") == action), None)

@@ -94,6 +94,9 @@ export async function runGrpoTaskGroup(
     ...(options.agentStepPenaltyWeight === undefined
       ? {}
       : { agentStepPenaltyWeight: options.agentStepPenaltyWeight }),
+    ...(options.thinkingTokenPenaltyWeight === undefined
+      ? {}
+      : { thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight }),
     ...(options.preferenceBonusWeight === undefined
       ? {}
       : { preferenceBonusWeight: options.preferenceBonusWeight }),
@@ -349,6 +352,12 @@ function trajectoryOutcomes(
         : {
             preferredActionShare: preferredActionShare(decisions, preferredModels),
           }),
+      // Always recorded, penalty or not: how much the policy actually thought
+      // is the first thing to look at when a run's router latency moves.
+      thinkingTokenCount: decisions.reduce(
+        (total, decision) => total + decision.sample.thinkingTokenCount,
+        0,
+      ),
     };
   });
 }

@@ -30,6 +30,7 @@ export async function updateGroupPolicy(args: {
   policyClient: GrpoPolicyClient;
   updatePolicy: boolean;
   agentStepPenaltyWeight?: number;
+  thinkingTokenPenaltyWeight?: number;
   preferenceBonusWeight?: number;
 }): Promise<GroupPolicyUpdate> {
   const policyVersion = sharedPolicyVersion(args.selectors);
@@ -42,6 +43,9 @@ export async function updateGroupPolicy(args: {
     ...(args.agentStepPenaltyWeight === undefined
       ? {}
       : { agentStepPenaltyWeight: args.agentStepPenaltyWeight }),
+    ...(args.thinkingTokenPenaltyWeight === undefined
+      ? {}
+      : { thinkingTokenPenaltyWeight: args.thinkingTokenPenaltyWeight }),
     ...(args.preferenceBonusWeight === undefined
       ? {}
       : { preferenceBonusWeight: args.preferenceBonusWeight }),
@@ -96,6 +100,7 @@ function buildPolicyUpdateDecisions(
       actions: decision.anonymousState.policyPrompt.actions,
       completionTokenIds: decision.sample.completionTokenIds,
       oldTokenLogprobs: decision.sample.tokenLogprobs,
+      thinkingTokenCount: decision.sample.thinkingTokenCount,
       advantage: reward.advantage,
       weight,
     }));

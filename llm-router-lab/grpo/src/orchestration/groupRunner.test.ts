@@ -170,6 +170,7 @@ describe("GRPO task groups", () => {
         costPenaltyWeight: 0.05,
         agentStepPenaltyWeight: 0,
         agentStepPenaltyBasis: "extra_model_calls",
+        thinkingTokenPenaltyWeight: 0,
         preferenceBonusWeight: 0,
         meanReward: 0.5,
         rewardStandardDeviation: 0.5,

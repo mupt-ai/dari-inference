@@ -46,6 +46,17 @@ class DeploymentConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "from 2 to 700"):
                 load_deployment_config(config_path)
 
+    def test_accepts_a_disabled_thinking_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["service"]["maxThinkingTokens"] = 0
+            config_path.write_text(json.dumps(raw))
+
+            config = load_deployment_config(config_path)
+
+        self.assertEqual(config.service.max_thinking_tokens, 0)
+
     def test_rejects_unknown_config_keys(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -144,6 +155,7 @@ def write_fixture(root: Path) -> tuple[Path, dict]:
             "servedModel": "router-grpo-v10-nf4",
             "maxPromptTokens": 65536,
             "maxActions": 26,
+            "maxThinkingTokens": 256,
         },
         "modal": {
             "appName": "router-grpo-v10-nf4",

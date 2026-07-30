@@ -27,6 +27,7 @@ class PolicyRequestsTest(unittest.TestCase):
                         "actions": ["A", "B"],
                         "completionTokenIds": [10, 11],
                         "oldTokenLogprobs": [-0.1, -0.2],
+                        "thinkingTokenCount": 1,
                         "advantage": 1.5,
                         "weight": 0.5,
                     }
@@ -37,6 +38,7 @@ class PolicyRequestsTest(unittest.TestCase):
         self.assertEqual(request.update_id, "group-1")
         self.assertEqual(request.policy_version, 2)
         self.assertEqual(request.decisions[0].completion_token_ids, [10, 11])
+        self.assertEqual(request.decisions[0].thinking_token_count, 1)
 
     def test_rejects_invalid_decision_at_the_boundary(self) -> None:
         with self.assertRaisesRegex(
@@ -53,6 +55,7 @@ class PolicyRequestsTest(unittest.TestCase):
                             "actions": ["A", "B"],
                             "completionTokenIds": [10, 11],
                             "oldTokenLogprobs": [-0.1],
+                            "thinkingTokenCount": 0,
                             "advantage": 1,
                             "weight": 1,
                         }

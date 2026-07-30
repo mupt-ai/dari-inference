@@ -106,6 +106,7 @@ describe("GRPO trajectory turn selector", () => {
       completion: '{"action":"A"}',
       completionTokenIds: [1, 2, 3],
       tokenLogprobs: [-0.1, -0.2, -0.3],
+      thinkingTokenCount: 0,
       policyVersion: 0,
     }));
     const policyClient = { sample } as unknown as GrpoPolicyClient;
@@ -169,6 +170,7 @@ describe("GRPO trajectory turn selector", () => {
           completion: '{"action":"A"}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
+          thinkingTokenCount: 0,
           policyVersion: policyVersion++,
         }),
       } as unknown as GrpoPolicyClient,
@@ -200,6 +202,7 @@ describe("GRPO trajectory turn selector", () => {
           completion: '{"action":"Z"}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
+          thinkingTokenCount: 0,
           policyVersion: 4,
         }),
       } as unknown as GrpoPolicyClient,
@@ -233,6 +236,7 @@ describe("GRPO trajectory turn selector", () => {
           completion: '{"action":"A"}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
+          thinkingTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -300,6 +304,7 @@ describe("GRPO trajectory turn selector", () => {
           completion: '{"action":"A"}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
+          thinkingTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -449,6 +454,7 @@ describe("GRPO trajectory turn selector", () => {
           completion: '{"action":"A"}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
+          thinkingTokenCount: 0,
           policyVersion: 0,
         }),
       } as unknown as GrpoPolicyClient,
@@ -510,6 +516,7 @@ describe("GRPO trajectory turn selector", () => {
       completion: '{"action":"A"}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
+      thinkingTokenCount: 0,
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -578,6 +585,7 @@ describe("GRPO trajectory turn selector", () => {
       completion: '{"action":"A"}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
+      thinkingTokenCount: 0,
       policyVersion: 7,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -669,6 +677,7 @@ describe("GRPO trajectory turn selector", () => {
             completion: '{"action":"A"}',
             completionTokenIds: [1],
             tokenLogprobs: [-0.1],
+            thinkingTokenCount: 0,
             policyVersion: 0,
           };
         },
@@ -743,6 +752,7 @@ describe("GRPO trajectory turn selector", () => {
       completion: '{"action":"A"}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
+      thinkingTokenCount: 0,
       policyVersion: 0,
     }));
     const runRoutedChatCompletion = vi.fn(async (args) => {
@@ -801,6 +811,7 @@ describe("GRPO trajectory turn selector", () => {
         completion: '{"action":"A"}',
         completionTokenIds: [1],
         tokenLogprobs: [-0.1],
+        thinkingTokenCount: 0,
         policyVersion: 0,
       });
     const selectorArgs = {
@@ -886,6 +897,7 @@ describe("GRPO trajectory turn selector", () => {
       completion: '{"action":"A"}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.2],
+      thinkingTokenCount: 0,
       policyVersion: 3,
     }));
     const original = new GrpoTrajectoryTurnSelector({

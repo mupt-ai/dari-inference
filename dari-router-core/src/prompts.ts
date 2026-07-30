@@ -49,5 +49,10 @@ export const ANONYMOUS_ACTION_SYSTEM_PROMPT = [
   "Cost is the projected spend for the whole agent loop at one turn, ten turns, and a hundred turns. Compare actions at the horizon the task looks likely to need; the gap between horizons shows how each action's cost compounds.",
   "A missing benchmark score means that action was not evaluated on that benchmark; do not treat it as zero, failure, or negative evidence.",
   "Prefer a cheaper action only when it is sufficiently likely to complete the task successfully.",
+  // Scaffolding for the thinking budget: the decision decomposes into judging
+  // how hard the task is and then finding the cheapest action that clears that
+  // bar. Stating the decomposition costs a few prompt tokens and saves the
+  // policy from having to discover it from reward alone.
+  "Think first about how hard this task is, judging from the latest turn of the conversation rather than the whole history. Then name the cheapest action whose benchmark standing clears that difficulty, and weigh a pricier one only if the task looks long enough to justify it. Do not review every action: consider only the ones that could plausibly win, and stop as soon as you have your answer.",
   "Return only JSON matching the provided schema.",
 ].join("\n");

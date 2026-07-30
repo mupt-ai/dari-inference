@@ -11,6 +11,10 @@ import modal
 DEFAULT_APP_NAME = "router-grpo-prod-hard10-base-200-20260714"
 APP_NAME = os.environ.get("GRPO_MODAL_APP_NAME", DEFAULT_APP_NAME)
 MODEL_ID = "Qwen/Qwen3.6-35B-A3B"
+# Thinking tokens per routing decision, closer included; 0 samples the action
+# directly. Every token here lands on router latency at serving time, so raise
+# it deliberately and keep the deployed serving budget in step with it.
+MAX_THINKING_TOKENS = int(os.environ.get("GRPO_MAX_THINKING_TOKENS", "256"))
 CHECKPOINT_ROOT = Path("/checkpoints/run")
 TRAINING_DIR = Path(__file__).parent
 
@@ -86,6 +90,7 @@ class RouterGrpoPolicy:
                 temperature=1.0,
                 max_prompt_tokens=131_072,
                 max_update_prompt_tokens=8_192,
+                max_thinking_tokens=MAX_THINKING_TOKENS,
                 max_grad_norm=1.0,
                 seed=7,
             )

@@ -10,6 +10,10 @@ export interface GrpoTrajectoryOutcome {
   turnCount?: number;
   modelCallCount?: number;
   preferredActionShare?: number;
+  // Thinking tokens the policy spent across this trajectory's routing
+  // decisions. Nothing in the policy gradient discourages a longer rationale,
+  // so this is the only place verbosity is priced.
+  thinkingTokenCount?: number;
 }
 
 export interface GrpoTrajectoryReward extends JsonObject {
@@ -23,6 +27,9 @@ export interface GrpoTrajectoryReward extends JsonObject {
   agentStepPenaltyCount: number;
   normalizedAgentStepPenaltyCount: number;
   agentStepPenalty: number;
+  thinkingTokenCount: number;
+  normalizedThinkingTokenCount: number;
+  thinkingTokenPenalty: number;
   preferredActionShare: number;
   reward: number;
   advantage: number;
@@ -34,6 +41,7 @@ export interface GrpoRewardGroup extends JsonObject {
   costPenaltyWeight: number;
   agentStepPenaltyWeight: number;
   agentStepPenaltyBasis: "extra_model_calls";
+  thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   meanReward: number;
   rewardStandardDeviation: number;
@@ -45,6 +53,7 @@ export function buildGrpoRewardGroup(args: {
   outcomes: readonly GrpoTrajectoryOutcome[];
   costPenaltyWeight?: number;
   agentStepPenaltyWeight?: number;
+  thinkingTokenPenaltyWeight?: number;
   preferenceBonusWeight?: number;
 }): GrpoRewardGroup {
   if (args.outcomes.length < 2) {
@@ -52,6 +61,7 @@ export function buildGrpoRewardGroup(args: {
   }
   const costPenaltyWeight = args.costPenaltyWeight ?? DEFAULT_GRPO_COST_PENALTY_WEIGHT;
   const agentStepPenaltyWeight = args.agentStepPenaltyWeight ?? DEFAULT_GRPO_AGENT_STEP_PENALTY_WEIGHT;
+  const thinkingTokenPenaltyWeight = args.thinkingTokenPenaltyWeight ?? 0;
   const preferenceBonusWeight = args.preferenceBonusWeight ?? 0;
   if (!Number.isFinite(costPenaltyWeight) || costPenaltyWeight < 0 || costPenaltyWeight >= 1) {
     throw new Error("GRPO cost penalty weight must be finite and in [0, 1)");
@@ -63,10 +73,17 @@ export function buildGrpoRewardGroup(args: {
   ) {
     throw new Error("GRPO agent step penalty weight must be finite and in [0, 1)");
   }
+  if (!Number.isFinite(thinkingTokenPenaltyWeight) || thinkingTokenPenaltyWeight < 0) {
+    throw new Error("GRPO thinking token penalty weight must be finite and non-negative");
+  }
   if (
     !Number.isFinite(preferenceBonusWeight) ||
     preferenceBonusWeight < 0 ||
-    costPenaltyWeight + agentStepPenaltyWeight + preferenceBonusWeight >= 1
+    costPenaltyWeight +
+      agentStepPenaltyWeight +
+      thinkingTokenPenaltyWeight +
+      preferenceBonusWeight >=
+      1
   ) {
     throw new Error(
       "GRPO preference bonus weight must be finite, non-negative, and sum with other reward weights to less than one",
@@ -104,6 +121,14 @@ export function buildGrpoRewardGroup(args: {
       );
     }
     if (
+      outcome.thinkingTokenCount !== undefined &&
+      (!Number.isSafeInteger(outcome.thinkingTokenCount) || outcome.thinkingTokenCount < 0)
+    ) {
+      throw new Error(
+        `GRPO trajectory ${outcome.trajectoryId} thinking token count must be a non-negative integer`,
+      );
+    }
+    if (
       outcome.preferredActionShare !== undefined &&
       (!Number.isFinite(outcome.preferredActionShare) ||
         outcome.preferredActionShare < 0 ||
@@ -125,6 +150,10 @@ export function buildGrpoRewardGroup(args: {
     0,
     ...args.outcomes.map((outcome) => agentStepPenaltyCount(outcome.modelCallCount ?? 0)),
   );
+  const maximumThinkingTokenCount = Math.max(
+    0,
+    ...args.outcomes.map((outcome) => outcome.thinkingTokenCount ?? 0),
+  );
   const rewarded = args.outcomes.map((outcome) => {
     const normalizedCost = maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
     const modelCallCount = outcome.modelCallCount ?? 0;
@@ -134,6 +163,12 @@ export function buildGrpoRewardGroup(args: {
       : extraModelCalls / maximumAgentStepPenaltyCount;
     const costPenalty = costPenaltyWeight * normalizedCost;
     const agentStepPenalty = agentStepPenaltyWeight * normalizedAgentStepPenaltyCount;
+    const thinkingTokenCount = outcome.thinkingTokenCount ?? 0;
+    // Normalized within the group, like cost: what is being priced is thinking
+    // longer than the peers that faced the same task, not an absolute budget.
+    const normalizedThinkingTokenCount =
+      maximumThinkingTokenCount === 0 ? 0 : thinkingTokenCount / maximumThinkingTokenCount;
+    const thinkingTokenPenalty = thinkingTokenPenaltyWeight * normalizedThinkingTokenCount;
     return {
       ...outcome,
       normalizedCost,
@@ -143,11 +178,15 @@ export function buildGrpoRewardGroup(args: {
       agentStepPenaltyCount: extraModelCalls,
       normalizedAgentStepPenaltyCount,
       agentStepPenalty,
+      thinkingTokenCount,
+      normalizedThinkingTokenCount,
+      thinkingTokenPenalty,
       preferredActionShare: outcome.preferredActionShare ?? 0,
       reward:
         (outcome.testsPassed ? 1 : 0) -
         costPenalty -
-        agentStepPenalty +
+        agentStepPenalty -
+        thinkingTokenPenalty +
         preferenceBonusWeight * (outcome.preferredActionShare ?? 0),
     };
   });
@@ -169,6 +208,7 @@ export function buildGrpoRewardGroup(args: {
     costPenaltyWeight,
     agentStepPenaltyWeight,
     agentStepPenaltyBasis: "extra_model_calls",
+    thinkingTokenPenaltyWeight,
     preferenceBonusWeight,
     meanReward,
     rewardStandardDeviation,

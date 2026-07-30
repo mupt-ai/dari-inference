@@ -40,6 +40,7 @@ class ServiceConfig:
     served_model: str
     max_prompt_tokens: int
     max_actions: int
+    max_thinking_tokens: int
 
 
 @dataclass(frozen=True)
@@ -155,7 +156,19 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
     )
 
     service = _object(raw["service"], "service")
-    _exact_keys(service, {"servedModel", "maxPromptTokens", "maxActions"}, "service")
+    _exact_keys(
+        service,
+        {"servedModel", "maxPromptTokens", "maxActions", "maxThinkingTokens"},
+        "service",
+    )
+    max_thinking_tokens = service["maxThinkingTokens"]
+    # 0 answers with the action directly.
+    if (
+        isinstance(max_thinking_tokens, bool)
+        or not isinstance(max_thinking_tokens, int)
+        or max_thinking_tokens < 0
+    ):
+        raise ValueError("service.maxThinkingTokens must be a non-negative integer")
     service_config = ServiceConfig(
         served_model=_string(service["servedModel"], "service.servedModel"),
         max_prompt_tokens=_positive_integer(
@@ -164,6 +177,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         max_actions=_bounded_integer(
             service["maxActions"], "service.maxActions", 2, MAX_ROUTER_ACTIONS
         ),
+        max_thinking_tokens=max_thinking_tokens,
     )
 
     modal = _object(raw["modal"], "modal")

@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import os
+import queue
 import shutil
 import threading
+import time
 from typing import Any
 
 import torch
 
 from policy_requests import SampleRequest, UpdateDecision, UpdateRequest
 from router_grpo import (
+    ActionSampleRequest,
+    CompletionLogprobRequest,
     batched_constrained_completion_logprobs,
     clipped_grpo_loss,
     constrained_choices,
     constrained_completion_logprobs,
     prompt_token_ids,
-    sample_constrained_action,
+    sample_constrained_actions,
 )
 from router_model import load_router_model
 
@@ -35,6 +39,14 @@ class GrpoPolicyConfig:
     clip_epsilon: float = 0.2
     temperature: float = 1.0
     max_prompt_tokens: int = 32_768
+    # Thinking tokens the policy may spend per routing decision, closer
+    # included. 0 samples the action directly, as before thinking existed.
+    max_thinking_tokens: int = 0
+    # Concurrent decisions coalesced into one batched decode. Trajectories run
+    # independently and queue behind each other anyway, so batching them costs
+    # almost nothing per extra row and multiplies sampling throughput.
+    max_sample_batch_size: int = 8
+    sample_batch_wait_seconds: float = 0.05
     update_batch_size: int = 1
     update_batch_token_budget: int = 0
     max_update_prompt_tokens: int = 16_384
@@ -50,6 +62,17 @@ class PreparedDecision:
     old_token_logprobs: list[float]
     advantage: float
     weight: float
+    thinking_token_count: int
+
+
+@dataclass
+class _PendingSample:
+    """One in-flight `/sample` call awaiting its row of a batched decode."""
+
+    request: SampleRequest
+    event: threading.Event = field(default_factory=threading.Event)
+    result: dict[str, Any] = field(default_factory=dict)
+    error: Exception | None = None
 
 
 class GrpoPolicyRuntime:
@@ -79,6 +102,8 @@ class GrpoPolicyRuntime:
         if config.resume_checkpoint is not None:
             self._load_training_state(config.resume_checkpoint)
         self._lock = threading.Lock()
+        self._sample_queue: queue.Queue[_PendingSample] = queue.Queue()
+        threading.Thread(target=self._drain_sample_queue, daemon=True).start()
 
     def health(self) -> dict[str, Any]:
         last_applied = next(reversed(self.applied_updates.items()), None)
@@ -105,26 +130,84 @@ class GrpoPolicyRuntime:
         }
 
     def sample(self, request: SampleRequest) -> dict[str, Any]:
-        with self._lock:
-            self._require_healthy()
-            self.model.eval()
-            sampled = sample_constrained_action(
-                self.model,
-                self.tokenizer,
-                request.messages,
-                request.actions,
-                request.seed,
-                self.config.temperature,
-                self.config.max_prompt_tokens,
+        """Hands the request to the batching worker and waits for its row.
+
+        Callers stay one-request-in, one-response-out; the coalescing is
+        entirely inside the worker.
+        """
+        pending = _PendingSample(request)
+        self._sample_queue.put(pending)
+        pending.event.wait()
+        if pending.error is not None:
+            raise pending.error
+        return pending.result
+
+    def _drain_sample_queue(self) -> None:
+        while True:
+            batch = [self._sample_queue.get()]
+            deadline = time.monotonic() + self.config.sample_batch_wait_seconds
+            while len(batch) < self.config.max_sample_batch_size:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    batch.append(self._sample_queue.get(timeout=remaining))
+                except queue.Empty:
+                    break
+            self._run_sample_batch(batch)
+
+    def _run_sample_batch(self, batch: list[_PendingSample]) -> None:
+        """Decodes one batch and hands every row back to its waiting caller.
+
+        Every pending event is set on the way out, including on failure: this
+        worker is the only thing that can wake a `/sample` caller, so letting an
+        exception escape before signalling would stall the run rather than fail
+        it.
+        """
+        started = time.monotonic()
+        try:
+            with self._lock:
+                self._require_healthy()
+                self.model.eval()
+                samples = sample_constrained_actions(
+                    self.model,
+                    self.tokenizer,
+                    [
+                        ActionSampleRequest(
+                            pending.request.messages,
+                            pending.request.actions,
+                            pending.request.seed,
+                        )
+                        for pending in batch
+                    ],
+                    self.config.temperature,
+                    self.config.max_prompt_tokens,
+                    self.config.max_thinking_tokens,
+                )
+                policy_version = self.policy_version
+            for pending, sampled in zip(batch, samples, strict=True):
+                pending.result = {
+                    "schemaVersion": 1,
+                    "kind": "grpo_policy_sample",
+                    "completion": sampled.completion,
+                    "completionTokenIds": sampled.completion_token_ids,
+                    "tokenLogprobs": sampled.token_logprobs,
+                    "thinkingTokenCount": sampled.thinking_token_count,
+                    "policyVersion": policy_version,
+                }
+            elapsed = time.monotonic() - started
+            print(
+                f"policy-server sampled batch of {len(batch)} in {elapsed:.1f}s "
+                f"({elapsed / len(batch):.1f}s per decision)",
+                flush=True,
             )
-            return {
-                "schemaVersion": 1,
-                "kind": "grpo_policy_sample",
-                "completion": sampled.completion,
-                "completionTokenIds": sampled.completion_token_ids,
-                "tokenLogprobs": sampled.token_logprobs,
-                "policyVersion": self.policy_version,
-            }
+        except Exception as error:
+            for pending in batch:
+                if not pending.result:
+                    pending.error = error
+        finally:
+            for pending in batch:
+                pending.event.set()
 
     def update(self, request: UpdateRequest) -> dict[str, Any]:
         with self._lock:
@@ -182,10 +265,11 @@ class GrpoPolicyRuntime:
                 logprob_rows = batched_constrained_completion_logprobs(
                     self.model,
                     [
-                        (
+                        CompletionLogprobRequest(
                             decision.prompt_ids,
                             decision.completion_token_ids,
                             constrained_choices(self.tokenizer, decision.actions),
+                            decision.thinking_token_count,
                         )
                         for decision in chunk
                     ],
@@ -203,6 +287,7 @@ class GrpoPolicyRuntime:
                         old_logprobs,
                         decision.advantage,
                         self.config.clip_epsilon,
+                        decision.thinking_token_count,
                     )
                     normalized_weight = decision.weight / total_weight
                     weighted = loss * normalized_weight
@@ -249,7 +334,11 @@ class GrpoPolicyRuntime:
         prepared: list[PreparedDecision] = []
         skipped_count = 0
         for decision in decisions:
-            prompt_ids = prompt_token_ids(self.tokenizer, decision.messages)
+            prompt_ids = prompt_token_ids(
+                self.tokenizer,
+                decision.messages,
+                enable_thinking=self.config.max_thinking_tokens > 0,
+            )
             if len(prompt_ids) > self.config.max_update_prompt_tokens:
                 skipped_count += 1
                 continue
@@ -261,6 +350,7 @@ class GrpoPolicyRuntime:
                     old_token_logprobs=decision.old_token_logprobs,
                     advantage=decision.advantage,
                     weight=decision.weight,
+                    thinking_token_count=decision.thinking_token_count,
                 )
             )
         if not prepared:
@@ -281,6 +371,7 @@ class GrpoPolicyRuntime:
             decision.completion_token_ids,
             choices,
             self.config.temperature,
+            decision.thinking_token_count,
         )
         old_logprobs = torch.tensor(
             decision.old_token_logprobs,
@@ -292,6 +383,7 @@ class GrpoPolicyRuntime:
             old_logprobs,
             decision.advantage,
             self.config.clip_epsilon,
+            decision.thinking_token_count,
         )
 
     def _checkpoint_path(self) -> Path:
@@ -340,6 +432,7 @@ class GrpoPolicyRuntime:
                         "temperature": self.config.temperature,
                         "maxPromptTokens": self.config.max_prompt_tokens,
                         "maxUpdatePromptTokens": self.config.max_update_prompt_tokens,
+                        "maxThinkingTokens": self.config.max_thinking_tokens,
                     },
                     "lora": {
                         "r": self.config.lora_r,

@@ -25,6 +25,7 @@ describe("SWE-bench GRPO options", () => {
       trajectoryConcurrency: 6,
       groupSeeds: [42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
       agentStepPenaltyWeight: 0,
+      thinkingTokenPenaltyWeight: 0,
     });
   });
 
@@ -102,10 +103,28 @@ describe("SWE-bench GRPO options", () => {
   it("accepts an explicit agent-step penalty for executor model-call pressure", () => {
     expect(options("--agent-step-penalty-weight", "0.005")).toMatchObject({
       agentStepPenaltyWeight: 0.005,
+      thinkingTokenPenaltyWeight: 0,
     });
     expect(() => options("--agent-step-penalty-weight", "-0.1")).toThrow(
       "--agent-step-penalty-weight must be finite and non-negative",
     );
+  });
+
+  it("accepts an explicit thinking-token penalty for router verbosity", () => {
+    expect(options("--thinking-token-penalty-weight", "0.02")).toMatchObject({
+      thinkingTokenPenaltyWeight: 0.02,
+    });
+    expect(() => options("--thinking-token-penalty-weight", "-0.1")).toThrow(
+      "--thinking-token-penalty-weight must be finite and non-negative",
+    );
+    expect(() =>
+      options(
+        "--agent-step-penalty-weight",
+        "0.5",
+        "--thinking-token-penalty-weight",
+        "0.5",
+      ),
+    ).toThrow("must sum to less than 0.95");
     expect(() =>
       options(
         "--agent-step-penalty-weight",

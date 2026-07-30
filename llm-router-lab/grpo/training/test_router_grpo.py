@@ -1,14 +1,17 @@
+import math
 import unittest
 
 import torch
 
 from router_grpo import (
+    CompletionLogprobRequest,
     ConstrainedChoices,
     action_completion,
     batched_constrained_completion_logprobs,
     clipped_grpo_loss,
     constrained_completion_logprobs,
     prompt_token_ids,
+    thinking_end_token_id,
 )
 
 
@@ -69,6 +72,85 @@ class RouterGrpoTest(unittest.TestCase):
         )
         self.assertAlmostEqual(float(summed), -2.0 * torch.exp(torch.tensor(0.2)).item(), places=5)
         self.assertEqual(float(clipped), 0.0)
+
+    def test_clipped_loss_keeps_the_action_at_full_weight_beside_thinking(self) -> None:
+        # Two thinking tokens then two action tokens, every token drifting by
+        # the same 0.1. The action term stays the summed ratio (exp(0.2)); the
+        # thinking term is the per-token mean (exp(0.1)), so a longer rationale
+        # cannot outweigh the tokens that pick the action.
+        old = torch.full((4,), -1.0)
+        new = torch.full((4,), -0.9)
+        loss, clipped = clipped_grpo_loss(
+            new, old, advantage=1.0, clip_epsilon=0.5, thinking_token_count=2
+        )
+        expected = torch.exp(torch.tensor(0.2)) + torch.exp(torch.tensor(0.1))
+        self.assertAlmostEqual(float(loss), -float(expected), places=5)
+        self.assertEqual(float(clipped), 0.0)
+
+        # Same action drift with five times the thinking: the action term is
+        # untouched and the thinking term stays length-neutral.
+        long_old = torch.full((12,), -1.0)
+        long_new = torch.full((12,), -0.9)
+        long_loss, _ = clipped_grpo_loss(
+            long_new, long_old, advantage=1.0, clip_epsilon=0.5, thinking_token_count=10
+        )
+        self.assertAlmostEqual(float(long_loss), float(loss), places=5)
+
+    def test_clipped_loss_requires_an_action_segment(self) -> None:
+        logprobs = torch.full((2,), -1.0)
+        with self.assertRaises(ValueError):
+            clipped_grpo_loss(
+                logprobs, logprobs, advantage=1.0, clip_epsilon=0.2, thinking_token_count=2
+            )
+
+    def test_thinking_logprobs_are_free_form_until_the_forced_closer(self) -> None:
+        class Model:
+            def __init__(self):
+                self.parameter = torch.nn.Parameter(torch.zeros(()))
+
+            def parameters(self):
+                return iter([self.parameter])
+
+            def __call__(self, **kwargs):
+                logits = torch.zeros((1, kwargs["logits_to_keep"], 6))
+                logits[0, 0, 1] = 4.0
+                return type("Output", (), {"logits": logits})()
+
+        choices = ConstrainedChoices(
+            actions=("A", "B"),
+            completions=("a", "b"),
+            token_ids=((2, 3), (2, 4)),
+        )
+        logprobs = constrained_completion_logprobs(
+            Model(),
+            prompt_ids=[5, 5],
+            completion_ids=[1, 0, 2, 3],
+            choices=choices,
+            temperature=1.0,
+            thinking_token_count=2,
+        )
+
+        # The first thinking token competes with the whole vocabulary, so a
+        # peaked distribution shows up as a logprob near zero rather than the
+        # exact zero a constrained position would give.
+        self.assertLess(float(logprobs[0]), 0.0)
+        self.assertGreater(float(logprobs[0]), -0.2)
+        # The closer is forced, so it is scored against itself: exactly zero,
+        # matching the 0.0 the sampler recorded for it.
+        self.assertEqual(float(logprobs[1]), 0.0)
+        # The action keeps its constrained log-softmax over the two choices.
+        self.assertAlmostEqual(float(logprobs[2]), 0.0)
+        self.assertAlmostEqual(float(logprobs[3]), float(torch.log(torch.tensor(0.5))), places=5)
+
+    def test_thinking_end_token_must_exist(self) -> None:
+        class Tokenizer:
+            unk_token_id = 0
+
+            def convert_tokens_to_ids(self, token):
+                return 0
+
+        with self.assertRaises(ValueError):
+            thinking_end_token_id(Tokenizer())
 
     def test_completion_logprobs_request_only_completion_logits(self) -> None:
         class Model:
@@ -139,28 +221,39 @@ class RouterGrpoTest(unittest.TestCase):
             token_ids=((2, 3), (2, 4)),
         )
         decisions = [
-            ([5, 5, 5, 5], [2, 3], choices),
-            ([4, 4], [2, 4], choices),
-            ([6, 5, 4, 3, 2, 1], [2, 3], choices),
+            CompletionLogprobRequest([5, 5, 5, 5], [2, 3], choices),
+            CompletionLogprobRequest([4, 4], [2, 4], choices),
+            CompletionLogprobRequest([6, 5, 4, 3, 2, 1], [2, 3], choices),
+            # A thinking segment shifts where the constrained action starts.
+            CompletionLogprobRequest([7, 7], [6, 5, 2, 4], choices, 2),
         ]
 
         batched = batched_constrained_completion_logprobs(model, decisions, temperature=1.0)
 
         self.assertEqual(len(batched), len(decisions))
-        for (prompt_ids, completion_ids, decision_choices), batched_row in zip(decisions, batched):
+        for request, batched_row in zip(decisions, batched):
             sequential = constrained_completion_logprobs(
                 model,
-                prompt_ids=prompt_ids,
-                completion_ids=completion_ids,
-                choices=decision_choices,
+                prompt_ids=request.prompt_ids,
+                completion_ids=request.completion_ids,
+                choices=request.choices,
                 temperature=1.0,
+                thinking_token_count=request.thinking_token_count,
             )
             torch.testing.assert_close(batched_row, sequential, rtol=1e-6, atol=1e-6)
             loss_batched, clip_batched = clipped_grpo_loss(
-                batched_row, sequential.detach(), advantage=1.5, clip_epsilon=0.2
+                batched_row,
+                sequential.detach(),
+                advantage=1.5,
+                clip_epsilon=0.2,
+                thinking_token_count=request.thinking_token_count,
             )
             loss_sequential, clip_sequential = clipped_grpo_loss(
-                sequential, sequential.detach(), advantage=1.5, clip_epsilon=0.2
+                sequential,
+                sequential.detach(),
+                advantage=1.5,
+                clip_epsilon=0.2,
+                thinking_token_count=request.thinking_token_count,
             )
             torch.testing.assert_close(loss_batched, loss_sequential, rtol=1e-6, atol=1e-6)
             self.assertEqual(float(clip_batched), float(clip_sequential))
@@ -181,9 +274,207 @@ class RouterGrpoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             batched_constrained_completion_logprobs(
                 NeverCalled(),
-                [([1, 1], [9, 9], choices)],
+                [CompletionLogprobRequest([1, 1], [9, 9], choices)],
                 temperature=1.0,
             )
+        # A thinking count that swallows the action leaves nothing constrained.
+        with self.assertRaises(ValueError):
+            batched_constrained_completion_logprobs(
+                NeverCalled(),
+                [CompletionLogprobRequest([1, 1], [2, 3], choices, 2)],
+                temperature=1.0,
+            )
+
+
+class ScriptedTokenizer:
+    """Fixed vocabulary: 4,5 spell action A, 4,6 spell action B, 9 closes thinking."""
+
+    eos_token_id = 15
+    pad_token_id = None
+    unk_token_id = 0
+
+    def __init__(self) -> None:
+        self.enable_thinking: bool | None = None
+
+    def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+        self.enable_thinking = enable_thinking
+        return [[1, 2, 3]]
+
+    def encode(self, completion, add_special_tokens=False):
+        return [4, 5] if completion.endswith('"A"}') else [4, 6]
+
+    def convert_tokens_to_ids(self, token):
+        return 9 if token == "</think>" else 0
+
+
+class ScriptedModel:
+    """Replays scripted generations; call one is thinking, call two the action."""
+
+    def __init__(self, *scripts: list[int]) -> None:
+        self.parameter = torch.nn.Parameter(torch.zeros(()))
+        self.scripts = list(scripts)
+        self.calls: list[dict] = []
+
+    def parameters(self):
+        return iter([self.parameter])
+
+    def generate(self, input_ids, **kwargs):
+        produced = self.scripts[len(self.calls)]
+        self.calls.append(kwargs)
+        sequences = torch.cat(
+            [input_ids, torch.tensor([produced], dtype=torch.long)], dim=1
+        )
+        scores = tuple(torch.zeros((1, 16)) for _ in produced)
+        return type("Output", (), {"sequences": sequences, "scores": scores})()
+
+
+class ScriptedBatchTokenizer(ScriptedTokenizer):
+    """Prompt length follows the message content, to exercise left padding."""
+
+    def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+        self.enable_thinking = enable_thinking
+        return [list(range(1, len(messages[0]["content"]) + 1))]
+
+
+class ScriptedBatchModel:
+    """Replays per-row scripted generations for one batched call.
+
+    Row 0's sampled token is given a dominant logit and every other row is left
+    uniform, so a logprob read from the wrong row is visible in the value.
+    """
+
+    def __init__(self, *calls: list[list[int]]) -> None:
+        self.parameter = torch.nn.Parameter(torch.zeros(()))
+        self.scripts = list(calls)
+        self.calls: list[dict] = []
+
+    def parameters(self):
+        return iter([self.parameter])
+
+    def generate(self, input_ids, **kwargs):
+        produced = self.scripts[len(self.calls)]
+        self.calls.append({**kwargs, "input_ids": input_ids})
+        rows = torch.tensor(produced, dtype=torch.long)
+        scores = []
+        for step in range(rows.shape[1]):
+            logits = torch.zeros((len(produced), 16))
+            logits[0, produced[0][step]] = 20.0
+            scores.append(logits)
+        return type(
+            "Output",
+            (),
+            {"sequences": torch.cat([input_ids, rows], dim=1), "scores": tuple(scores)},
+        )()
+
+
+class SampleBatchedConstrainedActionTest(unittest.TestCase):
+    def test_rows_keep_their_own_thinking_action_and_logprobs(self) -> None:
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
+
+        tokenizer = ScriptedBatchTokenizer()
+        model = ScriptedBatchModel(
+            # Row 0 closes thinking after one token; row 1 spends the budget.
+            [[7, 9, 15, 15], [7, 8, 8, 8]],
+            [[4, 5, 15], [4, 6, 15]],
+        )
+        samples = sample_constrained_actions(
+            model,
+            tokenizer,
+            [
+                ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
+                ActionSampleRequest([{"role": "user", "content": "abcde"}], ["A", "B"], 2),
+            ],
+            temperature=1.0,
+            max_prompt_tokens=64,
+            max_thinking_tokens=5,
+        )
+
+        # The early closer does not absorb the longer row's trailing padding.
+        self.assertEqual(samples[0].thinking_token_count, 2)
+        self.assertEqual(samples[1].thinking_token_count, 5)
+        self.assertEqual(samples[0].completion_token_ids, [7, 9, 4, 5])
+        self.assertEqual(samples[1].completion_token_ids, [7, 8, 8, 8, 9, 4, 6])
+        self.assertEqual(samples[0].completion, '{"action":"A"}')
+        self.assertEqual(samples[1].completion, '{"action":"B"}')
+        # Each row's forced closer still contributes nothing to the ratio.
+        self.assertEqual(samples[0].token_logprobs[1], 0.0)
+        self.assertEqual(samples[1].token_logprobs[4], 0.0)
+
+        # Logprobs are read from each row's own column.
+        self.assertAlmostEqual(samples[0].token_logprobs[0], 0.0, places=3)
+        self.assertAlmostEqual(samples[1].token_logprobs[0], -math.log(16), places=3)
+
+        # The shorter prompt is left-padded so both rows generate from one offset.
+        thinking_call = model.calls[0]
+        self.assertEqual(thinking_call["attention_mask"].tolist(), [[0, 0, 1, 1, 1], [1] * 5])
+        self.assertEqual(thinking_call["input_ids"].tolist()[0], [15, 15, 1, 2, 3])
+
+    def test_rows_may_carry_different_action_sets(self) -> None:
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
+
+        tokenizer = ScriptedBatchTokenizer()
+        model = ScriptedBatchModel([[4, 5, 15], [4, 6, 15]])
+        samples = sample_constrained_actions(
+            model,
+            tokenizer,
+            [
+                ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
+                ActionSampleRequest([{"role": "user", "content": "abc"}], ["B", "A"], 2),
+            ],
+            temperature=1.0,
+            max_prompt_tokens=64,
+        )
+
+        self.assertEqual(samples[0].completion, '{"action":"A"}')
+        self.assertEqual(samples[1].completion, '{"action":"B"}')
+        self.assertEqual([sample.thinking_token_count for sample in samples], [0, 0])
+
+
+class SampleConstrainedActionTest(unittest.TestCase):
+    def sample(self, model: ScriptedModel, max_thinking_tokens: int):
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
+
+        tokenizer = ScriptedTokenizer()
+        sampled = sample_constrained_actions(
+            model,
+            tokenizer,
+            [ActionSampleRequest([{"role": "user", "content": "route"}], ["A", "B"], 1)],
+            temperature=1.0,
+            max_prompt_tokens=64,
+            max_thinking_tokens=max_thinking_tokens,
+        )[0]
+        return sampled, tokenizer
+
+    def test_truncated_thinking_still_ends_in_the_closer(self) -> None:
+        model = ScriptedModel([7, 8], [4, 5, 15])
+        sampled, tokenizer = self.sample(model, max_thinking_tokens=5)
+
+        self.assertTrue(tokenizer.enable_thinking)
+        self.assertEqual(model.calls[0]["max_new_tokens"], 4)
+        self.assertEqual(sampled.completion, '{"action":"A"}')
+        self.assertEqual(sampled.completion_token_ids, [7, 8, 9, 4, 5])
+        self.assertEqual(sampled.thinking_token_count, 3)
+        # The forced closer contributes nothing to the policy ratio.
+        self.assertEqual(sampled.token_logprobs[2], 0.0)
+        self.assertLess(sampled.token_logprobs[0], 0.0)
+
+    def test_emitted_closer_is_not_duplicated(self) -> None:
+        model = ScriptedModel([7, 9], [4, 6, 15])
+        sampled, _ = self.sample(model, max_thinking_tokens=5)
+
+        self.assertEqual(sampled.completion_token_ids, [7, 9, 4, 6])
+        self.assertEqual(sampled.thinking_token_count, 2)
+        self.assertEqual(sampled.token_logprobs[1], 0.0)
+        self.assertEqual(sampled.completion, '{"action":"B"}')
+
+    def test_zero_budget_samples_the_action_directly(self) -> None:
+        model = ScriptedModel([4, 5, 15])
+        sampled, tokenizer = self.sample(model, max_thinking_tokens=0)
+
+        self.assertFalse(tokenizer.enable_thinking)
+        self.assertEqual(len(model.calls), 1)
+        self.assertEqual(sampled.thinking_token_count, 0)
+        self.assertEqual(sampled.completion_token_ids, [4, 5])
 
 
 if __name__ == "__main__":

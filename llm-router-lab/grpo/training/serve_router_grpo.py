@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--temperature", type=float, default=1.0)
     parser.add_argument("--max-prompt-tokens", type=int, default=32768)
     parser.add_argument("--max-update-prompt-tokens", type=int, default=16384)
+    parser.add_argument("--max-thinking-tokens", type=int, default=256)
+    parser.add_argument("--max-sample-batch-size", type=int, default=8)
+    parser.add_argument("--sample-batch-wait-ms", type=float, default=50.0)
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--update-batch-size", type=int, default=1)
@@ -51,6 +54,9 @@ def policy_config(args: argparse.Namespace) -> GrpoPolicyConfig:
         temperature=args.temperature,
         max_prompt_tokens=args.max_prompt_tokens,
         max_update_prompt_tokens=args.max_update_prompt_tokens,
+        max_thinking_tokens=args.max_thinking_tokens,
+        max_sample_batch_size=args.max_sample_batch_size,
+        sample_batch_wait_seconds=args.sample_batch_wait_ms / 1000.0,
         max_grad_norm=args.max_grad_norm,
         seed=args.seed,
         update_batch_size=args.update_batch_size,
@@ -108,7 +114,9 @@ def main() -> None:
         raise SystemExit("GRPO policy serving requires CUDA")
     runtime = GrpoPolicyRuntime(policy_config(args))
     PolicyHandler.runtime = runtime
-    server = HTTPServer((args.host, args.port), PolicyHandler)
+    # Threaded so concurrent trajectories' `/sample` calls are in flight at the
+    # same time; the runtime coalesces whatever overlaps into one decode.
+    server = ThreadingHTTPServer((args.host, args.port), PolicyHandler)
     print(
         json.dumps(
             {

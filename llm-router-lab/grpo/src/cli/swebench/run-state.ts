@@ -61,6 +61,7 @@ interface GrpoRunManifest {
   groupSeeds: number[];
   agentStepPenaltyWeight: number;
   agentStepPenaltyBasis: "extra_model_calls";
+  thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | null;
@@ -182,6 +183,7 @@ function createRunManifest(
     groupSeeds: options.groupSeeds,
     agentStepPenaltyWeight: options.agentStepPenaltyWeight,
     agentStepPenaltyBasis: "extra_model_calls",
+    thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: options.preferenceBonusWeight,
     preferredModels: options.preferredModels,
     routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,

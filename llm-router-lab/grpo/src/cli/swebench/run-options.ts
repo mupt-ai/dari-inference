@@ -45,6 +45,7 @@ export const GRPO_RUN_FLAGS = [
   "evaluation",
   "continue-grpo-checkpoint",
   "agent-step-penalty-weight",
+  "thinking-token-penalty-weight",
   "preference-bonus-weight",
   "preferred-models",
   "router-history-char-budget",
@@ -71,6 +72,7 @@ export interface RunGrpoOptions {
   seed: number;
   groupSeeds: number[];
   agentStepPenaltyWeight: number;
+  thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   preferredModels: string[];
   routerHistoryCharBudget: number | undefined;
@@ -129,12 +131,18 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   if (!Number.isFinite(agentStepPenaltyWeight) || agentStepPenaltyWeight < 0) {
     throw new Error("--agent-step-penalty-weight must be finite and non-negative");
   }
+  const thinkingTokenPenaltyWeight = numberFlag(flags, "thinking-token-penalty-weight") ?? 0;
+  if (!Number.isFinite(thinkingTokenPenaltyWeight) || thinkingTokenPenaltyWeight < 0) {
+    throw new Error("--thinking-token-penalty-weight must be finite and non-negative");
+  }
   const preferenceBonusWeight = numberFlag(flags, "preference-bonus-weight") ?? 0;
   if (!Number.isFinite(preferenceBonusWeight) || preferenceBonusWeight < 0) {
     throw new Error("--preference-bonus-weight must be finite and non-negative");
   }
-  if (agentStepPenaltyWeight + preferenceBonusWeight >= 0.95) {
-    throw new Error("--agent-step-penalty-weight and --preference-bonus-weight must sum to less than 0.95");
+  if (agentStepPenaltyWeight + thinkingTokenPenaltyWeight + preferenceBonusWeight >= 0.95) {
+    throw new Error(
+      "--agent-step-penalty-weight, --thinking-token-penalty-weight, and --preference-bonus-weight must sum to less than 0.95",
+    );
   }
   const preferredModels = stringListFlag(flags, "preferred-models");
   if (preferenceBonusWeight > 0 && preferredModels.length === 0) {
@@ -179,6 +187,7 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     seed,
     groupSeeds,
     agentStepPenaltyWeight,
+    thinkingTokenPenaltyWeight,
     preferenceBonusWeight,
     preferredModels,
     routerHistoryCharBudget,

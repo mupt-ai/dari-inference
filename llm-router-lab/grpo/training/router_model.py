@@ -1,4 +1,4 @@
-"""Load the quantized router model and its trainable or saved LoRA adapter."""
+"""Load the router model and its trainable or saved LoRA adapter."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 import torch
 from peft import LoraConfig, PeftModel, get_peft_model
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
 def load_router_model(
@@ -22,12 +22,6 @@ def load_router_model(
         model_name,
         dtype=torch.bfloat16,
         device_map="auto",
-        quantization_config=BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_compute_dtype=torch.bfloat16,
-            bnb_4bit_use_double_quant=True,
-        ),
     )
     model = _load_adapter(
         base_model,
