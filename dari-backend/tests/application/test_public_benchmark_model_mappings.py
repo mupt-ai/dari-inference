@@ -59,7 +59,10 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     }
     assert index.source_wide["artificial_analysis"][
         "fireworks/moonshotai/Kimi-K3"
-    ] == {"max": "kimi-k3"}
+    ] == {"low": "kimi-k3-low", "max": "kimi-k3"}
+    assert index.source_wide["artificial_analysis"]["meta/muse-spark-1.1"] == {
+        "xhigh": "muse-spark-1-1"
+    }
     assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
         "anthropic/claude-sonnet-5"
     )
@@ -69,6 +72,9 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.source_reported["vals_ai"][
         "fireworks/moonshotai/Kimi-K3"
     ] == "kimi/kimi-k3"
+    assert index.source_reported["vals_ai"]["meta/muse-spark-1.1"] == (
+        "meta/muse_spark_1_1"
+    )
     assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["openai/gpt-5.5"] == {
         "medium": "GPT-5.5"
     }
@@ -109,12 +115,24 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
         "anthropic/claude-sonnet-4-6"
     ] == {"high": "Sonnet 4.6 (Claude Code)"}
+    assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
+        "openai/gpt-5.6-sol"
+    ] == {"xhigh": "GPT-5.6-Sol (Codex) xHigh*"}
+    assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
+        "anthropic/claude-fable-5"
+    ] == {"xhigh": "Fable-5 (Claude Code) xHigh*"}
     assert index.eval_scoped[("scale_ai", SWE_ATLAS_REFACTORING_EVAL_ID)][
         "anthropic/claude-opus-4-8"
     ] == {"high": "Opus 4.8 (Claude Code)"}
     assert index.eval_scoped[("scale_ai", SWE_ATLAS_TW_EVAL_ID)][
         "anthropic/claude-sonnet-4-6"
     ] == {"high": "Sonnet-4.6 (Claude Code)"}
+    assert index.eval_scoped[("scale_ai", SWE_ATLAS_TW_EVAL_ID)][
+        "openai/gpt-5.6-sol"
+    ] == {"xhigh": "GPT-5.6-Sol (Codex) xHigh*"}
+    assert index.eval_scoped[("scale_ai", SWE_ATLAS_TW_EVAL_ID)][
+        "anthropic/claude-fable-5"
+    ] == {"xhigh": "Fable-5 (Claude Code) xHigh*"}
     configured_model_ids = (
         {model_id for scope in index.source_wide.values() for model_id in scope}
         | {model_id for scope in index.eval_scoped.values() for model_id in scope}

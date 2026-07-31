@@ -43,6 +43,12 @@
       "openai/gpt-5.5": {
         "xhigh": "GPT 5.5 (Codex) xHigh"
       },
+      "openai/gpt-5.6-sol": {
+        "xhigh": "GPT-5.6-Sol (Codex) xHigh*"
+      },
+      "anthropic/claude-fable-5": {
+        "xhigh": "Fable-5 (Claude Code) xHigh*"
+      },
       "anthropic/claude-opus-4-8": {
         "xhigh": "Opus 4.8 (Claude Code) xhigh"
       },
@@ -77,8 +83,11 @@
       "openai/gpt-5.5": {
         "xhigh": "GPT-5.5 (Codex) xHigh"
       },
+      "openai/gpt-5.6-sol": {
+        "xhigh": "GPT-5.6-Sol (Codex) xHigh*"
+      },
       "anthropic/claude-fable-5": {
-        "xhigh": "Fable-5 (Claude Code) xHigh"
+        "xhigh": "Fable-5 (Claude Code) xHigh*"
       },
       "anthropic/claude-opus-4-8": {
         "xhigh": "Opus 4.8 (Claude Code) xhigh"

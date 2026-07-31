@@ -74,7 +74,11 @@
       "max": "glm-5-2"
     },
     "fireworks/moonshotai/Kimi-K3": {
+      "low": "kimi-k3-low",
       "max": "kimi-k3"
+    },
+    "meta/muse-spark-1.1": {
+      "xhigh": "muse-spark-1-1"
     }
   },
   "eval_scoped": {}
