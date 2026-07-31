@@ -157,7 +157,12 @@ async function callGrpoPolicy(
     candidates: args.candidates,
     selectorInput: args.selectorInput,
     selectorRequest,
-    outputText: sample.completion,
+    // The literal model output: thinking trace (when serving exposes it)
+    // followed by the action JSON, so decision details show why it chose.
+    outputText:
+      sample.reasoning === undefined
+        ? sample.completion
+        : `<think>${sample.reasoning}</think>${sample.completion}`,
     usage: {
       input: sample.promptTokens,
       output: sample.completionTokens,

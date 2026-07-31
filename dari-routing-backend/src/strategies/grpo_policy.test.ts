@@ -304,6 +304,7 @@ test("decodes a valid policy response without retaining token IDs", () => {
     parseGrpoPolicyCompletion(policyResponse('{"action":"AA"}'), policyModel),
   ).toEqual({
     completion: '{"action":"AA"}',
+    reasoning: undefined,
     model: policyModel,
     hfAdapterRevision: policyRevision,
     promptTokens: 100,
@@ -311,6 +312,26 @@ test("decodes a valid policy response without retaining token IDs", () => {
     thinkingTokens: 0,
     inferenceLatencyMs: 125.5,
   });
+});
+
+test("carries the thinking trace when serving exposes reasoning_content", () => {
+  const response = policyResponse('{"action":"A"}', 67, 64);
+  (response.choices[0].message as Record<string, unknown>).reasoning_content =
+    "Action A is cheapest for a simple fix.";
+
+  expect(parseGrpoPolicyCompletion(response, policyModel)).toMatchObject({
+    completion: '{"action":"A"}',
+    reasoning: "Action A is cheapest for a simple fix.",
+  });
+});
+
+test("rejects a non-string reasoning_content", () => {
+  const response = policyResponse('{"action":"A"}');
+  (response.choices[0].message as Record<string, unknown>).reasoning_content = 7;
+
+  expect(() => parseGrpoPolicyCompletion(response, policyModel)).toThrow(
+    "GRPO policy returned an invalid response.",
+  );
 });
 
 test("counts a thinking segment that never reaches the message content", () => {

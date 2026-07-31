@@ -4,6 +4,7 @@ import { HttpError } from "../http/errors";
 
 export type GrpoPolicyCompletion = {
   completion: string;
+  reasoning: string | undefined;
   model: string;
   hfAdapterRevision: string;
   promptTokens: number;
@@ -23,11 +24,12 @@ export function parseGrpoPolicyCompletion(
   ) {
     throw invalidPolicyResponse();
   }
-  const completion = parseChoice(value.choices);
+  const { completion, reasoning } = parseChoice(value.choices);
   const usage = parseUsage(value.usage);
   const metadata = parseServingMetadata(value.x_modal);
   return {
     completion,
+    reasoning,
     model: expectedModel,
     hfAdapterRevision: metadata.hfAdapterRevision,
     promptTokens: usage.promptTokens,
@@ -37,10 +39,13 @@ export function parseGrpoPolicyCompletion(
   };
 }
 
-// The policy may spend a thinking budget before its action, but the serving
-// endpoint keeps that segment internal: message content is always the bare
-// action JSON, and the thinking shows up only as a token count.
-function parseChoice(value: unknown): string {
+// Message content is always the bare action JSON; the thinking trace that
+// preceded it arrives separately as reasoning_content. Older serving builds
+// omit the field, so its absence stays valid.
+function parseChoice(value: unknown): {
+  completion: string;
+  reasoning: string | undefined;
+} {
   if (!Array.isArray(value) || value.length !== 1 || !isRecord(value[0])) {
     throw invalidPolicyResponse();
   }
@@ -56,7 +61,14 @@ function parseChoice(value: unknown): string {
   ) {
     throw invalidPolicyResponse();
   }
-  return message.content;
+  const reasoning = message.reasoning_content;
+  if (reasoning !== undefined && typeof reasoning !== "string") {
+    throw invalidPolicyResponse();
+  }
+  return {
+    completion: message.content,
+    reasoning: reasoning === undefined || reasoning === "" ? undefined : reasoning,
+  };
 }
 
 function parseUsage(value: unknown): {
