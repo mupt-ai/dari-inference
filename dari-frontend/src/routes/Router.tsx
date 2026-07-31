@@ -101,7 +101,7 @@ export default function Router({
       .then((items) => {
         if (cancelled) return;
         setRouters(items);
-        if (items.length > 0) {
+        if (items.length > 1) {
           // Ask the wizard to close through its unsaved-key guard rather
           // than force-closing over a freshly minted, uncopied key.
           setOnboardingCloseRequests((count) => count + 1);
