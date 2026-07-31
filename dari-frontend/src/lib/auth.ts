@@ -198,6 +198,7 @@ export type RouterModel = {
   provider_label?: string | null;
   display_name: string;
   cost: RouterModelCost;
+  deprecated?: boolean;
   native_model_id?: string | null;
   base_url?: string | null;
   credential_id?: string | null;

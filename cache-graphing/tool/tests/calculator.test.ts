@@ -331,8 +331,8 @@ describe("cache calculator", () => {
     expect(sol.averageOutputTokens.medium).toBe(236);
     expect(sol.pricing).toEqual({ input: 5, cachedInput: 0.5, output: 30, cacheWrite: 6.25 });
     expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60, cacheWrite: 12.5 });
-    expect(terra.pricing).toEqual({ input: 2.5, cachedInput: 0.25, output: 15, cacheWrite: 3.125 });
-    expect(luna.pricing).toEqual({ input: 1, cachedInput: 0.1, output: 6, cacheWrite: 1.25 });
+    expect(terra.pricing).toEqual({ input: 2, cachedInput: 0.2, output: 12, cacheWrite: 2.5 });
+    expect(luna.pricing).toEqual({ input: 0.2, cachedInput: 0.02, output: 1.2, cacheWrite: 0.25 });
   });
 
   test("keeps canonical catalog IDs while accepting legacy Fireworks embed IDs", () => {

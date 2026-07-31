@@ -654,11 +654,11 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
         ),
     )
 
-    # Terra fast costs $5/MTok input and $30/MTok output, so the observed
-    # usage would cost $0.80 instead of $0.056. Standard Terra would yield
-    # only $0.344 savings and must not be used for a fast-enabled link.
+    # Terra fast costs $4/MTok input and $24/MTok output, so the observed
+    # usage would cost $0.64 instead of $0.056. Standard Terra would yield
+    # only $0.264 savings and must not be used for a fast-enabled link.
     assert activity.models[0].savings_vs_most_expensive_usd is not None
-    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.744")
+    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.584")
 
 
 @pytest.mark.asyncio

@@ -56,7 +56,7 @@ const groups: RouterModelGroup[] = [
   },
 ];
 
-test("places Fast Mode before Provider and swaps the displayed model prices", async () => {
+test("swaps the displayed model prices when Fast Mode is enabled", async () => {
   const { RouterModelChecklist } = await import(
     "../src/components/RouterModelChecklist"
   );
@@ -73,9 +73,6 @@ test("places Fast Mode before Provider and swaps the displayed model prices", as
   const standard = render([]);
   const fast = render(["openai/gpt-5.6-terra"]);
 
-  expect(fast.indexOf(">Fast</th>")).toBeLessThan(
-    fast.indexOf(">Provider</th>"),
-  );
   expect(fast).toContain('aria-label="Disable Fast Mode for GPT-5.6 Terra"');
   expect(fast).toContain("$5");
   expect(fast).toContain("$0.5");

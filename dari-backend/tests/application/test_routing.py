@@ -1444,10 +1444,10 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             assert unassigned.fast_models == ("openai/gpt-5.6-terra",)
             assert unassigned.model_configs["openai/gpt-5.6-terra"].fast_mode is True
             assert unassigned.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
-                input=5,
-                output=30,
-                cached_input=0.5,
-                cache_write=6.25,
+                input=4,
+                output=24,
+                cached_input=0.4,
+                cache_write=5.0,
             )
             for resolved in (hosted, assigned):
                 assert resolved is not None
@@ -1458,10 +1458,10 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 assert runtime_config.supports_fast_mode is False
                 assert runtime_config.fast_mode is False
                 assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
-                    input=2.5,
-                    output=15,
-                    cached_input=0.25,
-                    cache_write=3.125,
+                    input=2,
+                    output=12,
+                    cached_input=0.2,
+                    cache_write=2.5,
                 )
 
             assert credential_only is not None
@@ -2835,10 +2835,10 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     assert "openai/gpt-5.4-nano" not in model_ids
     assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
     assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
-        input=5,
-        output=30,
-        cached_input=0.5,
-        cache_write=6.25,
+        input=4,
+        output=24,
+        cached_input=0.4,
+        cache_write=5,
     )
     assert entries["anthropic/claude-opus-4-8"].supports_fast_mode is True
     assert entries["anthropic/claude-opus-4-8"].fast_mode_cost == RouterModelCost(

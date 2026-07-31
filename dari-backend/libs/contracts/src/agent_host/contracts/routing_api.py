@@ -202,6 +202,7 @@ class RouterModelResponseBody(BaseModel):
     provider: str
     display_name: str
     cost: RouterModelCostResponseBody
+    deprecated: bool = False
     provider_label: str | None = None
     native_model_id: str | None = None
     base_url: str | None = None

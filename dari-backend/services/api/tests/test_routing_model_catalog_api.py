@@ -97,6 +97,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "provider": "meta",
         "provider_label": "Meta",
         "display_name": "Muse Spark 1.1",
+        "deprecated": False,
         "native_model_id": "muse-spark-1.1",
         "base_url": "https://api.meta.ai/v1",
         "credential_id": None,
@@ -139,10 +140,10 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     assert catalog_models["openai/gpt-5.6-terra"]["supports_fast_mode"] is True
     assert catalog_models["openai/gpt-5.6-terra"]["fast_mode_cost"] == {
-        "input": 5.0,
-        "output": 30.0,
-        "cached_input": 0.5,
-        "cache_write": 6.25,
+        "input": 4.0,
+        "output": 24.0,
+        "cached_input": 0.4,
+        "cache_write": 5.0,
     }
     assert update_attempt.status_code == 405
     assert created.status_code == 201
@@ -153,10 +154,10 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     assert resolved.json()["fast_models"] == ["openai/gpt-5.6-terra"]
     assert resolved.json()["model_prices"]["openai/gpt-5.6-terra"] == {
-        "input": 5.0,
-        "output": 30.0,
-        "cached_input": 0.5,
-        "cache_write": 6.25,
+        "input": 4.0,
+        "output": 24.0,
+        "cached_input": 0.4,
+        "cache_write": 5.0,
     }
     terra = resolved.json()["model_configs"]["openai/gpt-5.6-terra"]
     assert terra["native_model_id"] == "gpt-5.6-terra"
@@ -180,10 +181,10 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     assert terra["fast_mode"] is True
     assert terra["fast_mode_cost"] == {
-        "input": 5.0,
-        "output": 30.0,
-        "cached_input": 0.5,
-        "cache_write": 6.25,
+        "input": 4.0,
+        "output": 24.0,
+        "cached_input": 0.4,
+        "cache_write": 5.0,
     }
 
 

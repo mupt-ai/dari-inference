@@ -50,6 +50,7 @@ class RouterModelCatalogEntry:
     provider: str
     display_name: str
     cost: RouterModelCost
+    deprecated: bool = False
     provider_label: str | None = None
     native_model_id: str | None = None
     base_url: str | None = None
@@ -176,6 +177,7 @@ class _CatalogModel(BaseModel):
     id: str
     provider: str
     display_name: str
+    deprecated: bool = False
     provider_label: str | None = None
     native_model_id: str | None = None
     base_url: str | None = None
@@ -241,6 +243,7 @@ def built_in_router_model_catalog_entries() -> tuple[RouterModelCatalogEntry, ..
             provider=model.provider,
             provider_label=model.provider_label,
             display_name=model.display_name,
+            deprecated=model.deprecated,
             native_model_id=model.native_model_id,
             base_url=model.base_url,
             api=model.api,
@@ -912,6 +915,7 @@ def _normalize_catalog_entries(
                 )
                 or provider_label(provider),
                 display_name=display_name,
+                deprecated=item.deprecated if organization_id is None else False,
                 native_model_id=native_model_id,
                 base_url=base_url,
                 credential_id=credential_id,
