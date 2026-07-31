@@ -26,6 +26,10 @@ class ArtifactConfig:
     base_revision: str
     lora_rank: int
     lora_alpha: int
+    # Name and sha of the pre-merged model produced by merge_adapter.py on
+    # the model-cache volume; vLLM serves these merged weights directly.
+    merged_model_name: str
+    expected_merged_sha256: str
 
 
 @dataclass(frozen=True)
@@ -70,12 +74,11 @@ class ModalConfig:
 class RuntimeConfig:
     python: str
     cuda_image: str
-    torch: str
+    # Pinned on both the GPU and gateway images: they must tokenize
+    # identically for the gateway's prompt validation to hold.
     transformers: str
-    peft: str
-    bitsandbytes: str
-    accelerate: str
     fastapi: str
+    vllm: str
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,8 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             "baseRevision",
             "loraRank",
             "loraAlpha",
+            "mergedModelName",
+            "expectedMergedSha256",
         },
         "artifact",
     )
@@ -132,12 +137,21 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
     )
     if not _SHA256_PATTERN.fullmatch(expected_sha):
         raise ValueError("artifact.expectedAdapterSha256 must be a lowercase SHA-256")
+    merged_sha = _string(
+        artifact["expectedMergedSha256"], "artifact.expectedMergedSha256"
+    )
+    if not _SHA256_PATTERN.fullmatch(merged_sha):
+        raise ValueError("artifact.expectedMergedSha256 must be a lowercase SHA-256")
     artifact_config = ArtifactConfig(
         expected_adapter_sha256=expected_sha,
         base_model=_string(artifact["baseModel"], "artifact.baseModel"),
         base_revision=_string(artifact["baseRevision"], "artifact.baseRevision"),
         lora_rank=_positive_integer(artifact["loraRank"], "artifact.loraRank"),
         lora_alpha=_positive_integer(artifact["loraAlpha"], "artifact.loraAlpha"),
+        merged_model_name=_string(
+            artifact["mergedModelName"], "artifact.mergedModelName"
+        ),
+        expected_merged_sha256=merged_sha,
     )
 
     hugging_face = _object(raw["huggingFace"], "huggingFace")
@@ -273,23 +287,17 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
     runtime_keys = {
         "python",
         "cudaImage",
-        "torch",
         "transformers",
-        "peft",
-        "bitsandbytes",
-        "accelerate",
         "fastapi",
+        "vllm",
     }
     _exact_keys(runtime, runtime_keys, "runtime")
     runtime_config = RuntimeConfig(
         python=_string(runtime["python"], "runtime.python"),
         cuda_image=_string(runtime["cudaImage"], "runtime.cudaImage"),
-        torch=_string(runtime["torch"], "runtime.torch"),
         transformers=_string(runtime["transformers"], "runtime.transformers"),
-        peft=_string(runtime["peft"], "runtime.peft"),
-        bitsandbytes=_string(runtime["bitsandbytes"], "runtime.bitsandbytes"),
-        accelerate=_string(runtime["accelerate"], "runtime.accelerate"),
         fastapi=_string(runtime["fastapi"], "runtime.fastapi"),
+        vllm=_string(runtime["vllm"], "runtime.vllm"),
     )
     return DeploymentConfig(
         schema_version=1,

@@ -1,49 +1,48 @@
 {
-  "schemaVersion": 1,
-  "artifact": {
-    "expectedAdapterSha256": "761359270d2704bf593b368a02363f7ca81af5d7b6dc1f649846a3ef4b04f297",
-    "baseModel": "Qwen/Qwen3.6-35B-A3B",
-    "baseRevision": "995ad96eacd98c81ed38be0c5b274b04031597b0",
-    "loraRank": 32,
-    "loraAlpha": 64
-  },
-  "huggingFace": {
-    "repoId": "your-private-namespace/router-grpo-v10",
-    "allowOverwrite": false,
-    "commitMessage": "Upload frozen GRPO router adapter"
-  },
-  "service": {
-    "servedModel": "router-grpo-v10-nf4",
-    "maxPromptTokens": 65536,
-    "maxActions": 26,
-    "maxThinkingTokens": 0,
-    "leaseProtocol": false
-  },
-  "modal": {
-    "appName": "router-grpo-v10-nf4",
-    "environment": "main",
-    "apiSecretName": "router-grpo-v10-nf4",
-    "modelCacheVolume": "router-grpo-huggingface-cache",
-    "gpu": "H100",
-    "gpuMinContainers": 1,
-    "gpuMaxContainers": 1,
-    "gpuScaledownWindowSeconds": 60,
-    "gpuStartupTimeoutSeconds": 420,
-    "gpuTimeoutSeconds": 180,
-    "gpuEphemeralDiskMiB": 524288,
-    "gatewayMinContainers": 0,
-    "gatewayMaxContainers": 2,
-    "gatewayScaledownWindowSeconds": 30,
-    "gatewayTimeoutSeconds": 840
-  },
-  "runtime": {
-    "python": "3.10",
-    "cudaImage": "nvidia/cuda:13.0.2-cudnn-devel-ubuntu22.04",
-    "torch": "2.12.1",
-    "transformers": "5.13.0",
-    "peft": "0.18.1",
-    "bitsandbytes": "0.49.2",
-    "accelerate": ">=1.10,<2",
-    "fastapi": ">=0.116,<1"
-  }
+ "schemaVersion": 1,
+ "artifact": {
+  "expectedAdapterSha256": "761359270d2704bf593b368a02363f7ca81af5d7b6dc1f649846a3ef4b04f297",
+  "baseModel": "Qwen/Qwen3.6-35B-A3B",
+  "baseRevision": "995ad96eacd98c81ed38be0c5b274b04031597b0",
+  "loraRank": 32,
+  "loraAlpha": 64,
+  "mergedModelName": "router-grpo-v10-merged",
+  "expectedMergedSha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "huggingFace": {
+  "repoId": "your-private-namespace/router-grpo-v10",
+  "allowOverwrite": false,
+  "commitMessage": "Upload frozen GRPO router adapter"
+ },
+ "service": {
+  "servedModel": "router-grpo-v10-nf4",
+  "maxPromptTokens": 65536,
+  "maxActions": 26,
+  "maxThinkingTokens": 0,
+  "leaseProtocol": false
+ },
+ "modal": {
+  "appName": "router-grpo-v10-nf4",
+  "environment": "main",
+  "apiSecretName": "router-grpo-v10-nf4",
+  "modelCacheVolume": "router-grpo-huggingface-cache",
+  "gpu": "H100",
+  "gpuMinContainers": 1,
+  "gpuMaxContainers": 1,
+  "gpuScaledownWindowSeconds": 60,
+  "gpuStartupTimeoutSeconds": 420,
+  "gpuTimeoutSeconds": 180,
+  "gpuEphemeralDiskMiB": 524288,
+  "gatewayMinContainers": 0,
+  "gatewayMaxContainers": 2,
+  "gatewayScaledownWindowSeconds": 30,
+  "gatewayTimeoutSeconds": 840
+ },
+ "runtime": {
+  "python": "3.10",
+  "cudaImage": "nvidia/cuda:13.0.2-cudnn-devel-ubuntu22.04",
+  "transformers": "5.13.0",
+  "fastapi": ">=0.116,<1",
+  "vllm": "0.26.0"
+ }
 }

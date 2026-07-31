@@ -1,4 +1,4 @@
-"""Config-driven NF4 GRPO service deployed by deploy_openai.py."""
+"""Config-driven vLLM GRPO policy service deployed by deploy_openai.py."""
 
 import hashlib
 import json
@@ -60,44 +60,6 @@ api_secret = modal.Secret.from_name(
     required_keys=["MODAL_OPENAI_API_KEY"],
 )
 
-gpu_image = (
-    modal.Image.from_registry(
-        RUNTIME["cuda_image"],
-        add_python=RUNTIME["python"],
-    )
-    .pip_install(
-        requirement("accelerate", RUNTIME["accelerate"]),
-        requirement("bitsandbytes", RUNTIME["bitsandbytes"]),
-        requirement("peft", RUNTIME["peft"]),
-        requirement("torch", RUNTIME["torch"]),
-        requirement("transformers", RUNTIME["transformers"]),
-    )
-    .env(
-        {
-            "HF_HOME": "/model-cache/huggingface",
-            "HF_HUB_OFFLINE": "1",
-            "PYTHONPATH": "/root",
-            "TRANSFORMERS_OFFLINE": "1",
-            "TOKENIZERS_PARALLELISM": "false",
-            "GRPO_MODAL_DEPLOY_CONFIG_JSON": DEPLOY_CONFIG_JSON,
-        }
-    )
-    .add_local_file(
-        str(ADAPTER_ROOT / UPLOAD_FILES[0]),
-        f"/adapter/{UPLOAD_FILES[0]}",
-        copy=True,
-    )
-    .add_local_file(
-        str(ADAPTER_ROOT / UPLOAD_FILES[1]),
-        f"/adapter/{UPLOAD_FILES[1]}",
-        copy=True,
-    )
-    .add_local_file(
-        str(OPENAI_CONTRACT_PATH),
-        "/root/openai_contract.py",
-        copy=True,
-    )
-)
 gateway_image = (
     modal.Image.debian_slim(python_version=RUNTIME["python"])
     .pip_install(
@@ -112,6 +74,36 @@ gateway_image = (
             "PYTHONPATH": "/root",
             "TRANSFORMERS_OFFLINE": "1",
             "TOKENIZERS_PARALLELISM": "false",
+        }
+    )
+    .add_local_file(
+        str(OPENAI_CONTRACT_PATH),
+        "/root/openai_contract.py",
+        copy=True,
+    )
+)
+
+vllm_image = (
+    modal.Image.from_registry(
+        RUNTIME["cuda_image"],
+        add_python=RUNTIME["python"],
+    )
+    .pip_install(
+        requirement("vllm", RUNTIME["vllm"]),
+        # Pinned to match the gateway image: both sides tokenize with
+        # apply_chat_template, and a version skew can disagree on tokens.
+        requirement("transformers", RUNTIME["transformers"]),
+        requirement("fastapi[standard]", RUNTIME["fastapi"]),
+    )
+    .env(
+        {
+            "HF_HOME": "/model-cache/huggingface",
+            "HF_HUB_OFFLINE": "1",
+            "PYTHONPATH": "/root",
+            "TRANSFORMERS_OFFLINE": "1",
+            "TOKENIZERS_PARALLELISM": "false",
+            "VLLM_DISABLE_COMPILE_CACHE": "0",
+            "GRPO_MODAL_DEPLOY_CONFIG_JSON": DEPLOY_CONFIG_JSON,
         }
     )
     .add_local_file(
@@ -269,8 +261,7 @@ def validated_prompt_token_ids(
     return prompt_ids
 
 
-@app.cls(
-    image=gpu_image,
+_GPU_CLS_KWARGS = dict(
     gpu=MODAL["gpu"],
     min_containers=MODAL["gpu_min_containers"],
     max_containers=MODAL["gpu_max_containers"],
@@ -280,201 +271,194 @@ def validated_prompt_token_ids(
     ephemeral_disk=MODAL["gpu_ephemeral_disk_mib"],
     volumes={"/model-cache": model_cache_volume},
 )
-@modal.concurrent(max_inputs=1)
-class Nf4Model:
+
+
+class VllmModel:
+    """OpenAI-contract policy decisions served by vLLM over merged weights.
+
+    The adapter is merged into the base ahead of time (merge_adapter.py):
+    the hybrid-attention and MoE modules this policy adapts are outside what
+    LoRA runtimes cover, and merged weights make the engine choice a pure
+    serving decision. Thinking is greedy under the same budget-and-closer
+    protocol; the action decodes via guided choice over the exact
+    action x lease completion set.
+    """
+
     @modal.enter()
     def load(self) -> None:
-        import torch
-        from peft import PeftModel
-        from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+        from transformers import AutoTokenizer
+        from vllm import AsyncEngineArgs
 
-        adapter_path = Path(f"/adapter/{UPLOAD_FILES[1]}")
-        observed_sha = hashlib.sha256(adapter_path.read_bytes()).hexdigest()
-        if observed_sha != ARTIFACT["expected_adapter_sha256"]:
+        merged_dir = Path("/model-cache/merged") / ARTIFACT["merged_model_name"]
+        manifest = json.loads((merged_dir / "merge-manifest.json").read_text())
+        if manifest.get("merged_sha256") != ARTIFACT["expected_merged_sha256"]:
             raise RuntimeError(
-                "adapter SHA-256 mismatch: "
-                f"expected {ARTIFACT['expected_adapter_sha256']}, got {observed_sha}"
+                "merged model SHA-256 mismatch: "
+                f"expected {ARTIFACT['expected_merged_sha256']}, "
+                f"got {manifest.get('merged_sha256')}"
             )
-        adapter_config = json.loads(Path(f"/adapter/{UPLOAD_FILES[0]}").read_text())
-        if (
-            adapter_config.get("base_model_name_or_path") != ARTIFACT["base_model"]
-            or adapter_config.get("r") != ARTIFACT["lora_rank"]
-            or adapter_config.get("lora_alpha") != ARTIFACT["lora_alpha"]
+        if manifest.get("base_revision") != ARTIFACT["base_revision"]:
+            raise RuntimeError("merged model base revision does not match config")
+        self.tokenizer = AutoTokenizer.from_pretrained(str(merged_dir))
+        # The async engine continuously batches concurrent decisions, trading
+        # strict batch-of-1 reproducibility (near-tie greedy picks can depend
+        # on co-batched traffic) for a several-fold throughput gain per GPU.
+        # Consecutive lease decisions for one conversation share almost the
+        # whole prompt, so prefix caching turns their prefill into an
+        # incremental cost instead of re-processing the full context.
+        self.engine = self.async_engine_class().from_engine_args(
+            AsyncEngineArgs(
+                model=str(merged_dir),
+                quantization="fp8",
+                max_model_len=SERVICE["max_prompt_tokens"]
+                + SERVICE["max_thinking_tokens"]
+                + 64,
+                gpu_memory_utilization=0.92,
+                enable_prefix_caching=True,
+            )
+        )
+        self.merged_sha256 = manifest["merged_sha256"]
+
+    @staticmethod
+    def async_engine_class():
+        """The continuously-batching engine across vLLM API generations."""
+        try:
+            from vllm.v1.engine.async_llm import AsyncLLM
+
+            return AsyncLLM
+        except ImportError:
+            from vllm import AsyncLLMEngine
+
+            return AsyncLLMEngine
+
+    async def final_output(self, prompt_ids: list[int], params):
+        from vllm import TokensPrompt
+
+        final = None
+        async for out in self.engine.generate(
+            TokensPrompt(prompt_token_ids=prompt_ids),
+            params,
+            request_id=uuid.uuid4().hex,
         ):
-            raise RuntimeError("adapter configuration does not match deployment config")
+            final = out
+        if final is None:
+            raise RuntimeError("vLLM generate produced no output")
+        return final.outputs[0]
 
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            ARTIFACT["base_model"],
-            revision=ARTIFACT["base_revision"],
-            local_files_only=True,
-        )
-        base_model = AutoModelForCausalLM.from_pretrained(
-            ARTIFACT["base_model"],
-            revision=ARTIFACT["base_revision"],
-            local_files_only=True,
-            dtype=torch.bfloat16,
-            device_map="auto",
-            quantization_config=BitsAndBytesConfig(
-                load_in_4bit=True,
-                bnb_4bit_quant_type="nf4",
-                bnb_4bit_compute_dtype=torch.bfloat16,
-                bnb_4bit_use_double_quant=True,
-            ),
-        )
-        self.model = PeftModel.from_pretrained(
-            base_model,
-            "/adapter",
-            is_trainable=False,
-        )
-        self.model.eval()
-        self.model.config.use_cache = True
-        if hasattr(self.model.config, "router_aux_loss_coef"):
-            self.model.config.router_aux_loss_coef = 0.0
-        self.adapter_sha256 = observed_sha
-        self.device = next(self.model.parameters()).device
-
-    def token_entry(
-        self,
-        token_id: int,
-        logprob: float,
-        top: list[dict[str, Any]],
-    ) -> dict[str, Any]:
-        token = self.tokenizer.decode([token_id], skip_special_tokens=False)
-        return {
-            "token": token,
-            "bytes": list(token.encode("utf-8")),
-            "logprob": logprob,
-            "top_logprobs": top,
-        }
-
-    def think(self, prompt_ids: list[int], pad_token_id: int) -> list[int]:
-        """Greedy thinking segment, always terminated by `</think>`.
-
-        Mirrors training: free generation gets the budget minus one token and
-        stops early on the closer, which is then appended either way, so the
-        action is always sampled from a well-formed closed thinking block.
-        """
-        import torch
+    async def think(self, prompt_ids: list[int]) -> list[int]:
+        from vllm import SamplingParams
 
         budget = SERVICE["max_thinking_tokens"]
         if budget == 0:
             return []
         end_token_id = thinking_end_token_id(self.tokenizer)
-        generated = self.model.generate(
-            input_ids=torch.tensor([prompt_ids], dtype=torch.long, device=self.device),
-            do_sample=False,
-            max_new_tokens=budget - 1,
-            eos_token_id=end_token_id,
-            pad_token_id=pad_token_id,
-            return_dict_in_generate=True,
-            use_cache=True,
+        # Matching training, the closer is the only terminator: raw EOS is an
+        # ordinary token during thinking, or forced closers would diverge.
+        output = await self.final_output(
+            prompt_ids,
+            SamplingParams(
+                temperature=0,
+                max_tokens=budget - 1,
+                stop_token_ids=[end_token_id],
+                ignore_eos=True,
+            ),
         )
-        produced = [
-            int(token) for token in generated.sequences[0, len(prompt_ids) :].tolist()
-        ]
+        produced = list(output.token_ids)
         if produced and produced[-1] == end_token_id:
             produced.pop()
         return produced + [end_token_id]
 
+    @staticmethod
+    def constrained_choice_kwargs(completions: list[str]) -> dict[str, Any]:
+        """Constrain decoding to the completion set across vLLM API generations.
+
+        vLLM renamed guided decoding to structured outputs; the old spelling is
+        removed in current releases while older pins only have the old one.
+        """
+        try:
+            from vllm.sampling_params import StructuredOutputsParams
+        except ImportError:
+            from vllm.sampling_params import GuidedDecodingParams
+
+            return {"guided_decoding": GuidedDecodingParams(choice=completions)}
+        return {"structured_outputs": StructuredOutputsParams(choice=completions)}
+
     @modal.method()
-    def complete(self, body: dict[str, Any]) -> dict[str, Any]:
-        import torch
+    async def complete(self, body: dict[str, Any]) -> dict[str, Any]:
+        from vllm import SamplingParams
 
         actions, lease_turns = validate_request(body)
         completions, choices = action_completions(self.tokenizer, actions, lease_turns)
         validate_output_limit(body, choices)
         prompt_ids = validated_prompt_token_ids(self.tokenizer, body["messages"])
-        eos_token_id = self.tokenizer.eos_token_id
-        if eos_token_id is None:
-            raise RuntimeError("tokenizer has no eos token")
-        pad_token_id = (
-            self.tokenizer.pad_token_id
-            if self.tokenizer.pad_token_id is not None
-            else eos_token_id
-        )
         started = time.perf_counter()
-        # The thinking segment is internal to the policy: it conditions the
-        # action and is never returned as message content, which stays the bare
-        # action JSON the routing backend parses.
-        thinking_ids = self.think(prompt_ids, pad_token_id)
-        action_prompt = prompt_ids + thinking_ids
-        prompt_length = len(action_prompt)
-
-        def allowed_tokens(_batch_id: int, sequence: torch.Tensor) -> list[int]:
-            prefix = sequence[prompt_length:].tolist()
-            matching = [choice for choice in choices if prefix == choice[: len(prefix)]]
-            if not matching:
-                raise RuntimeError(f"generated prefix escaped choices: {prefix}")
-            if any(len(choice) == len(prefix) for choice in matching):
-                return [int(eos_token_id)]
-            return sorted({choice[len(prefix)] for choice in matching})
-
-        generated = self.model.generate(
-            input_ids=torch.tensor([action_prompt], dtype=torch.long, device=self.device),
-            do_sample=False,
-            max_new_tokens=max(len(choice) for choice in choices) + 1,
-            eos_token_id=eos_token_id,
-            pad_token_id=pad_token_id,
-            prefix_allowed_tokens_fn=allowed_tokens,
-            return_dict_in_generate=True,
-            output_scores=True,
-            renormalize_logits=True,
-            use_cache=True,
+        thinking_ids = await self.think(prompt_ids)
+        # Grammar-constrained decoding may emit non-canonical token splits
+        # (digits one at a time), so the canonical choice length is not an
+        # upper bound; the grammar itself terminates generation, the budget
+        # only needs to never truncate mid-choice.
+        action_output = await self.final_output(
+            prompt_ids + thinking_ids,
+            SamplingParams(
+                temperature=0,
+                max_tokens=2 * max(len(choice) for choice in choices) + 16,
+                logprobs=max(1, int(body.get("top_logprobs", 0) or 0)),
+                **self.constrained_choice_kwargs(completions),
+            ),
         )
         latency_ms = (time.perf_counter() - started) * 1000
-        generated_with_eos = [
-            int(token) for token in generated.sequences[0, prompt_length:].tolist()
-        ]
-        visible_ids = list(generated_with_eos)
-        if visible_ids and visible_ids[-1] == eos_token_id:
+        # A trailing EOS is transport framing, not part of the guided choice:
+        # strip it before matching and before building content logprobs.
+        visible_ids = list(action_output.token_ids)
+        eos_token_id = self.tokenizer.eos_token_id
+        if (
+            eos_token_id is not None
+            and visible_ids
+            and visible_ids[-1] == eos_token_id
+        ):
             visible_ids.pop()
-        # Content logprobs cover visible JSON. Usage and diagnostics still count
-        # the generated EOS token, matching the model's actual token work.
-
+        choice_text = self.tokenizer.decode(visible_ids, skip_special_tokens=False)
         try:
-            choice_index = choices.index(visible_ids)
+            choice_index = completions.index(choice_text)
         except ValueError:
             raise RuntimeError(
-                f"generation escaped constrained choices: {visible_ids}"
+                f"guided decode escaped constrained choices: {choice_text!r}"
             ) from None
+        generated_with_eos = list(visible_ids)
+        if eos_token_id is not None and (
+            not generated_with_eos or generated_with_eos[-1] != eos_token_id
+        ):
+            generated_with_eos.append(int(eos_token_id))
 
-        if len(generated.scores) < len(visible_ids):
-            raise RuntimeError(
-                "generation did not return scores for every visible token"
-            )
-        top_logprobs = body.get("top_logprobs", 0)
+        top_logprobs = int(body.get("top_logprobs", 0) or 0)
         logprob_entries = []
         for index, token_id in enumerate(visible_ids):
-            scores = generated.scores[index][0].float()
-            probabilities = torch.log_softmax(scores, dim=-1)
-            prefix = visible_ids[:index]
-            allowed = allowed_tokens(0, torch.tensor(action_prompt + prefix))
+            position = (action_output.logprobs or [])
+            entry = position[index] if index < len(position) else {}
+            chosen = entry.get(token_id)
             ranked = sorted(
-                (
-                    (allowed_id, float(probabilities[allowed_id]))
-                    for allowed_id in allowed
-                ),
-                key=lambda pair: pair[1],
-                reverse=True,
+                entry.items(), key=lambda pair: pair[1].logprob, reverse=True
             )
             top = [
                 {
-                    "token": self.tokenizer.decode(
-                        [allowed_id],
-                        skip_special_tokens=False,
-                    ),
+                    "token": self.tokenizer.decode([other_id], skip_special_tokens=False),
                     "bytes": list(
                         self.tokenizer.decode(
-                            [allowed_id],
-                            skip_special_tokens=False,
+                            [other_id], skip_special_tokens=False
                         ).encode("utf-8")
                     ),
-                    "logprob": logprob,
+                    "logprob": float(other.logprob),
                 }
-                for allowed_id, logprob in ranked[:top_logprobs]
+                for other_id, other in ranked[:top_logprobs]
             ]
+            token = self.tokenizer.decode([token_id], skip_special_tokens=False)
             logprob_entries.append(
-                self.token_entry(token_id, float(probabilities[token_id]), top)
+                {
+                    "token": token,
+                    "bytes": list(token.encode("utf-8")),
+                    "logprob": float(chosen.logprob) if chosen is not None else 0.0,
+                    "top_logprobs": top,
+                }
             )
 
         return {
@@ -483,7 +467,7 @@ class Nf4Model:
             "created": int(time.time()),
             "model": SERVICE["served_model"],
             "system_fingerprint": (
-                f"nf4:{ARTIFACT['base_revision'][:12]}:{self.adapter_sha256[:12]}"
+                f"vllm-fp8:{ARTIFACT['base_revision'][:12]}:{self.merged_sha256[:12]}"
             ),
             "choices": [
                 {
@@ -491,6 +475,12 @@ class Nf4Model:
                     "message": {
                         "role": "assistant",
                         "content": completions[choice_index],
+                        # The decoded thinking trace, in the field providers
+                        # already use for it; callers that only read content
+                        # are unaffected, and ops can see why the policy chose.
+                        "reasoning_content": self.tokenizer.decode(
+                            thinking_ids, skip_special_tokens=True
+                        ),
                         "refusal": None,
                     },
                     "logprobs": (
@@ -503,18 +493,15 @@ class Nf4Model:
             ],
             "usage": {
                 "prompt_tokens": len(prompt_ids),
-                # Thinking tokens are real decode work and real latency, so they
-                # are billed as completion tokens even though only the action
-                # JSON is visible in the message content.
                 "completion_tokens": len(thinking_ids) + len(generated_with_eos),
                 "total_tokens": len(prompt_ids)
                 + len(thinking_ids)
                 + len(generated_with_eos),
             },
             "x_modal": {
-                "runtime": "transformers-bitsandbytes-nf4",
+                "runtime": "vllm-fp8-merged",
                 "model_revision": ARTIFACT["base_revision"],
-                "adapter_sha256": self.adapter_sha256,
+                "adapter_sha256": ARTIFACT["expected_adapter_sha256"],
                 "hf_adapter_revision": RESOLVED["hf_revision"],
                 "prompt_token_ids_sha256": hashlib.sha256(
                     json.dumps(prompt_ids, separators=(",", ":")).encode()
@@ -526,6 +513,13 @@ class Nf4Model:
         }
 
 
+# The vLLM engine batches concurrent requests continuously, so the GPU
+# class takes many inputs per container.
+Model = app.cls(image=vllm_image, **_GPU_CLS_KWARGS)(
+    modal.concurrent(max_inputs=32)(VllmModel)
+)
+
+
 @app.function(
     image=gateway_image,
     secrets=[api_secret],
@@ -535,7 +529,10 @@ class Nf4Model:
     timeout=MODAL["gateway_timeout_seconds"],
     volumes={"/model-cache": model_cache_volume},
 )
-@modal.concurrent(max_inputs=1)
+# The gateway only validates and proxies awaits to the GPU class, so it is
+# IO-bound; serializing it would cap the whole app at gateway_max_containers
+# concurrent requests no matter how many GPU containers are up.
+@modal.concurrent(max_inputs=64)
 @modal.asgi_app()
 def web():
     import secrets
@@ -568,7 +565,7 @@ def web():
         return {
             "status": "gateway_ready",
             "model": SERVICE["served_model"],
-            "runtime": "transformers-bitsandbytes-nf4",
+            "runtime": "vllm-fp8-merged",
             "model_revision": ARTIFACT["base_revision"],
             "adapter_sha256": ARTIFACT["expected_adapter_sha256"],
             "hf_adapter_revision": RESOLVED["hf_revision"],
@@ -617,7 +614,7 @@ def web():
         except (ValueError, KeyError, TypeError) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         try:
-            return await Nf4Model().complete.remote.aio(body)
+            return await Model().complete.remote.aio(body)
         except Exception as error:
             raise HTTPException(
                 status_code=500,

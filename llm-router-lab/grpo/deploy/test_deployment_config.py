@@ -145,6 +145,8 @@ def write_fixture(root: Path) -> tuple[Path, dict]:
             "baseRevision": "995ad96eacd98c81ed38be0c5b274b04031597b0",
             "loraRank": 32,
             "loraAlpha": 64,
+            "mergedModelName": "router-grpo-v10-merged",
+            "expectedMergedSha256": "a" * 64,
         },
         "huggingFace": {
             "repoId": "private-org/router-grpo-v10",
@@ -177,17 +179,52 @@ def write_fixture(root: Path) -> tuple[Path, dict]:
         "runtime": {
             "python": "3.10",
             "cudaImage": "nvidia/cuda:13.0.2-cudnn-devel-ubuntu22.04",
-            "torch": "2.12.1",
             "transformers": "5.13.0",
-            "peft": "0.18.1",
-            "bitsandbytes": "0.49.2",
-            "accelerate": ">=1.10,<2",
             "fastapi": ">=0.116,<1",
+            "vllm": "0.26.0",
         },
     }
     config_path = root / "deployment.json"
     config_path.write_text(json.dumps(config))
     return config_path, config
+
+class VllmEngineConfigTest(unittest.TestCase):
+    def test_parses_the_vllm_runtime_and_merged_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, _ = write_fixture(root)
+            config = load_deployment_config(config_path)
+
+        self.assertEqual(config.runtime.vllm, "0.26.0")
+        self.assertEqual(config.artifact.merged_model_name, "router-grpo-v10-merged")
+        self.assertEqual(config.artifact.expected_merged_sha256, "a" * 64)
+
+    def test_requires_the_vllm_pin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            del raw["runtime"]["vllm"]
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "missing=\\['vllm'\\]"):
+                load_deployment_config(config_path)
+
+    def test_requires_the_merged_artifact(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            del raw["artifact"]["mergedModelName"]
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "missing=\\['mergedModelName'\\]"):
+                load_deployment_config(config_path)
+
+    def test_rejects_the_removed_engine_selector(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["runtime"]["engine"] = "transformers-nf4"
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "unknown=\\['engine'\\]"):
+                load_deployment_config(config_path)
 
 
 if __name__ == "__main__":
