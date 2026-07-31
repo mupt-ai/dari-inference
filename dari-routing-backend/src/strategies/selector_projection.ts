@@ -18,6 +18,9 @@ export function selectorMessagesForInteraction(
   interaction: InteractionRequest,
 ): ChatMessage[] {
   const messages: ChatMessage[] = [];
+  // Hosted calls are complete provider output groups. Harness calls can be
+  // persisted before reasoning that belongs to the same assistant turn.
+  const hostedToolCarriers = new WeakSet<ChatMessage>();
   if (interaction.instructions) {
     messages.push({ role: "system", content: interaction.instructions });
   }
@@ -26,7 +29,12 @@ export function selectorMessagesForInteraction(
     if (item.type === "reasoning") {
       const readable = [...item.summary, ...item.content].join("\n");
       let assistant = messages.at(-1);
-      if (!assistant || assistant.role !== "assistant" || hasAssistantOutput(assistant)) {
+      if (
+        !assistant
+        || assistant.role !== "assistant"
+        || hasAssistantContent(assistant)
+        || hostedToolCarriers.has(assistant)
+      ) {
         assistant = { role: "assistant", content: null };
         messages.push(assistant);
       }
@@ -53,7 +61,7 @@ export function selectorMessagesForInteraction(
     }
 
     if (item.type === "hosted_tool_call") {
-      appendToolCall(messages, {
+      const assistant = appendToolCall(messages, {
         type: "tool_call",
         id: item.id,
         callId: item.id,
@@ -61,6 +69,7 @@ export function selectorMessagesForInteraction(
         name: item.tool,
         input: item.payload,
       });
+      hostedToolCarriers.add(assistant);
       continue;
     }
 
@@ -84,7 +93,7 @@ export function selectorMessagesForInteraction(
 function appendToolCall(
   messages: ChatMessage[],
   item: InteractionToolCall,
-): void {
+): ChatMessage {
   let assistant = messages.at(-1);
   if (!assistant || assistant.role !== "assistant") {
     assistant = { role: "assistant", content: null };
@@ -108,6 +117,7 @@ function appendToolCall(
       },
     },
   ];
+  return assistant;
 }
 
 function selectorContentField(
@@ -148,14 +158,13 @@ function selectorContentField(
   };
 }
 
-function hasAssistantOutput(message: ChatMessage): boolean {
-  if (message.tool_calls?.length) return true;
+function hasAssistantContent(message: ChatMessage): boolean {
   if (typeof message.content === "string") return message.content.length > 0;
   return Array.isArray(message.content) && message.content.length > 0;
 }
 
 function isReasoningOnly(message: ChatMessage): boolean {
   return !message.tool_calls?.length
-    && !hasAssistantOutput(message)
+    && !hasAssistantContent(message)
     && message.reasoning_content !== undefined;
 }

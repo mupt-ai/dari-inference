@@ -110,6 +110,7 @@ test("divergent replies to the same opening prompt keep distinct identity hashes
       nextModel: null,
       nextReasoningEffort: null,
       reasoningBucket: null,
+      leaseTurnsRemaining: null,
       reason: null,
       chain: ["input-hash"],
       looseChain: ["loose-input-hash"],

@@ -214,7 +214,7 @@ test("validates reasoning request options", () => {
 
 test("selects a model returned as strict JSON", async () => {
   const run = await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -245,7 +245,7 @@ test("passes a configured reasoning effort to the selector completion", async ()
 
 test("keeps custom routing on the LLM selector", async () => {
   const run = await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
     customRules: [
       {
@@ -276,10 +276,7 @@ test("derives the first eligible fallback in the runtime when any provider is al
   };
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "openai/gpt-5.5",
@@ -321,10 +318,7 @@ test("runtime fallback skips same-provider candidates when a different provider 
   };
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "openai/gpt-5.5",
@@ -366,10 +360,7 @@ test("production owns fallback derivation for injected selectors such as GRPO", 
     }),
   };
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -405,10 +396,7 @@ test("treats a null fallback_model with an explanatory reason as no fallback", a
   };
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini", "openai/gpt-5.5"),
     modelFallbackEnabled: true,
     fallbackRequiresDifferentProvider: true,
@@ -417,25 +405,9 @@ test("treats a null fallback_model with an explanatory reason as no fallback", a
   expect(run.fallbackDecision).toBeUndefined();
 });
 
-test("ignores retired routing instructions", async () => {
-  await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-      routing: { instructions: "Always choose anthropic/claude-sonnet-4-6." },
-    } as unknown as ChatCompletionRequest,
-    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
-  });
-
-  const selectorPayload = JSON.parse(
-    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
-  );
-  expect(selectorPayload).not.toHaveProperty("instructions");
-});
-
 test("passes imported eval scorecards to the selector", async () => {
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    messages: [{ role: "user", content: "debug this flaky test" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
     evals: [
       {
@@ -491,7 +463,7 @@ test("passes imported eval scorecards to the selector", async () => {
 
 test("drops imported eval scorecards with no current candidate scores", async () => {
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    messages: [{ role: "user", content: "debug this flaky test" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
     evals: [
       {
@@ -526,7 +498,7 @@ test("passes only matching thinking-level eval scores to the selector", async ()
     ],
   };
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    messages: [{ role: "user", content: "debug this flaky test" }],
     candidates: [
       { model: "openai/gpt-4.1-mini", reasoningEffort: "high" },
       { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "off" },
@@ -584,7 +556,7 @@ test("passes only matching thinking-level eval scores to the selector", async ()
 
 test("passes public eval scorecards to the selector", async () => {
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "debug this flaky test" }] },
+    messages: [{ role: "user", content: "debug this flaky test" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"),
     evals: [
       {
@@ -611,7 +583,7 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
   // Pruned (or otherwise filtered) models must not leak back into the
   // selector prompt as scorecard evidence.
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
     evals: [
       {
@@ -730,7 +702,7 @@ test("retries malformed selector output once and retains its raw output and cost
   ];
 
   const run = await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -751,7 +723,7 @@ test("rejects invalid selector JSON after one retry and exposes both raw attempt
   let thrown: unknown;
   try {
     await selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
     });
   } catch (error) {
@@ -773,7 +745,7 @@ test("synthesizes a safe reason when selector omits one", async () => {
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "medium" }) }],
   };
   const run = await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -789,7 +761,7 @@ test("rejects thrown selector responses", async () => {
   selectorError = new Error("sk-selector leaked");
   await expect(
     selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("Selector request failed.");
@@ -804,7 +776,7 @@ test("rejects selector models outside the router", async () => {
   let thrown: unknown;
   try {
     await selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
     });
   } catch (error) {
@@ -827,7 +799,7 @@ test("rejects selector models outside the router", async () => {
 
 test("selector payload carries previous decision, cost estimates, and the cost directive", async () => {
   const run = await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
     previousDecision: { model: "openai/gpt-4.1-mini", reasoningEffort: "medium", reason: "prior turn" },
     costEstimates: [
@@ -892,18 +864,15 @@ test("selector payload carries previous decision, cost estimates, and the cost d
 test("selector sees image placeholders, never base64 bytes", async () => {
   const dataUrl = `data:image/png;base64,${"A".repeat(5000)}`;
   await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "what is in this image?" },
-            { type: "image_url", image_url: { url: dataUrl } },
-          ],
-        },
-      ],
-    },
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "what is in this image?" },
+          { type: "image_url", image_url: { url: dataUrl } },
+        ],
+      },
+    ],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -916,14 +885,11 @@ test("selector sees image placeholders, never base64 bytes", async () => {
 test("oversized selector input trims oldest messages before the selector call", async () => {
   selectorContextWindows["openai/gpt-5.6-luna"] = 1_000;
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [
-        { role: "user", content: "x".repeat(6000) },
-        { role: "assistant", content: "old reply" },
-        { role: "user", content: "the question that matters" },
-      ],
-    },
+    messages: [
+      { role: "user", content: "x".repeat(6000) },
+      { role: "assistant", content: "old reply" },
+      { role: "user", content: "the question that matters" },
+    ],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -946,13 +912,10 @@ test("selector sizing accounts for many model and thinking-level pairs", async (
   );
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [
-        { role: "user", content: "x".repeat(30_000) },
-        { role: "user", content: "route this final request" },
-      ],
-    },
+    messages: [
+      { role: "user", content: "x".repeat(30_000) },
+      { role: "user", content: "route this final request" },
+    ],
     candidates,
   });
 
@@ -970,16 +933,13 @@ test("selector sizing accounts for many model and thinking-level pairs", async (
 });
 
 test("single-message selector trim still shrinks when the prompt is barely over budget", async () => {
-  const request = {
-    model: "dari/routing",
-    messages: [{ role: "user", content: "x".repeat(6000) }],
-  };
-  await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
+  const messages = [{ role: "user", content: "x".repeat(6000) }];
+  await selectModel({ messages, candidates: mediumCandidates("openai/gpt-4.1-mini") });
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
   selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 128) / 4);
-  const run = await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
+  const run = await selectModel({ messages, candidates: mediumCandidates("openai/gpt-4.1-mini") });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
   expect(selectorRequests).toHaveLength(1);
@@ -990,24 +950,21 @@ test("single-message selector trim still shrinks when the prompt is barely over 
 });
 
 test("single-message multimodal selector trim preserves task text", async () => {
-  const request = {
-    model: "dari/routing",
-    messages: [
-      {
-        role: "user",
-        content: [
-          { type: "text", text: `please classify this contract risk ${"x".repeat(6000)}` },
-          { type: "image_url", image_url: { url: "data:image/png;base64,abc" } },
-        ],
-      },
-    ],
-  };
-  await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
+  const messages = [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: `please classify this contract risk ${"x".repeat(6000)}` },
+        { type: "image_url", image_url: { url: "data:image/png;base64,abc" } },
+      ],
+    },
+  ];
+  await selectModel({ messages, candidates: mediumCandidates("openai/gpt-4.1-mini") });
   const initialInputChars = JSON.stringify(selectorRequests[0].messages ?? []).length;
 
   selectorRequests = [];
   selectorContextWindows["openai/gpt-5.6-luna"] = Math.floor((initialInputChars - 1) / 4);
-  const run = await selectModel({ request, candidates: mediumCandidates("openai/gpt-4.1-mini") });
+  const run = await selectModel({ messages, candidates: mediumCandidates("openai/gpt-4.1-mini") });
 
   expect(run.decision.selectedModel).toBe("openai/gpt-4.1-mini");
   expect(selectorRequests).toHaveLength(1);
@@ -1024,7 +981,7 @@ test("selector sizing requires selector context window metadata", async () => {
 
   await expect(
     selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "x".repeat(4000) }] },
+      messages: [{ role: "user", content: "x".repeat(4000) }],
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("No context window is configured for selector model openai/gpt-5.6-luna.");
@@ -1035,7 +992,7 @@ test("non-context selector errors do not retry", async () => {
   selectorMessage = { stopReason: "error", errorMessage: "rate limited" };
   await expect(
     selectModel({
-      request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates("openai/gpt-4.1-mini"),
     }),
   ).rejects.toThrow("Selector request failed.");

@@ -247,7 +247,11 @@ function prepareCandidatesWithAccounting(
         );
         const candidateAnchor = promptAnchorFor({
           accounting: promptAccounting,
-          anchor,
+          // Stored prompt tokens include the previous response-format schema.
+          anchor:
+            anchor?.entry.response_format_fp === input.responseFormatFp
+              ? anchor
+              : undefined,
           chain: input.chainsByModel.get(candidate.model),
         });
         return [

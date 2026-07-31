@@ -200,6 +200,70 @@ test("marks unreadable reasoning while preserving custom and hosted tool history
   ]);
 });
 
+test("coalesces a Codex tool call persisted before its terminal reasoning", () => {
+  const messages = selectorMessagesForInteraction(
+    interaction({
+      items: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "text", text: "Inspect the repository." }],
+          contentShape: "parts",
+        },
+        {
+          type: "tool_call",
+          id: "fc_1",
+          callId: "call_1",
+          kind: "function",
+          name: "read_file",
+          input: { path: "README.md" },
+        },
+        {
+          type: "reasoning",
+          summary: ["Need the README contents."],
+          content: [],
+          continuation: {
+            kind: "openai_reasoning",
+            source: OPENAI,
+            encryptedContent: "SECRET_CONTINUATION_STATE",
+          },
+        },
+        {
+          type: "tool_result",
+          callId: "call_1",
+          kind: "function",
+          name: "read_file",
+          output: [{ type: "text", text: "README contents" }],
+          outputShape: "parts",
+        },
+      ],
+    }),
+  );
+
+  expect(messages).toEqual([
+    { role: "user", content: [{ type: "text", text: "Inspect the repository." }] },
+    {
+      role: "assistant",
+      content: null,
+      reasoning_content: "Need the README contents.",
+      tool_calls: [{
+        id: "call_1",
+        type: "function",
+        function: {
+          name: "read_file",
+          arguments: { path: "README.md" },
+        },
+      }],
+    },
+    {
+      role: "tool",
+      tool_call_id: "call_1",
+      content: [{ type: "text", text: "README contents" }],
+    },
+  ]);
+  expect(JSON.stringify(messages)).not.toContain("SECRET_CONTINUATION_STATE");
+});
+
 test("opaque reasoning preserves boundaries between provider output groups", () => {
   const opaqueReasoning = {
     type: "reasoning" as const,

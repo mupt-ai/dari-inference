@@ -298,6 +298,17 @@ test("injected selector drives the shared routed runtime and provider output nor
   expect(JSON.stringify(result)).not.toContain("sk-anthropic");
 });
 
+test("production routing state validates internal Chat request shape", async () => {
+  await expect(buildProductionRoutingState({
+    routerId: "rtr_managed",
+    request: {
+      model: "dari/routing",
+      messages: [],
+    },
+    credentials: twoModelCredentials(),
+  })).rejects.toThrow("messages must include at least one message");
+});
+
 test("shared runtime speculatively serves the compatible previous decision while injected selector runs", async () => {
   let releaseSelector: () => void = () => {};
   const selectorGate = new Promise<void>((resolve) => {

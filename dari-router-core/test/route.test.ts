@@ -268,6 +268,32 @@ test("stored input depth separates prompt accounting from output identity", () =
   expect(mini?.est_prompt_tokens).toBe(10_100);
 });
 
+test("response format changes bypass stored prompt token anchors", () => {
+  const anchorsByModel = new Map<string, string | undefined>();
+  const prepared = prepareRoute(routeInput({
+    responseFormatFp: "changed-format",
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (model, anchor) => {
+        anchorsByModel.set(model, anchor?.hash);
+        return {
+          chars: anchor ? 400 : 40_000,
+          reusesStoredPromptTokens: anchor !== undefined,
+        };
+      },
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(anchorsByModel.get(MINI)).toBeUndefined();
+  expect(mini?.warm_tokens).toBe(0);
+  expect(mini?.est_prompt_tokens).toBe(10_000);
+});
+
 test("legacy output identity rows use a conservative full prompt estimate", () => {
   const baseHit = routeInput().prefixHits?.[0];
   if (!baseHit) throw new Error("expected prefix fixture");

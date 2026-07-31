@@ -50,10 +50,7 @@ export async function routeDecision(
   }
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing-selector",
-      messages: args.selectorMessages,
-    },
+    messages: args.selectorMessages,
     candidates: resolution.candidates,
     evals: custom
       ? credentials.evals ?? []

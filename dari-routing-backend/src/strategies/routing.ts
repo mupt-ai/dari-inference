@@ -105,7 +105,7 @@ export type SelectorRun = SelectorTrace & {
 };
 
 export type SelectModelArgs = {
-  request: ChatCompletionRequest;
+  messages: ChatMessage[];
   candidates: RoutingCandidate[];
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
@@ -183,7 +183,7 @@ export async function selectModel(
   const selectorModel = selectorBackend.selectorModel;
   const startedAt = Date.now();
   const contextWindowChars = await selectorBackend.contextWindowChars();
-  const safeMessages = selectorSafeMessages(args.request.messages ?? []);
+  const safeMessages = selectorSafeMessages(args.messages);
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,

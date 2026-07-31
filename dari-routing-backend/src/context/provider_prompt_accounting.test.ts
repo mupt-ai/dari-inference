@@ -191,7 +191,7 @@ test("fails closed when a candidate has no provider target", () => {
   );
 });
 
-test("keeps legacy block depth compatible when reasoning follows a tool call", () => {
+test("keeps selector and legacy block depth aligned when reasoning follows a tool call", () => {
   const request: InteractionRequest = {
     sourceProtocol: "openai_responses",
     items: [
@@ -227,7 +227,7 @@ test("keeps legacy block depth compatible when reasoning follows a tool call", (
     targetsByModel: new Map([[OPENAI_MODEL, OPENAI]]),
   });
 
-  expect(selectorDepth).toBe(3);
+  expect(selectorDepth).toBe(2);
   expect(accounting.defaultBlockDepth).toBe(2);
 });
 

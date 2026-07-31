@@ -11,7 +11,7 @@ import {
   type RoutingCandidate,
   type SelectorInput,
 } from "@dari/router-core";
-import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { resolveRouter } from "../strategies/routing";
 import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
 import { buildRoutingContext } from "./routing_context";
@@ -99,7 +99,7 @@ export async function buildProductionRoutingState(args: {
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
 }): Promise<ProductionRoutingState> {
-  const interaction = internalChatCompletionsToInteraction(args.request);
+  const interaction = chatCompletionsToInteraction(args.request);
   const context = await buildRoutingContext({
     routerId: args.routerId,
     interaction,

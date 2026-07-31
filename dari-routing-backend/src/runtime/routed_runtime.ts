@@ -482,7 +482,6 @@ function selectorBackendForPrepared(
     : backends.grpoPolicy;
 }
 
-
 async function startSpeculativeExecution(
   prepared: PreparedRoutedCompletion,
 ): Promise<SpeculativeExecution | null> {
