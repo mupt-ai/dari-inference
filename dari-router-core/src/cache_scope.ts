@@ -28,6 +28,7 @@ export const DEFAULT_REASONING_CACHE_SCOPES: Readonly<Record<string, ReasoningCa
   "anthropic/claude-haiku-4-5": "effort_keyed", // via pi-ai message-block cache_control; see note above
   "fireworks/deepseek-ai/DeepSeek-V4-Pro": "shared",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": "shared",
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": "shared",
   "fireworks/zai-org/GLM-5.2": "shared",
 };
 

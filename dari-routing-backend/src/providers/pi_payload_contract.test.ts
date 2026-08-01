@@ -117,8 +117,8 @@ const cases: PayloadCase[] = [
     ["off", "low", "medium", "high"],
     "off",
   ),
-  ...["deepseek-v4-pro", "deepseek-v4-flash"].flatMap((nativeName) => {
-    const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : "DeepSeek-V4-Flash";
+  ...["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-0731"].flatMap((nativeName) => {
+    const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : nativeName === "deepseek-v4-flash-0731" ? "DeepSeek-V4-Flash-0731" : "DeepSeek-V4-Flash";
     return (["off", "high", "max"] as const).map((level) => ({
       model: `fireworks/deepseek-ai/${displayName}`,
       config: modelConfig(
@@ -216,6 +216,9 @@ const defaultExpectations: Record<
     expected: { reasoning_effort: "high" },
   },
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+    expected: { reasoning_effort: "high" },
+  },
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
     expected: { reasoning_effort: "high" },
   },
   "fireworks/zai-org/GLM-5.2": {

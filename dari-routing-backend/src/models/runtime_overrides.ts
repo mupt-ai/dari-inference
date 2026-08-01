@@ -35,6 +35,14 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
     supportsReasoningEffort: true,
     requiresReasoningContentOnAssistantMessages: true,
   },
+  // DeepSeek V4 Flash 0731 is not in the installed Pi registry (new model),
+  // so it needs the same compat overrides as Kimi K3 for correct deepseek-
+  // format response parsing and multi-turn reasoning continuity.
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+    thinkingFormat: "deepseek",
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  },
 };
 
 // Models whose input modalities are not detectable from the Pi registry.
@@ -45,6 +53,7 @@ const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
   "fireworks/deepseek-ai/DeepSeek-V4-Pro",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
 ]);
 
 export function offRequiresWireNone(modelId: string): boolean {

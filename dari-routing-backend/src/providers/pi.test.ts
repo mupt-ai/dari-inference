@@ -36,6 +36,16 @@ const modelFixtures: Record<string, Record<string, unknown>> = {
     supportedThinkingLevels: ["off", "high", "max"],
     defaultThinkingLevel: "high",
   },
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+    id: "deepseek-ai/DeepSeek-V4-Flash-0731",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    thinkingLevelMap: { high: "high", max: "max" },
+    supportedThinkingLevels: ["off", "high", "max"],
+    defaultThinkingLevel: "high",
+  },
   "fireworks/moonshotai/Kimi-K2.6": {
     id: "moonshotai/Kimi-K2.6",
     provider: "fireworks",
@@ -369,6 +379,20 @@ test("effective off injects wire none for models that keep thinking when the fie
   );
   expect(glm.reasoning).toBeUndefined();
   expect(glm.onPayload).toBeUndefined();
+
+  // DeepSeek V4 Flash 0731 is not in the Pi registry, so its off must be
+  // injected as provider reasoning_effort "none" just like Flash/Pro.
+  const flash0731 = buildReasoningOptions(
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+    requestWithReasoning({ reasoning_effort: "off" })
+  );
+  expect(flash0731.reasoning).toBeUndefined();
+  const flash0731OnPayload = flash0731.onPayload as (payload: unknown) => unknown;
+  expect(typeof flash0731OnPayload).toBe("function");
+  expect(flash0731OnPayload({ model: "deepseek-v4-flash-0731" })).toEqual({
+    model: "deepseek-v4-flash-0731",
+    reasoning_effort: "none",
+  });
 });
 
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {

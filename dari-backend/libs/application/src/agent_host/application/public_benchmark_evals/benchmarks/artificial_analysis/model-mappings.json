@@ -64,9 +64,8 @@
       "high": "deepseek-v4-pro-high",
       "max": "deepseek-v4-pro"
     },
-    "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
       "off": "deepseek-v4-flash-non-reasoning",
-      "high": "deepseek-v4-flash-high",
       "max": "deepseek-v4-flash"
     },
     "fireworks/zai-org/GLM-5.2": {

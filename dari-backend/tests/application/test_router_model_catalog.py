@@ -24,6 +24,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "anthropic/claude-haiku-4-5": 200_000,
         "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,
         "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
         "fireworks/zai-org/GLM-5.2": 1_048_575,
         "fireworks/moonshotai/Kimi-K3": 1_048_576,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
@@ -73,7 +74,7 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "fireworks/moonshotai/Kimi-K3",
         "openai/gpt-5.6-sol",
         "fireworks/zai-org/GLM-5.2",
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
     )
     assert config.model_thinking_levels == {
         # Kimi K3 exposes low/high/max natively; its catalog alias maps the
@@ -81,7 +82,7 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "fireworks/moonshotai/Kimi-K3": ("high", "max"),
         "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
         "fireworks/zai-org/GLM-5.2": ("high",),
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash": ("high",),
+        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),
     }
     assert config.speculative_routing is True
     assert config.model_fallback_enabled is False
