@@ -52,7 +52,12 @@ export type InteractionImage = {
   detail?: "auto" | "low" | "high" | "original";
 };
 
-export type InteractionContent = InteractionText | InteractionImage;
+export type InteractionToolReference = {
+  type: "tool_reference";
+  toolName: string;
+};
+
+export type InteractionContent = InteractionText | InteractionImage | InteractionToolReference;
 
 export type InteractionMessage = {
   type: "message";
@@ -95,16 +100,21 @@ export type InteractionToolResult = {
   output: string | InteractionContent[] | null;
   outputShape: "string" | "parts" | "null" | "absent";
   isError?: boolean;
+  loadedTools?: string[];
 };
 
 export type InteractionHostedToolCall = {
   type: "hosted_tool_call";
   id: string;
-  tool: "web_search";
-  providerType: "web_search_call";
+  tool: "web_search" | "server_tool_use" | "tool_search";
+  providerType: "web_search_call" | "server_tool_use" | "tool_search_result";
   status?: "in_progress" | "searching" | "completed" | "incomplete" | "failed";
   payload: Record<string, unknown>;
   source?: ProviderIdentity;
+  serverToolUseId?: string;
+  serverToolName?: string;
+  serverToolInput?: Record<string, unknown>;
+  serverToolResult?: InteractionToolReference[];
 };
 
 export type InteractionItem =
@@ -113,11 +123,20 @@ export type InteractionItem =
   | InteractionToolCall
   | InteractionToolResult
   | InteractionHostedToolCall;
+
 export type InteractionOutputItem =
   | InteractionMessage
   | InteractionReasoning
   | InteractionToolCall
   | InteractionHostedToolCall;
+
+export type ServerToolKind =
+  | "tool_search_tool_20250919"
+  | "tool_search_tool_regex_20250919"
+  | "tool_search_tool_regex"
+  | "tool_search_tool_regex_20251119"
+  | "tool_search_tool_bm25"
+  | "tool_search_tool_bm25_20251119";
 
 export type FunctionTool = {
   kind: "function";
@@ -126,6 +145,7 @@ export type FunctionTool = {
   description?: string;
   parameters?: Record<string, unknown>;
   strict?: boolean;
+  deferLoading?: boolean;
 };
 
 export type CustomTool = {
@@ -142,7 +162,14 @@ export type HostedTool = {
   config: Record<string, unknown>;
 };
 
-export type InteractionTool = FunctionTool | CustomTool | HostedTool;
+export type ServerTool = {
+  kind: "server_tool";
+  name: string;
+  type: ServerToolKind;
+  description?: string;
+};
+
+export type InteractionTool = FunctionTool | CustomTool | HostedTool | ServerTool;
 
 export type InteractionToolChoice =
   | "none"

@@ -27,6 +27,7 @@ export function piMessageToInteractionOutput(
   const content = message.content;
   if (content !== undefined && !Array.isArray(content)) throw invalidProviderOutput("content must be an array.");
 
+  let pendingServerToolCall: { id: string; name: string; input: Record<string, unknown> } | null = null;
   for (const block of content ?? []) {
     if (!isRecord(block)) throw invalidProviderOutput("content blocks must be objects.");
     if (block.type === "text") {
@@ -49,6 +50,51 @@ export function piMessageToInteractionOutput(
     }
     if (block.type === "toolCall") {
       items.push(toolCallItem(block, source, tools));
+      continue;
+    }
+    if (block.type === "serverToolCall") {
+      const serverId = requiredString(block.id, "server tool call ID");
+      const serverName = requiredString(block.name, "server tool call name");
+      const serverInput = isRecord(block.arguments) ? block.arguments : {};
+      pendingServerToolCall = { id: serverId, name: serverName, input: serverInput };
+      items.push({
+        type: "hosted_tool_call",
+        id: requiredString(block.id, "server tool call ID"),
+        tool: "server_tool_use",
+        providerType: "server_tool_use",
+        payload: { id: block.id, name: block.name, input: block.arguments },
+        serverToolUseId: requiredString(block.id, "server tool call ID"),
+        serverToolName: serverName,
+        serverToolInput: serverInput,
+        source,
+      });
+      continue;
+    }
+    if (block.type === "toolSearchResult") {
+      const references = (Array.isArray(block.content) ? block.content : []).filter(
+        (ref) => isRecord(ref) && ref.type === "tool_reference"
+      ).map((ref) => ({
+        type: "tool_reference" as const,
+        toolName: String(ref.tool_name ?? ""),
+      }));
+      const serverToolCall = pendingServerToolCall?.id === String(block.toolUseId) ? pendingServerToolCall : null;
+      if (serverToolCall) pendingServerToolCall = null;
+      items.push({
+        type: "hosted_tool_call",
+        id: `${String(block.toolUseId)}_result`,
+        tool: "tool_search",
+        providerType: "tool_search_result",
+        payload: {
+          tool_use_id: block.toolUseId,
+          content: references,
+          ...(serverToolCall ? { name: serverToolCall.name, input: serverToolCall.input } : {}),
+        },
+        serverToolUseId: requiredString(block.toolUseId, "tool search result tool_use_id"),
+        serverToolName: serverToolCall?.name,
+        serverToolInput: serverToolCall?.input,
+        serverToolResult: references,
+        source,
+      });
       continue;
     }
     throw invalidProviderOutput(`content block type '${String(block.type ?? "unknown")}' is not supported.`);
@@ -312,7 +358,7 @@ function toolCallItem(
   const flattenedName = requiredString(block.name, "tool call name");
   const identity = providerToolCallIdentity(piId, source);
   const candidate = tools.get(flattenedName);
-  const tool = candidate?.kind === "hosted" ? undefined : candidate;
+  const tool = candidate?.kind === "hosted" || candidate?.kind === "server_tool" ? undefined : candidate;
   const kind: ToolKind = tool?.kind ?? "function";
   const argumentsValue = isRecord(block.arguments) ? block.arguments : {};
   return {

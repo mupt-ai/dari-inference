@@ -12,8 +12,22 @@ import type {
   InteractionResponseFormat,
   InteractionTool,
   InteractionToolChoice,
+  InteractionToolReference,
   ReasoningControls,
+  ServerToolKind,
 } from "../../interaction/types";
+
+const SUPPORTED_SERVER_TOOL_TYPES: readonly ServerToolKind[] = [
+  "tool_search_tool_20250919",
+  "tool_search_tool_regex_20250919",
+  "tool_search_tool_regex",
+  "tool_search_tool_regex_20251119",
+  "tool_search_tool_bm25",
+  "tool_search_tool_bm25_20251119",
+] as const;
+
+const isServerToolType = (type: string): type is ServerToolKind =>
+  SUPPORTED_SERVER_TOOL_TYPES.includes(type as ServerToolKind);
 
 export function anthropicMessagesToInteraction(payload: Record<string, unknown>): InteractionRequest {
   const model = requiredString(payload.model, "model");
@@ -98,6 +112,7 @@ function appendAnthropicMessage(
     items.push({ type: "message", role, content: buffered, contentShape: "parts" });
     buffered = [];
   };
+  let pendingServerToolUse: { callId: string; name: string; input: Record<string, unknown> } | null = null;
 
   for (const [contentIndex, rawBlock] of value.entries()) {
     const param = `messages.${messageIndex}.content.${contentIndex}`;
@@ -134,10 +149,75 @@ function appendAnthropicMessage(
       });
       continue;
     }
+    if (type === "server_tool_use") {
+      if (role !== "assistant") throw invalidRequest("server_tool_use blocks require the assistant role.", param);
+      flushMessage();
+      const serverId = requiredString(rawBlock.id, `${param}.id`);
+      const serverName = requiredString(rawBlock.name, `${param}.name`);
+      const serverInput = isRecord(rawBlock.input) ? rawBlock.input : {};
+      pendingServerToolUse = { callId: serverId, name: serverName, input: serverInput };
+      items.push({
+        type: "hosted_tool_call",
+        id: serverId,
+        tool: "server_tool_use",
+        providerType: "server_tool_use",
+        payload: { id: serverId, name: serverName, input: serverInput },
+        serverToolUseId: serverId,
+        serverToolName: serverName,
+        serverToolInput: serverInput,
+      });
+      continue;
+    }
+    if (type === "tool_search_tool_result") {
+      if (role !== "assistant") throw invalidRequest("tool_search_tool_result blocks require the assistant role.", param);
+      flushMessage();
+      const toolUseId = requiredString(rawBlock.tool_use_id, `${param}.tool_use_id`);
+      const resultContent = rawBlock.content;
+      if (!Array.isArray(resultContent)) {
+        throw invalidRequest("tool_search_tool_result blocks require a content array.", `${param}.content`);
+      }
+      const references: InteractionToolReference[] = [];
+      for (const [refIndex, refBlock] of resultContent.entries()) {
+        if (!isRecord(refBlock) || refBlock.type !== "tool_reference") {
+          throw invalidRequest(`tool_search_tool_result content.${refIndex} must be a tool_reference block.`, `${param}.content.${refIndex}`);
+        }
+        references.push({
+          type: "tool_reference",
+          toolName: requiredString(refBlock.tool_name, `${param}.content.${refIndex}.tool_name`),
+        });
+      }
+      const serverToolUse = pendingServerToolUse?.callId === toolUseId ? pendingServerToolUse : null;
+      if (serverToolUse) pendingServerToolUse = null;
+      items.push({
+        type: "hosted_tool_call",
+        id: `${toolUseId}_result`,
+        tool: "tool_search",
+        providerType: "tool_search_result",
+        payload: {
+          tool_use_id: toolUseId,
+          content: references,
+          ...(serverToolUse ? { name: serverToolUse.name, input: serverToolUse.input } : {}),
+        },
+        serverToolUseId: toolUseId,
+        serverToolName: serverToolUse?.name,
+        serverToolInput: serverToolUse?.input,
+        serverToolResult: references,
+      });
+      continue;
+    }
     if (type === "tool_result") {
       if (role !== "user") throw invalidRequest("tool_result blocks require the user role.", param);
       flushMessage();
       const result = anthropicToolResultContent(rawBlock.content, `${param}.content`);
+      const loadedTools = result.output
+        ? (Array.isArray(result.output)
+            ? result.output.flatMap((part) =>
+                part.type === "tool_reference" ? [part.toolName] : []
+              )
+            : [])
+        : [];
+      // Deduplicate and filter out any empty names
+      const uniqueLoadedTools = [...new Set(loadedTools)].filter(Boolean);
       items.push({
         type: "tool_result",
         callId: requiredString(rawBlock.tool_use_id, `${param}.tool_use_id`),
@@ -145,6 +225,7 @@ function appendAnthropicMessage(
         output: result.output,
         outputShape: result.shape,
         isError: optionalBoolean(rawBlock.is_error, `${param}.is_error`),
+        ...(uniqueLoadedTools.length > 0 ? { loadedTools: uniqueLoadedTools } : {}),
       });
       continue;
     }
@@ -227,8 +308,10 @@ function anthropicToolResultContent(
       }
       if (rawBlock.type === "image") return anthropicImage(rawBlock.source, `${blockParam}.source`);
       if (rawBlock.type === "tool_reference") {
-        const toolName = requiredString(rawBlock.tool_name, `${blockParam}.tool_name`);
-        return { type: "text", text: `Referenced tool: ${toolName}` };
+        return {
+          type: "tool_reference",
+          toolName: requiredString(rawBlock.tool_name, `${blockParam}.tool_name`),
+        } satisfies InteractionToolReference;
       }
       throw new HttpError(
         400,
@@ -260,6 +343,14 @@ function anthropicTools(value: unknown): InteractionTool[] {
     if (!isRecord(rawTool)) throw invalidRequest(`tools[${index}] must be an object.`, `tools.${index}`);
     const type = rawTool.type;
     if (type !== undefined && type !== "custom") {
+      if (typeof type === "string" && isServerToolType(type)) {
+        return {
+          kind: "server_tool" as const,
+          name: requiredString(rawTool.name, `tools.${index}.name`),
+          type,
+          description: optionalString(rawTool.description, `tools.${index}.description`),
+        };
+      }
       throw new HttpError(
         400,
         `Anthropic tool type '${String(type)}' is not supported by this router.`,
@@ -275,6 +366,7 @@ function anthropicTools(value: unknown): InteractionTool[] {
       description: optionalString(rawTool.description, `tools.${index}.description`),
       parameters: schema,
       strict: optionalBoolean(rawTool.strict, `tools.${index}.strict`),
+      deferLoading: optionalBoolean(rawTool.defer_loading, `tools.${index}.defer_loading`),
     };
   });
 }

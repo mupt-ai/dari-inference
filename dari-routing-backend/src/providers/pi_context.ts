@@ -87,9 +87,10 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
         role: "toolResult",
         toolCallId: call?.id ?? item.callId,
         toolName: call?.name ?? item.name ?? "tool",
-        content: toolResultContent(item.output),
+        content: toolResultContent(item.output, target),
         isError: item.isError ?? false,
         timestamp,
+        ...(item.loadedTools?.length ? { addedToolNames: [...item.loadedTools] } : {}),
       });
       continue;
     }
@@ -130,7 +131,42 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
       continue;
     }
     if (item.type === "hosted_tool_call") {
-      if (isOpenAIResponsesApi(target.api)) {
+      if (item.tool === "server_tool_use" || item.tool === "tool_search") {
+        // Server tool use and tool search results are Anthropic-specific.
+        // Handle them before the generic OpenAI Responses branch to avoid
+        // emitting Anthropic-shaped payloads as Responses provider items.
+        if (target.api === "anthropic-messages") {
+          // Round-trip preservation when routing to Anthropic.
+          if (item.tool === "server_tool_use") {
+            const assistant = assistantFor(item.source ?? target);
+            assistant.content.push({
+              type: "serverToolCall",
+              id: item.serverToolUseId ?? item.id,
+              name: item.serverToolName ?? "tool",
+              arguments: item.serverToolInput ?? {},
+            });
+          } else {
+            const assistant = assistantFor(item.source ?? target);
+            assistant.content.push({
+              type: "toolSearchResult",
+              toolUseId: item.serverToolUseId ?? item.id,
+              content: (item.serverToolResult ?? []).map((ref) => ({
+                type: "tool_reference",
+                tool_name: ref.toolName,
+              })),
+            });
+          }
+        } else {
+          // Emit as text for non-Anthropic providers at reduced fidelity.
+          // Append to the current assistant turn to avoid splitting it with a
+          // fabricated user message.
+          const assistant = assistantFor(item.source ?? target);
+          assistant.content.push({
+            type: "text",
+            text: `[Server tool ${item.serverToolName ?? item.tool}: ${JSON.stringify(item.payload)}]`,
+          });
+        }
+      } else if (isOpenAIResponsesApi(target.api)) {
         const assistant = assistantFor(item.source ?? target);
         assistant.content.push({
           type: "providerItem",
@@ -164,7 +200,10 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
 
   const context: Record<string, unknown> = { messages };
   if (systemParts.length > 0) context.systemPrompt = systemParts.join("\n\n");
-  const clientTools = request.tools.filter((tool) => tool.kind !== "hosted");
+  const clientTools = request.tools.filter(
+    (tool): tool is Exclude<InteractionTool, { kind: "hosted" }> =>
+      tool.kind !== "hosted" && (tool.kind !== "server_tool" || target.api === "anthropic-messages")
+  );
   if (clientTools.length > 0) context.tools = clientTools.map(toolToPi);
   return context;
 }
@@ -212,14 +251,25 @@ function userContent(
   return content.map(contentToPi);
 }
 
-function toolResultContent(content: string | InteractionContent[] | null): Array<Record<string, unknown>> {
+function toolResultContent(
+  content: string | InteractionContent[] | null,
+  target: ProviderIdentity,
+): Array<Record<string, unknown>> {
   if (content === null) return [];
   if (typeof content === "string") return [{ type: "text", text: content }];
-  return content.map(contentToPi);
+  // Anthropic emits tool_reference parts natively via addedToolNames, so
+  // flattening them to synthetic text here would duplicate the names. Other
+  // providers have no native tool_reference representation, so keep the text
+  // fallback for them.
+  const filtered = target.api === "anthropic-messages"
+    ? content.filter((part) => part.type !== "tool_reference")
+    : content;
+  return filtered.map(contentToPi);
 }
 
 function contentToPi(content: InteractionContent): Record<string, unknown> {
   if (content.type === "text") return { type: "text", text: content.text };
+  if (content.type === "tool_reference") return { type: "text", text: `Referenced tool: ${content.toolName}` };
   const image = parseDataImageUrl(content.url);
   if (!image) {
     throw new HttpError(400, "Only base64 data URLs are supported for routed image input.", "invalid_request_error", "input.image_url");
@@ -257,19 +307,29 @@ function readableContent(content: InteractionContent[]): string {
 }
 
 function toolToPi(tool: Exclude<InteractionTool, { kind: "hosted" }>): Record<string, unknown> {
-  return {
-    name: toolWireName(tool.namespace, tool.name),
+  const result: Record<string, unknown> = {
+    name: (tool.kind === "server_tool" ? tool.name : toolWireName(tool.namespace, tool.name)),
     description: tool.description ?? "",
-    parameters:
-      tool.kind === "function"
-        ? tool.parameters ?? { type: "object", properties: {} }
-        : {
-            type: "object",
-            properties: { input: { type: "string" } },
-            required: ["input"],
-            additionalProperties: false,
-          },
   };
+  if (tool.kind === "function") {
+    result.parameters = tool.parameters ?? { type: "object", properties: {} };
+    if (tool.deferLoading !== undefined) result.deferLoading = tool.deferLoading;
+  } else if (tool.kind === "server_tool") {
+    // Server tools are Anthropic-specific; Pi doesn't handle them. We pass
+    // the type through so the Pi adapter can preserve it for Anthropic.
+    result.type = tool.type;
+    // Server tools don't have input_schema; but Pi's convertTools would add one
+    // if we set parameters. Mark it to skip the schema.
+    result.serverTool = true;
+  } else {
+    result.parameters = {
+      type: "object",
+      properties: { input: { type: "string" } },
+      required: ["input"],
+      additionalProperties: false,
+    };
+  }
+  return result;
 }
 
 function toolArguments(kind: "function" | "custom", input: string | Record<string, unknown> | undefined): Record<string, unknown> {

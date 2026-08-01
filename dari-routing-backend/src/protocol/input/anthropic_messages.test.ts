@@ -272,7 +272,7 @@ test("Anthropic Messages ingress rejects non-Anthropic effort spellings", () => 
   })).toThrow("Unsupported Anthropic effort 'minimal'");
 });
 
-test("Anthropic Messages ingress flattens tool_reference blocks to text", () => {
+test("Anthropic Messages ingress preserves tool_reference blocks and tracks loadedTools", () => {
   const request = anthropicMessagesToInteraction({
     model: "dari/routing",
     max_tokens: 4096,
@@ -305,9 +305,10 @@ test("Anthropic Messages ingress flattens tool_reference blocks to text", () => 
   expect(toolResult).toBeDefined();
   expect(toolResult!.output).toEqual([
     { type: "text", text: "Found 2 repos." },
-    { type: "text", text: "Referenced tool: repo_alpha" },
-    { type: "text", text: "Referenced tool: repo_beta" },
+    { type: "tool_reference", toolName: "repo_alpha" },
+    { type: "tool_reference", toolName: "repo_beta" },
   ]);
+  expect(toolResult).toMatchObject({ loadedTools: ["repo_alpha", "repo_beta"] });
 });
 
 test("Anthropic Messages ingress rejects malformed tool_reference blocks", () => {

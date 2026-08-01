@@ -184,6 +184,8 @@ function chatContentField(
     content: content.map((part) =>
       part.type === "text"
         ? { type: "text", text: part.text }
+        : part.type === "tool_reference"
+        ? { type: "text", text: `Referenced tool: ${part.toolName}` }
         : {
             type: "image_url",
             image_url: {
@@ -197,6 +199,9 @@ function chatContentField(
 
 function interactionToolToChat(tool: InteractionTool): Record<string, unknown> {
   if (tool.kind === "hosted") return { ...tool.config };
+  if (tool.kind === "server_tool") {
+    return { type: "function", function: { name: tool.name, description: tool.description ?? "" } };
+  }
   return {
     type: "function",
     function: {

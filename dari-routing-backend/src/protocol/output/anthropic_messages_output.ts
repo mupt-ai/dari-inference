@@ -24,10 +24,34 @@ export function anthropicContent(output: InteractionOutput): Array<Record<string
       });
       continue;
     }
-    if (item.type === "hosted_tool_call") continue;
+    if (item.type === "hosted_tool_call") {
+      // Render server tool use and tool search results for Anthropic protocol.
+      if (item.tool === "server_tool_use") {
+        content.push({
+          type: "server_tool_use",
+          id: item.serverToolUseId ?? item.id,
+          name: item.serverToolName ?? "tool",
+          input: item.serverToolInput ?? {},
+        });
+      } else if (item.tool === "tool_search") {
+        content.push({
+          type: "tool_search_tool_result",
+          tool_use_id: item.serverToolUseId ?? item.id,
+          content: (item.serverToolResult ?? []).map((ref) => ({
+            type: "tool_reference",
+            tool_name: ref.toolName,
+          })),
+        });
+      }
+      continue;
+    }
     for (const part of item.content) {
       if (part.type === "text") {
         content.push({ type: "text", text: part.text });
+        continue;
+      }
+      if (part.type === "tool_reference") {
+        content.push({ type: "text", text: `Referenced tool: ${part.toolName}` });
         continue;
       }
       const image = parseDataImageUrl(part.url);

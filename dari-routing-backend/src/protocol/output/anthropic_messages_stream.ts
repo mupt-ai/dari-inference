@@ -167,6 +167,46 @@ export function anthropicMessagesSseStream(args: {
               });
             }
             send("content_block_stop", { type: "content_block_stop", index });
+          } else if (type === "server_tool_call_start" && index !== null) {
+            const serverToolCall = isRecord(event.serverToolCall) ? event.serverToolCall : {};
+            const id = stringValue(serverToolCall.id) ?? `st_${index}`;
+            send("content_block_start", {
+              type: "content_block_start",
+              index,
+              content_block: {
+                type: "server_tool_use",
+                id,
+                name: stringValue(serverToolCall.name) ?? "tool_search_tool",
+                input: {},
+              },
+            });
+            send("content_block_delta", {
+              type: "content_block_delta",
+              index,
+              delta: {
+                type: "input_json_delta",
+                partial_json: JSON.stringify(isRecord(serverToolCall.arguments) ? serverToolCall.arguments : {}),
+              },
+            });
+          } else if (type === "server_tool_call_end" && index !== null) {
+            send("content_block_stop", { type: "content_block_stop", index });
+          } else if (type === "tool_search_result_start" && index !== null) {
+            const result = isRecord(event.toolSearchResult) ? event.toolSearchResult : {};
+            const content = Array.isArray(result.content) ? result.content.map((ref) => {
+              if (isRecord(ref)) return { type: "tool_reference", tool_name: String(ref.tool_name ?? "") };
+              return ref;
+            }) : [];
+            send("content_block_start", {
+              type: "content_block_start",
+              index,
+              content_block: {
+                type: "tool_search_tool_result",
+                tool_use_id: String(result.toolUseId ?? ""),
+                content,
+              },
+            });
+          } else if (type === "tool_search_result_end" && index !== null) {
+            send("content_block_stop", { type: "content_block_stop", index });
           } else if (type === "done") {
             if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
             if (isProviderFailureMessage(event.message)) {

@@ -295,6 +295,7 @@ function payloadWithStrictTools(
           ...entry,
           ...(tool.parameters !== undefined ? { input_schema: tool.parameters } : {}),
           ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
+          ...(tool.deferLoading ? { defer_loading: true } : {}),
         };
       }
       const definition = model.api === "openai-completions" && isRecord(entry.function) ? entry.function : entry;

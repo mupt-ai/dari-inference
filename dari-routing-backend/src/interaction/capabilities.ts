@@ -9,12 +9,16 @@ export function requiredCapabilitiesFor(
   if (request.responseFormat !== undefined && request.responseFormat.type !== "text") capabilities.add("structured_output");
   if (
     request.tools.some((tool) => tool.kind === "hosted")
-    || request.items.some((item) => item.type === "hosted_tool_call")
+    || request.items.some(requiresWebSearch)
     || (typeof request.toolChoice === "object" && request.toolChoice.kind === "hosted")
   ) {
     capabilities.add("openai_hosted_web_search");
   }
   return [...capabilities];
+}
+
+function requiresWebSearch(item: InteractionItem): boolean {
+  return item.type === "hosted_tool_call" && item.tool === "web_search";
 }
 
 function itemHasImage(item: InteractionItem): boolean {
