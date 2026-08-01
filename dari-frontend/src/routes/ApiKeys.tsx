@@ -44,14 +44,14 @@ const API_KEY_TYPES: Array<{
   description: string;
 }> = [
   {
+    value: "routing",
+    label: "Routing",
+    description: "Use for routing — traffic sent to router endpoints (/v1/*).",
+  },
+  {
     value: "management",
     label: "Management",
     description: "Use for Dari API and CLI management.",
-  },
-  {
-    value: "routing",
-    label: "Routing",
-    description: "Use only for router traffic.",
   },
 ];
 
@@ -65,7 +65,7 @@ export default function ApiKeys() {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [label, setLabel] = useState("");
-  const [keyType, setKeyType] = useState<CreatableOrganizationApiKeyType>("management");
+  const [keyType, setKeyType] = useState<CreatableOrganizationApiKeyType>("routing");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [issued, setIssued] = useState<IssuedOrganizationApiKey | null>(null);
@@ -127,7 +127,7 @@ export default function ApiKeys() {
       setIssued(result);
       setKeys((prev) => (prev ? [result, ...prev] : [result]));
       setLabel("");
-      setKeyType("management");
+      setKeyType("routing");
       setShowCreateForm(false);
     } catch (err) {
       setCreateError(errorMessage(err));
@@ -140,7 +140,7 @@ export default function ApiKeys() {
     if (creating) return;
     setShowCreateForm(false);
     setLabel("");
-    setKeyType("management");
+    setKeyType("routing");
     setCreateError(null);
   };
 
