@@ -1029,9 +1029,9 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 user_id=bootstrapped.user_id,
             )
             public_eval = Eval(
-                id="evl_public_swe_bench_pro_public",
+                id="evl_public_hil",
                 organization_id=None,
-                name="SWE-Bench Pro Public",
+                name="HiL-Bench",
                 description="Public benchmark scores.",
                 min_score=0,
                 max_score=100,
@@ -1138,7 +1138,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     finally:
         await engine.dispose()
 
-    assert router.evals[0].id == "evl_public_swe_bench_pro_public"
+    assert router.evals[0].id == "evl_public_hil"
     assert router.evals[0].row_count == 1
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [

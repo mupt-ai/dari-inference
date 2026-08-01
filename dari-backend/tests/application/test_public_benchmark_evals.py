@@ -32,8 +32,6 @@ from agent_host.application.public_benchmark_evals import (
     MCP_ATLAS_EVAL_ID,
     PublicBenchmarkAlias,
     PublicBenchmarkEvalService,
-    SWE_BENCH_PRO_PRIVATE_EVAL_ID,
-    SWE_BENCH_PRO_PUBLIC_EVAL_ID,
     SWE_ATLAS_QNA_EVAL_ID,
     SWE_ATLAS_REFACTORING_EVAL_ID,
     SWE_ATLAS_TW_EVAL_ID,
@@ -154,7 +152,6 @@ MCP_ATLAS_TEST_ALIASES = _alias_mapping(
         "anthropic/claude-opus-4-8": (("claude-opus-4-8 (max)", "max"),),
     }
 )
-SWE_BENCH_PRO_PUBLIC_TEST_ALIASES = _alias_mapping({})
 SWE_ATLAS_QNA_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT 5.5 (Codex) xHigh", "xhigh"),),
@@ -178,66 +175,6 @@ SWE_ATLAS_TW_TEST_ALIASES = _alias_mapping(
         "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
     }
 )
-SWE_BENCH_PRO_PUBLIC_ENTRIES = [
-    {
-        "model": "claude-4-5-Sonnet",
-        "rank": 4,
-        "score": 43.6,
-        "confidenceInterval_upper": 3.6,
-        "company": "anthropic",
-        "createdAt": "2025-09-19T22:01:07.000Z",
-    },
-    {
-        "model": "claude-4-5-haiku",
-        "rank": 4,
-        "score": 39.45,
-        "confidenceInterval_upper": 3.55,
-        "company": "anthropic",
-        "createdAt": "2025-09-19T22:01:10.000Z",
-    },
-    {
-        "model": "gemini-3.1-pro (thinking)*",
-        "rank": 3,
-        "score": 46.1,
-        "confidenceInterval_upper": 3.6,
-        "company": "google",
-        "createdAt": "2026-04-08T17:04:51.000Z",
-    },
-    {
-        "model": "gpt-5.4 (xHigh)*",
-        "rank": 1,
-        "score": 59.1,
-        "confidenceInterval_upper": 3.56,
-        "company": "openai",
-        "createdAt": "2026-04-08T17:04:48.000Z",
-    },
-]
-SWE_BENCH_PRO_PRIVATE_ENTRIES = [
-    {
-        "model": "gemini-3.1-pro (thinking)*",
-        "rank": 3,
-        "score": 32.2,
-        "confidenceInterval_upper": 5.69,
-        "company": "google",
-        "createdAt": "2026-04-08T17:07:49.000Z",
-    },
-    {
-        "model": "gpt-5.4(xHigh)*",
-        "rank": 1,
-        "score": 43.4,
-        "confidenceInterval_upper": 6.03,
-        "company": "openai",
-        "createdAt": "2026-04-08T17:07:48.000Z",
-    },
-    {
-        "model": "Claude Sonnet 4",
-        "rank": 10,
-        "score": 9.06,
-        "confidenceInterval_upper": 3.39,
-        "company": "anthropic",
-        "createdAt": "2025-09-19T22:04:25.000Z",
-    },
-]
 SWE_ATLAS_REFACTORING_ENTRIES = [
     {
         "model": "Opus 4.8 (Claude Code)\\n",
@@ -556,8 +493,6 @@ def _aa_source_text(
     )
 
 
-SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PUBLIC_ENTRIES)
-SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT = _scale_source_text(SWE_BENCH_PRO_PRIVATE_ENTRIES)
 SWE_ATLAS_REFACTORING_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_REFACTORING_ENTRIES)
 SWE_ATLAS_TW_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_TW_ENTRIES)
 SWE_ATLAS_QNA_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_QNA_ENTRIES)
@@ -675,26 +610,16 @@ AA_SOURCE_TEXT = _aa_source_text(
     ],
 )
 PUBLIC_ONLY_CONFIGS = {
-    SWE_BENCH_PRO_PUBLIC_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
-}
-REQUIRED_PUBLIC_ONLY_CONFIGS = {
-    SWE_BENCH_PRO_PUBLIC_EVAL_ID: replace(
-        PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID],
-        allow_empty_scores=False,
+    HIL_EVAL_ID: replace(
+        PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID], allow_empty_scores=True
     )
 }
-PRIVATE_ONLY_CONFIGS = {
-    SWE_BENCH_PRO_PRIVATE_EVAL_ID: PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID]
+REQUIRED_PUBLIC_ONLY_CONFIGS = {
+    HIL_EVAL_ID: PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
 }
 SCALE_SOURCE_BY_URL = {
     PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].source_url: HIL_SOURCE_TEXT,
     PUBLIC_BENCHMARK_EVALS[MCP_ATLAS_EVAL_ID].source_url: MCP_ATLAS_SOURCE_TEXT,
-    PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID].source_url: (
-        SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT
-    ),
-    PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID].source_url: (
-        SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT
-    ),
     PUBLIC_BENCHMARK_EVALS[SWE_ATLAS_QNA_EVAL_ID].source_url: (
         SWE_ATLAS_QNA_SOURCE_TEXT
     ),
@@ -841,24 +766,6 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
     return engine, async_sessionmaker(engine, expire_on_commit=False)
-
-
-def test_swe_bench_pro_public_extractor_uses_only_reviewed_aliases() -> None:
-    extraction = extract_scale_leaderboard_results(
-        SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT, SWE_BENCH_PRO_PUBLIC_TEST_ALIASES
-    )
-
-    assert extraction.results == ()
-    assert "claude-4-5-haiku" in extraction.unmapped_labels
-
-
-def test_swe_bench_pro_private_extractor_uses_only_reviewed_aliases() -> None:
-    extraction = extract_scale_leaderboard_results(
-        SWE_BENCH_PRO_PRIVATE_SOURCE_TEXT, {}
-    )
-
-    assert extraction.results == ()
-    assert "Claude Sonnet 4" in extraction.unmapped_labels
 
 
 def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
@@ -1480,8 +1387,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             results = await service.sync_all(session, strict=True)
             hil_eval = await session.get(Eval, HIL_EVAL_ID)
             mcp_eval = await session.get(Eval, MCP_ATLAS_EVAL_ID)
-            public_eval = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
-            private_eval = await session.get(Eval, SWE_BENCH_PRO_PRIVATE_EVAL_ID)
             qna_eval = await session.get(Eval, SWE_ATLAS_QNA_EVAL_ID)
             refactoring_eval = await session.get(Eval, SWE_ATLAS_REFACTORING_EVAL_ID)
             tw_eval = await session.get(Eval, SWE_ATLAS_TW_EVAL_ID)
@@ -1502,8 +1407,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     by_result = {result.eval_id: result for result in results}
     assert by_result[HIL_EVAL_ID].score_count == 5
     assert by_result[MCP_ATLAS_EVAL_ID].score_count == 4
-    assert by_result[SWE_BENCH_PRO_PRIVATE_EVAL_ID].score_count == 0
-    assert by_result[SWE_BENCH_PRO_PUBLIC_EVAL_ID].score_count == 0
     assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 2
     assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 3
     assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 2
@@ -1518,8 +1421,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     eval_records = [
         hil_eval,
         mcp_eval,
-        private_eval,
-        public_eval,
         qna_eval,
         refactoring_eval,
         tw_eval,
@@ -1528,10 +1429,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     ]
     assert all(record is not None for record in eval_records)
     assert all(record.organization_id is None for record in eval_records if record)
-    assert public_eval.name == PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID].name
-    assert (
-        private_eval.name == PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PRIVATE_EVAL_ID].name
-    )
     assert aa_eval.name == PUBLIC_BENCHMARK_EVALS[AA_CRITPT_EVAL_ID].name
     by_eval = {
         eval_id: [score for score in scores if score.eval_id == eval_id]
@@ -1540,15 +1437,11 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             HIL_EVAL_ID,
             MCP_ATLAS_EVAL_ID,
             VALS_LIVE_CODE_BENCH_EVAL_ID,
-            SWE_BENCH_PRO_PRIVATE_EVAL_ID,
-            SWE_BENCH_PRO_PUBLIC_EVAL_ID,
             SWE_ATLAS_QNA_EVAL_ID,
             SWE_ATLAS_REFACTORING_EVAL_ID,
             SWE_ATLAS_TW_EVAL_ID,
         )
     }
-    assert by_eval[SWE_BENCH_PRO_PUBLIC_EVAL_ID] == []
-    assert by_eval[SWE_BENCH_PRO_PRIVATE_EVAL_ID] == []
     assert [score.model_id for score in by_eval[SWE_ATLAS_REFACTORING_EVAL_ID]] == [
         "anthropic/claude-opus-4-8",
         "anthropic/claude-sonnet-4-6",
@@ -1619,15 +1512,18 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
 
 @pytest.mark.asyncio
 async def test_public_benchmark_service_sync_one_and_config_validation() -> None:
-    config = PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID]
+    unmapped_source_text = _scale_source_text(
+        [{"model": "no-match-model", "score": 1.0, "createdAt": "2025-01-01T00:00:00.000Z"}]
+    )
+    config = PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID]
     service = PublicBenchmarkEvalService(
-        FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT)
+        FakeFetchClient(unmapped_source_text)
     )
     engine, session_factory = await _build_sqlite_engine_and_factory()
     try:
         async with session_factory() as session:
             result = await service.sync_one(session, config)
-            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+            eval_record = await session.get(Eval, HIL_EVAL_ID)
     finally:
         await engine.dispose()
 
@@ -1729,21 +1625,21 @@ async def test_public_benchmark_service_hides_disabled_config() -> None:
     try:
         async with session_factory() as session:
             await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
+                FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
             disabled_config = replace(
-                PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID], enabled=False
+                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
             )
-            fetch_client = FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT)
+            fetch_client = FakeFetchClient(HIL_SOURCE_TEXT)
             results = await PublicBenchmarkEvalService(
-                fetch_client, configs={SWE_BENCH_PRO_PUBLIC_EVAL_ID: disabled_config}
+                fetch_client, configs={HIL_EVAL_ID: disabled_config}
             ).sync_all(session, strict=True)
-            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+            eval_record = await session.get(Eval, HIL_EVAL_ID)
     finally:
         await engine.dispose()
 
-    assert results[0].eval_id == SWE_BENCH_PRO_PUBLIC_EVAL_ID
+    assert results[0].eval_id == HIL_EVAL_ID
     assert results[0].skipped is True
     assert fetch_client.calls == 0
     assert eval_record is not None
@@ -1756,18 +1652,18 @@ async def test_public_benchmark_service_hides_removed_config() -> None:
     try:
         async with session_factory() as session:
             await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
+                FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
-            fetch_client = FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT)
+            fetch_client = FakeFetchClient(HIL_SOURCE_TEXT)
             results = await PublicBenchmarkEvalService(
                 fetch_client, configs={}
             ).sync_all(session, strict=True)
-            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+            eval_record = await session.get(Eval, HIL_EVAL_ID)
     finally:
         await engine.dispose()
 
-    assert results[0].eval_id == SWE_BENCH_PRO_PUBLIC_EVAL_ID
+    assert results[0].eval_id == HIL_EVAL_ID
     assert results[0].skipped is True
     assert fetch_client.calls == 0
     assert eval_record is not None
@@ -1780,25 +1676,25 @@ async def test_public_benchmark_service_reenables_soft_deleted_config() -> None:
     try:
         async with session_factory() as session:
             await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
+                FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
             disabled_config = replace(
-                PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID], enabled=False
+                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
             )
             await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
-                configs={SWE_BENCH_PRO_PUBLIC_EVAL_ID: disabled_config},
+                FakeFetchClient(HIL_SOURCE_TEXT),
+                configs={HIL_EVAL_ID: disabled_config},
             ).sync_all(session, strict=True)
             results = await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
+                FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
-            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+            eval_record = await session.get(Eval, HIL_EVAL_ID)
     finally:
         await engine.dispose()
 
-    assert results[0].eval_id == SWE_BENCH_PRO_PUBLIC_EVAL_ID
+    assert results[0].eval_id == HIL_EVAL_ID
     assert results[0].skipped is False
     assert eval_record is not None
     assert eval_record.deleted_at is None
@@ -1810,14 +1706,14 @@ async def test_public_benchmark_strict_sync_does_not_partially_apply_config() ->
     try:
         async with session_factory() as session:
             await PublicBenchmarkEvalService(
-                FakeFetchClient(SWE_BENCH_PRO_PUBLIC_SOURCE_TEXT),
+                FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
             disabled_config = replace(
-                PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID], enabled=False
+                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
             )
             failing_config = replace(
-                PUBLIC_BENCHMARK_EVALS[SWE_BENCH_PRO_PUBLIC_EVAL_ID],
+                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID],
                 id="evl_public_failing_benchmark",
                 enabled=True,
             )
@@ -1825,11 +1721,11 @@ async def test_public_benchmark_strict_sync_does_not_partially_apply_config() ->
                 await PublicBenchmarkEvalService(
                     FakeFetchClient(),
                     configs={
-                        SWE_BENCH_PRO_PUBLIC_EVAL_ID: disabled_config,
+                        HIL_EVAL_ID: disabled_config,
                         failing_config.id: failing_config,
                     },
                 ).sync_all(session, strict=True)
-            eval_record = await session.get(Eval, SWE_BENCH_PRO_PUBLIC_EVAL_ID)
+            eval_record = await session.get(Eval, HIL_EVAL_ID)
     finally:
         await engine.dispose()
 

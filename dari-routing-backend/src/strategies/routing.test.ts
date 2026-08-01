@@ -559,8 +559,8 @@ test("passes public eval scorecards to the selector", async () => {
     candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"),
     evals: [
       {
-        id: "evl_public_swe_bench_pro_public",
-        name: "SWE-Bench Pro Public",
+        id: "evl_public_hil",
+        name: "HiL-Bench",
         description: "Public benchmark scores.",
         min_score: 0,
         max_score: 100,
@@ -573,7 +573,7 @@ test("passes public eval scorecards to the selector", async () => {
     String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
   );
   expect(selectorPayload.imported_evals[0]).toMatchObject({
-    id: "evl_public_swe_bench_pro_public",
+    id: "evl_public_hil",
     scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
   });
 });

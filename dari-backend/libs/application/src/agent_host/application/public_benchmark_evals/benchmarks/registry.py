@@ -58,14 +58,6 @@ AA_TERMINALBENCH_HARD_EVAL_ID = "evl_public_aa_terminalbench_hard"
 AA_TERMINALBENCH_HARD_SOURCE_URL = (
     "https://artificialanalysis.ai/evaluations/terminalbench-hard"
 )
-SWE_BENCH_PRO_PUBLIC_EVAL_ID = "evl_public_swe_bench_pro_public"
-SWE_BENCH_PRO_PUBLIC_SOURCE_URL = (
-    "https://labs.scale.com/leaderboard/swe_bench_pro_public"
-)
-SWE_BENCH_PRO_PRIVATE_EVAL_ID = "evl_public_swe_bench_pro_private"
-SWE_BENCH_PRO_PRIVATE_SOURCE_URL = (
-    "https://labs.scale.com/leaderboard/swe_bench_pro_private"
-)
 SWE_ATLAS_REFACTORING_EVAL_ID = "evl_public_swe_atlas_refactoring"
 SWE_ATLAS_REFACTORING_SOURCE_URL = (
     "https://labs.scale.com/leaderboard/sweatlas-refactoring"
@@ -359,44 +351,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
         timeout_seconds=SCALE_TIMEOUT_SECONDS,
         enabled=True,
-    ),
-    SWE_BENCH_PRO_PRIVATE_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=SWE_BENCH_PRO_PRIVATE_EVAL_ID,
-        name="SWE-Bench Pro Private",
-        description=(
-            "Held-out long-horizon software engineering tasks in realistic "
-            "repositories, with ambiguous issues and reproducible tests."
-        ),
-        min_score=0,
-        max_score=100,
-        source_id="scale_ai",
-        source_name="Scale AI",
-        source_url=SWE_BENCH_PRO_PRIVATE_SOURCE_URL,
-        harness="Scale SWE-Bench Pro private leaderboard",
-        extractor=extract_scale_leaderboard_results,
-        max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
-        timeout_seconds=SCALE_TIMEOUT_SECONDS,
-        enabled=True,
-        allow_empty_scores=True,
-    ),
-    SWE_BENCH_PRO_PUBLIC_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=SWE_BENCH_PRO_PUBLIC_EVAL_ID,
-        name="SWE-Bench Pro Public",
-        description=(
-            "Public long-horizon software engineering tasks in realistic "
-            "repositories, with ambiguous issues and reproducible tests."
-        ),
-        min_score=0,
-        max_score=100,
-        source_id="scale_ai",
-        source_name="Scale AI",
-        source_url=SWE_BENCH_PRO_PUBLIC_SOURCE_URL,
-        harness="Scale SWE-Bench Pro public leaderboard",
-        extractor=extract_scale_leaderboard_results,
-        max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
-        timeout_seconds=SCALE_TIMEOUT_SECONDS,
-        enabled=True,
-        allow_empty_scores=True,
     ),
     SWE_ATLAS_QNA_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_QNA_EVAL_ID,
