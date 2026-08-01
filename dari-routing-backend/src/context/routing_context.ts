@@ -138,7 +138,6 @@ export async function buildRoutingContext(args: {
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
     previousDecision: args.previousDecision,
-    zdr: args.credentials.zdr === true,
   });
   for (const warning of prepared.warnings) {
     console.error("cache cost estimation failed", warning.error);

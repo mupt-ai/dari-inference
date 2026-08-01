@@ -139,6 +139,7 @@ export type RouterPrefixHit = {
   pending_lease_reasoning_effort?: ReasoningEffort | null;
   pending_lease_turns?: number | null;
   pending_lease_reason?: string | null;
+  pending_lease_output_text?: string | null;
   reason: string | null;
   updated_at: string;
 };

@@ -20,7 +20,7 @@ ConversationSortColumn = Literal[
     "tokens",
 ]
 SortDirection = Literal["asc", "desc"]
-PayloadKind = Literal["client_request", "client_response"]
+PayloadKind = Literal["client_request", "client_response", "selector_output"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,8 +109,11 @@ class RoutingConversationStep:
     received_at: datetime
     completed_at: datetime | None
     zdr: bool
+    decision_source: str | None
+    selector_reason: str | None
     client_request_available: bool
     client_response_available: bool
+    selector_output_available: bool
 
 
 @dataclass(frozen=True, slots=True)

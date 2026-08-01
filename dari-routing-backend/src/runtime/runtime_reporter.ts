@@ -21,6 +21,11 @@ export type RoutedRuntimeReporter = {
   attachConversationTitle(title: Promise<string | null>): void;
   recordProviderAttempt(attempt: ProviderAttemptReport): void;
   attachDecisionDetails(details: Record<string, unknown>): void;
+  attachAdoptedSelectorOutput(adopted: {
+    outputText: string | null;
+    reason: string;
+    candidates: readonly { model: string; reasoningEffort: string }[];
+  }): void;
   waitForPrefixEntryWrite(): Promise<void>;
   reportSelectorFailure(error: unknown): void;
   reportFailure(error: unknown): void;
@@ -41,6 +46,7 @@ export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntime
     attachServingDecision() {},
     attachConversationTitle() {},
     recordProviderAttempt() {},
+    attachAdoptedSelectorOutput() {},
     attachDecisionDetails(details) {
       reporter.decisionDetails = { ...reporter.decisionDetails, ...details };
     },

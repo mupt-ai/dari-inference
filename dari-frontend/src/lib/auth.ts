@@ -360,6 +360,7 @@ export type RouterRequest = {
   stored_content: RouterRequestStoredContent;
   // API path of the raw client request payload; null when no blob is stored.
   client_request_url: string | null;
+  selector_output_url: string | null;
   selector_latency_ms: number | null;
   provider_latency_ms: number | null;
   total_latency_ms: number | null;

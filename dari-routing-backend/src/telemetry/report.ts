@@ -84,6 +84,11 @@ function errorText(error: unknown): string | null {
 export class RequestReporter {
   private selectorRun: SelectorRun | null = null;
   private selectorTrace: SelectorTrace | null = null;
+  private adoptedSelectorOutput: {
+    outputText: string | null;
+    reason: string;
+    candidates: readonly { model: string; reasoningEffort: string }[];
+  } | null = null;
   private selectorOutputAccepted = false;
   private decision: RoutingDecision | null = null;
   private nextDecision: RoutingDecision | null = null;
@@ -170,6 +175,14 @@ export class RequestReporter {
 
   // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
   // pruning) merged into the logged decision_details next to the strategy.
+  attachAdoptedSelectorOutput(adopted: {
+    outputText: string | null;
+    reason: string;
+    candidates: readonly { model: string; reasoningEffort: string }[];
+  }): void {
+    this.adoptedSelectorOutput = adopted;
+  }
+
   attachDecisionDetails(details: Record<string, unknown>): void {
     this.decisionDetails = { ...this.decisionDetails, ...details };
   }
@@ -278,8 +291,8 @@ export class RequestReporter {
       const a = this.args;
       const scrubbedError = outcome.errorMessage ? guardedLogText(outcome.errorMessage) : null;
       if (outcome.status !== "completed" && outcome.status !== "aborted") {
-        // Cloud Logging keeps the full (scrubbed) error; provider errors can
-        // echo request content, so ZDR routers log the code only.
+        // Provider errors can echo request content; logs are outside the
+        // ingest boundary's ZDR scrub, so only the code is logged.
         console.error(
           "routing request failed",
           JSON.stringify({
@@ -287,7 +300,6 @@ export class RequestReporter {
             router_id: a.routerId,
             status: outcome.status,
             error_code: outcome.errorCode ?? null,
-            error_message: a.zdr ? undefined : (scrubbedError ?? undefined),
           })
         );
       }
@@ -345,7 +357,7 @@ export class RequestReporter {
                 next: this.nextDecision,
                 fallbackServed,
               }),
-              reason: a.zdr ? null : (this.nextDecision?.reason ?? decision?.reason ?? null),
+              reason: this.nextDecision?.reason ?? decision?.reason ?? null,
               chain: selectedChain,
               looseChain: a.looseChain,
               target: selectedTarget,
@@ -417,7 +429,7 @@ export class RequestReporter {
         zdr: a.zdr,
         status: outcome.status,
         error_code: outcome.errorCode ?? null,
-        error_message: a.zdr ? null : scrubbedError,
+        error_message: scrubbedError,
         conversation_id: a.conversationId,
         prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
@@ -430,18 +442,29 @@ export class RequestReporter {
         selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
-        client_request_json: a.zdr ? null : JSON.stringify(a.payload),
+        client_request_json: JSON.stringify(a.payload),
         client_response_json:
-          a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
+          outcome.responseBody ? JSON.stringify(outcome.responseBody) : null,
         selector: selectorTrace
           ? selectorIngest({
               trace: selectorTrace,
               reason: run?.decision.reason ?? null,
               outputAccepted: this.selectorOutputAccepted,
-              zdr: a.zdr,
               pricingKnown: this.pricingKnown(selectorTrace.selectorModel),
             })
-          : null,
+          : this.adoptedSelectorOutput
+            ? {
+                selector_model: "grpo-policy",
+                candidate_models: this.adoptedSelectorOutput.candidates.map(
+                  (candidate) => ({
+                    model: candidate.model,
+                    thinking_level: candidate.reasoningEffort,
+                  }),
+                ),
+                reason: this.adoptedSelectorOutput.reason,
+                output_text: this.adoptedSelectorOutput.outputText,
+              }
+            : null,
         decision_details: {
           strategy: a.strategy,
           selected_reasoning_effort: reasoningBucket,
@@ -637,6 +660,7 @@ export async function reportPendingLease(args: {
     reasoningEffort: string;
     turns: number;
     reason: string;
+    outputText: string | null;
   } | null;
 }): Promise<void> {
   try {
@@ -651,6 +675,7 @@ export async function reportPendingLease(args: {
             reasoning_effort: args.lease.reasoningEffort,
             turns: args.lease.turns,
             reason: args.lease.reason,
+            output_text: args.lease.outputText,
           },
     });
     if (!response.ok) {
@@ -742,7 +767,6 @@ function selectorIngest(args: {
   trace: SelectorTrace;
   reason: string | null;
   outputAccepted: boolean;
-  zdr: boolean;
   pricingKnown: boolean;
 }): Record<string, unknown> {
   const { trace } = args;
@@ -759,11 +783,9 @@ function selectorIngest(args: {
     }),
     cost_estimates: trace.selectorInput.cost_estimates,
     previous_model: trace.selectorInput.previous_decision?.model ?? null,
-    reason: args.zdr ? null : args.reason,
-    prompt_json: args.zdr ? null : JSON.stringify(trace.selectorRequest),
-    output_text: args.zdr
-      ? null
-      : selectorOutputText(trace, args.outputAccepted),
+    reason: args.reason,
+    prompt_json: JSON.stringify(trace.selectorRequest),
+    output_text: selectorOutputText(trace, args.outputAccepted),
     usage: usageIngest(trace.usage, args.pricingKnown),
   };
 }

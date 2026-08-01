@@ -70,8 +70,11 @@ export type RoutingConversationStep = {
   received_at: string;
   completed_at: string | null;
   zdr: boolean;
+  decision_source: string | null;
+  selector_reason: string | null;
   client_request_url: string | null;
   client_response_url: string | null;
+  selector_output_url: string | null;
 };
 
 export type RoutingConversationDetail = {

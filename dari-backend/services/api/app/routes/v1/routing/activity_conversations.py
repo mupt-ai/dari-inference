@@ -114,6 +114,22 @@ async def get_activity_request_payload(
     )
 
 
+@router.get("/requests/{request_id}/selector-output")
+async def get_activity_selector_output(
+    request_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: RoutingConversationService = Depends(get_routing_conversation_service),
+) -> StreamingResponse:
+    return await payload_response(
+        request_id=request_id,
+        kind="selector_output",
+        session=session,
+        org=org,
+        service=service,
+    )
+
+
 @router.get("/requests/{request_id}/client-response")
 async def get_activity_response_payload(
     request_id: str,
@@ -133,7 +149,7 @@ async def get_activity_response_payload(
 async def payload_response(
     *,
     request_id: str,
-    kind: Literal["client_request", "client_response"],
+    kind: Literal["client_request", "client_response", "selector_output"],
     session: AsyncSession,
     org: OrganizationRouteAuthContext,
     service: RoutingConversationService,

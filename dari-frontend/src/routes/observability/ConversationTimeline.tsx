@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Bot, ChevronDown, UserRound, Wrench } from "lucide-react";
 
+import { apiFetchBlob } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getRoutingConversationPayload,
@@ -25,10 +26,21 @@ import {
 export function ConversationTimeline({
   steps,
   truncated,
+  focusStepId,
 }: {
   steps: RoutingConversationStep[];
   truncated: boolean;
+  focusStepId?: string;
 }) {
+  // Newest step first; numbering keeps conversation order so step 01 is
+  // always the conversation's first turn.
+  const newestFirst = steps
+    .map((step, index) => ({ step, index }))
+    .reverse();
+  const focusFound = Boolean(
+    focusStepId && steps.some((step) => step.id === focusStepId),
+  );
+  const focused = focusFound ? focusStepId : undefined;
   return (
     <Panel className="mt-5">
       <div className="border-b border-border px-4 py-3 sm:px-5">
@@ -38,14 +50,23 @@ export function ConversationTimeline({
           and usage.
         </p>
       </div>
+      {focusStepId && !focusFound ? (
+        <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
+          The linked request is outside the steps shown here
+          {truncated ? " (this view is limited to the first 500 model steps)" : ""}.
+        </p>
+      ) : null}
       <ol className="divide-y divide-border">
-        {steps.map((step, index) => (
+        {newestFirst.map(({ step, index }) => (
           <ConversationStepRow
             key={step.id}
             step={step}
             index={index}
             previous={steps[index - 1]}
-            initiallyExpanded={index === 0}
+            initiallyExpanded={
+              focused ? step.id === focused : index === steps.length - 1
+            }
+            focused={step.id === focused}
           />
         ))}
       </ol>
@@ -61,15 +82,21 @@ export function ConversationTimeline({
 function ConversationStepRow({
   step,
   index,
+  focused = false,
   previous,
   initiallyExpanded,
 }: {
   step: RoutingConversationStep;
   index: number;
+  focused?: boolean;
   previous?: RoutingConversationStep;
   initiallyExpanded: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
+  const rowRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (focused) rowRef.current?.scrollIntoView({ block: "center" });
+  }, [focused]);
   const [loaded, setLoaded] = useState(false);
   const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
   const [loading, setLoading] = useState(false);
@@ -121,7 +148,7 @@ function ConversationStepRow({
   ]);
 
   return (
-    <li>
+    <li ref={rowRef} className={focused ? "bg-brand/5" : undefined}>
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
@@ -147,6 +174,7 @@ function ConversationStepRow({
                 Model Switched
               </span>
             ) : null}
+            {decisionSourceChip(step.decision_source)}
             {step.zdr ? (
               <span className="text-[10px] text-muted-foreground">
                 Zero Data Retention
@@ -245,6 +273,7 @@ function ConversationStepRow({
                 </div>
               ) : null}
 
+              <SelectorDecision step={step} />
               <StepMetadata step={step} />
             </div>
           )}
@@ -371,6 +400,113 @@ function ToolCalls({ calls }: { calls: ConversationOutput["toolCalls"] }) {
       </div>
     </details>
   );
+}
+
+const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = {
+  selector: {
+    label: "Decided",
+    title: "The policy chose on this turn, on the critical path.",
+  },
+  speculative_selector: {
+    label: "Decided",
+    title:
+      "The policy chose off the critical path while the predicted model already executed.",
+  },
+  lease_hold: {
+    label: "Leased",
+    title: "Served the committed lease pair; the policy was not consulted.",
+  },
+  prefetched_lease: {
+    label: "Decided",
+    title:
+      "The policy chose two turns earlier, off the critical path; the stored decision applied here.",
+  },
+};
+
+function decisionSourceChip(source: string | null) {
+  const chip = source === null ? undefined : DECISION_SOURCE_CHIPS[source];
+  if (!chip) return null;
+  return (
+    <span
+      title={chip.title}
+      className="inline-flex items-center border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+    >
+      {chip.label}
+    </span>
+  );
+}
+
+function SelectorDecision({ step }: { step: RoutingConversationStep }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [content, setContent] = useState<string | null>(null);
+
+  if (!step.selector_reason && !step.selector_output_url) return null;
+
+  const toggle = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (content !== null || loading || !step.selector_output_url) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const blob = await apiFetchBlob(step.selector_output_url);
+      setContent(await blob.text());
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const thinking = content === null ? null : selectorThinking(content);
+
+  return (
+    <div className="space-y-2">
+      {step.selector_reason ? (
+        <p className="text-[11px] text-muted-foreground">{step.selector_reason}</p>
+      ) : null}
+      {step.selector_output_url ? (
+        <div>
+          <button
+            type="button"
+            onClick={() => void toggle()}
+            className="border border-border px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted/15"
+          >
+            {open ? "Hide Selector Thinking" : "Show Selector Thinking"}
+          </button>
+          {open ? (
+            error ? (
+              <p className="mt-2 text-[11px] text-destructive">{error}</p>
+            ) : loading || content === null ? (
+              <p className="mt-2 text-[11px] text-muted-foreground">Loading…</p>
+            ) : thinking ? (
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap border-l border-border bg-background/40 p-3 text-[11px] leading-5 text-muted-foreground">
+                {thinking}
+              </pre>
+            ) : (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                No thinking was recorded for this decision.
+              </p>
+            )
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// Selector output is the policy's literal completion: an optional
+// <think>...</think> trace followed by the action JSON. The trace itself may
+// end with a stray closer the model wrote, so the split takes the last one.
+function selectorThinking(text: string): string | null {
+  const match = /^<think>([\s\S]*)<\/think>/.exec(text.trim());
+  if (!match) return null;
+  return match[1]!.replace(/<\/?think>/g, "").trim();
 }
 
 function StepMetadata({ step }: { step: RoutingConversationStep }) {

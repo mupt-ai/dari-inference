@@ -154,7 +154,7 @@ def _request_summary(
             client_request=stored,
             client_response=False,
             selector_prompt=False,
-            selector_output=False,
+            selector_output=stored,
         ),
         selector_latency_ms=None,
         provider_latency_ms=None,
@@ -187,7 +187,11 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
     assert listed.requests[0].client_request_url == (
         "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/client-request"
     )
+    assert listed.requests[0].selector_output_url == (
+        "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/selector-output"
+    )
     assert listed.requests[1].client_request_url is None
+    assert listed.requests[1].selector_output_url is None
     assert listed.requests[0].request_id == "attempt-rreq_123"
     assert listed.requests[0].client_request_id == "caller-correlation-id"
     assert listed.requests[0].api_key_id == "oak_123"
@@ -214,6 +218,26 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
     body = b"".join([chunk async for chunk in streamed.body_iterator])
     assert body == b'{"model":"x"}'
 
+    async def _trace_chunks() -> Any:
+        yield b"<think>cheap model suffices</think>"
+        yield b'{"action":"A"}'
+
+    traced = await routing_views.get_router_request_selector_output(
+        "rtr_123",
+        "rreq_123",
+        session=object(),
+        org=_org_context(),
+        service=FakeRouterService(
+            result=RouterRequestClientPayload(
+                content_type="text/plain; charset=utf-8", chunks=_trace_chunks()
+            )
+        ),
+    )
+    assert traced.media_type == "text/plain; charset=utf-8"
+    assert traced.headers["cache-control"] == "no-store"
+    trace_body = b"".join([chunk async for chunk in traced.body_iterator])
+    assert trace_body == b'<think>cheap model suffices</think>{"action":"A"}'
+
     request_route_cases: list[
         tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]
     ] = [
@@ -229,6 +253,15 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         ),
         (
             "get_router_request_client_payload",
+            ("rtr_123", "rreq_123"),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+            ],
+        ),
+        (
+            "get_router_request_selector_output",
             ("rtr_123", "rreq_123"),
             [
                 (OrganizationNotFoundError("missing"), 404),

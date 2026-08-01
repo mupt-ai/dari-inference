@@ -456,9 +456,9 @@ async def test_ingest_requires_content_length() -> None:
     assert exc_info.value.status_code == 411
 
 
-def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
-    # Entries written before a router toggles ZDR on can still carry reasons;
-    # resolve must not serve them once the router is ZDR.
+def test_resolve_serves_stored_reasons_regardless_of_retention_toggle() -> None:
+    # ZDR is enforced at ingest: entries written under ZDR store no reasons.
+    # Entries stored before the toggle keep serving as-is.
     with build_test_client(routing_log_bucket="test-routing-logs") as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -503,7 +503,7 @@ def test_resolve_never_serves_reasons_for_zdr_routers() -> None:
     assert before.json()["prefix_hits"][0]["reason"] == "warm cache"
     assert toggled["zdr"] is True
     assert after.status_code == 200
-    assert after.json()["prefix_hits"][0]["reason"] is None
+    assert after.json()["prefix_hits"][0]["reason"] == "warm cache"
 
 
 def test_resolve_applies_the_conversation_lookback_to_prefix_entries() -> None:

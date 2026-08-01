@@ -74,8 +74,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_model_routers_provider_credentials_complete",
         "model_routers",
-        "(provider_keys_ciphertext IS NULL) = "
-        "(provider_keys_kms_key_name IS NULL)",
+        "(provider_keys_ciphertext IS NULL) = (provider_keys_kms_key_name IS NULL)",
     )
     op.execute(
         r"""

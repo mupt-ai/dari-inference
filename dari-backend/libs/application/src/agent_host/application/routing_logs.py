@@ -57,6 +57,9 @@ ROUTING_JSON_COLUMN_MAX_BYTES = 64 * 1024
 ERROR_MESSAGE_MAX_CHARS = 2000
 MODEL_NAME_MAX_CHARS = 240
 REASON_MAX_CHARS = 2000
+# A 512-token thinking trace is ~3k chars; the cap only guards against a
+# runaway completion being fanned across every recent prefix row.
+PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS = 20_000
 ERROR_CODE_MAX_CHARS = 120
 CONVERSATION_ID_MAX_CHARS = 64
 CONVERSATION_TITLE_MAX_CHARS = 80
@@ -97,6 +100,51 @@ def _bounded_json(value: object) -> object:
     return json.loads(encoded)
 
 
+def _zdr_scrubbed_request(
+    payload: RoutingRequestIngestPayload,
+) -> RoutingRequestIngestPayload:
+    """The single ZDR enforcement point: a ZDR request stores no content.
+
+    Every content-bearing field is dropped here, at ingest, so no later
+    write path needs ZDR awareness; the row keeps only routing metadata.
+    """
+    return payload.model_copy(
+        update={
+            "error_message": None,
+            "client_request_json": None,
+            "client_response_json": None,
+            "selector": (
+                None
+                if payload.selector is None
+                else payload.selector.model_copy(
+                    update={
+                        "reason": None,
+                        "prompt_json": None,
+                        "output_text": None,
+                    }
+                )
+            ),
+            "prefix_entry": _zdr_scrubbed_prefix_entry(payload.prefix_entry),
+            "tool_skill_events": [],
+            "tool_result_observations": [],
+        }
+    )
+
+
+def _zdr_scrubbed_prefix_entry(
+    entry: RoutingPrefixEntryIngest | None,
+) -> RoutingPrefixEntryIngest | None:
+    if entry is None:
+        return None
+    return entry.model_copy(
+        update={
+            "reason": None,
+            "pending_lease_reason": None,
+            "pending_lease_output_text": None,
+        }
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class RoutingRequestLogResult:
     id: str
@@ -135,40 +183,41 @@ class RoutingRequestLogService:
         # fire-and-forget report landed must not have content persisted; honor
         # whichever of the snapshot and the current setting is stricter.
         zdr = payload.zdr or router.zdr
+        if zdr:
+            payload = _zdr_scrubbed_request(payload)
 
         request_pk = generate_prefixed_id("rreq")
-        blob_keys = await self._write_blobs(payload, zdr=zdr, request_pk=request_pk)
+        blob_keys = await self._write_blobs(payload, request_pk=request_pk)
         session.add(
             self._build_request_row(
                 payload, zdr=zdr, request_pk=request_pk, blob_keys=blob_keys
             )
         )
-        if not zdr:
-            session.add_all(
-                RoutingToolSkillEvent(
-                    id=generate_prefixed_id("rtse"),
-                    routing_request_id=request_pk,
-                    event_type=event.event_type,
-                    tool_call_id=event.tool_call_id,
-                    exchange_context_hash=event.exchange_context_hash,
-                    capability_id=event.capability_id,
-                    observed_name=event.observed_name,
-                    skill_version=event.skill_version,
-                    evidence_source=event.evidence_source,
-                    ordinal=event.ordinal,
-                )
-                for event in payload.tool_skill_events
+        session.add_all(
+            RoutingToolSkillEvent(
+                id=generate_prefixed_id("rtse"),
+                routing_request_id=request_pk,
+                event_type=event.event_type,
+                tool_call_id=event.tool_call_id,
+                exchange_context_hash=event.exchange_context_hash,
+                capability_id=event.capability_id,
+                observed_name=event.observed_name,
+                skill_version=event.skill_version,
+                evidence_source=event.evidence_source,
+                ordinal=event.ordinal,
             )
-            session.add_all(
-                RoutingToolResultObservation(
-                    id=generate_prefixed_id("rtro"),
-                    routing_request_id=request_pk,
-                    tool_call_id=observation.tool_call_id,
-                    exchange_context_hash=observation.exchange_context_hash,
-                    ordinal=observation.ordinal,
-                )
-                for observation in payload.tool_result_observations
+            for event in payload.tool_skill_events
+        )
+        session.add_all(
+            RoutingToolResultObservation(
+                id=generate_prefixed_id("rtro"),
+                routing_request_id=request_pk,
+                tool_call_id=observation.tool_call_id,
+                exchange_context_hash=observation.exchange_context_hash,
+                ordinal=observation.ordinal,
             )
+            for observation in payload.tool_result_observations
+        )
         # Everything from here to commit can raise IntegrityError: the
         # prefix-state queries autoflush the pending row, so a violation may
         # surface before commit() does. The expected case is a concurrent
@@ -182,7 +231,6 @@ class RoutingRequestLogService:
                 received_at=payload.received_at,
                 prefix_entry=payload.prefix_entry,
                 touched_prefix_hash=payload.touched_prefix_hash,
-                zdr=zdr,
             )
             await session.commit()
         except IntegrityError:
@@ -223,15 +271,18 @@ class RoutingRequestLogService:
             router_id=payload.router_id,
             api_key_id=None,
         )
-        zdr = payload.zdr or router.zdr
+        prefix_entry = (
+            _zdr_scrubbed_prefix_entry(payload.prefix_entry)
+            if payload.zdr or router.zdr
+            else payload.prefix_entry
+        )
         try:
             await self._apply_prefix_state(
                 session,
                 router_id=payload.router_id,
                 received_at=payload.received_at,
-                prefix_entry=payload.prefix_entry,
+                prefix_entry=prefix_entry,
                 touched_prefix_hash=payload.touched_prefix_hash,
-                zdr=zdr,
             )
             await session.commit()
         except IntegrityError:
@@ -256,6 +307,8 @@ class RoutingRequestLogService:
                 select(ModelRouter.zdr).where(ModelRouter.id == payload.router_id)
             )
         )
+        if zdr and lease is not None:
+            lease = lease.model_copy(update={"reason": None, "output_text": None})
         cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
         result = await session.execute(
             update(RoutingPrefixEntry)
@@ -281,8 +334,14 @@ class RoutingRequestLogService:
                     None if lease is None else lease.reasoning_effort
                 ),
                 pending_lease_turns=None if lease is None else lease.turns,
-                pending_lease_reason=(
-                    None if lease is None or zdr else lease.reason
+                pending_lease_reason=None if lease is None else lease.reason,
+                pending_lease_output_text=(
+                    None
+                    if lease is None
+                    else clip_optional_string(
+                        lease.output_text,
+                        max_chars=PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS,
+                    )
                 ),
                 pending_lease_decided_at_depth=payload.decided_at_depth,
             )
@@ -322,7 +381,6 @@ class RoutingRequestLogService:
         self,
         payload: RoutingRequestIngestPayload,
         *,
-        zdr: bool,
         request_pk: str,
     ) -> dict[str, str | None]:
         """Write the content blobs concurrently; returns object key per kind."""
@@ -335,9 +393,7 @@ class RoutingRequestLogService:
         }
         keys = await asyncio.gather(
             *(
-                self._write_blob(
-                    payload, zdr=zdr, request_pk=request_pk, kind=kind, text=text
-                )
+                self._write_blob(payload, request_pk=request_pk, kind=kind, text=text)
                 for kind, text in texts.items()
             )
         )
@@ -385,13 +441,9 @@ class RoutingRequestLogService:
             ),
             # Provider errors can echo request content; ZDR retains the
             # code only. Secret scrubbing happens reporter-side.
-            error_message=(
-                clip_optional_string(
-                    payload.error_message,
-                    max_chars=ERROR_MESSAGE_MAX_CHARS,
-                )
-                if not zdr
-                else None
+            error_message=clip_optional_string(
+                payload.error_message,
+                max_chars=ERROR_MESSAGE_MAX_CHARS,
             ),
             message_count=payload.message_count,
             has_tools=payload.has_tools,
@@ -436,11 +488,9 @@ class RoutingRequestLogService:
                 if selector
                 else None
             ),
-            # Selector reasons routinely paraphrase user content, so ZDR
-            # rows must not retain them.
             selector_reason=(
                 clip_optional_string(selector.reason, max_chars=REASON_MAX_CHARS)
-                if selector and not zdr
+                if selector
                 else None
             ),
             selector_input_tokens=(
@@ -516,7 +566,6 @@ class RoutingRequestLogService:
         received_at: datetime,
         prefix_entry: RoutingPrefixEntryIngest | None,
         touched_prefix_hash: str | None,
-        zdr: bool,
     ) -> None:
         now = datetime.now(tz=UTC)
         # Provider prompt caches are read/written at the START of the serving
@@ -558,15 +607,17 @@ class RoutingRequestLogService:
                 "pending_lease_reasoning_effort": entry.pending_lease_reasoning_effort,
                 "pending_lease_turns": entry.pending_lease_turns,
                 "pending_lease_reason": entry.pending_lease_reason,
+                "pending_lease_output_text": clip_optional_string(
+                    entry.pending_lease_output_text,
+                    max_chars=PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS,
+                ),
                 # Every row carries a fence at its own conversation depth so a
                 # slow prefetch decided earlier cannot stamp rows appended
                 # after a newer clear or stamp (the fence column is never
                 # NULL-writable on post-feature rows).
                 "pending_lease_decided_at_depth": entry.block_depth,
-                "reason": (
-                    clip_optional_string(entry.reason, max_chars=REASON_MAX_CHARS)
-                    if not zdr
-                    else None
+                "reason": clip_optional_string(
+                    entry.reason, max_chars=REASON_MAX_CHARS
                 ),
                 "updated_at": cache_clock,
             }
@@ -596,6 +647,7 @@ class RoutingRequestLogService:
                                 "pending_lease_reasoning_effort",
                                 "pending_lease_turns",
                                 "pending_lease_reason",
+                                "pending_lease_output_text",
                                 "pending_lease_decided_at_depth",
                             )
                         },
@@ -673,12 +725,11 @@ class RoutingRequestLogService:
         self,
         payload: RoutingRequestIngestPayload,
         *,
-        zdr: bool,
         request_pk: str,
         kind: str,
         text: str | None,
     ) -> str | None:
-        if zdr or text is None:
+        if text is None:
             return None
         organization_part = normalize_non_empty_path_part(
             payload.organization_id, "organization_id"

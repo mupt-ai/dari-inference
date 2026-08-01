@@ -10,7 +10,7 @@ import {
   useLocation,
   useNavigate,
   useOutletContext,
-  useParams,
+  useParams, useSearchParams,
 } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,8 @@ type ReturnLocationState = { returnTo?: string } | null;
 export default function ConversationDetailPage() {
   const ctx = useOutletContext<AppContext>();
   const { conversationRef } = useParams<{ conversationRef: string }>();
+  const [searchParams] = useSearchParams();
+  const focusStepId = searchParams.get("step") ?? undefined;
   if (!conversationRef) return null;
 
   return (
@@ -42,6 +44,7 @@ export default function ConversationDetailPage() {
       key={`${ctx.currentOrg.id}:${conversationRef}`}
       organizationId={ctx.currentOrg.id}
       conversationRef={conversationRef}
+      focusStepId={focusStepId}
     />
   );
 }
@@ -49,9 +52,11 @@ export default function ConversationDetailPage() {
 function ConversationDetailContent({
   organizationId,
   conversationRef,
+  focusStepId,
 }: {
   organizationId: string;
   conversationRef: string;
+  focusStepId?: string;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -111,6 +116,7 @@ function ConversationDetailContent({
             <ConversationTimeline
               steps={detail.steps}
               truncated={detail.truncated}
+              focusStepId={focusStepId}
             />
           </>
         )}

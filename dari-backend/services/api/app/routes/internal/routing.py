@@ -265,6 +265,7 @@ async def resolve_model_router(
                 pending_lease_reasoning_effort=hit.pending_lease_reasoning_effort,
                 pending_lease_turns=hit.pending_lease_turns,
                 pending_lease_reason=hit.pending_lease_reason,
+                pending_lease_output_text=hit.pending_lease_output_text,
                 reason=hit.reason,
                 updated_at=hit.updated_at,
             )

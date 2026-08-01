@@ -38,6 +38,12 @@ class FakeConversationService:
             raise self.exc
         return self.result
 
+    async def get_request_payload(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
 
 def _org_context() -> OrganizationRouteAuthContext:
     return OrganizationRouteAuthContext(organization_id="org_123", user_id="usr_123")
@@ -112,8 +118,11 @@ def _step() -> RoutingConversationStep:
         received_at=NOW,
         completed_at=NOW + timedelta(milliseconds=110),
         zdr=False,
+        decision_source="selector",
+        selector_reason="Policy leased openai/gpt-4.1-mini/medium for 5 turns.",
         client_request_available=True,
         client_response_available=True,
+        selector_output_available=True,
     )
 
 
@@ -172,6 +181,8 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     )
 
     assert response.steps[0].client_request_url.endswith("/client-request")
+    assert response.steps[0].selector_output_url.endswith("/selector-output")
+    assert response.steps[0].decision_source == "selector"
     assert response.steps[0].client_response_url.endswith("/client-response")
     assert response.steps[0].has_declared_tools is True
 
@@ -209,3 +220,49 @@ def test_conversation_list_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["conversations"] == []
+
+
+@pytest.mark.asyncio
+async def test_activity_payload_routes_stream_each_kind() -> None:
+    from agent_host.application import RoutingConversationPayload
+
+    async def _chunks(payload: bytes) -> Any:
+        yield payload
+
+    cases = [
+        (activity_views.get_activity_request_payload, "client_request", b'{"request":1}', "application/json"),
+        (activity_views.get_activity_response_payload, "client_response", b'{"response":1}', "application/json"),
+        (
+            activity_views.get_activity_selector_output,
+            "selector_output",
+            b'<think>t</think>{"action":"A"}',
+            "text/plain; charset=utf-8",
+        ),
+    ]
+    for view, kind, payload, content_type in cases:
+        service = FakeConversationService(
+            result=RoutingConversationPayload(
+                content_type=content_type,
+                chunks=_chunks(payload),
+            )
+        )
+        response = await view(
+            "rreq_123",
+            session=object(),
+            org=_org_context(),
+            service=service,
+        )
+        assert response.media_type == content_type
+        assert response.headers["cache-control"] == "no-store"
+        assert b"".join([chunk async for chunk in response.body_iterator]) == payload
+        assert service.calls[-1]["kind"] == kind
+
+    denied = FakeConversationService(exc=OrganizationPermissionError("admin"))
+    with pytest.raises(Exception) as exc_info:
+        await activity_views.get_activity_selector_output(
+            "rreq_123",
+            session=object(),
+            org=_org_context(),
+            service=denied,
+        )
+    assert getattr(exc_info.value, "status_code", None) == 403

@@ -94,9 +94,6 @@ export type CandidatePreparationInput = {
   toolChoiceFp: string;
   responseFormatFp: string;
   previousDecision?: PreviousDecision;
-  // Zero data retention: blanks stored decision reasons recovered from
-  // prefix-hit state.
-  zdr?: boolean;
   cacheScope?: ReasoningCacheScopeLookup;
 };
 
@@ -137,7 +134,6 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     metadataLookup: input.metadataLookup,
     modelThinkingLevels: input.modelThinkingLevels,
   });
-  const zdr = input.zdr === true;
   const blockDepth = conversationBlockCount({ messages: input.messages });
   const warnings: RoutePreparationWarning[] = [];
 
@@ -172,7 +168,6 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
       previousDecision ??= previousDecisionFromHit(
         identityHit.entry,
         compatible.candidates,
-        zdr,
       );
       activeLease = activeLeaseFromHit(identityHit.entry, compatible.candidates);
       // The prefetch write lands on whatever rows existed when the policy

@@ -390,6 +390,9 @@ class RouterRequestResponseBody(BaseModel):
     # API path of the raw client request payload forwarded to the model, when
     # a payload blob was stored. Populated by the view, not the summary.
     client_request_url: str | None = None
+    # API path of the stored selector output (the policy's thinking trace and
+    # action), when its blob was stored. Populated by the view, not the summary.
+    selector_output_url: str | None = None
     selector_latency_ms: int | None
     provider_latency_ms: int | None
     total_latency_ms: int | None
@@ -534,6 +537,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     pending_lease_reasoning_effort: ReasoningEffort | None = None
     pending_lease_turns: int | None = None
     pending_lease_reason: str | None = None
+    pending_lease_output_text: str | None = None
     reason: str | None
     updated_at: datetime
 
@@ -675,6 +679,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     pending_lease_reasoning_effort: ReasoningEffort | None = None
     pending_lease_turns: int | None = None
     pending_lease_reason: str | None = None
+    pending_lease_output_text: str | None = None
     reason: str | None = None
 
 
@@ -824,6 +829,7 @@ class RoutingPendingLeaseBody(BaseModel):
     reasoning_effort: ReasoningEffort
     turns: int = Field(gt=0)
     reason: str | None = None
+    output_text: str | None = None
 
 
 class RoutingPendingLeaseIngestPayload(BaseModel):

@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
-    OrganizationNotFoundError,
     OrganizationService,
     RoutingConversationFilters,
     RoutingConversationService,
@@ -146,6 +145,7 @@ def _request(
     source_protocol: str = "openai_chat",
     client_request_id: str | None = None,
     title: str | None = None,
+    selector_output_blob: bool = False,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -166,9 +166,24 @@ def _request(
         has_tools=kind == "tool_continuation",
         selected_model=model,
         selected_provider=provider,
-        blob_bucket=BUCKET if request_blob or response_blob else None,
+        blob_bucket=(
+            BUCKET if request_blob or response_blob or selector_output_blob else None
+        ),
         request_blob_key=f"requests/{suffix}.json" if request_blob else None,
         response_blob_key=f"responses/{suffix}.json" if response_blob else None,
+        selector_output_blob_key=(
+            f"selector-output/{suffix}.txt" if selector_output_blob else None
+        ),
+        selector_reason=(
+            "Policy leased openai/gpt-4.1-mini/medium for 5 turns."
+            if selector_output_blob
+            else None
+        ),
+        decision_details=(
+            {"decision_source": "selector", "strategy": "slm"}
+            if selector_output_blob
+            else None
+        ),
         provider_input_tokens=tokens,
         provider_output_tokens=10 if tokens is not None else None,
         provider_total_tokens=(tokens + 10) if tokens is not None else None,
@@ -193,6 +208,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             title="Inspect Repository Files",
             request_blob=True,
             response_blob=True,
+            selector_output_blob=True,
         ),
         _request(
             env,
@@ -250,6 +266,12 @@ async def _seed_conversations(env: ConversationEnv) -> None:
         ),
     ]
     env.session.add_all(records)
+    await env.object_store.write_object(
+        bucket=BUCKET,
+        object_key="selector-output/primary-first.txt",
+        content_type="text/plain; charset=utf-8",
+        payload=b'<think>cheap model suffices</think>{"selected_model":"openai/gpt-4.1-mini"}',
+    )
     for suffix in ("primary-first", "primary-tool"):
         await env.object_store.write_object(
             bucket=BUCKET,
@@ -313,7 +335,8 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     null_conversation = page.conversations[2]
     assert null_conversation.conversation_id is None
     assert null_conversation.conversation_ref == "rreq_primary-null-conversation"
-    assert null_conversation.title is None
+    # Stored titles serve as-is; the retention label reports the policy.
+    assert null_conversation.title == "Private Conversation Title"
     assert null_conversation.retention == "zdr"
     assert page.conversation_count == 3
     assert page.model_switches == 2
@@ -750,6 +773,22 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert detail.steps[0].client_request_available is True
     assert detail.steps[0].client_response_available is True
     assert detail.steps[2].client_response_available is False
+    # The fixture stamps a plain strategy marker: a live selector grant.
+    assert detail.steps[0].decision_source == "selector"
+    assert detail.steps[0].selector_reason is not None
+    assert detail.steps[0].selector_output_available is True
+
+    selector_output = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+        kind="selector_output",
+    )
+    assert selector_output.content_type == "text/plain; charset=utf-8"
+    assert b"selected_model" in b"".join(
+        [chunk async for chunk in selector_output.chunks]
+    )
 
     payload = await conversation_env.service.get_request_payload(
         conversation_env.session,
@@ -772,16 +811,22 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
         "rreq_primary-first",
         user_id=conversation_env.user_id,
     )
+    # ZDR is enforced at write time; content stored before the toggle keeps
+    # serving. The retention label still reports the router's current policy.
     assert hidden_detail.conversation.retention == "zdr"
-    assert hidden_detail.conversation.title is None
-    with pytest.raises(OrganizationNotFoundError):
-        await conversation_env.service.get_request_payload(
-            conversation_env.session,
-            conversation_env.organization_id,
-            "rreq_primary-first",
-            user_id=conversation_env.user_id,
-            kind="client_request",
-        )
+    assert hidden_detail.conversation.title == "Inspect Repository Files"
+    assert hidden_detail.steps[0].selector_reason is not None
+    assert hidden_detail.steps[0].selector_output_available is True
+    replay = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+        kind="client_request",
+    )
+    assert b"".join([chunk async for chunk in replay.chunks]) == (
+        b'{"request":"primary-first"}'
+    )
 
 
 @pytest.mark.asyncio

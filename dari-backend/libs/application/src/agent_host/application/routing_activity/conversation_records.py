@@ -100,8 +100,6 @@ def conversation_summary(
     current_router_zdr = bool(router and router.zdr)
     retention = _retention(records, current_router_zdr=current_router_zdr)
     resolved_title = title if title is not None else _latest_conversation_title(records)
-    if retention == "zdr":
-        resolved_title = None
     model_path = _consecutive_path(record.selected_model for record in records)
     provider_path = _consecutive_path(record.selected_provider for record in records)
     spend_values = [
@@ -193,15 +191,23 @@ def conversation_step(
         received_at=record.received_at,
         completed_at=record.completed_at,
         zdr=record.zdr or current_router_zdr,
+        decision_source=(
+            record.decision_details.get("decision_source")
+            if isinstance(record.decision_details, dict)
+            else None
+        ),
+        selector_reason=record.selector_reason,
         client_request_available=payload_available(
             record,
-            current_router_zdr=current_router_zdr,
             kind="client_request",
         ),
         client_response_available=payload_available(
             record,
-            current_router_zdr=current_router_zdr,
             kind="client_response",
+        ),
+        selector_output_available=payload_available(
+            record,
+            kind="selector_output",
         ),
     )
 
@@ -209,17 +215,16 @@ def conversation_step(
 def payload_available(
     record: RoutingRequest,
     *,
-    current_router_zdr: bool,
     kind: PayloadKind,
 ) -> bool:
     key = (
         record.request_blob_key
         if kind == "client_request"
         else record.response_blob_key
+        if kind == "client_response"
+        else record.selector_output_blob_key
     )
-    return (
-        not record.zdr and not current_router_zdr and bool(record.blob_bucket and key)
-    )
+    return bool(record.blob_bucket and key)
 
 
 def _retention(

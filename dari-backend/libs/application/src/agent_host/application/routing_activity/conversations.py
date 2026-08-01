@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.db import ModelRouter, RoutingRequest
+from agent_host.db import RoutingRequest
 from agent_host.execution import ObjectStore
 
 from ..errors import OrganizationNotFoundError
@@ -173,22 +173,14 @@ class RoutingConversationService:
             or record.source_protocol != ACTIVITY_SOURCE_PROTOCOL
         ):
             raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
-        router = (
-            await session.get(ModelRouter, record.router_id)
-            if record.router_id is not None
-            else None
-        )
         object_key = (
             record.request_blob_key
             if kind == "client_request"
             else record.response_blob_key
+            if kind == "client_response"
+            else record.selector_output_blob_key
         )
-        if (
-            record.zdr
-            or bool(router and router.zdr)
-            or record.blob_bucket is None
-            or object_key is None
-        ):
+        if record.blob_bucket is None or object_key is None:
             raise OrganizationNotFoundError(
                 f"No {kind.replace('_', ' ')} payload is stored for this routing request."
             )
@@ -209,7 +201,11 @@ class RoutingConversationService:
                 f"No {kind.replace('_', ' ')} payload is stored for this routing request."
             ) from exc
         return RoutingConversationPayload(
-            content_type="application/json",
+            content_type=(
+                "text/plain; charset=utf-8"
+                if kind == "selector_output"
+                else "application/json"
+            ),
             chunks=_prepend_chunk(first_chunk, chunks),
         )
 

@@ -868,9 +868,7 @@ async def test_record_prefix_state_returns_false_on_constraint_race(
     async def raise_integrity_error(*args: object, **kwargs: object) -> None:
         raise IntegrityErrorType("stmt", None, Exception("constraint race"))
 
-    monkeypatch.setattr(
-        log_env.service, "_apply_prefix_state", raise_integrity_error
-    )
+    monkeypatch.setattr(log_env.service, "_apply_prefix_state", raise_integrity_error)
     applied = await log_env.service.record_prefix_state(
         log_env.session,
         RoutingPrefixStateIngestPayload(
@@ -905,6 +903,7 @@ async def test_record_pending_lease_stamps_and_clears_conversation_rows(
                 reasoning_effort="medium",
                 turns=10,
                 reason="policy leased for 10 turns",
+                output_text='<think>hard task</think>{"action":"B","turns":10}',
             ),
         ),
     )
@@ -915,6 +914,9 @@ async def test_record_pending_lease_stamps_and_clears_conversation_rows(
     assert entry.pending_lease_reasoning_effort == "medium"
     assert entry.pending_lease_turns == 10
     assert entry.pending_lease_reason == "policy leased for 10 turns"
+    assert entry.pending_lease_output_text == (
+        '<think>hard task</think>{"action":"B","turns":10}'
+    )
 
     cleared = await log_env.service.record_pending_lease(
         log_env.session,
@@ -931,6 +933,7 @@ async def test_record_pending_lease_stamps_and_clears_conversation_rows(
     assert entry.pending_lease_model is None
     assert entry.pending_lease_turns is None
     assert entry.pending_lease_reason is None
+    assert entry.pending_lease_output_text is None
 
 
 async def test_record_pending_lease_scrubs_reasons_for_zdr_routers(
@@ -958,6 +961,7 @@ async def test_record_pending_lease_scrubs_reasons_for_zdr_routers(
                 reasoning_effort="off",
                 turns=5,
                 reason="never persisted",
+                output_text="<think>never persisted either</think>",
             ),
         ),
     )
@@ -966,6 +970,7 @@ async def test_record_pending_lease_scrubs_reasons_for_zdr_routers(
     entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry.pending_lease_model == "openai/gpt-test"
     assert entry.pending_lease_reason is None
+    assert entry.pending_lease_output_text is None
 
 
 async def test_record_pending_lease_ignores_other_conversations(
@@ -1022,18 +1027,27 @@ async def test_record_pending_lease_fences_out_stale_writes(
 
     # Adoption clears at depth 6; a slow prefetch decided at depth 4 must not
     # resurrect its stale stamp.
-    assert await log_env.service.record_pending_lease(log_env.session, payload(6, None)) == 1
-    assert await log_env.service.record_pending_lease(
-        log_env.session, payload(4, "openai/stale")
-    ) == 0
+    assert (
+        await log_env.service.record_pending_lease(log_env.session, payload(6, None))
+        == 1
+    )
+    assert (
+        await log_env.service.record_pending_lease(
+            log_env.session, payload(4, "openai/stale")
+        )
+        == 0
+    )
     log_env.session.expire_all()
     entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry.pending_lease_model is None
 
     # The next cycle's prefetch, decided deeper, lands.
-    assert await log_env.service.record_pending_lease(
-        log_env.session, payload(8, "openai/fresh")
-    ) == 1
+    assert (
+        await log_env.service.record_pending_lease(
+            log_env.session, payload(8, "openai/fresh")
+        )
+        == 1
+    )
     log_env.session.expire_all()
     entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry.pending_lease_model == "openai/fresh"
@@ -1087,7 +1101,38 @@ async def test_record_pending_lease_fence_covers_rows_appended_after_a_clear(
     )
     assert stale == 0
     log_env.session.expire_all()
-    rows = (
-        (await log_env.session.execute(select(RoutingPrefixEntry))).scalars().all()
-    )
+    rows = (await log_env.session.execute(select(RoutingPrefixEntry))).scalars().all()
     assert all(row.pending_lease_model is None for row in rows)
+
+
+async def test_record_pending_lease_clips_runaway_output_text(
+    log_env: LogEnv,
+) -> None:
+    from agent_host.application.routing_logs import (
+        PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS,
+    )
+    from agent_host.contracts import (
+        RoutingPendingLeaseBody,
+        RoutingPendingLeaseIngestPayload,
+    )
+
+    await log_env.service.record_request(log_env.session, env_payload(log_env))
+    await log_env.service.record_pending_lease(
+        log_env.session,
+        RoutingPendingLeaseIngestPayload(
+            router_id=log_env.router_id,
+            conversation_id="c-123",
+            decided_at_depth=4,
+            pending_lease=RoutingPendingLeaseBody(
+                model="openai/gpt-test",
+                reasoning_effort="medium",
+                turns=10,
+                reason="clipped trace",
+                output_text="x" * (PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS + 500),
+            ),
+        ),
+    )
+    log_env.session.expire_all()
+    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
+    assert entry.pending_lease_output_text is not None
+    assert len(entry.pending_lease_output_text) <= PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS

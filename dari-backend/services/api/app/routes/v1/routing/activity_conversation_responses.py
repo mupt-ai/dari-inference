@@ -80,13 +80,19 @@ def conversation_step_response(
             step.id,
             "client-response",
         )
+    if step.selector_output_available:
+        updates["selector_output_url"] = activity_payload_url(
+            organization_id,
+            step.id,
+            "selector-output",
+        )
     return body.model_copy(update=updates) if updates else body
 
 
 def activity_payload_url(
     organization_id: str,
     request_id: str,
-    payload_name: Literal["client-request", "client-response"],
+    payload_name: Literal["client-request", "client-response", "selector-output"],
 ) -> str:
     return (
         f"/v1/organizations/{organization_id}/routing/activity/requests/"

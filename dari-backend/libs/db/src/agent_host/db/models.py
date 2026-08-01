@@ -588,8 +588,7 @@ class ModelRouter(Base):
             name="ck_model_routers_primary_retries_range",
         ),
         CheckConstraint(
-            "(provider_keys_ciphertext IS NULL) = "
-            "(provider_keys_kms_key_name IS NULL)",
+            "(provider_keys_ciphertext IS NULL) = (provider_keys_kms_key_name IS NULL)",
             name="ck_model_routers_provider_credentials_complete",
         ),
         Index(
@@ -2390,9 +2389,12 @@ class RoutingPrefixEntry(Base):
     reasoning_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
     lease_turns_remaining: Mapped[int | None] = mapped_column(Integer, nullable=True)
     pending_lease_model: Mapped[str | None] = mapped_column(Text, nullable=True)
-    pending_lease_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_lease_reasoning_effort: Mapped[str | None] = mapped_column(
+        Text, nullable=True
+    )
     pending_lease_turns: Mapped[int | None] = mapped_column(Integer, nullable=True)
     pending_lease_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_lease_output_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     pending_lease_decided_at_depth: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )

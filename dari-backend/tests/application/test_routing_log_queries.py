@@ -56,6 +56,42 @@ async def test_get_router_request_client_payload_streams_blob(
     assert body == b'{"model":"dari/routing"}'
 
 
+async def test_get_router_request_selector_output_streams_blob(
+    log_env: LogEnv,
+) -> None:
+    result = await log_env.service.record_request(log_env.session, env_payload(log_env))
+
+    payload = await log_env.router_service.get_router_request_selector_output(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        result.id,
+        user_id=log_env.user_id,
+    )
+    assert payload.content_type == "text/plain; charset=utf-8"
+    body = b"".join([chunk async for chunk in payload.chunks])
+    assert body == b'{"selected_model":"anthropic/claude-sonnet-4-6"}'
+
+
+async def test_get_router_request_selector_output_missing_not_found(
+    log_env: LogEnv,
+) -> None:
+    payload = env_payload(log_env)
+    result = await log_env.service.record_request(
+        log_env.session,
+        payload.model_copy(update={"selector": None}),
+    )
+
+    with pytest.raises(OrganizationNotFoundError, match="No selector output"):
+        await log_env.router_service.get_router_request_selector_output(
+            log_env.session,
+            log_env.organization_id,
+            log_env.router_id,
+            result.id,
+            user_id=log_env.user_id,
+        )
+
+
 async def test_get_router_request_client_payload_zdr_not_found(
     log_env: LogEnv,
 ) -> None:
@@ -73,9 +109,10 @@ async def test_get_router_request_client_payload_zdr_not_found(
         )
 
 
-async def test_zdr_toggle_scrubs_existing_requests(log_env: LogEnv) -> None:
-    # Requests logged before a router toggles ZDR on keep their blobs and
-    # content fields; the read paths must scrub them once the router is ZDR.
+async def test_zdr_toggle_keeps_previously_stored_content(log_env: LogEnv) -> None:
+    # ZDR is a write-time retention guarantee: requests logged before a router
+    # toggles ZDR on were stored legitimately and keep serving as-is. Only
+    # requests logged under ZDR store nothing.
     result = await log_env.service.record_request(log_env.session, env_payload(log_env))
     await log_env.session.execute(
         update(ModelRouter).where(ModelRouter.id == log_env.router_id).values(zdr=True)
@@ -88,22 +125,21 @@ async def test_zdr_toggle_scrubs_existing_requests(log_env: LogEnv) -> None:
         user_id=log_env.user_id,
     )
     summary = page.requests[0]
-    assert summary.error_message is None
+    assert summary.error_message is not None
     assert summary.selector is not None
-    assert summary.selector.reason is None
-    assert summary.stored_content.client_request is False
-    assert summary.stored_content.client_response is False
-    assert summary.stored_content.selector_prompt is False
-    assert summary.stored_content.selector_output is False
+    assert summary.selector.reason is not None
+    assert summary.stored_content.client_request is True
+    assert summary.stored_content.selector_output is True
 
-    with pytest.raises(OrganizationNotFoundError):
-        await log_env.router_service.get_router_request_client_payload(
-            log_env.session,
-            log_env.organization_id,
-            log_env.router_id,
-            result.id,
-            user_id=log_env.user_id,
-        )
+    payload = await log_env.router_service.get_router_request_client_payload(
+        log_env.session,
+        log_env.organization_id,
+        log_env.router_id,
+        result.id,
+        user_id=log_env.user_id,
+    )
+    body = b"".join([chunk async for chunk in payload.chunks])
+    assert body == b'{"model":"dari/routing"}'
 
 
 async def test_get_router_request_client_payload_isolation(log_env: LogEnv) -> None:

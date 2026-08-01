@@ -194,6 +194,7 @@ test("a prefetched lease is recovered from any recent conversation row", () => {
     reasoningEffort: "medium",
     turns: 10,
     reason: "prefetched",
+    outputText: null,
   });
 
   // A pending lease whose pair is no longer a candidate dissolves.
@@ -228,15 +229,6 @@ test("cross-model anchors size the tail from the candidate's chain", () => {
 
   expect(estimateByModel.get(MINI)?.est_prompt_tokens).toBe(2049);
   expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(2353);
-});
-
-test("zdr blanks previous-decision reasons recovered from prefix state", () => {
-  const prepared = prepareRoute(routeInput({ zdr: true }));
-  expect(prepared.previousDecision).toEqual({
-    model: MINI,
-    reasoningEffort: "medium",
-    reason: "",
-  });
 });
 
 test("finalizeRoute validates the selector output against the candidates", () => {

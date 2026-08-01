@@ -290,15 +290,43 @@ def _router_request_body(
     item: RouterRequestSummary, *, organization_id: str, router_id: str
 ) -> RouterRequestResponseBody:
     body = RouterRequestResponseBody.model_validate(item, from_attributes=True)
-    if not item.stored_content.client_request:
-        return body
-    return body.model_copy(
-        update={
-            "client_request_url": (
-                f"/v1/organizations/{organization_id}/routers/{router_id}"
-                f"/requests/{item.id}/client-request"
-            )
-        }
+    request_base = (
+        f"/v1/organizations/{organization_id}/routers/{router_id}"
+        f"/requests/{item.id}"
+    )
+    urls: dict[str, str] = {}
+    if item.stored_content.client_request:
+        urls["client_request_url"] = f"{request_base}/client-request"
+    if item.stored_content.selector_output:
+        urls["selector_output_url"] = f"{request_base}/selector-output"
+    return body.model_copy(update=urls) if urls else body
+
+
+@router.get("/{router_id}/requests/{request_id}/selector-output")
+async def get_router_request_selector_output(
+    router_id: str,
+    request_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> StreamingResponse:
+    try:
+        payload = await service.get_router_request_selector_output(
+            session,
+            org.organization_id,
+            router_id,
+            request_id,
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return StreamingResponse(
+        payload.chunks,
+        media_type=payload.content_type,
+        # Selector output can paraphrase user content; keep it out of caches.
+        headers={"Cache-Control": "no-store"},
     )
 
 

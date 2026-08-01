@@ -348,6 +348,7 @@ async function prepareRuntimeExecution(args: {
     // lease by design.
     prepared.reporter.attachServingDecision(held);
     prepared.reporter.attachDecisionDetails({
+      decision_source: "lease_hold",
       lease_hold: {
         model: held.selectedModel,
         reasoning_effort: held.reasoningEffort,
@@ -369,11 +370,17 @@ async function prepareRuntimeExecution(args: {
   if (adopted) {
     prepared.reporter.attachServingDecision(adopted);
     prepared.reporter.attachDecisionDetails({
+      decision_source: "prefetched_lease",
       lease_prefetch_adopted: {
         model: adopted.selectedModel,
         reasoning_effort: adopted.reasoningEffort,
         turns_remaining_after: adopted.leaseTurnsRemaining ?? 0,
       },
+    });
+    prepared.reporter.attachAdoptedSelectorOutput({
+      outputText: prepared.routing.pendingLease?.outputText ?? null,
+      reason: adopted.reason,
+      candidates: prepared.routing.candidateResolution.candidates,
     });
     // Consume the prefetched decision so a later expiry cannot re-adopt it.
     // Awaited with a cap: the clear is one small internal write, and losing
@@ -404,6 +411,9 @@ async function prepareRuntimeExecution(args: {
   if (!speculative) {
     const selected = leased
       ?? await selectDecision(prepared, null, args.selectorBackend);
+    if (!leased) {
+      prepared.reporter.attachDecisionDetails({ decision_source: "selector" });
+    }
     return selectedExecutionPlan(prepared, selected);
   }
 
@@ -480,6 +490,7 @@ function leasedDecision(
   prepared.reporter.attachServingDecision(lease.decision);
   prepared.reporter.attachFallbackDecision(fallbackDecision);
   prepared.reporter.attachDecisionDetails({
+    decision_source: "lease_hold",
     routing_lease: {
       lease_turns: FIXED_TURN_COST_COMPARISON_TURNS,
       completed_turns: lease.completedTurns,
@@ -592,6 +603,7 @@ async function prefetchNextLease(
         // stored and adoption stamps remaining = turns - 1.
         turns: remaining + 1,
         reason: routed.decision.reason,
+        outputText: routed.run?.outputText ?? null,
       },
     });
   } catch (error) {
@@ -733,6 +745,7 @@ async function selectDecision(
       }
       reporter.attachSpeculativeSelectorRun(routed.run, servingDecision);
       reporter.attachDecisionDetails({
+        decision_source: "speculative_selector",
         speculative_routing: {
           serving_model: servingDecision.selectedModel,
           serving_reasoning_effort: servingDecision.reasoningEffort,
@@ -770,6 +783,7 @@ async function selectDecision(
     );
     reporter.attachDecision(servingDecision);
     reporter.attachDecisionDetails({
+      decision_source: "speculative_selector",
       speculative_routing: {
         serving_model: servingDecision.selectedModel,
         serving_reasoning_effort: servingDecision.reasoningEffort,

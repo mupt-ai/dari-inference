@@ -44,6 +44,7 @@ export function activeLeaseFromHit(
 export type PendingLease = RoutingCandidate & {
   turns: number;
   reason: string | null;
+  outputText: string | null;
 };
 
 // The next lease decided ahead of the active one's expiry. Like the active
@@ -61,17 +62,21 @@ export function pendingLeaseFromHit(
   const target = { model: entry.pending_lease_model, reasoningEffort: effort };
   const targetKey = routingCandidateKey(target);
   return candidates.some((candidate) => routingCandidateKey(candidate) === targetKey)
-    ? { ...target, turns, reason: entry.pending_lease_reason ?? null }
+    ? {
+        ...target,
+        turns,
+        reason: entry.pending_lease_reason ?? null,
+        outputText: entry.pending_lease_output_text ?? null,
+      }
     : undefined;
 }
 
 // Reconstructs the previous decision from the deepest warm-prefix entry: the
 // stored next-turn recommendation when it is still a candidate, otherwise the
-// serving pair. `zdr` (zero data retention) blanks stored reasons.
+// serving pair.
 export function previousDecisionFromHit(
   entry: RouterPrefixHit,
   candidates: RoutingCandidate[],
-  zdr: boolean,
 ): PreviousDecision | undefined {
   const candidateKeys = new Set(candidates.map(routingCandidateKey));
   const uniqueCandidateForModel = (model: string): RoutingCandidate | null => {
@@ -99,6 +104,6 @@ export function previousDecisionFromHit(
   const storedNextWasRejected = Boolean(entry.next_model) && !storedNextIsCandidate;
   return {
     ...selected,
-    reason: zdr || storedNextWasRejected ? "" : (entry.reason ?? ""),
+    reason: storedNextWasRejected ? "" : (entry.reason ?? ""),
   };
 }

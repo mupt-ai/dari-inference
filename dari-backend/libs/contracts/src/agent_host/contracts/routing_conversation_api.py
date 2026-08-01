@@ -78,8 +78,11 @@ class RoutingConversationStepResponseBody(BaseModel):
     received_at: datetime
     completed_at: datetime | None
     zdr: bool
+    decision_source: str | None
+    selector_reason: str | None
     client_request_url: str | None = None
     client_response_url: str | None = None
+    selector_output_url: str | None = None
 
 
 class RoutingConversationResponseBody(BaseModel):

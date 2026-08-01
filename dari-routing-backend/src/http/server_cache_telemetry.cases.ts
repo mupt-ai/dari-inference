@@ -839,7 +839,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   });
 });
 
-test("zdr routers report metadata but never content", async () => {
+test("zdr reports carry content for the ingest boundary to scrub", async () => {
   const { optionsFingerprints, prefixChain } = await import("@dari/router-core");
   const turn2 = {
     model: "dari/routing",
@@ -884,28 +884,24 @@ test("zdr routers report metadata but never content", async () => {
 
   expect(response.status).toBe(200);
   const ingest = testState.ingestPayloads[0];
+  // ZDR scrubbing is centralized at the control plane's ingest boundary:
+  // the report carries content and the flag; the server drops content at
+  // write time. Stored values (like a pre-ZDR reason) serve as-is.
   expect(ingest.zdr).toBe(true);
-  expect(ingest.client_request_json).toBeNull();
-  expect(ingest.client_response_json).toBeNull();
-  expect((ingest.selector as Record<string, unknown>).prompt_json).toBeNull();
-  expect((ingest.selector as Record<string, unknown>).output_text).toBeNull();
-  expect((ingest.selector as Record<string, unknown>).reason).toBeNull();
-  // Content-free request shape is retained even under ZDR.
+  expect(ingest.client_request_json).not.toBeNull();
   expect((ingest.request_metadata as Record<string, unknown>).message_roles).toEqual([
     "user",
     "assistant",
     "user",
   ]);
-  // The content-free prefix entry is still tracked.
   expect(ingest.prefix_entry).not.toBeNull();
-  // A pre-ZDR stored reason is never fed back to the selector.
   const selectorPayload = JSON.parse(
     String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
   );
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
-    reason: "",
+    reason: "user asked about their medical records",
   });
 });
 

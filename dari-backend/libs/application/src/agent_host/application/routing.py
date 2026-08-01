@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import json
+from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from sqlalchemy import delete, or_, select, update
@@ -280,6 +281,7 @@ class ResolvedRoutingPrefixHit:
     pending_lease_reasoning_effort: str | None
     pending_lease_turns: int | None
     pending_lease_reason: str | None
+    pending_lease_output_text: str | None
     reason: str | None
     updated_at: datetime
 
@@ -532,8 +534,7 @@ class ModelRouterService:
         has_more = len(records) > limit
         return RouterRequestPage(
             requests=tuple(
-                _router_request_summary(record, zdr=router.zdr)
-                for record in records[:limit]
+                _router_request_summary(record) for record in records[:limit]
             ),
             limit=limit,
             offset=offset,
@@ -549,6 +550,49 @@ class ModelRouterService:
         *,
         user_id: str,
     ) -> RouterRequestClientPayload:
+        return await self._get_router_request_blob(
+            session,
+            organization_id,
+            router_id,
+            request_id,
+            user_id=user_id,
+            kind="client request payload",
+            key=lambda record: record.request_blob_key,
+            content_type="application/json",
+        )
+
+    async def get_router_request_selector_output(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        router_id: str,
+        request_id: str,
+        *,
+        user_id: str,
+    ) -> RouterRequestClientPayload:
+        return await self._get_router_request_blob(
+            session,
+            organization_id,
+            router_id,
+            request_id,
+            user_id=user_id,
+            kind="selector output",
+            key=lambda record: record.selector_output_blob_key,
+            content_type="text/plain; charset=utf-8",
+        )
+
+    async def _get_router_request_blob(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        router_id: str,
+        request_id: str,
+        *,
+        user_id: str,
+        kind: str,
+        key: Callable[[RoutingRequest], str | None],
+        content_type: str,
+    ) -> RouterRequestClientPayload:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
@@ -560,11 +604,10 @@ class ModelRouterService:
             or record.router_id != router.id
         ):
             raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
-        # Blobs written before a router toggled ZDR on may still exist; never
-        # serve stored payloads for a ZDR router.
-        if router.zdr or record.blob_bucket is None or record.request_blob_key is None:
+        object_key = key(record)
+        if record.blob_bucket is None or object_key is None:
             raise OrganizationNotFoundError(
-                "No client request payload is stored for this routing request."
+                f"No {kind} is stored for this routing request."
             )
         if self._object_store is None:
             raise RuntimeError(
@@ -572,7 +615,7 @@ class ModelRouterService:
             )
         chunks = self._object_store.read_object_chunks(
             bucket=record.blob_bucket,
-            object_key=record.request_blob_key,
+            object_key=object_key,
         )
         # read_object_chunks is lazy: a missing blob only raises on first
         # iteration, which inside StreamingResponse is after the 200 status
@@ -583,10 +626,10 @@ class ModelRouterService:
             first_chunk = None
         except FileNotFoundError as exc:
             raise OrganizationNotFoundError(
-                "No client request payload is stored for this routing request."
+                f"No {kind} is stored for this routing request."
             ) from exc
         return RouterRequestClientPayload(
-            content_type="application/json",
+            content_type=content_type,
             chunks=_prepend_chunk(first_chunk, chunks),
         )
 
@@ -1089,7 +1132,6 @@ class ModelRouterService:
                 session,
                 router_id=router.id,
                 prefix_hashes=prefix_hashes,
-                zdr=router.zdr,
                 model_configs=model_configs,
             ),
             routing_strategy=router.routing_strategy,
@@ -1123,7 +1165,6 @@ class ModelRouterService:
         *,
         router_id: str,
         prefix_hashes: list[str] | None,
-        zdr: bool,
         model_configs: dict[str, RouterModelExecutionConfig],
     ) -> tuple[ResolvedRoutingPrefixHit, ...]:
         """Entries matching the lookup hashes on either hash tier.
@@ -1174,11 +1215,9 @@ class ModelRouterService:
                 pending_lease_model=entry.pending_lease_model,
                 pending_lease_reasoning_effort=entry.pending_lease_reasoning_effort,
                 pending_lease_turns=entry.pending_lease_turns,
-                pending_lease_reason=None if zdr else entry.pending_lease_reason,
-                # ZDR ingest already stores NULL reasons, but entries written
-                # before a router toggled ZDR on may still carry one; never
-                # serve reasons for a ZDR router.
-                reason=None if zdr else entry.reason,
+                pending_lease_reason=entry.pending_lease_reason,
+                pending_lease_output_text=entry.pending_lease_output_text,
+                reason=entry.reason,
                 updated_at=entry.updated_at,
             )
             for entry in result.scalars()
@@ -1876,7 +1915,7 @@ async def _prepend_chunk(
 
 
 def _router_request_summary(
-    record: RoutingRequest, *, zdr: bool
+    record: RoutingRequest,
 ) -> RouterRequestSummary:
     decision_details = _json_object(record.decision_details)
     return RouterRequestSummary(
@@ -1892,10 +1931,7 @@ def _router_request_summary(
         zdr=record.zdr,
         status=record.status,
         error_code=record.error_code,
-        # Provider errors can echo request content; requests logged before a
-        # router toggled ZDR on may still carry one. Never serve it for a ZDR
-        # router.
-        error_message=None if zdr else record.error_message,
+        error_message=record.error_message,
         message_count=record.message_count,
         has_tools=record.has_tools,
         request_metadata=_request_metadata(record),
@@ -1905,14 +1941,14 @@ def _router_request_summary(
         ),
         selected_provider=record.selected_provider,
         provider_key_source=record.provider_key_source,
-        selector=_selector_summary(record, zdr=zdr),
+        selector=_selector_summary(record),
         decision_details=decision_details,
         provider=_provider_summary(record),
         stored_content=RouterRequestStoredContentSummary(
-            client_request=not zdr and record.request_blob_key is not None,
-            client_response=not zdr and record.response_blob_key is not None,
-            selector_prompt=not zdr and record.selector_prompt_blob_key is not None,
-            selector_output=not zdr and record.selector_output_blob_key is not None,
+            client_request=record.request_blob_key is not None,
+            client_response=record.response_blob_key is not None,
+            selector_prompt=record.selector_prompt_blob_key is not None,
+            selector_output=record.selector_output_blob_key is not None,
         ),
         selector_latency_ms=record.selector_latency_ms,
         provider_latency_ms=record.provider_latency_ms,
@@ -1924,12 +1960,10 @@ def _router_request_summary(
 
 
 def _selector_summary(
-    record: RoutingRequest, *, zdr: bool
+    record: RoutingRequest,
 ) -> RouterRequestSelectorSummary | None:
     usage = _selector_usage_summary(record)
-    # Selector reasons routinely paraphrase user content; scrub them for ZDR
-    # routers even on requests logged before the toggle.
-    reason = None if zdr else record.selector_reason
+    reason = record.selector_reason
     if (
         record.selector_model is None
         and record.selector_candidate_models is None
