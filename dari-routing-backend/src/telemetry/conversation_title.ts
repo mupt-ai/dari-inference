@@ -9,7 +9,10 @@ import { completeInteractionModel } from "../providers/pi";
 
 const EXCERPT_EDGE_CHARACTERS = 512;
 const TITLE_MAX_GRAPHEMES = 80;
-const CONVERSATION_TITLE_MODEL = "openai/gpt-5-nano";
+const CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
+/** Re-run the title classifier on this user turn so the name stays informative
+ * as the conversation evolves. The first-run title fires on isNewConversation. */
+const TITLE_RERUN_USER_TURN = 10;
 const BIDI_CONTROL_CHARACTERS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
 const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
@@ -49,7 +52,7 @@ export async function generateConversationTitle(
       model: CONVERSATION_TITLE_MODEL,
       request: titleRequest(context),
       apiKey,
-      selectedReasoningEffort: "minimal",
+      selectedReasoningEffort: "off",
     });
   } catch {
     logConversationTitleFailure("provider_error");
@@ -78,13 +81,37 @@ export function conversationTitleForRequest(
   completeModel = completeInteractionModel,
 ): Promise<string | null> | null {
   if (
-    !args.isNewConversation ||
     args.zdr ||
     !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol)
   ) {
     return null;
   }
+  // Generate a title on the first turn of a conversation, and re-run the
+  // classifier once the conversation has enough signal to produce a more
+  // informative name than the first-message excerpt.
+  const userTurn = countUserTextTurns(args.interaction);
+  const isFirstTurn = args.isNewConversation;
+  // Only fire the rerun on a genuine new user turn (not a tool-continuation
+  // round that carries the same 10 user messages).
+  const isGenuineUserTurn = lastItemIsUserMessage(args.interaction);
+  const isRerunTurn =
+    !isFirstTurn && userTurn === TITLE_RERUN_USER_TURN && isGenuineUserTurn;
+  if (!isFirstTurn && !isRerunTurn) return null;
   return generateConversationTitle(args.interaction, completeModel);
+}
+
+function countUserTextTurns(interaction: InteractionRequest): number {
+  let count = 0;
+  for (const item of interaction.items) {
+    if (item.type !== "message" || item.role !== "user") continue;
+    if (contentText(item.content) !== null) count += 1;
+  }
+  return count;
+}
+
+function lastItemIsUserMessage(interaction: InteractionRequest): boolean {
+  const last = interaction.items[interaction.items.length - 1];
+  return last !== undefined && last.type === "message" && last.role === "user";
 }
 
 export function conversationTitleContext(

@@ -30,7 +30,7 @@ async function completeTitleModel(args: {
     source: {
       provider: "openai" as const,
       api: "openai-responses" as const,
-      model: "gpt-5-nano",
+      model: "gpt-5.6-luna",
     },
   };
 }
@@ -144,9 +144,9 @@ test("requests strict structured output and sanitizes the returned title", async
   expect(title).toBe("Review Routing Cache Logic");
   expect(completionCalls).toHaveLength(1);
   expect(completionCalls[0]).toMatchObject({
-    model: "openai/gpt-5-nano",
+    model: "openai/gpt-5.6-luna",
     apiKey: "sk-openai",
-    selectedReasoningEffort: "minimal",
+    selectedReasoningEffort: "off",
   });
   expect(completionCalls[0].request.responseFormat).toMatchObject({
     type: "json_schema",
@@ -263,6 +263,84 @@ test("centralizes title eligibility by conversation, retention, and source proto
   ).toBeNull();
   expect(completionCalls).toHaveLength(1);
 });
+
+test(
+  "re-runs the title classifier on the 10th user turn of an existing conversation",
+  async () => {
+    const items: InteractionRequest["items"] = [
+      message("user", "Design the initial API."),
+      message("assistant", "I will inspect the service."),
+    ];
+    for (let turn = 2; turn <= 9; turn += 1) {
+      items.push(message("user", `Turn ${turn} follow-up.`));
+      items.push(message("assistant", `Turn ${turn} reply.`));
+    }
+    items.push(message("user", "Now focus on authentication edge cases."));
+
+    const title = conversationTitleForRequest(
+      {
+        interaction: interaction(items),
+        isNewConversation: false,
+        zdr: false,
+      },
+      completeTitleModel,
+    );
+    expect(title).not.toBeNull();
+    expect(await title).toBe("Review Routing Cache Logic");
+    expect(completionCalls).toHaveLength(1);
+  },
+);
+
+test("does not re-run the classifier before the 10th user turn", async () => {
+  const items: InteractionRequest["items"] = [
+    message("user", "Design the initial API."),
+    message("assistant", "I will inspect the service."),
+    message("user", "Turn 2 follow-up."),
+    message("assistant", "Turn 2 reply."),
+  ];
+
+  expect(
+    conversationTitleForRequest({
+      interaction: interaction(items),
+      isNewConversation: false,
+      zdr: false,
+    }),
+  ).toBeNull();
+  expect(completionCalls).toHaveLength(0);
+});
+
+test(
+  "does not re-run the classifier on tool-continuation rounds at turn 10",
+  async () => {
+    // Simulate the tool-continuation round after the 10th user turn: the
+    // same 10 user messages plus tool results, but no new user message.
+    const items: InteractionRequest["items"] = [
+      message("user", "Design the initial API."),
+      message("assistant", "I will inspect the service."),
+    ];
+    for (let turn = 2; turn <= 9; turn += 1) {
+      items.push(message("user", `Turn ${turn} follow-up.`));
+      items.push(message("assistant", `Turn ${turn} reply.`));
+    }
+    items.push(message("user", "Now focus on authentication edge cases."));
+    items.push({
+      type: "tool_result",
+      callId: "call_1",
+      kind: "function",
+      output: "Tool result content",
+      outputShape: "string",
+    });
+
+    expect(
+      conversationTitleForRequest({
+        interaction: interaction(items),
+        isNewConversation: false,
+        zdr: false,
+      }),
+    ).toBeNull();
+    expect(completionCalls).toHaveLength(0);
+  },
+);
 
 test("truncates oversized titles without splitting grapheme clusters", () => {
   const family = "👨‍👩‍👧‍👦";

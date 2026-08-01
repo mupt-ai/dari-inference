@@ -77,6 +77,15 @@ async def load_conversation_entity_maps(
     return ConversationEntityMaps(routers=routers, api_keys=api_keys, users=users)
 
 
+def _latest_conversation_title(records: list[RoutingRequest]) -> str | None:
+    """Pick the latest non-empty title so a regenerated title (e.g. the
+    turn-10 re-run from the routing backend) overrides the first-turn title."""
+    for record in reversed(records):
+        if record.conversation_title:
+            return record.conversation_title
+    return None
+
+
 def conversation_summary(
     records: list[RoutingRequest],
     *,
@@ -90,10 +99,7 @@ def conversation_summary(
     user = entities.users.get(first.attributed_user_id)
     current_router_zdr = bool(router and router.zdr)
     retention = _retention(records, current_router_zdr=current_router_zdr)
-    resolved_title = title or next(
-        (record.conversation_title for record in records if record.conversation_title),
-        None,
-    )
+    resolved_title = title if title is not None else _latest_conversation_title(records)
     if retention == "zdr":
         resolved_title = None
     model_path = _consecutive_path(record.selected_model for record in records)

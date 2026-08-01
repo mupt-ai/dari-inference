@@ -325,6 +325,18 @@ async function prepareRuntimeExecution(args: {
   requireSelectorDecision?: boolean;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
+
+  // Generate a conversation title on every request path (including
+  // lease-held and SLM turns) so the turn-10 rerun always fires.
+  const conversationTitle = conversationTitleForRequest({
+    interaction: prepared.interaction,
+    isNewConversation: prepared.routing.isNewConversation,
+    zdr: prepared.routing.zdr,
+  });
+  if (conversationTitle !== null) {
+    prepared.reporter.attachConversationTitle(conversationTitle);
+  }
+
   // Persisted policy leases (negotiated {action, turns}) take precedence.
   // Explicit in-process runs are selector experiments: they must observe the
   // selector and must not consume or prefetch live conversations' leases.
@@ -713,14 +725,8 @@ async function selectDecision(
       selectorBackend,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
-    const conversationTitle = conversationTitleForRequest({
-      interaction: prepared.interaction,
-      isNewConversation: routing.isNewConversation,
-      zdr: routing.zdr,
-    });
-    if (conversationTitle !== null) {
-      reporter.attachConversationTitle(conversationTitle);
-    }
+    // Title generation moved to prepareRuntimeExecution so it fires on
+    // lease-held and SLM paths as well as the direct-selector path.
     if (servingDecision) {
       if (!routed.run) {
         throw new Error("Speculative routing completed without a selector run.");

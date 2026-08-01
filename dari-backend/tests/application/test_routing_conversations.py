@@ -677,6 +677,60 @@ async def test_conversation_list_metrics_match_the_selected_date_range(
 
 
 @pytest.mark.asyncio
+async def test_regenerated_conversation_title_overrides_the_first_turn_title(
+    conversation_env: ConversationEnv,
+) -> None:
+    """A later re-run of the title classifier wins over the first-turn title.
+
+    The routing backend re-runs the title classifier on the 10th user turn and
+    ingests it on that turn's request row. The activity view must surface the
+    latest generated title for the conversation, not the stale first-turn one.
+    """
+    conversation_env.session.add_all(
+        [
+            _request(
+                conversation_env,
+                suffix="turn-1",
+                at=START,
+                conversation_id="regenerated-title",
+                api_key_id=conversation_env.primary_key_id,
+                title="Initial Vague Title",
+            ),
+            _request(
+                conversation_env,
+                suffix="turn-10",
+                at=START + timedelta(minutes=10),
+                conversation_id="regenerated-title",
+                api_key_id=conversation_env.primary_key_id,
+                title="Review Authentication Edge Cases",
+            ),
+        ]
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+        ),
+    )
+
+    summary = page.conversations[0]
+    assert summary.title == "Review Authentication Edge Cases"
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        summary.conversation_ref,
+        user_id=conversation_env.user_id,
+    )
+    assert detail.conversation.title == "Review Authentication Edge Cases"
+
+
+@pytest.mark.asyncio
 async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     conversation_env: ConversationEnv,
 ) -> None:

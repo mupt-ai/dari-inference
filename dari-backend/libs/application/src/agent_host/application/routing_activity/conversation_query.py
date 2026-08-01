@@ -418,7 +418,11 @@ async def load_conversation_titles(
     titles: dict[ConversationGroupKey, str] = {}
     for record in result.scalars():
         if record.conversation_title:
-            titles.setdefault(record_group_key(record), record.conversation_title)
+            # Last-wins: a later regenerated title (e.g. the turn-10 re-run
+            # from the routing backend) overrides the first-turn title for
+            # the conversation. Rows are ordered by received_at, so the
+            # latest non-empty title wins.
+            titles[record_group_key(record)] = record.conversation_title
     return titles
 
 
