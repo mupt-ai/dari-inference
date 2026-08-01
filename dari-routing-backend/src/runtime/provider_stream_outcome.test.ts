@@ -36,6 +36,21 @@ test("classifies only transient provider failures as retryable", () => {
   expect(isRetryableProviderFailure({ stopReason: "error" })).toBe(false);
 });
 
+test("classifies overloaded provider messages as retryable", () => {
+  expect(
+    isRetryableProviderFailure(
+      new Error("Our servers are currently overloaded. Please try again later."),
+    ),
+  ).toBe(true);
+  expect(
+    isRetryableProviderFailure({
+      stopReason: "error",
+      errorMessage: "Codex error: Our servers are currently overloaded. Please try again later.",
+    }),
+  ).toBe(true);
+  expect(isRetryableProviderFailure({ code: "overloaded" })).toBe(true);
+});
+
 test("preserves structured status while excluding terminal error codes", () => {
   expect(
     isRetryableProviderFailure(
