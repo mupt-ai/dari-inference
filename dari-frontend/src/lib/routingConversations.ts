@@ -80,7 +80,10 @@ export type RoutingConversationStep = {
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
   steps: RoutingConversationStep[];
-  truncated: boolean;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  next_offset: number | null;
 };
 
 export type RoutingConversationListFilters = RoutingActivityQueryFilters & {
@@ -102,14 +105,23 @@ export function getRoutingConversations(
   );
 }
 
+export const CONVERSATION_DETAIL_DEFAULT_LIMIT = 25;
+export const CONVERSATION_DETAIL_MAX_LIMIT = 100;
+
 export function getRoutingConversation(
   organizationId: string,
   conversationRef: string,
-  signal?: AbortSignal
+  options?: { limit?: number; offset?: number; signal?: AbortSignal },
 ): Promise<RoutingConversationDetail> {
+  const limit = options?.limit ?? CONVERSATION_DETAIL_DEFAULT_LIMIT;
+  const offset = options?.offset ?? 0;
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
   return apiFetch<RoutingConversationDetail>(
-    `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations/${encodeURIComponent(conversationRef)}`,
-    { signal }
+    `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations/${encodeURIComponent(conversationRef)}?${params}`,
+    { signal: options?.signal },
   );
 }
 

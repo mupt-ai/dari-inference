@@ -830,7 +830,7 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
 
 
 @pytest.mark.asyncio
-async def test_truncated_conversation_detail_summarizes_the_complete_thread(
+async def test_conversation_detail_paginates_from_newest_and_summarizes_complete_thread(
     conversation_env: ConversationEnv,
 ) -> None:
     records = [
@@ -860,28 +860,134 @@ async def test_truncated_conversation_detail_summarizes_the_complete_thread(
     conversation_env.session.add_all(records)
     await conversation_env.session.commit()
 
-    detail = await conversation_env.service.get_conversation(
+    # Default page is the newest 25 steps; the page stays chronological so its
+    # last step is the most recent turn.
+    first_page = await conversation_env.service.get_conversation(
         conversation_env.session,
         conversation_env.organization_id,
         "rreq_long-000",
         user_id=conversation_env.user_id,
     )
 
-    assert detail.truncated is True
-    assert len(detail.steps) == 500
-    assert detail.steps[-1].id == "rreq_long-499"
-    assert detail.conversation.messages_sent == 501
-    assert detail.conversation.model_steps == 501
-    assert detail.conversation.model_switches == 1
-    assert detail.conversation.model_path == (
+    assert first_page.limit == 25
+    assert first_page.offset == 0
+    assert first_page.has_more is True
+    assert first_page.next_offset == 25
+    assert len(first_page.steps) == 25
+    assert first_page.steps[0].id == "rreq_long-476"
+    assert first_page.steps[-1].id == "rreq_long-final"
+    # The summary still describes the complete 501-step thread.
+    assert first_page.conversation.messages_sent == 501
+    assert first_page.conversation.model_steps == 501
+    assert first_page.conversation.model_switches == 1
+    assert first_page.conversation.model_path == (
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
     )
-    assert detail.conversation.provider_total_tokens == 55_210
-    assert detail.conversation.provider_spend_usd == "0.502"
-    assert detail.conversation.has_aborted is True
-    assert detail.conversation.terminal_status == "aborted"
-    assert detail.conversation.last_at == START + timedelta(milliseconds=500)
+    assert first_page.conversation.provider_total_tokens == 55_210
+    assert first_page.conversation.provider_spend_usd == "0.502"
+    assert first_page.conversation.has_aborted is True
+    assert first_page.conversation.terminal_status == "aborted"
+    assert first_page.conversation.last_at == START + timedelta(milliseconds=500)
+
+    # The next older page continues from the cursor and is strictly older.
+    second_page = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_long-000",
+        user_id=conversation_env.user_id,
+        offset=25,
+    )
+    assert second_page.offset == 25
+    assert second_page.has_more is True
+    assert second_page.next_offset == 50
+    assert len(second_page.steps) == 25
+    assert second_page.steps[0].id == "rreq_long-451"
+    assert second_page.steps[-1].id == "rreq_long-475"
+
+    # The oldest page trims to the start of the conversation and ends paging.
+    final_page = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_long-000",
+        user_id=conversation_env.user_id,
+        offset=500,
+    )
+    assert final_page.has_more is False
+    assert final_page.next_offset is None
+    assert [step.id for step in final_page.steps] == [
+        f"rreq_long-{index:03d}" for index in range(0, 1)
+    ]
+
+    # Walking every page covers the whole conversation with no gaps or overlaps.
+    seen: list[str] = []
+    offset = 0
+    while True:
+        page = await conversation_env.service.get_conversation(
+            conversation_env.session,
+            conversation_env.organization_id,
+            "rreq_long-000",
+            user_id=conversation_env.user_id,
+            offset=offset,
+        )
+        seen.extend(step.id for step in page.steps)
+        if not page.has_more:
+            break
+        offset = page.next_offset
+    # Walking every page covers the whole conversation with no gaps or overlaps.
+    # Pages arrive newest-first, so compare as a sorted set rather than order.
+    expected = [f"rreq_long-{index:03d}" for index in range(500)] + ["rreq_long-final"]
+    assert sorted(seen) == sorted(expected)
+    assert len(seen) == 501
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_rejects_invalid_pagination(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    with pytest.raises(ValueError, match="limit must be between"):
+        await conversation_env.service.get_conversation(
+            conversation_env.session,
+            conversation_env.organization_id,
+            "rreq_primary-first",
+            user_id=conversation_env.user_id,
+            limit=0,
+        )
+    with pytest.raises(ValueError, match="limit must be between"):
+        await conversation_env.service.get_conversation(
+            conversation_env.session,
+            conversation_env.organization_id,
+            "rreq_primary-first",
+            user_id=conversation_env.user_id,
+            limit=101,
+        )
+    with pytest.raises(ValueError, match="offset must be non-negative"):
+        await conversation_env.service.get_conversation(
+            conversation_env.session,
+            conversation_env.organization_id,
+            "rreq_primary-first",
+            user_id=conversation_env.user_id,
+            offset=-1,
+        )
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_offset_past_end_returns_empty_page(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    page = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+        offset=1000,
+    )
+    assert page.steps == ()
+    assert page.has_more is False
+    assert page.next_offset is None
+    assert page.conversation.model_steps == 3
 
 
 @pytest.mark.asyncio

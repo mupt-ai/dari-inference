@@ -20,6 +20,19 @@ from tests.helpers import build_test_client
 NOW = datetime(2026, 7, 20, tzinfo=UTC)
 
 
+def _detail(**overrides: Any) -> RoutingConversationDetail:
+    defaults: dict[str, Any] = dict(
+        conversation=_summary(),
+        steps=(_step(),),
+        limit=25,
+        offset=0,
+        has_more=False,
+        next_offset=None,
+    )
+    defaults.update(overrides)
+    return RoutingConversationDetail(**defaults)
+
+
 class FakeConversationService:
     def __init__(self, result: Any = None, exc: Exception | None = None) -> None:
         self.result = result
@@ -167,11 +180,7 @@ async def test_conversation_list_maps_filters_and_search() -> None:
 @pytest.mark.asyncio
 async def test_conversation_detail_maps_lazy_content_urls() -> None:
     service = FakeConversationService(
-        result=RoutingConversationDetail(
-            conversation=_summary(),
-            steps=(_step(),),
-            truncated=False,
-        )
+        result=_detail(),
     )
     response = await activity_views.get_routing_conversation(
         conversation_ref="rreq_1",
@@ -185,6 +194,37 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].decision_source == "selector"
     assert response.steps[0].client_response_url.endswith("/client-response")
     assert response.steps[0].has_declared_tools is True
+    assert response.has_more is False
+    assert response.next_offset is None
+    assert response.limit == 25
+    assert response.offset == 0
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_maps_pagination_params() -> None:
+    service = FakeConversationService(
+        result=_detail(
+            steps=(_step(), _step()),
+            limit=25,
+            offset=25,
+            has_more=True,
+            next_offset=50,
+        )
+    )
+    response = await activity_views.get_routing_conversation(
+        conversation_ref="rreq_1",
+        limit=25,
+        offset=25,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["limit"] == 25
+    assert service.calls[0]["offset"] == 25
+    assert response.has_more is True
+    assert response.next_offset == 50
+    assert len(response.steps) == 2
 
 
 @pytest.mark.asyncio

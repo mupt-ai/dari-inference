@@ -26,13 +26,16 @@ type ModelRouteTotal = {
 
 export function ConversationModelRoute({
   steps,
+  totalModelSteps,
 }: {
   steps: RoutingConversationStep[];
+  totalModelSteps: number;
 }) {
   const segments = modelRouteSegments(steps);
   const totals = modelRouteTotals(steps);
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
+  const partial = steps.length < totalModelSteps;
 
   return (
     <Panel className="mt-5">
@@ -49,6 +52,11 @@ export function ConversationModelRoute({
               ? "No downstream model was selected."
               : `${totals.length} ${totals.length === 1 ? "Model" : "Models"} Used · ${segments.length} ${segments.length === 1 ? "Route Segment" : "Route Segments"} · ${steps.length} ${steps.length === 1 ? "Model Step" : "Model Steps"}`}
           </p>
+          {partial ? (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              {`Route reflects the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; load older steps to see the full conversation route.`}
+            </p>
+          ) : null}
         </div>
         {segments.length > 0 ? (
           <Button

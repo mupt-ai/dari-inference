@@ -27,7 +27,8 @@ from .conversation_records import (
     load_conversation_entity_maps,
 )
 from .conversation_types import (
-    CONVERSATION_DETAIL_MAX_STEPS,
+    CONVERSATION_DETAIL_DEFAULT_LIMIT,
+    CONVERSATION_DETAIL_MAX_LIMIT,
     PayloadKind,
     RoutingConversationDetail,
     RoutingConversationFilters,
@@ -109,12 +110,21 @@ class RoutingConversationService:
         conversation_ref: str,
         *,
         user_id: str,
+        limit: int = CONVERSATION_DETAIL_DEFAULT_LIMIT,
+        offset: int = 0,
     ) -> RoutingConversationDetail:
         await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
         )
+        if not 1 <= limit <= CONVERSATION_DETAIL_MAX_LIMIT:
+            raise ValueError(
+                f"Conversation detail limit must be between 1 and "
+                f"{CONVERSATION_DETAIL_MAX_LIMIT}."
+            )
+        if offset < 0:
+            raise ValueError("Conversation detail offset must be non-negative.")
         reference = await session.get(RoutingRequest, conversation_ref)
         if (
             reference is None
@@ -135,21 +145,33 @@ class RoutingConversationService:
             .order_by(RoutingRequest.received_at, RoutingRequest.id)
         )
         all_records = list(result.scalars())
-        records = all_records[:CONVERSATION_DETAIL_MAX_STEPS]
-        if not records:
+        if not all_records:
             raise OrganizationNotFoundError(
                 f"Unknown routing conversation {conversation_ref!r}."
             )
-        entities = await load_conversation_entity_maps(session, records)
+        # The summary describes the complete conversation (every retained
+        # model step), independent of the loaded page.
+        entities = await load_conversation_entity_maps(session, all_records)
         router = entities.routers.get(reference.router_id)
         current_router_zdr = bool(router and router.zdr)
+        total_steps = len(all_records)
+        # ``offset`` counts from the newest end so the first page is the most
+        # recent model steps. The returned page stays chronological (oldest
+        # -> newest within the page) to preserve transition numbering.
+        end = total_steps - offset
+        start = max(0, end - limit)
+        page_records = all_records[start:end] if end > 0 else []
+        has_more = start > 0
         return RoutingConversationDetail(
             conversation=conversation_summary(all_records, entities=entities),
             steps=tuple(
                 conversation_step(record, current_router_zdr=current_router_zdr)
-                for record in records
+                for record in page_records
             ),
-            truncated=len(all_records) > CONVERSATION_DETAIL_MAX_STEPS,
+            limit=limit,
+            offset=offset,
+            has_more=has_more,
+            next_offset=(offset + limit if has_more else None),
         )
 
     async def get_request_payload(

@@ -86,8 +86,17 @@ class RoutingConversationStepResponseBody(BaseModel):
 
 
 class RoutingConversationResponseBody(BaseModel):
-    """A conversation summary and its ordered persisted model steps."""
+    """A conversation summary and one page of its ordered model steps.
+
+    ``offset`` counts from the newest end of the conversation, so ``offset=0``
+    returns the most recent page. ``steps`` stays chronological (oldest ->
+    newest within the page). ``conversation`` always summarizes the complete
+    conversation, not just the loaded page.
+    """
 
     conversation: RoutingConversationSummaryResponseBody
     steps: list[RoutingConversationStepResponseBody]
-    truncated: bool
+    limit: int
+    offset: int
+    has_more: bool
+    next_offset: int | None

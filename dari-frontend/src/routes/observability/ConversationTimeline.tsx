@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Bot, ChevronDown, UserRound, Wrench } from "lucide-react";
 
 import { apiFetchBlob } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  CONVERSATION_DETAIL_DEFAULT_LIMIT,
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
@@ -25,15 +27,24 @@ import {
 
 export function ConversationTimeline({
   steps,
-  truncated,
+  totalSteps,
+  hasMore,
+  loadingMore,
+  loadMoreError,
+  onLoadMore,
   focusStepId,
 }: {
   steps: RoutingConversationStep[];
-  truncated: boolean;
+  totalSteps: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  loadMoreError: string | null;
+  onLoadMore: () => void;
   focusStepId?: string;
 }) {
   // Newest step first; numbering keeps conversation order so step 01 is
-  // always the conversation's first turn.
+  // always the conversation's first turn. ``steps`` is chronological and
+  // grows by prepending older pages, so array indexes stay globally correct.
   const newestFirst = steps
     .map((step, index) => ({ step, index }))
     .reverse();
@@ -41,39 +52,59 @@ export function ConversationTimeline({
     focusStepId && steps.some((step) => step.id === focusStepId),
   );
   const focused = focusFound ? focusStepId : undefined;
+  const loadedCount = steps.length;
   return (
     <Panel className="mt-5">
       <div className="border-b border-border px-4 py-3 sm:px-5">
         <h2 className="text-sm font-medium">Conversation Timeline</h2>
         <p className="mt-1 text-pretty text-xs text-muted-foreground">
-          Expand a model step to load its retained input, response, tool calls,
-          and usage.
+          {`Showing ${loadedCount} of ${totalSteps} ${totalSteps === 1 ? "Step" : "Steps"} · Expand a model step to load its retained input, response, tool calls, and usage.`}
         </p>
       </div>
       {focusStepId && !focusFound ? (
         <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
-          The linked request is outside the steps shown here
-          {truncated ? " (this view is limited to the first 500 model steps)" : ""}.
+          The linked request is outside the steps loaded so far.
+          {hasMore ? " Loading older steps to reach it." : ""}
         </p>
       ) : null}
-      <ol className="divide-y divide-border">
-        {newestFirst.map(({ step, index }) => (
-          <ConversationStepRow
-            key={step.id}
-            step={step}
-            index={index}
-            previous={steps[index - 1]}
-            initiallyExpanded={
-              focused ? step.id === focused : index === steps.length - 1
-            }
-            focused={step.id === focused}
-          />
-        ))}
-      </ol>
-      {truncated ? (
-        <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-          This view is limited to the first 500 model steps.
+      {newestFirst.length === 0 ? (
+        <p className="px-5 py-6 text-xs text-muted-foreground">
+          No model steps are available for this conversation.
         </p>
+      ) : (
+        <ol className="divide-y divide-border">
+          {newestFirst.map(({ step, index }) => (
+            <ConversationStepRow
+              key={step.id}
+              step={step}
+              index={index}
+              previous={steps[index - 1]}
+              initiallyExpanded={
+                focused ? step.id === focused : index === steps.length - 1
+              }
+              focused={step.id === focused}
+            />
+          ))}
+        </ol>
+      )}
+      {hasMore ? (
+        <div className="border-t border-border px-4 py-3 sm:px-5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onLoadMore}
+            disabled={loadingMore}
+            className="h-9 w-full gap-2 text-xs text-muted-foreground"
+          >
+            {loadingMore
+              ? "Loading…"
+              : `Load ${CONVERSATION_DETAIL_DEFAULT_LIMIT} Older Steps`}
+          </Button>
+          {loadMoreError ? (
+            <p className="mt-2 text-[11px] text-destructive">{loadMoreError}</p>
+          ) : null}
+        </div>
       ) : null}
     </Panel>
   );

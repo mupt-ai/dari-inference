@@ -1,6 +1,8 @@
 """Organization-scoped routing activity read models and services."""
 
 from .conversation_types import (
+    CONVERSATION_DETAIL_DEFAULT_LIMIT,
+    CONVERSATION_DETAIL_MAX_LIMIT,
     CONVERSATIONS_DEFAULT_LIMIT,
     CONVERSATIONS_MAX_LIMIT,
     RoutingConversationDetail,
@@ -63,6 +65,8 @@ from .tool_skill_types import (
 )
 
 __all__ = [
+    "CONVERSATION_DETAIL_DEFAULT_LIMIT",
+    "CONVERSATION_DETAIL_MAX_LIMIT",
     "CONVERSATIONS_DEFAULT_LIMIT",
     "CONVERSATIONS_MAX_LIMIT",
     "PEOPLE_COMPARISON_MAX_USERS",

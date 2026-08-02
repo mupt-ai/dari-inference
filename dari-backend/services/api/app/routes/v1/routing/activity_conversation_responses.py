@@ -54,7 +54,10 @@ def conversation_detail_response(
             )
             for step in detail.steps
         ],
-        truncated=detail.truncated,
+        limit=detail.limit,
+        offset=detail.offset,
+        has_more=detail.has_more,
+        next_offset=detail.next_offset,
     )
 
 

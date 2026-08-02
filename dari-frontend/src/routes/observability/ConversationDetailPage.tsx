@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   CircleDollarSign,
@@ -16,8 +16,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  CONVERSATION_DETAIL_DEFAULT_LIMIT,
   getRoutingConversation,
   type RoutingConversationDetail,
+  type RoutingConversationStep,
 } from "@/lib/routingConversations";
 import { cn, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
@@ -60,32 +62,96 @@ function ConversationDetailContent({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [detail, setDetail] = useState<RoutingConversationDetail | null>(null);
+  const [conversation, setConversation] =
+    useState<RoutingConversationDetail["conversation"] | null>(null);
+  const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  // Monotonic request id so an in-flight older-page fetch can't clobber a
+  // newer reload of the same conversation.
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    const requestId = ++requestIdRef.current;
+    setLoading(true);
     setError(null);
-    void getRoutingConversation(
-      organizationId,
-      conversationRef,
-      controller.signal,
-    )
-      .then(setDetail)
+    setLoadMoreError(null);
+    setSteps([]);
+    setHasMore(false);
+    setNextOffset(null);
+    void getRoutingConversation(organizationId, conversationRef, {
+      limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+      offset: 0,
+      signal: controller.signal,
+    })
+      .then((detail) => {
+        if (requestId !== requestIdRef.current) return;
+        setConversation(detail.conversation);
+        setSteps(detail.steps);
+        setHasMore(detail.has_more);
+        setNextOffset(detail.next_offset);
+      })
       .catch((requestError: unknown) => {
         if (isAbort(requestError)) return;
+        if (requestId !== requestIdRef.current) return;
         setError(errorMessage(requestError));
+      })
+      .finally(() => {
+        if (requestId === requestIdRef.current) setLoading(false);
       });
     return () => controller.abort();
   }, [conversationRef, organizationId]);
 
+  const loadMore = useCallback(async () => {
+    if (!hasMore || nextOffset === null || loadingMore) return;
+    const controller = new AbortController();
+    const requestId = requestIdRef.current;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const detail = await getRoutingConversation(organizationId, conversationRef, {
+        limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+        offset: nextOffset,
+        signal: controller.signal,
+      });
+      if (requestId !== requestIdRef.current) return;
+      // The returned page is chronological (oldest -> newest within the page)
+      // and is strictly older than every already-loaded step, so it prepends.
+      setSteps((current) => [...detail.steps, ...current]);
+      setHasMore(detail.has_more);
+      setNextOffset(detail.next_offset);
+    } catch (requestError: unknown) {
+      if (isAbort(requestError)) return;
+      if (requestId !== requestIdRef.current) return;
+      setLoadMoreError(errorMessage(requestError));
+    } finally {
+      if (requestId === requestIdRef.current) setLoadingMore(false);
+    }
+  }, [conversationRef, hasMore, loadingMore, nextOffset, organizationId]);
+
+  // If a deep link targets a step outside the initial page, walk older pages
+  // until the step is loaded or the conversation is exhausted. Bounded by the
+  // retained conversation length.
+  const focusLoaded = Boolean(
+    focusStepId && steps.some((step) => step.id === focusStepId),
+  );
+  useEffect(() => {
+    if (!focusStepId || loading || focusLoaded || !hasMore || loadingMore) return;
+    void loadMore();
+  }, [focusStepId, focusLoaded, hasMore, loading, loadingMore, loadMore]);
+
   const state = location.state as ReturnLocationState;
   const returnTo = state?.returnTo ?? "/activity/conversations";
   const identifier =
-    detail?.conversation.conversation_id ??
-    detail?.conversation.conversation_ref ??
+    conversation?.conversation_id ??
+    conversation?.conversation_ref ??
     conversationRef;
-  const title = detail?.conversation.title ?? `Conversation ${identifier}`;
+  const title = conversation?.title ?? `Conversation ${identifier}`;
 
   return (
     <div className="min-w-0 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-10">
@@ -107,15 +173,25 @@ function ConversationDetailContent({
               description={error}
             />
           </div>
-        ) : !detail ? (
+        ) : loading || !conversation ? (
           <ConversationDetailSkeleton />
         ) : (
           <>
-            <ConversationHeader detail={detail} title={title} />
-            <ConversationModelRoute steps={detail.steps} />
+            <ConversationHeader
+              conversation={conversation}
+              title={title}
+            />
+            <ConversationModelRoute
+              steps={steps}
+              totalModelSteps={conversation.model_steps}
+            />
             <ConversationTimeline
-              steps={detail.steps}
-              truncated={detail.truncated}
+              steps={steps}
+              totalSteps={conversation.model_steps}
+              hasMore={hasMore}
+              loadingMore={loadingMore}
+              loadMoreError={loadMoreError}
+              onLoadMore={loadMore}
               focusStepId={focusStepId}
             />
           </>
@@ -126,13 +202,12 @@ function ConversationDetailContent({
 }
 
 function ConversationHeader({
-  detail,
+  conversation,
   title,
 }: {
-  detail: RoutingConversationDetail;
+  conversation: RoutingConversationDetail["conversation"];
   title: string;
 }) {
-  const conversation = detail.conversation;
   const metrics = [
     {
       label: "Messages",
@@ -161,7 +236,7 @@ function ConversationHeader({
       <h1 className="text-balance text-base font-medium sm:text-lg">{title}</h1>
       <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-          {conversationHeaderContext(detail).map((item) => (
+          {conversationHeaderContext(conversation).map((item) => (
             <span
               key={item.label}
               className="min-w-0 max-w-80 truncate"
@@ -228,9 +303,8 @@ function ConversationDetailSkeleton() {
 }
 
 function conversationHeaderContext(
-  detail: RoutingConversationDetail,
+  conversation: RoutingConversationDetail["conversation"],
 ): Array<{ label: string; value: string }> {
-  const conversation = detail.conversation;
   return [
     {
       label: "Owner",

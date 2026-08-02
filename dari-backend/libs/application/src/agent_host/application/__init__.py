@@ -114,6 +114,8 @@ from .routing_logs import (
     RoutingRequestLogService,
 )
 from .routing_activity import (
+    CONVERSATION_DETAIL_DEFAULT_LIMIT,
+    CONVERSATION_DETAIL_MAX_LIMIT,
     CONVERSATIONS_DEFAULT_LIMIT,
     CONVERSATIONS_MAX_LIMIT,
     PEOPLE_COMPARISON_MAX_USERS,
@@ -306,6 +308,8 @@ __all__ = [
     "RoutingToolSkillSource",
     "RoutingToolSkillTopIdentity",
     "RoutingToolSkillVersion",
+    "CONVERSATION_DETAIL_DEFAULT_LIMIT",
+    "CONVERSATION_DETAIL_MAX_LIMIT",
     "CONVERSATIONS_DEFAULT_LIMIT",
     "CONVERSATIONS_MAX_LIMIT",
     "RoutingConversationDetail",

@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import StreamingResponse
 
 from agent_host.application import (
+    CONVERSATION_DETAIL_DEFAULT_LIMIT,
+    CONVERSATION_DETAIL_MAX_LIMIT,
     CONVERSATIONS_DEFAULT_LIMIT,
     CONVERSATIONS_MAX_LIMIT,
     RoutingConversationService,
@@ -81,6 +83,12 @@ async def list_routing_conversations(
 )
 async def get_routing_conversation(
     conversation_ref: str,
+    limit: int = Query(
+        default=CONVERSATION_DETAIL_DEFAULT_LIMIT,
+        ge=1,
+        le=CONVERSATION_DETAIL_MAX_LIMIT,
+    ),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
@@ -91,6 +99,8 @@ async def get_routing_conversation(
             org.organization_id,
             conversation_ref,
             user_id=org.user_id,
+            limit=limit,
+            offset=offset,
         )
     return conversation_detail_response(
         detail,

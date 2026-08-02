@@ -9,7 +9,8 @@ from typing import Literal
 
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
-CONVERSATION_DETAIL_MAX_STEPS = 500
+CONVERSATION_DETAIL_DEFAULT_LIMIT = 25
+CONVERSATION_DETAIL_MAX_LIMIT = 100
 
 ConversationSortColumn = Literal[
     "last_active",
@@ -120,7 +121,10 @@ class RoutingConversationStep:
 class RoutingConversationDetail:
     conversation: RoutingConversationSummary
     steps: tuple[RoutingConversationStep, ...]
-    truncated: bool
+    limit: int
+    offset: int
+    has_more: bool
+    next_offset: int | None
 
 
 @dataclass(frozen=True, slots=True)
