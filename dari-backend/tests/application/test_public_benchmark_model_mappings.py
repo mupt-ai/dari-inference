@@ -33,6 +33,7 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "artificial_analysis",
         "scale_ai",
         "vals_ai",
+        "designarena",
     }
     assert index.source_wide["artificial_analysis"]["openai/gpt-5.6-sol"] == {
         "off": "gpt-5-6-sol-non-reasoning",

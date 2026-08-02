@@ -43,6 +43,9 @@ export function RouterEvalChecklist({
   const publicGroup = groups.find((group) => group.kind === "global")!;
 
   const activeGroup = activeTab === "your" ? yourGroup : publicGroup;
+  const showSourceSections =
+    activeGroup.kind === "global" &&
+    activeGroup.sourceGroups.some((group) => group.name !== null);
   const selectedItems = useMemo(() => {
     const seen = new Set<string>();
     return value.flatMap((evalId) => {
@@ -144,6 +147,36 @@ export function RouterEvalChecklist({
 
       {activeGroup.items.length === 0 ? (
         <EmptyGroup group={activeGroup} query={query} />
+      ) : showSourceSections ? (
+        <div className="max-h-72 overflow-y-scroll border border-border">
+          {activeGroup.sourceGroups.map((group, index) => (
+            <div
+              key={group.key}
+              className={index > 0 ? "border-t border-border" : undefined}
+            >
+              <div className="sticky top-0 z-10 flex items-baseline justify-between gap-3 border-b border-border bg-muted px-3 py-1.5">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                  {group.label}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {group.items.length}
+                </span>
+              </div>
+              <div className="divide-y divide-border">
+                {group.items.map((item) => (
+                  <EvalChecklistItem
+                    key={item.id}
+                    item={item}
+                    selected={selected.has(item.id)}
+                    disabled={disabled}
+                    limitReached={importLimitReached}
+                    onToggle={toggle}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="max-h-72 divide-y divide-border overflow-y-scroll border border-border">
           {activeGroup.items.map((item) => (

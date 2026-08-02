@@ -402,6 +402,7 @@ export type EvalSummary = {
   min_score: number;
   max_score: number;
   source_url: string | null;
+  source_name: string | null;
   organization_id: string | null;
   created_by_user_id: string | null;
   row_count: number;

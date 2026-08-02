@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from agent_host.application.public_benchmark_evals.types import (
     PublicBenchmarkEvalConfig,
+    PublicBenchmarkFetchRequest,
 )
 
 from .artificial_analysis.extractor import (
@@ -20,6 +21,7 @@ from .artificial_analysis.extractor import (
     extract_tau2_telecom_results,
     extract_terminalbench_hard_results,
 )
+from .designarena.extractor import extract_designarena_results
 from .scale_ai.extractor import extract_scale_leaderboard_results
 from .vals_ai.extractor import extract_vals_ai_results
 
@@ -29,6 +31,42 @@ ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS = 10.0
 VALS_AI_MAX_RESPONSE_BYTES = 6 * 1024 * 1024
 VALS_AI_TIMEOUT_SECONDS = 10.0
+DESIGNARENA_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+DESIGNARENA_TIMEOUT_SECONDS = 15.0
+DESIGNARENA_LEADERBOARD_API_URL = "https://www.designarena.ai/api/leaderboard"
+DESIGNARENA_UI_COMPONENTS_EVAL_ID = "evl_public_designarena_ui_components"
+DESIGNARENA_UI_COMPONENTS_SOURCE_URL = (
+    "https://www.designarena.ai/leaderboard/ui-components"
+)
+DESIGNARENA_WEBSITE_EVAL_ID = "evl_public_designarena_website"
+DESIGNARENA_WEBSITE_SOURCE_URL = "https://www.designarena.ai/leaderboard/website"
+DESIGNARENA_DATA_VIZ_EVAL_ID = "evl_public_designarena_data_viz"
+DESIGNARENA_DATA_VIZ_SOURCE_URL = "https://www.designarena.ai/leaderboard/data-viz"
+DESIGNARENA_GAME_DEV_EVAL_ID = "evl_public_designarena_game_dev"
+DESIGNARENA_GAME_DEV_SOURCE_URL = "https://www.designarena.ai/leaderboard/game-dev"
+DESIGNARENA_3D_DESIGN_EVAL_ID = "evl_public_designarena_3d_design"
+DESIGNARENA_3D_DESIGN_SOURCE_URL = "https://www.designarena.ai/leaderboard/3d-design"
+DESIGNARENA_SVG_EVAL_ID = "evl_public_designarena_svg"
+DESIGNARENA_SVG_SOURCE_URL = "https://www.designarena.ai/leaderboard/svgs"
+DESIGNARENA_ASCII_EVAL_ID = "evl_public_designarena_ascii"
+DESIGNARENA_ASCII_SOURCE_URL = "https://www.designarena.ai/leaderboard/ascii"
+DESIGNARENA_CODE_OVERALL_EVAL_ID = "evl_public_designarena_code_overall"
+DESIGNARENA_CODE_OVERALL_SOURCE_URL = "https://www.designarena.ai/leaderboard/code"
+
+
+def _designarena_fetch_request(
+    *, category: str, source_url: str
+) -> PublicBenchmarkFetchRequest:
+    return PublicBenchmarkFetchRequest(
+        method="POST",
+        body=f'{{"arenaType":"models","category":"{category}"}}',
+        headers={
+            "content-type": "application/json",
+            "referer": source_url,
+            "user-agent": "dari-public-benchmark-sync/1.0",
+        },
+        url=DESIGNARENA_LEADERBOARD_API_URL,
+    )
 
 AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
 AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
@@ -657,5 +695,174 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
+    ),
+    DESIGNARENA_UI_COMPONENTS_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_UI_COMPONENTS_EVAL_ID,
+        name="DesignArena UI Components",
+        description=(
+            "Crowdsourced head-to-head arena for generated UI components, "
+            "ranked by Bradley-Terry Elo from pairwise votes."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_UI_COMPONENTS_SOURCE_URL,
+        harness="DesignArena UI Components leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="uicomponent", source_url=DESIGNARENA_UI_COMPONENTS_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_WEBSITE_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_WEBSITE_EVAL_ID,
+        name="DesignArena Website",
+        description=(
+            "Crowdsourced head-to-head arena for generated websites, ranked "
+            "by Bradley-Terry Elo from pairwise votes on full-page designs."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_WEBSITE_SOURCE_URL,
+        harness="DesignArena Website leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="website", source_url=DESIGNARENA_WEBSITE_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_DATA_VIZ_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_DATA_VIZ_EVAL_ID,
+        name="DesignArena Data Visualization",
+        description=(
+            "Crowdsourced head-to-head arena for generated data visualizations "
+            "and charts, ranked by Bradley-Terry Elo from pairwise votes."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_DATA_VIZ_SOURCE_URL,
+        harness="DesignArena Data Visualization leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="dataviz", source_url=DESIGNARENA_DATA_VIZ_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_GAME_DEV_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_GAME_DEV_EVAL_ID,
+        name="DesignArena Game Dev",
+        description=(
+            "Crowdsourced head-to-head arena for generated browser games, "
+            "ranked by Bradley-Terry Elo from pairwise votes on playable output."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_GAME_DEV_SOURCE_URL,
+        harness="DesignArena Game Dev leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="gamedev", source_url=DESIGNARENA_GAME_DEV_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_3D_DESIGN_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_3D_DESIGN_EVAL_ID,
+        name="DesignArena 3D Design",
+        description=(
+            "Crowdsourced head-to-head arena for generated 3D models and "
+            "environments, ranked by Bradley-Terry Elo from pairwise votes."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_3D_DESIGN_SOURCE_URL,
+        harness="DesignArena 3D Design leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="3d", source_url=DESIGNARENA_3D_DESIGN_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_SVG_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_SVG_EVAL_ID,
+        name="DesignArena SVG",
+        description=(
+            "Crowdsourced head-to-head arena for generated SVG artwork and "
+            "vector graphics, ranked by Bradley-Terry Elo from pairwise votes."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_SVG_SOURCE_URL,
+        harness="DesignArena SVG leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="svg", source_url=DESIGNARENA_SVG_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_ASCII_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_ASCII_EVAL_ID,
+        name="DesignArena ASCII Art",
+        description=(
+            "Crowdsourced head-to-head arena for generated ASCII art, ranked "
+            "by Bradley-Terry Elo from pairwise votes on text-based designs."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_ASCII_SOURCE_URL,
+        harness="DesignArena ASCII Art leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="ascii", source_url=DESIGNARENA_ASCII_SOURCE_URL
+        ),
+    ),
+    DESIGNARENA_CODE_OVERALL_EVAL_ID: PublicBenchmarkEvalConfig(
+        id=DESIGNARENA_CODE_OVERALL_EVAL_ID,
+        name="DesignArena Code Overall",
+        description=(
+            "Crowdsourced head-to-head arena across all frontend code "
+            "generation categories (websites, UI components, games, data viz, "
+            "3D, SVG, ASCII), ranked by Bradley-Terry Elo from pairwise votes."
+        ),
+        min_score=0,
+        max_score=3000,
+        source_id="designarena",
+        source_name="DesignArena",
+        source_url=DESIGNARENA_CODE_OVERALL_SOURCE_URL,
+        harness="DesignArena Code Overall leaderboard",
+        extractor=extract_designarena_results,
+        max_response_bytes=DESIGNARENA_MAX_RESPONSE_BYTES,
+        timeout_seconds=DESIGNARENA_TIMEOUT_SECONDS,
+        enabled=True,
+        fetch_request=_designarena_fetch_request(
+            category="allcategories", source_url=DESIGNARENA_CODE_OVERALL_SOURCE_URL
+        ),
     ),
 }

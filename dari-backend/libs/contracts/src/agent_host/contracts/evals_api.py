@@ -125,6 +125,7 @@ class EvalSummaryResponseBody(BaseModel):
     description: str | None
     min_score: float
     max_score: float
+    source_name: str | None
     source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None

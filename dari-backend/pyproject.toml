@@ -73,6 +73,7 @@ packages = [
   "agent_host.application.public_benchmark_evals",
   "agent_host.application.public_benchmark_evals.benchmarks",
   "agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis",
+  "agent_host.application.public_benchmark_evals.benchmarks.designarena",
   "agent_host.application.public_benchmark_evals.benchmarks.scale_ai",
   "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
   "agent_host.application.routing_activity",
@@ -101,6 +102,7 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.application.public_benchmark_evals" = "libs/application/src/agent_host/application/public_benchmark_evals"
 "agent_host.application.public_benchmark_evals.benchmarks" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks"
 "agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/artificial_analysis"
+"agent_host.application.public_benchmark_evals.benchmarks.designarena" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/designarena"
 "agent_host.application.public_benchmark_evals.benchmarks.scale_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/scale_ai"
 "agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
 "agent_host.application.routing_activity" = "libs/application/src/agent_host/application/routing_activity"

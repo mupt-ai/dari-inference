@@ -25,6 +25,7 @@ from .metadata import (
 from .types import (
     AliasMapping,
     PublicBenchmarkEvalConfig,
+    PublicBenchmarkFetchRequest,
     PublicBenchmarkResult,
     PublicBenchmarkSyncResult,
 )
@@ -52,7 +53,12 @@ class BenchmarkSyncError(Exception):
 
 class BenchmarkFetchClient(Protocol):
     async def fetch_text(
-        self, url: str, *, max_bytes: int, timeout_seconds: float
+        self,
+        url: str,
+        *,
+        max_bytes: int,
+        timeout_seconds: float,
+        request: PublicBenchmarkFetchRequest | None = None,
     ) -> str: ...
 
 
@@ -65,15 +71,30 @@ class _BenchmarkSyncPlan:
 
 class HttpxBenchmarkFetchClient:
     async def fetch_text(
-        self, url: str, *, max_bytes: int, timeout_seconds: float
+        self,
+        url: str,
+        *,
+        max_bytes: int,
+        timeout_seconds: float,
+        request: PublicBenchmarkFetchRequest | None = None,
     ) -> str:
+        method = request.method.upper() if request is not None else "GET"
+        headers = dict(request.headers) if request is not None else {}
+        content = (
+            request.body
+            if request is not None and request.body is not None
+            else None
+        )
+        request_url = request.url if request is not None and request.url else url
         chunks: list[bytes] = []
         total = 0
         try:
             async with httpx.AsyncClient(
                 follow_redirects=True, timeout=timeout_seconds
             ) as client:
-                async with client.stream("GET", url) as response:
+                async with client.stream(
+                    method, request_url, headers=headers, content=content
+                ) as response:
                     response.raise_for_status()
                     async for chunk in response.aiter_bytes():
                         total += len(chunk)
@@ -201,6 +222,7 @@ class PublicBenchmarkEvalService:
             config.source_url,
             max_bytes=config.max_response_bytes,
             timeout_seconds=config.timeout_seconds,
+            request=config.fetch_request,
         )
         extraction = config.extractor(source_text, aliases)
         if not extraction.results and not config.allow_empty_scores:
@@ -233,6 +255,17 @@ def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
         raise BenchmarkSyncError(
             f"Public benchmark config {config.id!r} has an invalid score range."
         )
+    if config.fetch_request is not None:
+        method = config.fetch_request.method.upper()
+        if method not in ("GET", "POST"):
+            raise BenchmarkSyncError(
+                f"Public benchmark config {config.id!r} uses unsupported "
+                f"fetch method {method!r}; only GET and POST are allowed."
+            )
+        if not config.fetch_request.method.strip():
+            raise BenchmarkSyncError(
+                f"Public benchmark config {config.id!r} has a blank fetch method."
+            )
 
 
 def _safe_fetch_error_code(error: BenchmarkFetchError) -> str:

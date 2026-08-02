@@ -22,7 +22,7 @@ PUBLIC_BENCHMARK_MAPPING_PATHS = {
     / "benchmarks"
     / source_id
     / "model-mappings.json"
-    for source_id in ("artificial_analysis", "scale_ai", "vals_ai")
+    for source_id in ("artificial_analysis", "scale_ai", "vals_ai", "designarena")
 }
 
 _MappingScope = dict[str, dict[str, str]]

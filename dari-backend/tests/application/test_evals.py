@@ -157,6 +157,7 @@ async def test_eval_service_lifecycle_and_score_imports() -> None:
     assert created.min_score == 0
     assert created.max_score == 100
     assert created.organization_id == organization_id
+    assert created.source_name is None
     assert created.source_url is None
     assert created.row_count == 2
     assert [(row.row_index, row.model_id, row.score) for row in created.scores] == [
@@ -327,8 +328,10 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
 
     assert [item.id for item in listed] == [HIL_EVAL_ID]
     assert listed[0].organization_id is None
+    assert listed[0].source_name == "Scale AI"
     assert listed[0].source_url == HIL_SOURCE_URL
     assert listed[0].row_count == 1
+    assert found.source_name == "Scale AI"
     assert found.source_url == HIL_SOURCE_URL
     assert found.scores[0].score == 72.0
 

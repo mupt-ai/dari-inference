@@ -37,6 +37,24 @@ PublicBenchmarkExtractor = Callable[[str, AliasMapping], PublicBenchmarkExtracti
 
 
 @dataclass(frozen=True, slots=True)
+class PublicBenchmarkFetchRequest:
+    """Optional non-default request shape for a benchmark source.
+
+    Most sources expose their data at a GET-able URL. DesignArena's leaderboard
+    requires a POST with a JSON body and a same-site Referer to a separate API
+    endpoint, so the config carries that request shape separately from the
+    human-facing ``source_url``. When ``url`` is set, the fetch client requests
+    it instead of ``source_url``; otherwise the request is issued against
+    ``source_url`` as usual.
+    """
+
+    method: str
+    body: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict)
+    url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PublicBenchmarkEvalConfig:
     id: str
     name: str
@@ -52,6 +70,7 @@ class PublicBenchmarkEvalConfig:
     timeout_seconds: float
     enabled: bool = True
     allow_empty_scores: bool = False
+    fetch_request: PublicBenchmarkFetchRequest | None = None
 
 
 @dataclass(frozen=True, slots=True)

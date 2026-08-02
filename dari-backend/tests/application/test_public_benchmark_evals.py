@@ -28,10 +28,19 @@ from agent_host.application.public_benchmark_evals import (
     AA_SCICODE_EVAL_ID,
     AA_TAU2_TELECOM_EVAL_ID,
     AA_TERMINALBENCH_HARD_EVAL_ID,
+    DESIGNARENA_3D_DESIGN_EVAL_ID,
+    DESIGNARENA_ASCII_EVAL_ID,
+    DESIGNARENA_CODE_OVERALL_EVAL_ID,
+    DESIGNARENA_DATA_VIZ_EVAL_ID,
+    DESIGNARENA_GAME_DEV_EVAL_ID,
+    DESIGNARENA_SVG_EVAL_ID,
+    DESIGNARENA_UI_COMPONENTS_EVAL_ID,
+    DESIGNARENA_WEBSITE_EVAL_ID,
     HIL_EVAL_ID,
     MCP_ATLAS_EVAL_ID,
     PublicBenchmarkAlias,
     PublicBenchmarkEvalService,
+    PublicBenchmarkFetchRequest,
     SWE_ATLAS_QNA_EVAL_ID,
     SWE_ATLAS_REFACTORING_EVAL_ID,
     SWE_ATLAS_TW_EVAL_ID,
@@ -67,6 +76,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.scale_ai import (
 )
 from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor import (
     extract_scale_leaderboard_results,
+)
+from agent_host.application.public_benchmark_evals.benchmarks.designarena.extractor import (
+    extract_designarena_results,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai import (
     extractor as vals_ai_extractor,
@@ -609,6 +621,104 @@ AA_SOURCE_TEXT = _aa_source_text(
         },
     ],
 )
+DESIGNARENA_ENTRIES = [
+    {
+        "modelId": "kimi-k3",
+        "wins": 157,
+        "losses": 77,
+        "battles": 234,
+        "winRate": 67.1,
+        "elo": 1408,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 558327,
+    },
+    {
+        "modelId": "claude-opus-5",
+        "wins": 297,
+        "losses": 150,
+        "battles": 447,
+        "winRate": 66.4,
+        "elo": 1401,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 410200,
+    },
+    {
+        "modelId": "gpt-5.6-sol",
+        "wins": 370,
+        "losses": 221,
+        "battles": 591,
+        "winRate": 62.6,
+        "elo": 1368,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 320100,
+    },
+    {
+        "modelId": "claude-fable-5",
+        "wins": 357,
+        "losses": 225,
+        "battles": 582,
+        "winRate": 61.3,
+        "elo": 1349,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 520300,
+    },
+    {
+        "modelId": "claude-sonnet-4-6",
+        "wins": 1102,
+        "losses": 720,
+        "battles": 1822,
+        "winRate": 60.5,
+        "elo": 1309,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 180000,
+    },
+    {
+        "modelId": "yoda",
+        "wins": 300,
+        "losses": 254,
+        "battles": 554,
+        "winRate": 54.1,
+        "elo": 1326,
+        "btStdErr": None,
+        "avgGenerationTimeMs": 250000,
+    },
+]
+
+
+def _designarena_source_text(entries: list[dict[str, object]]) -> str:
+    return json.dumps(
+        {
+            "success": True,
+            "arenaType": "models",
+            "category": "uicomponent",
+            "metadata": {"lastUpdateTime": "2026-08-01T16:06:00Z", "totalVotes": 74127},
+            "data": entries,
+        }
+    )
+
+
+DESIGNARENA_SOURCE_TEXT = _designarena_source_text(DESIGNARENA_ENTRIES)
+
+DESIGNARENA_TEST_ALIASES = _alias_mapping(
+    {
+        "fireworks/moonshotai/Kimi-K3": (("kimi-k3", "max"),),
+        "anthropic/claude-opus-5": (("claude-opus-5", "high"),),
+        "openai/gpt-5.6-sol": (("gpt-5.6-sol", "medium"),),
+        "anthropic/claude-fable-5": (("claude-fable-5", "high"),),
+    }
+)
+
+DESIGNARENA_EVAL_IDS = (
+    DESIGNARENA_UI_COMPONENTS_EVAL_ID,
+    DESIGNARENA_WEBSITE_EVAL_ID,
+    DESIGNARENA_DATA_VIZ_EVAL_ID,
+    DESIGNARENA_GAME_DEV_EVAL_ID,
+    DESIGNARENA_3D_DESIGN_EVAL_ID,
+    DESIGNARENA_SVG_EVAL_ID,
+    DESIGNARENA_ASCII_EVAL_ID,
+    DESIGNARENA_CODE_OVERALL_EVAL_ID,
+)
+
 PUBLIC_ONLY_CONFIGS = {
     HIL_EVAL_ID: replace(
         PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID], allow_empty_scores=True
@@ -668,6 +778,9 @@ PUBLIC_SOURCE_BY_URL = {
         PUBLIC_BENCHMARK_EVALS[eval_id].source_url: VALS_SOURCE_TEXT
         for eval_id in VALS_EVAL_IDS
     },
+    # All DesignArena evals POST to the same API endpoint, so the fake fetch
+    # client resolves source text by the request URL rather than source_url.
+    "https://www.designarena.ai/api/leaderboard": DESIGNARENA_SOURCE_TEXT,
 }
 
 
@@ -677,13 +790,19 @@ class FakeFetchClient:
         self.calls = 0
 
     async def fetch_text(
-        self, url: str, *, max_bytes: int, timeout_seconds: float
+        self,
+        url: str,
+        *,
+        max_bytes: int,
+        timeout_seconds: float,
+        request: object | None = None,
     ) -> str:
         self.calls += 1
         if self.source_text is None:
             raise BenchmarkFetchError("source unavailable")
+        lookup_url = getattr(request, "url", None) or url
         if isinstance(self.source_text, dict):
-            source_text = self.source_text.get(url)
+            source_text = self.source_text.get(lookup_url)
             if source_text is None:
                 raise BenchmarkFetchError("source unavailable")
             return source_text
@@ -720,7 +839,9 @@ class _FakeHttpxClient:
     async def __aexit__(self, *args: object) -> None:
         return None
 
-    def stream(self, method: str, url: str) -> _FakeHttpxResponse:
+    def stream(
+        self, method: str, url: str, *, headers: object = None, content: object = None
+    ) -> _FakeHttpxResponse:
         assert method == "GET"
         assert url == "https://benchmark.example/source"
         return _FakeHttpxResponse(self.chunks)
@@ -757,6 +878,57 @@ async def test_httpx_benchmark_fetch_client_streams_and_enforces_limits(
             max_bytes=10,
             timeout_seconds=1,
         )
+
+
+@pytest.mark.asyncio
+async def test_httpx_benchmark_fetch_client_posts_to_request_url_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _PostFakeHttpxClient:
+        def __init__(self, **kwargs: object) -> None:
+            self.kwargs = kwargs
+
+        async def __aenter__(self) -> _PostFakeHttpxClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        def stream(
+            self,
+            method: str,
+            url: str,
+            *,
+            headers: object = None,
+            content: object = None,
+        ) -> _FakeHttpxResponse:
+            captured["method"] = method
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["content"] = content
+            return _FakeHttpxResponse([b'{"ok": true}'])
+
+    monkeypatch.setattr(benchmark_service.httpx, "AsyncClient", _PostFakeHttpxClient)
+    client = HttpxBenchmarkFetchClient()
+    request = PublicBenchmarkFetchRequest(
+        method="POST",
+        body='{"arenaType":"models","category":"website"}',
+        headers={"content-type": "application/json"},
+        url="https://www.designarena.ai/api/leaderboard",
+    )
+    result = await client.fetch_text(
+        "https://www.designarena.ai/leaderboard/website",
+        max_bytes=1024,
+        timeout_seconds=10,
+        request=request,
+    )
+    assert result == '{"ok": true}'
+    assert captured["method"] == "POST"
+    assert captured["url"] == "https://www.designarena.ai/api/leaderboard"
+    assert captured["content"] == '{"arenaType":"models","category":"website"}'
+    assert captured["headers"] == {"content-type": "application/json"}
 
 
 async def _build_sqlite_engine_and_factory() -> tuple[
@@ -1089,6 +1261,118 @@ def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
     assert "router/beta" not in by_model
 
 
+def test_designarena_extractor_maps_reviewed_aliases() -> None:
+    results = extract_designarena_results(
+        DESIGNARENA_SOURCE_TEXT, DESIGNARENA_TEST_ALIASES
+    ).results
+
+    by_model = {result.model_id: result for result in results}
+    assert by_model["fireworks/moonshotai/Kimi-K3"].score == 1408
+    assert by_model["fireworks/moonshotai/Kimi-K3"].thinking_level == "max"
+    assert by_model["fireworks/moonshotai/Kimi-K3"].row_name == "kimi-k3"
+    assert by_model["anthropic/claude-opus-5"].score == 1401
+    assert by_model["anthropic/claude-opus-5"].thinking_level == "high"
+    assert by_model["openai/gpt-5.6-sol"].score == 1368
+    assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
+    assert by_model["anthropic/claude-fable-5"].score == 1349
+    assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
+    assert "yoda" not in by_model
+
+
+def test_designarena_extractor_reports_unmapped_labels() -> None:
+    extraction = extract_designarena_results(
+        DESIGNARENA_SOURCE_TEXT, DESIGNARENA_TEST_ALIASES
+    )
+    assert "yoda" in extraction.unmapped_labels
+    assert "kimi-k3" not in extraction.unmapped_labels
+
+
+def test_designarena_extractor_rejects_malformed_json() -> None:
+    assert (
+        extract_designarena_results(
+            "not-json",
+            _alias_mapping({"openai/gpt-5.6-sol": ("gpt-5.6-sol", "medium")}),
+        ).results
+        == ()
+    )
+
+
+def test_designarena_extractor_rejects_unsuccessful_response() -> None:
+    source_text = json.dumps({"success": False, "data": []})
+    assert (
+        extract_designarena_results(
+            source_text,
+            _alias_mapping({"openai/gpt-5.6-sol": ("gpt-5.6-sol", "medium")}),
+        ).results
+        == ()
+    )
+
+
+def test_designarena_extractor_handles_unreviewed_model() -> None:
+    results = extract_designarena_results(
+        DESIGNARENA_SOURCE_TEXT,
+        _alias_mapping({"anthropic/claude-sonnet-4-6": (("claude-sonnet-4-6", "off"),)}),
+    ).results
+    assert len(results) == 1
+    assert results[0].score == 1309
+    assert results[0].thinking_level == "off"
+
+
+def test_designarena_extractor_rejects_bool_elo_values() -> None:
+    source_text = json.dumps(
+        {
+            "success": True,
+            "arenaType": "models",
+            "category": "uicomponent",
+            "data": [{"modelId": "test-model", "elo": True}],
+        }
+    )
+    assert (
+        extract_designarena_results(
+            source_text,
+            _alias_mapping({"router/test": (("test-model", "off"),)}),
+        ).results
+        == ()
+    )
+
+
+def test_designarena_extractor_rejects_missing_data_field() -> None:
+    source_text = json.dumps({"success": True})
+    assert (
+        extract_designarena_results(
+            source_text,
+            _alias_mapping({"openai/gpt-5.6-sol": ("gpt-5.6-sol", "medium")}),
+        ).results
+        == ()
+    )
+
+
+def test_designarena_eval_configs_have_correct_post_categories() -> None:
+    """Each DesignArena eval POSTs the right category to the shared API URL."""
+    expected_categories = {
+        DESIGNARENA_UI_COMPONENTS_EVAL_ID: "uicomponent",
+        DESIGNARENA_WEBSITE_EVAL_ID: "website",
+        DESIGNARENA_DATA_VIZ_EVAL_ID: "dataviz",
+        DESIGNARENA_GAME_DEV_EVAL_ID: "gamedev",
+        DESIGNARENA_3D_DESIGN_EVAL_ID: "3d",
+        DESIGNARENA_SVG_EVAL_ID: "svg",
+        DESIGNARENA_ASCII_EVAL_ID: "ascii",
+        DESIGNARENA_CODE_OVERALL_EVAL_ID: "allcategories",
+    }
+    for eval_id, expected_category in expected_categories.items():
+        config = PUBLIC_BENCHMARK_EVALS[eval_id]
+        assert config.source_id == "designarena"
+        assert config.extractor is extract_designarena_results
+        assert config.fetch_request is not None
+        assert config.fetch_request.method == "POST"
+        assert config.fetch_request.url == (
+            "https://www.designarena.ai/api/leaderboard"
+        )
+        body = json.loads(config.fetch_request.body)
+        assert body == {"arenaType": "models", "category": expected_category}
+        assert config.fetch_request.headers["referer"] == config.source_url
+
+
 def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> None:
     results = extract_critpt_results(AA_SOURCE_TEXT, AA_TEST_ALIASES).results
 
@@ -1417,6 +1701,8 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 2
     for eval_id in VALS_EVAL_IDS:
         assert by_result[eval_id].score_count == 2
+    for eval_id in DESIGNARENA_EVAL_IDS:
+        assert by_result[eval_id].score_count == 5
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,
@@ -1556,7 +1842,12 @@ async def test_public_benchmark_service_skips_unavailable_sources() -> None:
 async def test_public_benchmark_service_sanitizes_size_limit_errors() -> None:
     class OversizedFetchClient:
         async def fetch_text(
-            self, url: str, *, max_bytes: int, timeout_seconds: float
+            self,
+            url: str,
+            *,
+            max_bytes: int,
+            timeout_seconds: float,
+            request: object | None = None,
         ) -> str:
             raise BenchmarkSourceTooLargeError("raw upstream body was too large")
 

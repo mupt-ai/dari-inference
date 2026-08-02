@@ -52,6 +52,7 @@ def _summary(*, deleted: bool = False) -> EvalSummary:
         description="Public benchmark scores.",
         min_score=0,
         max_score=100,
+        source_name=None,
         source_url=None,
         organization_id="org_123",
         created_by_user_id="user_123",

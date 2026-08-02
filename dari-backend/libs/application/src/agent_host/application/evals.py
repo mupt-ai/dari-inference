@@ -65,6 +65,7 @@ class EvalSummary:
     description: str | None
     min_score: float
     max_score: float
+    source_name: str | None
     source_url: str | None
     organization_id: str | None
     created_by_user_id: str | None
@@ -434,13 +435,15 @@ class EvalService:
         return record
 
     def _summary(self, record: Eval, *, row_count: int) -> EvalSummary:
+        source_name, source_url = _public_benchmark_source(record.id)
         return EvalSummary(
             id=record.id,
             name=record.name,
             description=record.description,
             min_score=record.min_score,
             max_score=record.max_score,
-            source_url=_public_benchmark_source_url(record.id),
+            source_name=source_name,
+            source_url=source_url,
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
             row_count=row_count,
@@ -734,8 +737,8 @@ def _object_attributes(value: object) -> dict[str, object]:
     }
 
 
-def _public_benchmark_source_url(eval_id: str) -> str | None:
+def _public_benchmark_source(eval_id: str) -> tuple[str | None, str | None]:
     config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
     if config is None:
-        return None
-    return config.source_url
+        return None, None
+    return config.source_name, config.source_url
