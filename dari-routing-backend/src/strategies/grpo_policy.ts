@@ -17,10 +17,13 @@ import {
   parseGrpoPolicyCompletion,
   type GrpoPolicyCompletion,
 } from "./grpo_policy_response";
-import type {
-  SelectorAdapterArgs,
-  SelectorBackend,
-  SelectorRun,
+import {
+  SELECTOR_OUTPUT_ATTEMPTS,
+  SelectorOutputError,
+  type SelectorAdapterArgs,
+  type SelectorBackend,
+  type SelectorRun,
+  type SelectorTrace,
 } from "./routing";
 
 const DEFAULT_MAX_PROMPT_TOKENS = 65_536;
@@ -124,58 +127,224 @@ async function callGrpoPolicy(
     policyPrompt.actions,
     leaseTurns,
   );
-  const sample = await requestPolicyCompletion(config, selectorRequest);
-  let selected: ReturnType<typeof parseAnonymousActionSelection>;
-  try {
-    selected = parseAnonymousActionSelection(sample.completion, slots, leaseTurns);
-  } catch {
-    throw invalidPolicyResponse();
-  }
-  const selectedCandidate = args.candidates.find(
-    (candidate) =>
-      candidate.model === selected.candidate.model &&
-      candidate.reasoningEffort === selected.candidate.reasoningEffort,
-  );
-  if (selectedCandidate === undefined) throw invalidPolicyResponse();
-  const decision: RoutingDecision = {
-    selectedModel: selectedCandidate.model,
-    reasoningEffort: selectedCandidate.reasoningEffort,
-    reason:
-      selected.turns === undefined
-        ? `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`
-        : `Policy leased ${selectedCandidate.model}/${selectedCandidate.reasoningEffort} ` +
-          `for ${selected.turns} turns.`,
-    ...(selected.turns === undefined
-      ? {}
-      : { leaseTurnsRemaining: selected.turns - 1 }),
-  };
-  const selectorModel = `grpo-policy/${sample.model}@${sample.hfAdapterRevision.slice(0, 12)}`;
 
-  return {
-    decision,
-    selectorModel,
+  const rejectedOutputTexts: string[] = [];
+  const usages: Array<Record<string, unknown> | null> = [];
+  for (let attempt = 1; attempt <= SELECTOR_OUTPUT_ATTEMPTS; attempt += 1) {
+    let sample: GrpoPolicyCompletion;
+    let rawText = "";
+    try {
+      const result = await fetchPolicyResponse(config, selectorRequest);
+      rawText = safeTruncate(result.rawText);
+      sample = parseGrpoPolicyCompletion(result.body, config.model);
+    } catch (error) {
+      // Network/HTTP errors (selector_execution_failed) and unknown errors
+      // propagate directly without retry, matching the LLM selector.
+      if (error instanceof HttpError && error.code === "selector_invalid_response") {
+        if (attempt < SELECTOR_OUTPUT_ATTEMPTS) {
+          rejectedOutputTexts.push(rawText || failureText(error));
+          continue;
+        }
+        logInvalidPolicyResponse(rawText || failureText(error), "malformed policy output");
+        throw selectorOutputError(
+          invalidPolicyResponse(),
+          args,
+          selectorRequest,
+          rawText || failureText(error),
+          rejectedOutputTexts,
+          usages,
+        );
+      }
+      // Transport error (selector_execution_failed) or unknown error. If we
+      // accumulated context from previous malformed attempts, wrap it so the
+      // selector trace and usage are not lost in telemetry/Sentry.
+      if (rejectedOutputTexts.length > 0 || usages.length > 0) {
+        throw selectorOutputError(
+          error instanceof HttpError ? error : invalidPolicyResponse(),
+          args,
+          selectorRequest,
+          rawText || failureText(error),
+          rejectedOutputTexts,
+          usages,
+        );
+      }
+      throw error;
+    }
+
+    // Record per-attempt usage so rejected attempts that passed the envelope
+    // parse are not invisible in telemetry, matching callLlmSelector.
+    const attemptUsage: Record<string, unknown> = attemptUsageFields(sample);
+
+    let selected: ReturnType<typeof parseAnonymousActionSelection>;
+    try {
+      selected = parseAnonymousActionSelection(sample.completion, slots, leaseTurns);
+    } catch {
+      usages.push(attemptUsage);
+      if (attempt < SELECTOR_OUTPUT_ATTEMPTS) {
+        rejectedOutputTexts.push(sample.completion);
+        continue;
+      }
+      logInvalidPolicyResponse(sample.completion, "unparseable anonymous action");
+      throw selectorOutputError(
+        invalidPolicyResponse(),
+        args,
+        selectorRequest,
+        sample.completion,
+        rejectedOutputTexts,
+        usages,
+      );
+    }
+    const selectedCandidate = args.candidates.find(
+      (candidate) =>
+        candidate.model === selected.candidate.model &&
+        candidate.reasoningEffort === selected.candidate.reasoningEffort,
+    );
+    if (selectedCandidate === undefined) {
+      usages.push(attemptUsage);
+      if (attempt < SELECTOR_OUTPUT_ATTEMPTS) {
+        rejectedOutputTexts.push(sample.completion);
+        continue;
+      }
+      logInvalidPolicyResponse(sample.completion, "action resolved to no candidate");
+      throw selectorOutputError(
+        invalidPolicyResponse(),
+        args,
+        selectorRequest,
+        sample.completion,
+        rejectedOutputTexts,
+        usages,
+      );
+    }
+    const decision: RoutingDecision = {
+      selectedModel: selectedCandidate.model,
+      reasoningEffort: selectedCandidate.reasoningEffort,
+      reason:
+        selected.turns === undefined
+          ? `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`
+          : `Policy leased ${selectedCandidate.model}/${selectedCandidate.reasoningEffort} ` +
+            `for ${selected.turns} turns.`,
+      ...(selected.turns === undefined
+        ? {}
+        : { leaseTurnsRemaining: selected.turns - 1 }),
+    };
+    const selectorModel = `grpo-policy/${sample.model}@${sample.hfAdapterRevision.slice(0, 12)}`;
+
+    // Accumulate the winning attempt's usage into the rejected totals.
+    usages.push({
+      ...attemptUsage,
+      selected_action: selected.action,
+      ...(selected.turns === undefined ? {} : { selected_lease_turns: selected.turns }),
+    });
+
+    return {
+      decision,
+      selectorModel,
+      candidates: args.candidates,
+      selectorInput: args.selectorInput,
+      selectorRequest,
+      // The literal model output: thinking trace (when serving exposes it)
+      // followed by the action JSON, so decision details show why it chose.
+      outputText:
+        sample.reasoning === undefined
+          ? sample.completion
+          : `<think>${sample.reasoning}</think>${sample.completion}`,
+      ...(rejectedOutputTexts.length > 0
+        ? { rejectedOutputTexts: [...rejectedOutputTexts] }
+        : {}),
+      usage: aggregateGrpoUsage(usages),
+      latencyMs: Date.now() - args.startedAt,
+    };
+  }
+  // Unreachable: the loop either returns or throws on every path.
+  throw invalidPolicyResponse();
+}
+
+function selectorOutputError(
+  error: HttpError,
+  args: SelectorAdapterArgs,
+  selectorRequest: ChatCompletionRequest,
+  outputText: string,
+  rejectedOutputTexts: string[],
+  usages?: Array<Record<string, unknown> | null>,
+): SelectorOutputError {
+  const trace: SelectorTrace = {
+    selectorModel: "grpo-policy",
     candidates: args.candidates,
     selectorInput: args.selectorInput,
     selectorRequest,
-    // The literal model output: thinking trace (when serving exposes it)
-    // followed by the action JSON, so decision details show why it chose.
-    outputText:
-      sample.reasoning === undefined
-        ? sample.completion
-        : `<think>${sample.reasoning}</think>${sample.completion}`,
-    usage: {
-      input: sample.promptTokens,
-      output: sample.completionTokens,
-      policy_model: sample.model,
-      policy_revision: sample.hfAdapterRevision,
-      completion_token_count: sample.completionTokens,
-      thinking_token_count: sample.thinkingTokens,
-      inference_latency_ms: sample.inferenceLatencyMs,
-      selected_action: selected.action,
-      ...(selected.turns === undefined ? {} : { selected_lease_turns: selected.turns }),
-    },
+    outputText,
+    ...(rejectedOutputTexts.length > 0
+      ? { rejectedOutputTexts: [...rejectedOutputTexts] }
+      : {}),
+    usage: usages !== undefined ? aggregateGrpoUsage(usages) : null,
     latencyMs: Date.now() - args.startedAt,
   };
+  return new SelectorOutputError(error, trace);
+}
+
+function logInvalidPolicyResponse(rawText: string, reason: string): void {
+  console.error(
+    "GRPO policy returned an invalid response",
+    JSON.stringify({ reason, completion: rawText }),
+  );
+}
+
+function failureText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+// Extracts the per-attempt usage shape (before selected_action and
+// selected_lease_turns are known) so it can be accumulated across retries.
+function attemptUsageFields(sample: GrpoPolicyCompletion): Record<string, unknown> {
+  return {
+    input: sample.promptTokens,
+    output: sample.completionTokens,
+    policy_model: sample.model,
+    policy_revision: sample.hfAdapterRevision,
+    completion_token_count: sample.completionTokens,
+    thinking_token_count: sample.thinkingTokens,
+    inference_latency_ms: sample.inferenceLatencyMs,
+  };
+}
+
+// Sums numeric fields across every recorded attempt and takes the last
+// attempt's metadata (policy_model, policy_revision, selected_action, etc.).
+function aggregateGrpoUsage(
+  usages: Array<Record<string, unknown> | null>,
+): Record<string, unknown> | null {
+  const records = usages.filter(
+    (usage): usage is Record<string, unknown> => usage !== null,
+  );
+  if (records.length === 0) return null;
+  const aggregate: Record<string, unknown> = { ...records.at(-1) };
+  for (const key of [
+    "input",
+    "output",
+    "completion_token_count",
+    "thinking_token_count",
+    "inference_latency_ms",
+  ]) {
+    const total = sumFiniteField(records, key);
+    if (total !== null) aggregate[key] = total;
+  }
+  return aggregate;
+}
+
+function sumFiniteField(
+  records: Array<Record<string, unknown>>,
+  key: string,
+): number | null {
+  const values = records.flatMap((record) =>
+    typeof record[key] === "number" && Number.isFinite(record[key])
+      ? [record[key] as number]
+      : [],
+  );
+  return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function safeTruncate(value: string, limit = 4096): string {
+  return value.length > limit ? `${value.slice(0, limit)}…` : value;
 }
 
 function policySelectorRequest(
@@ -209,10 +378,20 @@ function policySelectorRequest(
   };
 }
 
-async function requestPolicyCompletion(
+// Performs the HTTP call only; parsing happens in callGrpoPolicy's retry
+// loop so a malformed body can be captured in the selector trace and retried.
+// Returns both the parsed JSON body and the raw response text, so a
+// JSON-level parse failure still leaves the raw text available for the
+// selector trace.
+export type PolicyFetchResult = {
+  body: unknown;
+  rawText: string;
+};
+
+async function fetchPolicyResponse(
   config: Required<GrpoPolicyConfig>,
   body: ChatCompletionRequest,
-): Promise<GrpoPolicyCompletion> {
+): Promise<PolicyFetchResult> {
   let response: Response;
   try {
     response = await fetch(`${config.endpoint}/chat/completions`, {
@@ -238,12 +417,18 @@ async function requestPolicyCompletion(
       "selector_execution_failed",
     );
   }
-
+  const rawText = await response.text();
+  let parsedBody: unknown;
   try {
-    return parseGrpoPolicyCompletion(await response.json(), config.model);
+    parsedBody = JSON.parse(rawText);
   } catch {
-    throw invalidPolicyResponse();
+    // A 200 with a body that is not valid JSON is a malformed policy output,
+    // not a transport failure. Return undefined body so the retry loop can
+    // capture rawText in the trace and retry; the envelope parser will throw
+    // selector_invalid_response on the undefined body.
+    parsedBody = undefined;
   }
+  return { body: parsedBody, rawText };
 }
 
 function requiredConfigValue(value: string, label: string): string {

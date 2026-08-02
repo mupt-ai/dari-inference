@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { createGrpoPolicySelectorBackend } from "./grpo_policy";
 import { parseGrpoPolicyCompletion } from "./grpo_policy_response";
-import { selectModel } from "./routing";
+import { selectModel, selectorTraceFromError } from "./routing";
 import { selectorBackendsFromEnvironment } from "./selector_backends";
 
 const policyModel = "router-grpo-fullctx150-nf4";
@@ -353,6 +353,282 @@ test("rejects inconsistent policy usage metadata", () => {
   expect(() => parseGrpoPolicyCompletion(response, policyModel)).toThrow(
     "GRPO policy returned an invalid response.",
   );
+});
+
+test("retries a malformed GRPO action once and retains the rejected output", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    const [action] = policyActions(body);
+    return Response.json(
+      policyResponse(
+        completions === 1 ? '{"action":"unavailable"}' : JSON.stringify({ action }),
+      ),
+    );
+  }) as typeof fetch;
+
+  const run = await selectModel({
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+
+  expect(completions).toBe(2);
+  expect(run.rejectedOutputTexts).toEqual(['{"action":"unavailable"}']);
+  expect(run.outputText).toMatch(/^\{"action":"[A-Z]+"\}$/);
+});
+
+test("exposes both malformed GRPO attempts in the failed selector trace", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    return Response.json(policyResponse('{"action":"unavailable"}'));
+  }) as typeof fetch;
+
+  let thrown: unknown;
+  try {
+    await selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      selectorBackend,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(completions).toBe(2);
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+  expect(selectorTraceFromError(thrown)).toMatchObject({
+    selectorModel: "grpo-policy",
+    outputText: '{"action":"unavailable"}',
+    rejectedOutputTexts: ['{"action":"unavailable"}'],
+  });
+});
+
+test("retries an empty GRPO completion envelope before failing", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    return Response.json(policyResponse(""));
+  }) as typeof fetch;
+
+  let thrown: unknown;
+  try {
+    await selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      selectorBackend,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(completions).toBe(2);
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+  const trace = selectorTraceFromError(thrown);
+  expect(trace?.outputText).toContain('"content":""');
+  expect(trace?.rejectedOutputTexts?.[0]).toContain('"content":""');
+});
+
+test("retries a truncated (unparseable) policy body before failing", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    // A truncated JSON body: valid enough to start parsing, incomplete enough
+    // to make response.json() throw — what a vLLM event-loop crash mid-
+    // generation leaves the HTTP handler with.
+    const truncated = '{"object":"chat.completion","choices":[{' + '';
+    return new Response(truncated, {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  let thrown: unknown;
+  try {
+    await selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      selectorBackend,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(completions).toBe(2);
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+  const trace = selectorTraceFromError(thrown);
+  expect(trace?.outputText).toContain("chat.completion");
+  expect(trace?.rejectedOutputTexts).toHaveLength(1);
+});
+
+test("transport error on retry preserves accumulated rejected output and usage", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    // Attempt 1: valid envelope, unparseable action (accumulates trace + usage).
+    // Attempt 2: network failure (transport error that would normally drop context).
+    if (completions === 1) {
+      return Response.json(policyResponse('{"action":"unavailable"}'));
+    }
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+
+  let thrown: unknown;
+  try {
+    await selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      selectorBackend,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(completions).toBe(2);
+  // Transport error preserves its original code, not relabeled.
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "selector_execution_failed",
+  });
+  // But the accumulated trace from attempt 1 is still attached.
+  const trace = selectorTraceFromError(thrown);
+  expect(trace?.outputText).toContain("GRPO policy request failed");
+  expect(trace?.rejectedOutputTexts).toEqual(['{"action":"unavailable"}']);
+  // Usage from attempt 1 (envelope parsed) is preserved.
+  expect(trace?.usage).toMatchObject({
+    input: 100,
+    output: 3,
+    completion_token_count: 3,
+  });
+});
+
+test("failure trace includes accumulated usage across malformed attempts", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    // Both attempts: valid envelope, unparseable action.
+    return Response.json(policyResponse('{"action":"unavailable"}', 5));
+  }) as typeof fetch;
+
+  let thrown: unknown;
+  try {
+    await selectModel({
+      request: {
+        model: "dari/routing",
+        messages: [{ role: "user", content: "hello" }],
+      },
+      candidates: mediumCandidates(
+        "openai/gpt-4.1-mini",
+        "anthropic/claude-sonnet-4-6",
+      ),
+      selectorBackend,
+    });
+  } catch (error) {
+    thrown = error;
+  }
+
+  expect(completions).toBe(2);
+  expect(thrown).toMatchObject({
+    status: 502,
+    code: "selector_invalid_response",
+  });
+  // Usage from both attempts (5 completion tokens each, 100 prompt each) is
+  // accumulated in the failure trace.
+  const trace = selectorTraceFromError(thrown);
+  expect(trace?.usage).toMatchObject({
+    input: 200,
+    output: 10,
+    completion_token_count: 10,
+  });
 });
 
 function mediumCandidates(...models: string[]) {

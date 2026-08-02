@@ -161,9 +161,13 @@ export function createLlmSelectorBackend(config: {
   };
 }
 
-const SELECTOR_OUTPUT_ATTEMPTS = 2;
+export const SELECTOR_OUTPUT_ATTEMPTS = 2;
 
-class SelectorOutputError extends HttpError {
+// Exported so the GRPO policy selector can attach the raw policy completion
+// to failures the same way the LLM selector does. Without this wrapping,
+// selectorTraceFromError() returns null for GRPO failures and the malformed
+// completion is never reported to Sentry/telemetry.
+export class SelectorOutputError extends HttpError {
   readonly selectorTrace: SelectorTrace;
 
   constructor(error: HttpError, selectorTrace: SelectorTrace) {
