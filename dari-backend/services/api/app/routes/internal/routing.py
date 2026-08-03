@@ -113,12 +113,17 @@ async def resolve_model_router(
     # runtime; agent-session resolves (by organization id) are billed by the
     # session worker, so skip the credit aggregation for them.
     credit_exhausted = False
-    if payload.api_key is not None and any(
-        source == "managed" for source in resolved.provider_key_sources.values()
-    ):
-        credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
-            session, organization_id=resolved.organization_id
+    org_credits_exhausted = False
+    if payload.api_key is not None:
+        org_credits_exhausted = (
+            await cost_event_service.is_organization_credit_exhausted(
+                session, organization_id=resolved.organization_id
+            )
         )
+        if any(
+            source == "managed" for source in resolved.provider_key_sources.values()
+        ):
+            credit_exhausted = org_credits_exhausted
     public_eval_catalog = None
     if payload.include_public_eval_catalog:
         public_eval_catalog = await eval_service.resolve_public_catalog(
@@ -142,6 +147,7 @@ async def resolve_model_router(
         ),
         eval_score_imputation=resolved.eval_score_imputation,
         credit_exhausted=credit_exhausted,
+        org_credits_exhausted=org_credits_exhausted,
         routing_strategy=resolved.routing_strategy,
         custom_config=(
             resolved.custom_config.to_json()

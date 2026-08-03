@@ -359,7 +359,11 @@ function usagePayload(message: { usage?: unknown }): Record<string, unknown> {
   return {
     prompt_tokens: prompt,
     completion_tokens: completion,
-    total_tokens: numeric(usage.totalTokens) || prompt + completion,
+    // OpenAI counts cached tokens inside prompt_tokens; once cache tokens are
+    // folded in, recompute the total rather than trusting upstream totalTokens.
+    total_tokens: cacheRead || cacheWrite
+      ? prompt + completion
+      : numeric(usage.totalTokens) || prompt + completion,
     ...(cacheRead || cacheWrite
       ? { prompt_tokens_details: { cached_tokens: cacheRead, cache_write_tokens: cacheWrite } }
       : {}),

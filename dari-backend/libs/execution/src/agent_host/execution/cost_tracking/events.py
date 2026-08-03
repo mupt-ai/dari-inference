@@ -23,6 +23,7 @@ class CostEventProvider(StrEnum):
     ANTHROPIC = "anthropic"
     E2B = "e2b"
     MODAL = "modal"
+    DARI = "dari"
 
 
 class CostEventKind(StrEnum):

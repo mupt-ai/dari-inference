@@ -5,6 +5,7 @@ import {
 } from "../ingress/codex";
 import { handleChatCompletions } from "../ingress/chat_completions";
 import { handleAnthropicMessages } from "../ingress/anthropic_messages";
+import { handleAutoRouterSelect } from "../ingress/auto_router";
 import {
   initPostHog,
   shutdownPostHog,
@@ -60,6 +61,10 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
     }
     if (endpoint?.protocol === "models" && request.method === "GET") {
       return await handleModels(request, endpoint.routerId);
+    }
+
+    if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
+      return await handleAutoRouterSelect(request, selectorBackends);
     }
 
     return errorResponse(new HttpError(404, "Not found", "not_found"));

@@ -1,3 +1,5 @@
+import { encodeOpenAIReasoningSignature } from "@dari/router-core";
+
 import { HttpError } from "../http/errors";
 import type {
   InteractionContent,
@@ -217,14 +219,11 @@ function thinkingContent(
     return {
       type: "thinking",
       thinking: [...item.summary, ...item.content].join("\n"),
-      thinkingSignature: JSON.stringify({
-        type: "reasoning",
+      thinkingSignature: encodeOpenAIReasoningSignature({
         ...(providerItemId ? { id: providerItemId } : {}),
-        summary: item.summary.map((text) => ({ type: "summary_text", text })),
-        ...(item.content.length
-          ? { content: item.content.map((text) => ({ type: "reasoning_text", text })) }
-          : {}),
-        encrypted_content: continuation.encryptedContent,
+        summary: item.summary,
+        content: item.content,
+        encryptedContent: continuation.encryptedContent,
       }),
     };
   }

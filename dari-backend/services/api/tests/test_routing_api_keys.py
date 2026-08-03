@@ -140,6 +140,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "credit_exhausted": False,
+        "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
@@ -197,6 +198,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         **resolved.json(),
         "api_key_id": None,
         "attributed_user_id": None,
+        "credit_exhausted": False,
+        "org_credits_exhausted": False,
     }
     assert missing_resolve_identity.status_code == 400
     assert deleted.status_code == 200
@@ -540,6 +543,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "credit_exhausted": False,
+        "org_credits_exhausted": False,
         "routing_strategy": "slm",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
@@ -859,7 +863,7 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
     assert resolved.json()["evals"] == []
 
 
-def test_internal_resolve_reports_credit_exhausted_for_managed_routers() -> None:
+def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -912,8 +916,10 @@ def test_internal_resolve_reports_credit_exhausted_for_managed_routers() -> None
     assert user_router.status_code == 201
     assert resolved_managed.status_code == 200
     assert resolved_managed.json()["credit_exhausted"] is True
+    assert resolved_managed.json()["org_credits_exhausted"] is True
     assert resolved_user.status_code == 200
     assert resolved_user.json()["credit_exhausted"] is False
+    assert resolved_user.json()["org_credits_exhausted"] is True
 
 
 def test_internal_routing_usage_records_managed_cost_event() -> None:

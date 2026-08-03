@@ -12,3 +12,5 @@ await import("./server_cache_telemetry.cases");
 await import("./server_activity_telemetry.cases");
 await import("./server_stream_billing.cases");
 await import("./server_speculative.cases");
+await import("./server_auto_router.cases");
+await import("./server_continuation_errors.cases");

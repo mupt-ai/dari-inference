@@ -576,7 +576,10 @@ class ResolveRouterResponseBody(BaseModel):
     fast_models: list[str] = Field(default_factory=list)
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
+    # Managed-serving exhaustion: set only when the router has a Dari-managed provider key.
     credit_exhausted: bool = False
+    # Org-level exhaustion regardless of key sources; false for agent-session resolves.
+    org_credits_exhausted: bool = False
 
 
 class RoutingUsageIngest(BaseModel):
@@ -886,7 +889,7 @@ class RecordRoutingUsagePayload(BaseModel):
 
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
-    provider: Literal["fireworks", "openai", "anthropic"]
+    provider: Literal["fireworks", "openai", "anthropic", "dari"]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)
     input_tokens: int = Field(ge=0)

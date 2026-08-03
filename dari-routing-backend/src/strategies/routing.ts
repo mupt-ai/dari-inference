@@ -257,8 +257,12 @@ async function callLlmSelector(
     const text = assistantText(message);
     usages.push(isRecord(message.usage) ? message.usage : null);
     try {
+      // The managed LLM selector never negotiates leases, so drop any
+      // lease_turns_remaining a non-strict provider stamps on the output.
+      const { leaseTurnsRemaining: _leaseTurnsRemaining, ...decision } =
+        parseSelectorDecision(text).decision;
       return {
-        decision: parseSelectorDecision(text).decision,
+        decision,
         selectorModel: args.selectorModel,
         candidates: args.candidates,
         selectorInput: args.selectorInput,

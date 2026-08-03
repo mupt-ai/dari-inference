@@ -1,4 +1,4 @@
-import { RouterCoreError } from "@dari/router-core";
+import { RouterCoreError, RouterFrameworkError } from "@dari/router-core";
 
 export class HttpError extends Error {
   readonly status: number;
@@ -30,9 +30,21 @@ export function httpErrorFrom(error: RouterCoreError): HttpError {
   return new HttpError(CORE_ERROR_STATUS[error.kind], error.message, error.code, error.param);
 }
 
+export function rethrowFrameworkErrorAsHttp(error: unknown, status: number): never {
+  throw error instanceof RouterFrameworkError
+    ? new HttpError(status, error.message, error.code, error.param)
+    : error;
+}
+
 // Error code for logging/telemetry, covering both transport and core errors.
 export function errorCode(error: unknown, fallback: string): string {
-  if (error instanceof HttpError || error instanceof RouterCoreError) return error.code;
+  if (
+    error instanceof HttpError
+    || error instanceof RouterCoreError
+    || error instanceof RouterFrameworkError
+  ) {
+    return error.code;
+  }
   return fallback;
 }
 
@@ -68,6 +80,14 @@ function normalizeError(error: unknown): {
   if (error instanceof RouterCoreError) {
     return {
       status: CORE_ERROR_STATUS[error.kind],
+      message: error.message,
+      code: error.code,
+      param: error.param,
+    };
+  }
+  if (error instanceof RouterFrameworkError) {
+    return {
+      status: error.status,
       message: error.message,
       code: error.code,
       param: error.param,

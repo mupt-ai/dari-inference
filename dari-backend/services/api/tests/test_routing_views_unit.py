@@ -544,6 +544,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.model_fallback_enabled is False
     assert response.fallback_requires_different_provider is False
     assert response.credit_exhausted is False
+    assert response.org_credits_exhausted is False
     assert router_service.calls == [
         (
             "resolve_router",
@@ -566,6 +567,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=FakeCostEventService(credit_exhausted=True),
     )
     assert exhausted.credit_exhausted is True
+    assert exhausted.org_credits_exhausted is True
 
     # Agent-session resolves by organization id are billed by the session
     # worker, so the credit aggregation must not run for them.
@@ -580,6 +582,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=worker_cost_service,
     )
     assert worker_resolve.credit_exhausted is False
+    assert worker_resolve.org_credits_exhausted is False
     assert worker_cost_service.calls == 0
 
     default_worker_service = FakeRouterService(result=resolved)

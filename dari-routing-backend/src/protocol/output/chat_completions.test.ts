@@ -73,6 +73,32 @@ test("maps tool-call messages to OpenAI chat completion shape", () => {
   });
 });
 
+test("recomputes total_tokens when cache tokens are folded into prompt_tokens", () => {
+  const response = chatCompletionResponse({
+    id: "req_cached",
+    model: "openai/gpt-4.1-mini",
+    routing,
+    output: interactionOutput({
+      usage: { ...zeroUsage(), input: 10, output: 3, cacheRead: 2, cacheWrite: 1, totalTokens: 13 },
+      items: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "text", text: "hi" }],
+          contentShape: "parts",
+        },
+      ],
+    }),
+  });
+
+  expect(response.usage).toEqual({
+    prompt_tokens: 13,
+    completion_tokens: 3,
+    total_tokens: 16,
+    prompt_tokens_details: { cached_tokens: 2, cache_write_tokens: 1 },
+  });
+});
+
 test("maps hosted search output to a Chat-visible tool call", () => {
   const payload = {
     type: "web_search_call",

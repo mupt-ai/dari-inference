@@ -1,5 +1,14 @@
 import type { HardCapability, ReasoningEffort } from "@dari/router-core";
 
+export type {
+  ProviderIdentity,
+  ProviderContinuationState,
+} from "@dari/router-core";
+import type {
+  ProviderContinuationState,
+  ProviderIdentity,
+} from "@dari/router-core";
+
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
 
 export type InteractionResponseFormat =
@@ -11,33 +20,6 @@ export type InteractionResponseFormat =
       schema: Record<string, unknown>;
       strict?: boolean;
       description?: string;
-    };
-
-export type ProviderIdentity = {
-  provider: string;
-  api: string;
-  model: string;
-};
-
-export type ProviderContinuationState =
-  | {
-      kind: "openai_reasoning";
-      source: ProviderIdentity;
-      encryptedContent: string;
-      providerItemId?: string;
-      hostedToolCallIds?: string[];
-      hostedToolCallOffsets?: number[];
-    }
-  | {
-      kind: "anthropic_thinking";
-      source: ProviderIdentity;
-      thinking: string;
-      signature: string;
-    }
-  | {
-      kind: "anthropic_redacted_thinking";
-      source: ProviderIdentity;
-      data: string;
     };
 
 export type InteractionText = {

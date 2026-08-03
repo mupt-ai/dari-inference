@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 
+import { HttpError } from "../http/errors";
 import {
   decodeUntrustedProviderContinuationState,
   encodeProviderContinuationState,
+  providerIdentityFromModel,
 } from "./provider_continuation_state";
 import type { ProviderContinuationState } from "./types";
 
@@ -96,7 +98,29 @@ test.each([
     state: { thinking: "summary", signature: "" },
   }),
 ])("malformed or unsupported Dari continuation envelopes fail explicitly", (encoded) => {
-  expect(() => decodeUntrustedProviderContinuationState(encoded)).toThrow();
+  let thrown: unknown;
+  try {
+    decodeUntrustedProviderContinuationState(encoded);
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(HttpError);
+  expect(thrown).toMatchObject({
+    status: 400,
+    code: "invalid_provider_continuation_state",
+    param: "input.reasoning.encrypted_content",
+  });
+});
+
+test("model metadata without provider identity fails as a 502 provider configuration error", () => {
+  let thrown: unknown;
+  try {
+    providerIdentityFromModel({ id: "gpt-5.5" });
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(HttpError);
+  expect(thrown).toMatchObject({ status: 502, code: "provider_configuration_error" });
 });
 
 test("encoded continuation state is bounded before decoding", () => {

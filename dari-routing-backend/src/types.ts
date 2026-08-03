@@ -75,5 +75,8 @@ export type ResolvedRouter = {
   fast_models?: string[];
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
+  // Managed-serving exhaustion: set only when the router has a Dari-managed provider key.
   credit_exhausted?: boolean;
+  // Org-level exhaustion regardless of key sources; gates spend that always bills org credits.
+  org_credits_exhausted?: boolean;
 };

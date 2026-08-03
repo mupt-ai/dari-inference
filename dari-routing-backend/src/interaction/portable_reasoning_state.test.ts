@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { HttpError } from "../http/errors";
 import {
   decodeUntrustedPortableReasoningState,
   encodePortableReasoningState,
@@ -24,4 +25,15 @@ test("portable reasoning state rejects malformed Dari envelopes and ignores prov
   expect(decodeUntrustedPortableReasoningState("provider-native-signature")).toBeNull();
   expect(() => decodeUntrustedPortableReasoningState("dari-ir-v2.e30")).toThrow("version is not supported");
   expect(() => decodeUntrustedPortableReasoningState("dari-ir-v1.e30")).toThrow("schema is invalid");
+});
+
+test("portable reasoning decode failures surface the hosted 400 contract", () => {
+  let thrown: unknown;
+  try {
+    decodeUntrustedPortableReasoningState("dari-ir-v2.e30");
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(HttpError);
+  expect(thrown).toMatchObject({ status: 400, code: "invalid_provider_continuation_state" });
 });

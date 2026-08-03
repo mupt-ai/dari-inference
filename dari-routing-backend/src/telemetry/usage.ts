@@ -13,6 +13,14 @@ export type RoutingUsageContext = {
   startedAt: Date;
 };
 
+// Gates spend that always bills org credits on org_credits_exhausted; older
+// control planes omit the flag, which reads as not exhausted.
+export function assertOrgCreditsForSelectionFee(billable: boolean, credentials: ResolvedRouter): void {
+  if (billable && credentials.org_credits_exhausted === true) {
+    throw creditExhaustedError();
+  }
+}
+
 /**
  * Reject billable requests before the routing decision when every possible
  * selection would be credit-gated anyway, so exhausted orgs cannot burn

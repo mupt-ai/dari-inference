@@ -544,6 +544,33 @@ test("credit exhaustion disables speculation when only the incumbent key is user
   expect(testState.usageCalls).toHaveLength(0);
 });
 
+test("a zero-credit BYOK org keeps speculative execution on the completion path", async () => {
+  const payload = chatTurn();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: twoModelRouter({
+      provider_keys: { openai: "sk-user-openai", anthropic: "sk-user-anthropic" },
+      provider_key_sources: { openai: "user", anthropic: "user" },
+      routing_strategy: "custom",
+      custom_config: { rules: [
+        { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
+        { when: "complex", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
+      ] },
+      credit_exhausted: false,
+      org_credits_exhausted: true,
+      speculative_routing: true,
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-byok-exhausted" })],
+    }),
+  });
+
+  const response = await postChat(payload);
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+    DEFAULT_SELECTOR_MODEL,
+  ]);
+  expect(testState.usageCalls).toHaveLength(0);
+});
+
 test("custom speculation does not serve a previous model removed from current rules", async () => {
   const payload = { ...chatTurn(), stream: true };
   selectAnthropic();
