@@ -58,7 +58,7 @@ for the deployment. All deployment identity and runtime choices are explicit:
 GPU request-timeout window per gateway container. Each gateway container accepts
 one request at a time, which gives every accepted scale-to-zero request enough
 time to clear the single-GPU queue. The CPU gateway loads the pinned tokenizer
-from the model-cache volume and rejects over-limit prompts before invoking H100.
+from the model-cache volume and rejects over-limit prompts before invoking the configured GPU.
 
 HF privacy is not configurable: the deployer always requires a private model
 repository. The two-file upload allowlist and pre-GPU authentication are also
