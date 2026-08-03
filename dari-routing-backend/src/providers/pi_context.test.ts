@@ -497,6 +497,35 @@ test("rejects malformed function arguments instead of silently replacing them", 
   ).toThrow("must contain a JSON object");
 });
 
+test("server tools pass through to Anthropic without a description field", () => {
+  const request = interaction({
+    tools: [
+      { kind: "server_tool", type: "tool_search_tool_regex_20251119", name: "tool_search_tool_regex" },
+      {
+        kind: "function",
+        name: "get_weather",
+        description: "Get the weather.",
+        parameters: { type: "object", properties: { city: { type: "string" } } },
+        deferLoading: true,
+      },
+    ],
+  });
+
+  const context = buildContext(request, CLAUDE);
+  expect(context.tools).toEqual([
+    { name: "tool_search_tool_regex", type: "tool_search_tool_regex_20251119", serverTool: true },
+    {
+      name: "get_weather",
+      description: "Get the weather.",
+      parameters: { type: "object", properties: { city: { type: "string" } } },
+      deferLoading: true,
+    },
+  ]);
+
+  const fireworks = buildContext(request, FIREWORKS);
+  expect((fireworks.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["get_weather"]);
+});
+
 function interaction(overrides: Partial<InteractionRequest>): InteractionRequest {
   return {
     sourceProtocol: "openai_responses",

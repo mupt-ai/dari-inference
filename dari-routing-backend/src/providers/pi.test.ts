@@ -984,6 +984,41 @@ test("preserves strict tool declarations in OpenAI provider payloads", () => {
   });
 });
 
+test("anthropic strict tools patch preserves Pi's defer_loading placement", () => {
+  const parameters = { type: "object", properties: { city: { type: "string" } } };
+  const options = buildOptions(
+    {
+      sourceProtocol: "anthropic_messages",
+      model: "dari/routing",
+      items: [],
+      generation: {},
+      stream: true,
+      tools: [
+        { kind: "function", name: "deferred_tool", parameters, deferLoading: true },
+        { kind: "function", name: "force_loaded_tool", parameters, deferLoading: true },
+      ],
+    },
+    "sk-test",
+    "anthropic/claude-fable-5",
+    modelFixtures["anthropic/claude-fable-5"],
+    piFixture
+  );
+
+  // Pi placed one tool in the deferred batch and force-loaded the other; the
+  // patch must not re-add defer_loading from the interaction definition.
+  expect((options.onPayload as (payload: unknown) => unknown)({
+    tools: [
+      { name: "force_loaded_tool", input_schema: { type: "object" } },
+      { name: "deferred_tool", input_schema: { type: "object" }, defer_loading: true },
+    ],
+  })).toEqual({
+    tools: [
+      { name: "force_loaded_tool", input_schema: parameters },
+      { name: "deferred_tool", input_schema: parameters, defer_loading: true },
+    ],
+  });
+});
+
 test("Claude Fable 5 is available in the Pi model registry", () => {
   const anthropic = getModel("anthropic", "claude-fable-5");
 

@@ -309,7 +309,8 @@ function readableContent(content: InteractionContent[]): string {
 function toolToPi(tool: Exclude<InteractionTool, { kind: "hosted" }>): Record<string, unknown> {
   const result: Record<string, unknown> = {
     name: (tool.kind === "server_tool" ? tool.name : toolWireName(tool.namespace, tool.name)),
-    description: tool.description ?? "",
+    // Anthropic rejects description on server tool definitions as an extra input.
+    ...(tool.kind === "server_tool" ? {} : { description: tool.description ?? "" }),
   };
   if (tool.kind === "function") {
     result.parameters = tool.parameters ?? { type: "object", properties: {} };

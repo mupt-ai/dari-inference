@@ -291,11 +291,14 @@ function payloadWithStrictTools(
       if (model.api === "anthropic-messages") {
         const tool = typeof entry.name === "string" ? definitions.get(entry.name) : undefined;
         if (!tool || tool.kind !== "function") return entry;
+        // defer_loading is intentionally not restored from the definition:
+        // Pi decides placement (deferred batch vs force-loaded immediate), and
+        // re-adding it here would recreate the cache_control/defer_loading
+        // combination Anthropic rejects. The entry spread preserves Pi's choice.
         return {
           ...entry,
           ...(tool.parameters !== undefined ? { input_schema: tool.parameters } : {}),
           ...(tool.strict !== undefined ? { strict: tool.strict } : {}),
-          ...(tool.deferLoading ? { defer_loading: true } : {}),
         };
       }
       const definition = model.api === "openai-completions" && isRecord(entry.function) ? entry.function : entry;
