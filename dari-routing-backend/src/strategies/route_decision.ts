@@ -68,6 +68,7 @@ export async function routeDecision(
     modelFallbackEnabled: credentials.model_fallback_enabled !== false,
     fallbackRequiresDifferentProvider:
       credentials.fallback_requires_different_provider !== false,
+    imputeEvalScores: credentials.eval_score_imputation === true,
   });
   return {
     decision: run.decision,

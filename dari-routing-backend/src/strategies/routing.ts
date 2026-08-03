@@ -121,6 +121,7 @@ export type SelectModelArgs = {
   sessionId?: string;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
+  imputeEvalScores?: boolean;
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -200,6 +201,7 @@ export async function selectModel(
     messages: selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages,
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
+    imputeEvalScores: args.imputeEvalScores,
   });
   const runArgs: SelectorAdapterArgs = {
     ...args,

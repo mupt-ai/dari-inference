@@ -49,6 +49,7 @@ class RouterTemplateConfigBody(BaseModel):
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
+    eval_score_imputation: bool = False
 
 
 class RouterTemplateMutationPayload(RouterTemplateConfigBody):

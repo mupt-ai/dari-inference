@@ -68,6 +68,7 @@ def _designarena_fetch_request(
         url=DESIGNARENA_LEADERBOARD_API_URL,
     )
 
+
 AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
 AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
 AA_CRITPT_EVAL_ID = "evl_public_aa_critpt"

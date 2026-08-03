@@ -154,9 +154,11 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.fallback_requires_different_provider is True
     assert default_strategy.personal_oauth_enabled is True
     assert default_strategy.personal_oauth_fallback_enabled is True
+    assert default_strategy.eval_score_imputation is False
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
+    assert speculative_routing_disabled.eval_score_imputation is False
     assert described.routing_strategy == "custom"
     assert described.custom_config is not None
     assert described.custom_config.rules[0].when == "planning and architecture"

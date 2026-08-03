@@ -64,6 +64,9 @@ export type ResolvedRouter = {
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
   evals?: RouterEval[];
+  // When true, the selector prompt fills missing per-level eval scores by
+  // linear interpolation between bracketing known levels.
+  eval_score_imputation?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

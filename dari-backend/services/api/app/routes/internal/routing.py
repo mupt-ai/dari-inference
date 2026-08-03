@@ -140,6 +140,7 @@ async def resolve_model_router(
         fallback_requires_different_provider=(
             resolved.fallback_requires_different_provider
         ),
+        eval_score_imputation=resolved.eval_score_imputation,
         credit_exhausted=credit_exhausted,
         routing_strategy=resolved.routing_strategy,
         custom_config=(

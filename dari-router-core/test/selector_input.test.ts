@@ -112,3 +112,88 @@ test("normalizes a thinking-level-agnostic score row against the same population
     z_score: 0,
   });
 });
+
+const MID: RoutingCandidate = { model: "fireworks/mid", reasoningEffort: "medium" };
+
+function imputedInput(
+  card: RouterEval,
+  candidates: RoutingCandidate[],
+): SelectorInputResult {
+  return buildSelectorInput({
+    candidates,
+    evals: [card],
+    previousDecision: null,
+    costEstimates: null,
+    messages: [{ role: "user", content: "Fix the failing test." }],
+    imputeEvalScores: true,
+  });
+}
+
+test("leaves the scorecard empty when imputation is off and only other levels are scored", () => {
+  const input = selectorInput(
+    evalCard([
+      { model_id: MID.model, thinking_level: "low", score: 40 },
+      { model_id: MID.model, thinking_level: "high", score: 80 },
+    ]),
+    [MID],
+  );
+  // No exact medium and no generic Any -> no row for the candidate.
+  expect(input.imported_evals).toHaveLength(0);
+});
+
+test("interpolates linearly between the two bracketing levels when imputation is on", () => {
+  const input = imputedInput(
+    evalCard([
+      { model_id: "other/a", score: 0 },
+      { model_id: "other/b", score: 100 },
+      { model_id: MID.model, thinking_level: "low", score: 40 },
+      { model_id: MID.model, thinking_level: "high", score: 80 },
+    ]),
+    [MID],
+  );
+
+  // low(40) and high(80) bracket medium; linear midpoint = 60.
+  expect(scores(input)).toEqual([
+    {
+      model_id: MID.model,
+      thinking_level: "medium",
+      score: 60,
+      rank: 3,
+      rank_total: 4,
+      z_score: 0.13,
+      notes: null,
+      imputed: true,
+    },
+  ]);
+});
+
+test("does not extrapolate from a single known level", () => {
+  const input = imputedInput(
+    evalCard([
+      { model_id: MID.model, thinking_level: "high", score: 80 },
+    ]),
+    [MID],
+  );
+  // Only one side is known; no line to pin, so the candidate stays empty.
+  expect(input.imported_evals).toHaveLength(0);
+});
+
+test("prefers an exact score over interpolation and a generic Any over interpolation", () => {
+  const exactCard = evalCard([
+    { model_id: MID.model, thinking_level: "medium", score: 77 },
+    { model_id: MID.model, thinking_level: "low", score: 40 },
+    { model_id: MID.model, thinking_level: "high", score: 80 },
+  ]);
+  const exactRow = scores(imputedInput(exactCard, [MID]))[0];
+  expect(exactRow).toMatchObject({ score: 77 });
+  expect("imputed" in exactRow).toBe(false);
+
+  const anyCard = evalCard([
+    { model_id: MID.model, score: 55 },
+    { model_id: MID.model, thinking_level: "low", score: 40 },
+    { model_id: MID.model, thinking_level: "high", score: 80 },
+  ]);
+  const anyRow = scores(imputedInput(anyCard, [MID]))[0];
+  expect(anyRow).toMatchObject({ score: 55 });
+  expect("imputed" in anyRow).toBe(false);
+});

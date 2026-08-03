@@ -1,4 +1,5 @@
 import type { ReasoningEffort } from "./reasoning";
+import { REASONING_EFFORTS } from "./reasoning";
 
 export type EvalScoreCoverageRow = {
   modelId: string;
@@ -14,6 +15,8 @@ export type MissingModelScoreCoverage = {
   modelId: string;
   modelHasScores: boolean;
   thinkingLevels: ReasoningEffort[];
+  imputableThinkingLevels: ReasoningEffort[];
+  knownLevels: readonly ReasoningEffort[];
 };
 
 export type MissingEvalScoreCoverage = {
@@ -25,7 +28,9 @@ export function missingEvalScoreCoverage(
   evalIds: readonly string[],
   scoreCoverage: EvalScoreCoverageByEval,
   modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
+  options?: { impute?: boolean },
 ): MissingEvalScoreCoverage[] {
+  const impute = options?.impute ?? false;
   return evalIds.flatMap((evalId) => {
     const rows = scoreCoverage[evalId] ?? [];
     const missingModels = Object.entries(modelThinkingLevels).flatMap(
@@ -43,11 +48,23 @@ export function missingEvalScoreCoverage(
         );
         if (missingLevels.length === 0) return [];
 
+        const imputableLevels = impute
+          ? missingLevels.filter((level) =>
+              canInterpolate(level, coveredLevels),
+            )
+          : [];
+        const stillMissing = impute
+          ? missingLevels.filter((level) => !canInterpolate(level, coveredLevels))
+          : missingLevels;
+
+        if (stillMissing.length === 0 && imputableLevels.length === 0) return [];
         return [
           {
             modelId,
             modelHasScores: modelRows.length > 0,
-            thinkingLevels: missingLevels,
+            thinkingLevels: stillMissing,
+            imputableThinkingLevels: imputableLevels,
+            knownLevels: [...coveredLevels],
           },
         ];
       },
@@ -56,4 +73,20 @@ export function missingEvalScoreCoverage(
       ? [{ evalId, models: missingModels }]
       : [];
   });
+}
+
+/**
+ * Whether a missing thinking level can be linear-interpolated from two
+ * bracketing known levels. Matches the router-core interpolation rule:
+ * the level must have at least one known level strictly below and one
+ * strictly above it in the REASONING_EFFORTS ordering.
+ */
+export function canInterpolate(
+  level: ReasoningEffort,
+  knownLevels: ReadonlySet<ReasoningEffort>,
+): boolean {
+  const idx = REASONING_EFFORTS.indexOf(level);
+  const hasBelow = REASONING_EFFORTS.slice(0, idx).some((l) => knownLevels.has(l));
+  const hasAbove = REASONING_EFFORTS.slice(idx + 1).some((l) => knownLevels.has(l));
+  return hasBelow && hasAbove;
 }

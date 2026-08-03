@@ -116,6 +116,7 @@ class InitialRouterConfiguration:
     fallback_requires_different_provider: bool
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
+    eval_score_imputation: bool
 
 
 def normalize_router_model_thinking_level(
@@ -208,6 +209,7 @@ class _CatalogInitialRouter(BaseModel):
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
+    eval_score_imputation: bool = False
 
 
 class _CatalogFile(BaseModel):
@@ -342,6 +344,7 @@ def initial_router_configuration() -> InitialRouterConfiguration:
         ),
         personal_oauth_enabled=config.personal_oauth_enabled,
         personal_oauth_fallback_enabled=config.personal_oauth_fallback_enabled,
+        eval_score_imputation=config.eval_score_imputation,
     )
 
 

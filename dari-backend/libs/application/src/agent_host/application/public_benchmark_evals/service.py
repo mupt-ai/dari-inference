@@ -81,9 +81,7 @@ class HttpxBenchmarkFetchClient:
         method = request.method.upper() if request is not None else "GET"
         headers = dict(request.headers) if request is not None else {}
         content = (
-            request.body
-            if request is not None and request.body is not None
-            else None
+            request.body if request is not None and request.body is not None else None
         )
         request_url = request.url if request is not None and request.url else url
         chunks: list[bytes] = []

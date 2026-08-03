@@ -270,8 +270,18 @@ async def test_activity_payload_routes_stream_each_kind() -> None:
         yield payload
 
     cases = [
-        (activity_views.get_activity_request_payload, "client_request", b'{"request":1}', "application/json"),
-        (activity_views.get_activity_response_payload, "client_response", b'{"response":1}', "application/json"),
+        (
+            activity_views.get_activity_request_payload,
+            "client_request",
+            b'{"request":1}',
+            "application/json",
+        ),
+        (
+            activity_views.get_activity_response_payload,
+            "client_response",
+            b'{"response":1}',
+            "application/json",
+        ),
         (
             activity_views.get_activity_selector_output,
             "selector_output",

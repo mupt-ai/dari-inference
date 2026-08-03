@@ -3,7 +3,6 @@ import { ListOrdered, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
-import { RouterEvalScoreCoverage } from "@/components/RouterEvalScoreCoverage";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
@@ -439,7 +438,6 @@ export function RouterModelsKeysSection({
 }
 
 export function RouterRoutingSection({
-  organizationId,
   primaryRetries,
   onPrimaryRetriesChange,
   primaryRetriesId,
@@ -458,10 +456,6 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled,
   onPersonalOAuthFallbackEnabledChange,
   personalOAuthFallbackId,
-  evals,
-  evalsError,
-  evalIds,
-  onEvalIdsChange,
   models,
   modelGroups,
   strategy,
@@ -472,7 +466,6 @@ export function RouterRoutingSection({
   showRuntimeOptions = true,
   disabled,
 }: {
-  organizationId: string;
   primaryRetries: number;
   onPrimaryRetriesChange: (next: number) => void;
   primaryRetriesId?: string;
@@ -491,10 +484,6 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled: boolean;
   onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
   personalOAuthFallbackId?: string;
-  evals: EvalSummary[] | null;
-  evalsError: string | null;
-  evalIds: string[];
-  onEvalIdsChange: (next: string[]) => void;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
@@ -592,33 +581,6 @@ export function RouterRoutingSection({
         </div>
       ) : null}
 
-      <Separator className="my-6" />
-
-      {evalsError ? (
-        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-          {evalsError}
-        </div>
-      ) : evals === null ? (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          Loading Evals…
-        </p>
-      ) : (
-        <>
-          <RouterEvalChecklist
-            evals={evals}
-            value={evalIds}
-            onChange={onEvalIdsChange}
-            disabled={disabled}
-          />
-          <RouterEvalScoreCoverage
-            organizationId={organizationId}
-            evals={evals}
-            evalIds={evalIds}
-            modelThinkingLevels={modelThinkingLevels}
-          />
-        </>
-      )}
-
       {strategy === "custom" ? (
         <>
           <Separator className="my-6" />
@@ -633,6 +595,55 @@ export function RouterRoutingSection({
         </>
       ) : null}
     </div>
+  );
+}
+
+export function RouterEvalsSection({
+  organizationId,
+  evals,
+  evalsError,
+  evalIds,
+  onEvalIdsChange,
+  evalScoreImputation,
+  onEvalScoreImputationChange,
+  modelThinkingLevels,
+  disabled,
+}: {
+  organizationId: string;
+  evals: EvalSummary[] | null;
+  evalsError: string | null;
+  evalIds: string[];
+  onEvalIdsChange: (next: string[]) => void;
+  evalScoreImputation: boolean;
+  onEvalScoreImputationChange: (next: boolean) => void;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  disabled: boolean;
+}) {
+  if (evalsError) {
+    return (
+      <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        {evalsError}
+      </div>
+    );
+  }
+  if (evals === null) {
+    return (
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        Loading Evals…
+      </p>
+    );
+  }
+  return (
+    <RouterEvalChecklist
+      evals={evals}
+      value={evalIds}
+      onChange={onEvalIdsChange}
+      disabled={disabled}
+      organizationId={organizationId}
+      modelThinkingLevels={modelThinkingLevels}
+      evalScoreImputation={evalScoreImputation}
+      onEvalScoreImputationChange={onEvalScoreImputationChange}
+    />
   );
 }
 

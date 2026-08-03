@@ -11,6 +11,7 @@ import {
   RouterFallbackProviderField,
   RouterModelFallbackField,
   RouterModelsKeysSection,
+  RouterEvalsSection,
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
   RouterPrimaryRetriesField,
@@ -42,6 +43,7 @@ import type { AppContext } from "@/routes/AppLayout";
 
 const STEPS = [
   { key: "models", label: "Models & Keys" },
+  { key: "evals", label: "Evals" },
   { key: "routing", label: "Routing" },
   { key: "name", label: "Settings" },
 ] as const;
@@ -69,6 +71,7 @@ export default function RouterNew() {
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
+  const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
@@ -116,6 +119,7 @@ export default function RouterNew() {
       setSpeculativeRouting(true);
       setPersonalOAuthEnabled(true);
       setPersonalOAuthFallbackEnabled(true);
+      setEvalScoreImputation(false);
       setEvalIds([]);
       setStrategy("slm");
       setCustom(defaultCustomFormState());
@@ -149,6 +153,7 @@ export default function RouterNew() {
         setFallbackRequiresDifferentProvider(
           found.fallback_requires_different_provider,
         );
+        setEvalScoreImputation(found.eval_score_imputation);
         setPersonalOAuthEnabled(found.personal_oauth_enabled);
         setPersonalOAuthFallbackEnabled(
           found.personal_oauth_fallback_enabled,
@@ -172,6 +177,7 @@ export default function RouterNew() {
       modelGroups !== null &&
       models.length > 0 &&
       missingUserKeyProviders.length === 0,
+    evals: true,
     routing:
       strategy === "slm" ||
       validateCustomForm(custom, modelThinkingLevels) === null,
@@ -180,6 +186,7 @@ export default function RouterNew() {
     (!templateId || template !== null) &&
     stepValid.name &&
     stepValid.models &&
+    stepValid.evals &&
     stepValid.routing;
 
   function handleModelThinkingLevelsChange(
@@ -230,6 +237,7 @@ export default function RouterNew() {
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
+        eval_score_imputation: evalScoreImputation,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -445,10 +453,23 @@ export default function RouterNew() {
         />
       ) : null}
 
+      {step === "evals" ? (
+        <RouterEvalsSection
+          organizationId={ctx.currentOrg.id}
+          evals={evals}
+          evalsError={evalsError}
+          evalIds={evalIds}
+          onEvalIdsChange={setEvalIds}
+          evalScoreImputation={evalScoreImputation}
+          onEvalScoreImputationChange={setEvalScoreImputation}
+          modelThinkingLevels={modelThinkingLevels}
+          disabled={formDisabled}
+        />
+      ) : null}
+
       {step === "routing" ? (
         <div>
           <RouterRoutingSection
-            organizationId={ctx.currentOrg.id}
             primaryRetries={primaryRetries}
             onPrimaryRetriesChange={setPrimaryRetries}
             primaryRetriesId="router-create-primary-retries"
@@ -473,10 +494,6 @@ export default function RouterNew() {
               setPersonalOAuthFallbackEnabled
             }
             personalOAuthFallbackId="router-create-personal-oauth-fallback"
-            evals={evals}
-            evalsError={evalsError}
-            evalIds={evalIds}
-            onEvalIdsChange={setEvalIds}
             models={models}
             modelGroups={modelGroups}
             strategy={strategy}

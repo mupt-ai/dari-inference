@@ -4,6 +4,7 @@
 
 import {
   isRecord,
+  REASONING_EFFORTS,
   routingCandidateKey,
   type CandidateCostEstimate,
   type ChatMessage,
@@ -74,13 +75,21 @@ export function buildSelectorInput(args: {
   } | null;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
+  // When true, candidates with no exact-level and no generic "Any" score get a
+  // linear interpolation between their two bracketing known levels instead of
+  // an empty row. Off by default so existing routers keep measured-only scores.
+  imputeEvalScores?: boolean;
 }): SelectorInput | CustomSelectorInput {
   const input: SelectorInput = {
     candidate_pairs: args.candidates.map(({ model, reasoningEffort }) => ({
       model,
       thinking_level: reasoningEffort,
     })),
-    imported_evals: formatImportedEvals(args.evals, args.candidates),
+    imported_evals: formatImportedEvals(
+      args.evals,
+      args.candidates,
+      args.imputeEvalScores ?? false,
+    ),
     previous_decision: args.previousDecision
       ? {
           model: args.previousDecision.model,
@@ -111,9 +120,14 @@ export function buildSelectorInput(args: {
 function formatImportedEvals(
   evals: RouterEval[],
   candidates: RoutingCandidate[],
+  imputeEvalScores: boolean,
 ): Array<Record<string, unknown>> {
   return evals.flatMap((evalCard) => {
-    const scores = matchingEvalScores(evalCard.scores, candidates);
+    const scores = matchingEvalScores(
+      evalCard.scores,
+      candidates,
+      imputeEvalScores,
+    );
     if (scores.length === 0) return [];
     return [
       {
@@ -131,6 +145,7 @@ function formatImportedEvals(
 function matchingEvalScores(
   scores: RouterEvalScore[],
   candidates: RoutingCandidate[],
+  imputeEvalScores: boolean,
 ): Array<Record<string, unknown>> {
   const uniqueCandidates = new Map(
     candidates.map((candidate) => [routingCandidateKey(candidate), candidate]),
@@ -144,17 +159,64 @@ function matchingEvalScores(
     );
     const generic = modelScores.find((score) => score.thinking_level == null);
     const match = exact ?? generic;
-    if (!match) return [];
+    if (match) {
+      return [
+        {
+          model_id: candidate.model,
+          thinking_level: candidate.reasoningEffort,
+          score: match.score,
+          ...normalizedScore(match.score, scores),
+          notes: match.notes ?? null,
+        },
+      ];
+    }
+    if (!imputeEvalScores) return [];
+    const imputed = interpolatedScore(candidate, modelScores);
+    if (imputed === null) return [];
     return [
       {
         model_id: candidate.model,
         thinking_level: candidate.reasoningEffort,
-        score: match.score,
-        ...normalizedScore(match.score, scores),
-        notes: match.notes ?? null,
+        score: imputed,
+        ...normalizedScore(imputed, scores),
+        notes: null,
+        imputed: true,
       },
     ];
   });
+}
+
+// Linear interpolation between the two per-level scores that bracket the
+// requested thinking level. A single known level (or zero) is not enough to
+// pin a line, so we only interpolate when the candidate has scores on both
+// sides of the requested level; one-sided cases stay empty.
+function interpolatedScore(
+  candidate: RoutingCandidate,
+  modelScores: RouterEvalScore[],
+): number | null {
+  const requestedIndex = REASONING_EFFORTS.indexOf(candidate.reasoningEffort);
+  if (requestedIndex < 0) return null;
+
+  let below: { index: number; score: number } | null = null;
+  let above: { index: number; score: number } | null = null;
+  for (const entry of modelScores) {
+    if (entry.thinking_level == null) continue;
+    const index = REASONING_EFFORTS.indexOf(entry.thinking_level);
+    if (index < 0) continue;
+    if (index < requestedIndex && (below === null || index > below.index)) {
+      below = { index, score: entry.score };
+    } else if (
+      index > requestedIndex &&
+      (above === null || index < above.index)
+    ) {
+      above = { index, score: entry.score };
+    }
+  }
+  if (below === null || above === null) return null;
+
+  const ratio =
+    (requestedIndex - below.index) / (above.index - below.index);
+  return round2(below.score + (above.score - below.score) * ratio);
 }
 
 // Positions a candidate's score against every model on the scorecard, not just

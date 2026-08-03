@@ -359,6 +359,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 primary_retries=2,
                 model_fallback_enabled=False,
                 fallback_requires_different_provider=False,
+                eval_score_imputation=True,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -488,6 +489,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.primary_retries == 2
     assert updated.model_fallback_enabled is False
     assert updated.fallback_requires_different_provider is False
+    assert updated.eval_score_imputation is True
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert preserved_imports.primary_retries == 2
     assert preserved_imports.model_fallback_enabled is False
@@ -508,6 +510,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.primary_retries == 2
     assert resolved.model_fallback_enabled is False
     assert resolved.fallback_requires_different_provider is False
+    assert resolved.eval_score_imputation is True
     assert len(resolved.prefix_hits) == 1
     assert resolved.prefix_hits[0].reasoning_bucket == "high"
     assert resolved.prefix_hits[0].next_reasoning_effort == "high"

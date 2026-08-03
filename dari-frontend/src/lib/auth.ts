@@ -259,6 +259,7 @@ export type Router = {
   fallback_requires_different_provider: boolean;
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
+  eval_score_imputation: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
@@ -287,6 +288,7 @@ export type RouterTemplate = {
   fallback_requires_different_provider: boolean;
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
+  eval_score_imputation: boolean;
   created_by_user_id: string;
   created_at: string;
   updated_at: string;
@@ -642,6 +644,7 @@ export type CreateRouterInput = {
   primary_retries?: number;
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
+  eval_score_imputation?: boolean;
   personal_oauth_enabled?: boolean;
   personal_oauth_fallback_enabled?: boolean;
 };
@@ -676,6 +679,7 @@ export async function updateRouter(
     fallback_requires_different_provider?: boolean;
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
+    eval_score_imputation?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

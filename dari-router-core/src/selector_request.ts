@@ -37,6 +37,7 @@ export type SelectorRequestArgs = {
   messages: ChatMessage[];
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
+  imputeEvalScores?: boolean;
 };
 
 // Builds the selector request, front-trimming conversation messages until the
@@ -83,6 +84,7 @@ export function buildSelectorRequest(args: SelectorRequestArgs): BuiltSelectorRe
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider:
       args.fallbackRequiresDifferentProvider,
+    imputeEvalScores: args.imputeEvalScores,
   });
   return {
     selectorInput,

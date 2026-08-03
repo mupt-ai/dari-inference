@@ -98,6 +98,7 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
+        eval_score_imputation: bool = False,
     ) -> RouterTemplateSummary:
         config = await normalize_router_template_configuration(
             session,
@@ -113,6 +114,7 @@ class RouterTemplateService:
             fallback_requires_different_provider=fallback_requires_different_provider,
             personal_oauth_enabled=personal_oauth_enabled,
             personal_oauth_fallback_enabled=personal_oauth_fallback_enabled,
+            eval_score_imputation=eval_score_imputation,
         )
         now = datetime.now(tz=UTC)
         record = RouterTemplate(
@@ -148,6 +150,7 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
+        eval_score_imputation: bool = False,
     ) -> RouterTemplateSummary:
         record = await self._get(session, template_id)
         config = await normalize_router_template_configuration(
@@ -164,6 +167,7 @@ class RouterTemplateService:
             fallback_requires_different_provider=fallback_requires_different_provider,
             personal_oauth_enabled=personal_oauth_enabled,
             personal_oauth_fallback_enabled=personal_oauth_fallback_enabled,
+            eval_score_imputation=eval_score_imputation,
         )
         record.name = self._normalize_name(name)
         record.description = self._normalize_description(description)
@@ -199,6 +203,7 @@ class RouterTemplateService:
             ),
             personal_oauth_enabled=config.personal_oauth_enabled,
             personal_oauth_fallback_enabled=config.personal_oauth_fallback_enabled,
+            eval_score_imputation=config.eval_score_imputation,
         )
         now = datetime.now(tz=UTC)
         record.config_json = normalized.model_dump(mode="json")

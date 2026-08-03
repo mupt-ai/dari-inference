@@ -154,6 +154,7 @@ class ModelRouterSummary:
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
+    eval_score_imputation: bool = False
 
 
 async def normalize_router_template_configuration(
@@ -171,6 +172,7 @@ async def normalize_router_template_configuration(
     fallback_requires_different_provider: bool = True,
     personal_oauth_enabled: bool = True,
     personal_oauth_fallback_enabled: bool = True,
+    eval_score_imputation: bool = False,
 ) -> RouterTemplateStoredConfigBody:
     """Validate a credential-free router template against global resources."""
     normalized_models = _normalize_models(
@@ -235,6 +237,7 @@ async def normalize_router_template_configuration(
         fallback_requires_different_provider=fallback_requires_different_provider,
         personal_oauth_enabled=personal_oauth_enabled,
         personal_oauth_fallback_enabled=personal_oauth_fallback_enabled,
+        eval_score_imputation=eval_score_imputation,
     )
 
 
@@ -308,6 +311,7 @@ class ResolvedModelRouter:
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     model_fallback_enabled: bool = True
     fallback_requires_different_provider: bool = True
+    eval_score_imputation: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -655,6 +659,7 @@ class ModelRouterService:
         fallback_requires_different_provider: bool | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
+        eval_score_imputation: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -746,6 +751,9 @@ class ModelRouterService:
                 if personal_oauth_fallback_enabled is None
                 else personal_oauth_fallback_enabled
             ),
+            eval_score_imputation=(
+                False if eval_score_imputation is None else eval_score_imputation
+            ),
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -792,6 +800,7 @@ class ModelRouterService:
                 "personal_oauth_fallback_enabled": (
                     record.personal_oauth_fallback_enabled
                 ),
+                "eval_score_imputation": record.eval_score_imputation,
             },
         )
         return await self._summary(session, record)
@@ -819,6 +828,7 @@ class ModelRouterService:
         fallback_requires_different_provider: bool | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
+        eval_score_imputation: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -922,6 +932,8 @@ class ModelRouterService:
             )
         if personal_oauth_enabled is not None:
             record.personal_oauth_enabled = personal_oauth_enabled
+        if eval_score_imputation is not None:
+            record.eval_score_imputation = eval_score_imputation
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         now = datetime.now(tz=UTC)
@@ -1156,6 +1168,7 @@ class ModelRouterService:
             fallback_requires_different_provider=(
                 router.fallback_requires_different_provider
             ),
+            eval_score_imputation=router.eval_score_imputation,
         )
         return resolved
 
@@ -1350,6 +1363,7 @@ class ModelRouterService:
             ),
             personal_oauth_enabled=record.personal_oauth_enabled,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
+            eval_score_imputation=record.eval_score_imputation,
         )
 
     async def _current_router_eval_ids(

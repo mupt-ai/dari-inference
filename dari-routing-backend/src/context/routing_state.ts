@@ -131,6 +131,7 @@ export async function buildProductionRoutingState(args: {
       previousDecision: context.previousDecision ?? null,
       costEstimates: resolution.costEstimates,
       messages: selectorSafeMessages(args.request.messages ?? []),
+      imputeEvalScores: args.credentials.eval_score_imputation ?? false,
     }),
     selectorSystemPrompt: SELECTOR_SYSTEM_PROMPT,
   };

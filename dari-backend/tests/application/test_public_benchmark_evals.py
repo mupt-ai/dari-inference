@@ -720,13 +720,9 @@ DESIGNARENA_EVAL_IDS = (
 )
 
 PUBLIC_ONLY_CONFIGS = {
-    HIL_EVAL_ID: replace(
-        PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID], allow_empty_scores=True
-    )
+    HIL_EVAL_ID: replace(PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID], allow_empty_scores=True)
 }
-REQUIRED_PUBLIC_ONLY_CONFIGS = {
-    HIL_EVAL_ID: PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
-}
+REQUIRED_PUBLIC_ONLY_CONFIGS = {HIL_EVAL_ID: PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]}
 SCALE_SOURCE_BY_URL = {
     PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].source_url: HIL_SOURCE_TEXT,
     PUBLIC_BENCHMARK_EVALS[MCP_ATLAS_EVAL_ID].source_url: MCP_ATLAS_SOURCE_TEXT,
@@ -1311,7 +1307,9 @@ def test_designarena_extractor_rejects_unsuccessful_response() -> None:
 def test_designarena_extractor_handles_unreviewed_model() -> None:
     results = extract_designarena_results(
         DESIGNARENA_SOURCE_TEXT,
-        _alias_mapping({"anthropic/claude-sonnet-4-6": (("claude-sonnet-4-6", "off"),)}),
+        _alias_mapping(
+            {"anthropic/claude-sonnet-4-6": (("claude-sonnet-4-6", "off"),)}
+        ),
     ).results
     assert len(results) == 1
     assert results[0].score == 1309
@@ -1799,12 +1797,16 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
 @pytest.mark.asyncio
 async def test_public_benchmark_service_sync_one_and_config_validation() -> None:
     unmapped_source_text = _scale_source_text(
-        [{"model": "no-match-model", "score": 1.0, "createdAt": "2025-01-01T00:00:00.000Z"}]
+        [
+            {
+                "model": "no-match-model",
+                "score": 1.0,
+                "createdAt": "2025-01-01T00:00:00.000Z",
+            }
+        ]
     )
     config = PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID]
-    service = PublicBenchmarkEvalService(
-        FakeFetchClient(unmapped_source_text)
-    )
+    service = PublicBenchmarkEvalService(FakeFetchClient(unmapped_source_text))
     engine, session_factory = await _build_sqlite_engine_and_factory()
     try:
         async with session_factory() as session:
@@ -1919,9 +1921,7 @@ async def test_public_benchmark_service_hides_disabled_config() -> None:
                 FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
-            disabled_config = replace(
-                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
-            )
+            disabled_config = replace(PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False)
             fetch_client = FakeFetchClient(HIL_SOURCE_TEXT)
             results = await PublicBenchmarkEvalService(
                 fetch_client, configs={HIL_EVAL_ID: disabled_config}
@@ -1970,9 +1970,7 @@ async def test_public_benchmark_service_reenables_soft_deleted_config() -> None:
                 FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
-            disabled_config = replace(
-                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
-            )
+            disabled_config = replace(PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False)
             await PublicBenchmarkEvalService(
                 FakeFetchClient(HIL_SOURCE_TEXT),
                 configs={HIL_EVAL_ID: disabled_config},
@@ -2000,9 +1998,7 @@ async def test_public_benchmark_strict_sync_does_not_partially_apply_config() ->
                 FakeFetchClient(HIL_SOURCE_TEXT),
                 configs=PUBLIC_ONLY_CONFIGS,
             ).sync_all(session, strict=True)
-            disabled_config = replace(
-                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False
-            )
+            disabled_config = replace(PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False)
             failing_config = replace(
                 PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID],
                 id="evl_public_failing_benchmark",

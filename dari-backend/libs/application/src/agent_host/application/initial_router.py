@@ -51,6 +51,7 @@ async def create_initial_router(
         ),
         personal_oauth_enabled=config.personal_oauth_enabled,
         personal_oauth_fallback_enabled=config.personal_oauth_fallback_enabled,
+        eval_score_imputation=config.eval_score_imputation,
         zdr=False,
         created_by_user_id=created_by_user_id,
         created_at=now,

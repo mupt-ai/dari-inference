@@ -632,6 +632,41 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
   ]);
 });
 
+test("imputeEvalScores fills missing per-level scores by interpolation", async () => {
+  // Candidate runs at "medium" but the card only has "low" and "high" rows.
+  // With imputeEvalScores on, medium is linear-interpolated and flagged.
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+    imputeEvalScores: true,
+    evals: [
+      {
+        id: "evl_gap",
+        name: "Gap",
+        description: null,
+        min_score: 0,
+        max_score: 100,
+        scores: [
+          { model_id: "openai/gpt-4.1-mini", score: 60, thinking_level: "low", notes: null },
+          { model_id: "openai/gpt-4.1-mini", score: 80, thinking_level: "high", notes: null },
+        ],
+      },
+    ],
+  });
+
+  const payload = JSON.parse(
+    String((selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
+  );
+  expect(payload.imported_evals).toHaveLength(1);
+  expect(payload.imported_evals[0].scores).toEqual([
+    expect.objectContaining({
+      model_id: "openai/gpt-4.1-mini",
+      thinking_level: "medium",
+      imputed: true,
+    }),
+  ]);
+});
+
 test("retries malformed selector output once and retains its raw output and cost", async () => {
   selectorMessageQueue = [
     {

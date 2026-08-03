@@ -58,9 +58,10 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "claude-opus-5-xhigh",
         "max": "claude-opus-5",
     }
-    assert index.source_wide["artificial_analysis"][
-        "fireworks/moonshotai/Kimi-K3"
-    ] == {"low": "kimi-k3-low", "max": "kimi-k3"}
+    assert index.source_wide["artificial_analysis"]["fireworks/moonshotai/Kimi-K3"] == {
+        "low": "kimi-k3-low",
+        "max": "kimi-k3",
+    }
     assert index.source_wide["artificial_analysis"]["meta/muse-spark-1.1"] == {
         "xhigh": "muse-spark-1-1"
     }
@@ -70,9 +71,10 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.source_reported["vals_ai"]["anthropic/claude-opus-5"] == (
         "anthropic/claude-opus-5"
     )
-    assert index.source_reported["vals_ai"][
-        "fireworks/moonshotai/Kimi-K3"
-    ] == "kimi/kimi-k3"
+    assert (
+        index.source_reported["vals_ai"]["fireworks/moonshotai/Kimi-K3"]
+        == "kimi/kimi-k3"
+    )
     assert index.source_reported["vals_ai"]["meta/muse-spark-1.1"] == (
         "meta/muse_spark_1_1"
     )

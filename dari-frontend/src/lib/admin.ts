@@ -103,6 +103,7 @@ export type RouterTemplateInput = {
   fallback_requires_different_provider: boolean;
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
+  eval_score_imputation: boolean;
 };
 
 type RouterTemplatesResponse = {
