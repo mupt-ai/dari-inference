@@ -13,9 +13,35 @@ ANTHROPIC_BASE_URL="https://routing.dari.dev" \
 ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \
 ANTHROPIC_API_KEY="" \
 CLAUDE_CODE_EFFORT_LEVEL="auto" \
+CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
 claude --model dari/routing
 ```
 
-Claude Code sends Anthropic Messages requests to `/v1/messages`. `CLAUDE_CODE_EFFORT_LEVEL="auto"` prevents a saved local effort setting from overriding the router. The default router chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
+Claude Code sends Anthropic Messages requests to `/v1/messages`. `CLAUDE_CODE_EFFORT_LEVEL="auto"` prevents a saved local effort setting from overriding the router. `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins every subagent to the router — it overrides both a per-invocation `model` and a custom agent definition's `model`, so delegated work stays on the router instead of falling back to the claude.ai/Anthropic namespace. The default router chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
+
+### Reusable shell function
+
+For a one-word launcher that keeps all of the environment in one place, wrap the invocation in a shell function:
+
+```bash
+claude-dari() {
+  # Read your Routing key from wherever you keep secrets locally.
+  local key
+  key="$(cat "$DARI_ROUTING_KEY_FILE" 2>/dev/null)"
+  if [[ -z "$key" ]]; then
+    echo "claude-dari: set DARI_ROUTING_KEY_FILE to your Routing key" >&2
+    return 1
+  fi
+
+  ANTHROPIC_BASE_URL="https://routing.dari.dev" \
+  ANTHROPIC_AUTH_TOKEN="$key" \
+  ANTHROPIC_API_KEY="" \
+  CLAUDE_CODE_EFFORT_LEVEL="auto" \
+  CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
+    command claude --model dari/routing "$@"
+}
+```
+
+`--model dari/routing` selects the router for the main session and `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins subagents to it. Routing `dari/routing` selects the router's model set — it does not force one particular upstream model. The router picks the model and reasoning level per request.
 
 To use a different model set, edit the default router or [create another router](/router/create-a-router) with public or [custom models](/router/configure-models#custom-models). Set that router as the default to keep this same configuration, or point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.
