@@ -72,6 +72,19 @@ export function createRouter<Metadata = unknown>(
   const LEASE_TTL_MS = 30 * 60_000;
   // Default in-memory lease store; callers can inject a persistent store.
   const leaseStore: LeaseStore = options.leaseStore ?? inMemoryLeaseStore();
+  // Leases are an optimization, not correctness state, so every store
+  // interaction is advisory: a throwing/rejecting injected store (flaky
+  // Redis, DB timeout) must never fail the request. Failed reads behave as
+  // "no lease" and fall through to the policy; failed writes serve the
+  // selection without persisting; failed deletes rely on the TTL/turns
+  // backstop.
+  const tryLeaseStore = async <T>(op: () => T | Promise<T>): Promise<T | undefined> => {
+    try {
+      return await op();
+    } catch {
+      return undefined;
+    }
+  };
   const hooks = options.hooks ?? {};
   const fallbackConfig = options.fallback ?? {};
   const idGenerator = options.generateId ?? (() => globalThis.crypto.randomUUID());
@@ -128,25 +141,28 @@ export function createRouter<Metadata = unknown>(
     // is still eligible for this request, serve it without calling the policy.
     const leaseKey = leaseKeyFor(request);
     if (leaseKey !== undefined) {
-      await leaseStore.pruneExpired(Date.now());
-      const lease = await leaseStore.get(leaseKey);
+      const now = Date.now();
+      await tryLeaseStore(() => leaseStore.pruneExpired(now));
+      const lease = await tryLeaseStore(() => leaseStore.get(leaseKey));
       if (lease !== undefined) {
         // Defensive expiry check: pruneExpired is advisory and injected
         // stores may not implement it strictly.
-        const candidate = lease.expiresAt > Date.now()
+        const candidate = lease.expiresAt > now
           ? candidates.find(
               (item) => item.id === lease.model && item.reasoningEfforts.includes(lease.reasoningEffort),
             )
           : undefined;
         if (candidate !== undefined) {
           const turnsRemaining = lease.turnsRemaining - 1;
-          if (turnsRemaining <= 0) await leaseStore.delete(leaseKey);
+          if (turnsRemaining <= 0) await tryLeaseStore(() => leaseStore.delete(leaseKey));
           else {
-            await leaseStore.set(leaseKey, {
-              ...lease,
-              turnsRemaining,
-              expiresAt: Date.now() + LEASE_TTL_MS,
-            });
+            await tryLeaseStore(() =>
+              leaseStore.set(leaseKey, {
+                ...lease,
+                turnsRemaining,
+                expiresAt: now + LEASE_TTL_MS,
+              })
+            );
           }
           return {
             decision: {
@@ -158,7 +174,7 @@ export function createRouter<Metadata = unknown>(
             candidates,
           };
         }
-        await leaseStore.delete(leaseKey);
+        await tryLeaseStore(() => leaseStore.delete(leaseKey));
       }
     }
 
@@ -171,21 +187,18 @@ export function createRouter<Metadata = unknown>(
       selection.decision.leaseTurnsRemaining !== undefined &&
       selection.decision.leaseTurnsRemaining > 0
     ) {
-      await leaseStore.set(leaseKey, {
-        model: selection.decision.selectedModel,
-        reasoningEffort: selection.decision.reasoningEffort,
-        turnsRemaining: selection.decision.leaseTurnsRemaining,
-        expiresAt: Date.now() + LEASE_TTL_MS,
-      });
+      await tryLeaseStore(() =>
+        leaseStore.set(leaseKey, {
+          model: selection.decision.selectedModel,
+          reasoningEffort: selection.decision.reasoningEffort,
+          turnsRemaining: selection.decision.leaseTurnsRemaining!,
+          expiresAt: Date.now() + LEASE_TTL_MS,
+        })
+      );
     }
 
     return selection;
   };
-
-  const select = (
-    request: RouterRequest,
-    signal: AbortSignal = new AbortController().signal,
-  ): Promise<RouterSelection<Metadata>> => selectWithoutLeases(request, signal);
 
   const fetch = async (request: Request): Promise<Response> => {
     const protocol = protocolFor(request);
@@ -219,7 +232,6 @@ export function createRouter<Metadata = unknown>(
     else request.signal.addEventListener("abort", abort, { once: true });
 
     let streamOwnsAbortListener = false;
-    let lastSelection: RouterSelection<Metadata> | undefined;
     let effectiveSelection: RouterSelection<Metadata> | undefined;
     try {
       const payload = await parseJson(request);
@@ -227,8 +239,7 @@ export function createRouter<Metadata = unknown>(
         ? openAIChatRequest(payload)
         : anthropicRequest(payload);
       const selection = await selectWithLeases(normalized, controller.signal);
-      lastSelection = selection;
-      effectiveSelection = selection; // tracked for onError if fallback throws before assignment
+      effectiveSelection = selection;
       safeHook(() => hooks.onSelection?.(selection, normalized));
       const model = selection.candidates.find(
         (candidate) => candidate.id === selection.decision.selectedModel,
@@ -239,11 +250,14 @@ export function createRouter<Metadata = unknown>(
         candidate.reasoningEfforts.includes(selection.decision.reasoningEffort)
           ? selection.decision.reasoningEffort
           : candidate.defaultReasoningEffort;
-      const executeWithModel = (
+      // Streaming executors return lazy iterables whose provider failures
+      // only surface on the first pull, so priming and result-shape
+      // validation happen here, inside the fallback-covered region, before
+      // anything is sent to the client.
+      const startWithModel = async (
         candidate: RouterCandidate<Metadata>,
-      ): Promise<RouterExecutorResult> => {
-        const executor = executors[candidate.executor]!;
-        return Promise.resolve(executor.execute({
+      ): Promise<StartedExecution> => {
+        const attempt: RouterExecutorResult = await executors[candidate.executor]!.execute({
           request: normalized,
           model: candidate,
           decision: {
@@ -252,19 +266,7 @@ export function createRouter<Metadata = unknown>(
             reasoningEffort: effectiveEffort(candidate),
           },
           signal: controller.signal,
-        }));
-      };
-      // Streaming executors return lazy iterables whose provider failures
-      // only surface on the first pull, so priming belongs inside the
-      // fallback-covered region: nothing has been sent to the client yet.
-      // Result-shape validation (mode mismatch, malformed completions) lives
-      // here for the same reason: a primary that violates the executor
-      // contract must retry the fallback candidate and release its lease
-      // exactly like an execute or prime failure.
-      const startWithModel = async (
-        candidate: RouterCandidate<Metadata>,
-      ): Promise<StartedExecution> => {
-        const attempt = await executeWithModel(candidate);
+        });
         if (normalized.stream) {
           if (attempt.type !== "stream") {
             throw new RouterFrameworkError(
@@ -286,6 +288,7 @@ export function createRouter<Metadata = unknown>(
         validateCompletion(attempt.output);
         return { type: "complete", output: attempt.output };
       };
+      const leaseKey = leaseKeyFor(normalized);
       let started: StartedExecution;
       let executedModel = model;
       try {
@@ -296,13 +299,10 @@ export function createRouter<Metadata = unknown>(
         // Pure cancellation keeps the lease: the user aborted, the model did
         // not fail.
         if (startError.kind === "cancelled") throw startError;
-        // The primary failed for real, so any lease pinning it is dropped
-        // right now — before the fallback attempt — so no subsequent outcome
-        // (fallback success, fallback failure, or an abort arriving
-        // mid-fallback) leaves later same-cacheKey turns short-circuiting to
-        // a model we know failed.
-        const leaseKey = leaseKeyFor(normalized);
-        if (leaseKey !== undefined) await leaseStore.delete(leaseKey);
+        // Any lease pins the failing primary; drop it before the fallback
+        // attempt so later same-cacheKey turns select fresh regardless of
+        // how the fallback ends.
+        if (leaseKey !== undefined) await tryLeaseStore(() => leaseStore.delete(leaseKey));
         // Fallback: try a different model if configured and available.
         const fallback = fallbackCandidate(selection, model, fallbackConfig);
         if (fallback === undefined) throw startError;
@@ -313,11 +313,8 @@ export function createRouter<Metadata = unknown>(
           throw executorStartError(fallbackError, fallback.executor);
         }
         executedModel = fallback;
-        // The served selection must describe what actually happened: the
-        // reason states the fallback (preserving the policy's original
-        // reasoning for context), and leaseTurnsRemaining is dropped — the
-        // lease was deleted above, so no payload or hook may observe a
-        // commitment that no longer exists.
+        // The served selection reflects the fallback; leaseTurnsRemaining is
+        // dropped because the lease was just deleted.
         effectiveSelection = {
           ...selection,
           decision: {
@@ -328,6 +325,8 @@ export function createRouter<Metadata = unknown>(
         };
       }
 
+      const served = effectiveSelection;
+
       if (started.type === "stream") {
         const primedStream = started.primed;
         try {
@@ -336,33 +335,24 @@ export function createRouter<Metadata = unknown>(
             protocol,
             id: generateId(),
             model: executedModel.id,
-            selection: effectiveSelection!,
+            requestedModel: normalized.requestedModel,
+            selection: served,
             primed: primedStream,
             controller,
-            headers: selectionHeaders(effectiveSelection!),
-            onClose: () => request.signal.removeEventListener("abort", abort),
-            // Mirrors the start-failure lease drop above for failures that
-            // arrive after the Response is already streaming: a mid-stream
-            // provider or contract failure releases the lease so later
-            // same-cacheKey turns re-consult the policy instead of
-            // short-circuiting back to the model that just failed. Client
-            // aborts and reader cancels never reach this callback. The store
-            // may be async and stream teardown must not stall or corrupt on
-            // it, so the delete is fired without awaiting and store failures
-            // are swallowed — worst case the lease dies via turns/TTL.
-            onStreamFailure: () => {
-              const streamLeaseKey = leaseKeyFor(normalized);
-              if (streamLeaseKey === undefined) return;
-              try {
-                void Promise.resolve(leaseStore.delete(streamLeaseKey)).catch(() => {});
-              } catch {
-                // A synchronously throwing store gets the same posture as an
-                // async rejection: teardown proceeds, the lease expires later.
+            headers: selectionHeaders(served),
+            // Mirrors the start-failure lease drop for failures after the
+            // Response is already streaming. The store may be async and
+            // teardown must not stall on it, so the delete is fired without
+            // awaiting — worst case the lease dies via turns/TTL.
+            onStreamFailure: leaseKey === undefined ? undefined : () => {
+              void tryLeaseStore(() => leaseStore.delete(leaseKey));
+            },
+            onFinalize: (completion, error) => {
+              request.signal.removeEventListener("abort", abort);
+              if (hooks.onStreamClose) {
+                safeHook(() => hooks.onStreamClose!(completion, served, error));
               }
             },
-            onStreamClose: hooks.onStreamClose
-              ? (completion, error) => hooks.onStreamClose!(completion, effectiveSelection ?? selection, error)
-              : undefined,
           });
           streamOwnsAbortListener = true;
           return response;
@@ -373,33 +363,41 @@ export function createRouter<Metadata = unknown>(
       }
       throwIfAborted(controller.signal);
       const id = generateId();
-      const headers = selectionHeaders(effectiveSelection!);
       const output = started.output;
-      safeHook(() => hooks.onCompletion?.(output, effectiveSelection!));
+      safeHook(() => hooks.onCompletion?.(output, served));
       return Response.json(
         protocol === "openai_chat_completions"
-          ? openAIChatResponse({ id, model: executedModel.id, output, selection: effectiveSelection! })
-          : anthropicResponse({ id, model: executedModel.id, output, selection: effectiveSelection! }),
-        { headers },
+          ? openAIChatResponse({
+              id,
+              model: executedModel.id,
+              requestedModel: normalized.requestedModel,
+              output,
+              selection: served,
+            })
+          : anthropicResponse({
+              id,
+              model: executedModel.id,
+              requestedModel: normalized.requestedModel,
+              output,
+              selection: served,
+            }),
+        { headers: selectionHeaders(served) },
       );
     } catch (error) {
       const normalizedError = request.signal.aborted
         ? cancelled(request.signal.reason)
         : normalizeError(error);
-      const errorSelection = effectiveSelection ?? lastSelection;
+      const errorSelection = effectiveSelection;
       if (errorSelection !== undefined) {
         safeHook(() => hooks.onError?.(normalizedError, errorSelection));
       }
-      return errorResponse(
-        protocol,
-        normalizedError,
-      );
+      return errorResponse(protocol, normalizedError);
     } finally {
       if (!streamOwnsAbortListener) request.signal.removeEventListener("abort", abort);
     }
   };
 
-  return { models, select, fetch };
+  return { models, select: selectWithoutLeases, fetch };
 }
 
 type PrimedStream = {
@@ -441,8 +439,7 @@ async function primeStream(
     throw cancelled(controller.signal.reason);
   }
   if (first.done) {
-    // The provider stream already completed, so closing the iterator is
-    // enough; aborting the shared controller here would poison a fallback
+    // Do not abort the shared controller: that would poison a fallback
     // attempt and misreport this contract failure as a cancellation.
     await closeAsyncIterator(iterator);
     throw new RouterFrameworkError(
@@ -453,14 +450,8 @@ async function primeStream(
   }
   try {
     validateStreamEvent(first.value);
-    if (
-      first.value.type !== "text_delta" &&
-      first.value.type !== "tool_call_start" &&
-      first.value.type !== "hosted_tool_call" &&
-      first.value.type !== "reasoning_delta" &&
-      first.value.type !== "reasoning_end" &&
-      first.value.type !== "finish"
-    ) {
+    // Everything else validateStreamEvent accepts is a legal opener.
+    if (first.value.type === "tool_call_delta" || first.value.type === "tool_call_end") {
       throw streamContract("Executor stream must start with text, reasoning, a tool call, or finish.");
     }
   } catch (error) {
@@ -474,16 +465,18 @@ function streamResponse<Metadata>(args: {
   protocol: RouterProtocol;
   id: string;
   model: string;
+  requestedModel: string;
   selection: RouterSelection<Metadata>;
   primed: PrimedStream;
   controller: AbortController;
   headers: HeadersInit;
-  onClose: () => void;
   // Fired once, at failure-classification time, when the stream dies from a
   // genuine provider/contract failure (never on client abort or reader
   // cancel). Must not throw and must not need awaiting.
   onStreamFailure?: () => void;
-  onStreamClose?: (
+  // Fired exactly once during teardown, after the executor iterator is
+  // closed and before the wire stream closes. Must not throw.
+  onFinalize: (
     completion: RouterCompletion | null,
     error: RouterFrameworkError | null,
   ) => void;
@@ -492,7 +485,6 @@ function streamResponse<Metadata>(args: {
   const created = Math.floor(Date.now() / 1000);
   let cancelledByReader = false;
   let finalized = false;
-  let finished = false;
   let emitted = false;
   let firstEvent: RouterStreamEvent | undefined = args.primed.first;
   let streamCompletion: RouterCompletion | null = null;
@@ -510,25 +502,24 @@ function streamResponse<Metadata>(args: {
   let nextOpenAIToolIndex = 0;
   let nextOpenAIReasoningIndex = 0;
   let enqueuedFrames = 0;
+  const enqueueFrame = (frame: string) => {
+    if (cancelledByReader) return;
+    streamController.enqueue(encoder.encode(frame));
+    enqueuedFrames += 1;
+  };
   const sendOpenAI = (value: Record<string, unknown> | "[DONE]") => {
-    if (!cancelledByReader) {
-      const data = value === "[DONE]" ? value : JSON.stringify(value);
-      streamController.enqueue(encoder.encode(`data: ${data}\n\n`));
-      enqueuedFrames += 1;
-    }
+    enqueueFrame(`data: ${value === "[DONE]" ? value : JSON.stringify(value)}\n\n`);
   };
   const sendAnthropic = (event: string, value: Record<string, unknown>) => {
-    if (!cancelledByReader) {
-      streamController.enqueue(
-        encoder.encode(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`),
-      );
-      enqueuedFrames += 1;
-    }
+    enqueueFrame(`event: ${event}\ndata: ${JSON.stringify(value)}\n\n`);
+  };
+  const sendOpenAIChunk = (delta: Record<string, unknown>, finishReason: string | null = null) => {
+    sendOpenAI(openAIChatChunk({ id: args.id, created, model: args.model, delta, finishReason }));
   };
 
   const processEvent = (event: RouterStreamEvent) => {
     validateStreamEvent(event);
-    if (finished) throw streamContract("Executor emitted an event after finish.");
+    if (streamCompletion !== null) throw streamContract("Executor emitted an event after finish.");
     if (event.type === "finish") {
       if ([...sequenceIndexes.values()].includes("tool")) {
         throw streamContract("Executor finished with an open tool call.");
@@ -536,7 +527,6 @@ function streamResponse<Metadata>(args: {
       if ([...sequenceIndexes.values()].includes("reasoning")) {
         throw streamContract("Executor finished with an open reasoning block.");
       }
-      finished = true;
       streamCompletion = {
         content: [],
         finishReason: event.finishReason,
@@ -544,13 +534,7 @@ function streamResponse<Metadata>(args: {
       };
       closeAnthropicTextBlocks(anthropicState, sendAnthropic);
       if (args.protocol === "openai_chat_completions") {
-        sendOpenAI(openAIChatChunk({
-          id: args.id,
-          created,
-          model: args.model,
-          delta: {},
-          finishReason: event.finishReason,
-        }));
+        sendOpenAIChunk({}, event.finishReason);
         if (event.usage !== undefined) {
           // Match OpenAI: usage arrives in a separate final chunk with an
           // empty choices array.
@@ -581,57 +565,34 @@ function streamResponse<Metadata>(args: {
 
     emitted = true;
     validateStreamSequence(event, sequenceIndexes);
-    if (args.protocol === "openai_chat_completions") {
-      if (event.type === "tool_call_start" || event.type === "hosted_tool_call") {
-        openAIToolIndexes.set(event.index, nextOpenAIToolIndex++);
-      }
-      if (event.type === "reasoning_end") {
-        if (event.continuation !== undefined) {
-          const delta = openAIStreamDelta(event, undefined, nextOpenAIReasoningIndex++);
-          if (delta !== null) {
-            sendOpenAI(openAIChatChunk({
-              id: args.id,
-              created,
-              model: args.model,
-              delta,
-              finishReason: null,
-            }));
-          }
-        }
-        return;
-      }
-      const toolCallIndex =
-        event.type === "tool_call_start" ||
-        event.type === "tool_call_delta" ||
-        event.type === "hosted_tool_call"
-          ? openAIToolIndexes.get(event.index)
-          : undefined;
-      const delta = openAIStreamDelta(event, toolCallIndex);
-      if (delta !== null) {
-        sendOpenAI(openAIChatChunk({
-          id: args.id,
-          created,
-          model: args.model,
-          delta,
-          finishReason: null,
-        }));
-      }
+    if (args.protocol !== "openai_chat_completions") {
+      sendAnthropicEvent(event, anthropicState, sendAnthropic);
       return;
     }
-    sendAnthropicEvent(event, anthropicState, sendAnthropic);
+    if (event.type === "tool_call_start" || event.type === "hosted_tool_call") {
+      openAIToolIndexes.set(event.index, nextOpenAIToolIndex++);
+    }
+    const delta = openAIStreamDelta(
+      event,
+      event.type === "tool_call_start" ||
+        event.type === "tool_call_delta" ||
+        event.type === "hosted_tool_call"
+        ? openAIToolIndexes.get(event.index)
+        : undefined,
+      // Every reasoning_end emits a detail (continuation or portable
+      // envelope), so the detail index advances for each one.
+      event.type === "reasoning_end" ? nextOpenAIReasoningIndex++ : undefined,
+    );
+    if (delta !== null) sendOpenAIChunk(delta);
   };
 
   const finalize = async () => {
     if (finalized) return;
     finalized = true;
     await closeAsyncIterator(args.primed.iterator);
-    args.onClose();
-    const onStreamClose = args.onStreamClose;
-    if (onStreamClose !== undefined) {
-      safeHook(() => onStreamClose(streamCompletion, streamError));
-    }
+    args.onFinalize(streamCompletion, streamError);
     if (cancelledByReader) return;
-    if (finished && streamError === null) {
+    if (streamCompletion !== null && streamError === null) {
       if (args.protocol === "openai_chat_completions") sendOpenAI("[DONE]");
       else sendAnthropic("message_stop", { type: "message_stop" });
     }
@@ -651,12 +612,13 @@ function streamResponse<Metadata>(args: {
           model: args.model,
           delta: { role: "assistant" },
           finishReason: null,
-          selection: args.selection,
+          routing: { requestedModel: args.requestedModel, selection: args.selection },
         }));
       } else {
         sendAnthropic("message_start", anthropicMessageStart({
           id: args.id,
           model: args.model,
+          requestedModel: args.requestedModel,
           selection: args.selection,
         }));
       }
@@ -685,7 +647,7 @@ function streamResponse<Metadata>(args: {
               return;
             }
             if (next.done) {
-              if (!finished) {
+              if (streamCompletion === null) {
                 throw streamContract(
                   emitted
                     ? "Executor stream ended without a finish event."
@@ -705,11 +667,9 @@ function streamResponse<Metadata>(args: {
           ? error
           : streamContract(errorMessage(error, "Executor stream failed."));
         if (!args.controller.signal.aborted) {
-          // An un-aborted controller here means the failure is the model's
-          // (provider error or stream-contract violation), not a client
-          // abort or reader cancel — both of those abort the controller
-          // before the pump observes them. Drop the lease now, at
-          // classification time, exactly like the start-failure path.
+          // An un-aborted controller here means a genuine provider or
+          // contract failure: client aborts and reader cancels abort the
+          // controller before the pump observes them.
           args.onStreamFailure?.();
           const message = errorMessage(error, "Executor stream failed.");
           if (args.protocol === "openai_chat_completions") {
@@ -786,10 +746,10 @@ function sendAnthropicEvent(
   }
   if (event.type === "text_delta") {
     closeAnthropicTextBlocks(state, send, event.index);
-    if ([...state.openBlocks.values()].some((block) => block.kind === "tool")) {
+    if (hasOpenAnthropicBlock(state, "tool")) {
       throw streamContract("Anthropic text cannot interleave with an open tool call.");
     }
-    if (hasOpenAnthropicReasoning(state, event.index)) {
+    if (hasOpenAnthropicBlock(state, "reasoning", event.index)) {
       throw streamContract("Anthropic text cannot interleave with an open thinking block.");
     }
     let block = state.openBlocks.get(event.index);
@@ -811,10 +771,10 @@ function sendAnthropicEvent(
   }
   if (event.type === "reasoning_delta") {
     closeAnthropicTextBlocks(state, send, event.index);
-    if ([...state.openBlocks.values()].some((block) => block.kind === "tool")) {
+    if (hasOpenAnthropicBlock(state, "tool")) {
       throw streamContract("Anthropic reasoning cannot interleave with an open tool call.");
     }
-    if (hasOpenAnthropicReasoning(state, event.index)) {
+    if (hasOpenAnthropicBlock(state, "reasoning", event.index)) {
       throw streamContract("Anthropic thinking blocks cannot interleave with each other.");
     }
     let block = state.openBlocks.get(event.index);
@@ -886,10 +846,10 @@ function sendAnthropicEvent(
   }
   if (event.type === "tool_call_start") {
     closeAnthropicTextBlocks(state, send);
-    if (hasOpenAnthropicReasoning(state)) {
+    if (hasOpenAnthropicBlock(state, "reasoning")) {
       throw streamContract("Anthropic tool calls cannot interleave with an open thinking block.");
     }
-    if (activeAnthropicTool(state) !== undefined) {
+    if (hasOpenAnthropicBlock(state, "tool")) {
       const pending = {
         id: event.id,
         name: event.name,
@@ -928,19 +888,15 @@ function sendAnthropicEvent(
   }
 }
 
-function activeAnthropicTool(
+function hasOpenAnthropicBlock(
   state: AnthropicStreamState,
-): [number, AnthropicStreamBlock] | undefined {
-  return [...state.openBlocks].find(([, block]) => block.kind === "tool");
-}
-
-function hasOpenAnthropicReasoning(
-  state: AnthropicStreamState,
+  kind: "tool" | "reasoning",
   exceptIndex?: number,
 ): boolean {
-  return [...state.openBlocks].some(
-    ([index, block]) => block.kind === "reasoning" && index !== exceptIndex,
-  );
+  for (const [index, block] of state.openBlocks) {
+    if (block.kind === kind && index !== exceptIndex) return true;
+  }
+  return false;
 }
 
 function reasoningEnvelope(

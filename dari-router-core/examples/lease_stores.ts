@@ -1,23 +1,18 @@
 // Shared lease stores for ephemeral or replicated deployments.
 //
-// The default lease store is an in-memory Map — correct for a single
-// long-lived process, but on serverless platforms (Cloud Run, Lambda,
-// Fly machines) instances scale to zero and requests fan out across
-// replicas, so in-memory leases are lost or fragmented. Nothing breaks
-// (the policy just re-selects), but the two things leases buy — provider
-// prompt-cache affinity and selection-cost amortization — mostly
-// evaporate. With createAutoRouter every lost lease is a billed
-// re-selection.
+// The default in-memory lease store is correct for a single long-lived
+// process, but on serverless platforms instances scale to zero and requests
+// fan out across replicas, so leases are lost or fragmented. Nothing breaks
+// (the policy just re-selects), but prompt-cache affinity and selection-cost
+// amortization mostly evaporate — and with createAutoRouter every lost lease
+// is a billed re-selection. Inject a store backed by shared infrastructure
+// instead. Both stores below are written against minimal structural client
+// interfaces, so any redis/postgres client matching the shape works.
 //
-// Inject a store backed by shared infrastructure instead. Both stores
-// below are copy-paste ready: they are written against minimal
-// structural client interfaces, so they work with any redis/postgres
-// client that matches the shape (node-redis, ioredis wrappers, porsager
-// postgres, pg wrappers).
+// The demo runs against in-file fakes (no external services) to show leases
+// surviving a router "restart".
 //
-// Run with: bun run examples/lease_stores.ts
-// (runs against tiny in-file fakes to demonstrate leases surviving a
-// router "restart"; no external services needed)
+// Run with: bun run example:lease-stores
 
 import {
   createRouter,
@@ -164,10 +159,10 @@ const ask = (router: { fetch: (request: Request) => Promise<Response> }) =>
   );
 
 const first = createRouter(routerOptions);
-const turn1 = await (await ask(first)).json() as { router_selection: { reason: string } };
-console.log("turn 1 (fresh process): ", turn1.router_selection.reason);
+const turn1 = await (await ask(first)).json() as { dari_routing: { reason: string } };
+console.log("turn 1 (fresh process): ", turn1.dari_routing.reason);
 
 // "Restart": a brand-new router instance sharing only the external store.
 const second = createRouter(routerOptions);
-const turn2 = await (await ask(second)).json() as { router_selection: { reason: string } };
-console.log("turn 2 (new process):   ", turn2.router_selection.reason);
+const turn2 = await (await ask(second)).json() as { dari_routing: { reason: string } };
+console.log("turn 2 (new process):   ", turn2.dari_routing.reason);

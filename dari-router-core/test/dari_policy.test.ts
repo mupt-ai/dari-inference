@@ -33,6 +33,15 @@ const MODELS: RouterModel[] = [
   },
 ];
 
+// For tests that only exercise router.select(), where execution must not happen.
+const UNUSED_EXECUTORS = {
+  mock: {
+    execute: () => {
+      throw new Error("executor must not run");
+    },
+  },
+};
+
 test("createDariRoutingPolicy is an inspectable, swappable built-in policy", async () => {
   let selectorRequest: ChatCompletionRequest | undefined;
   let selectorSignal: AbortSignal | undefined;
@@ -136,7 +145,7 @@ test("createDariRoutingPolicy is an inspectable, swappable built-in policy", asy
   expect(await response.json()).toMatchObject({
     model: SONNET,
     content: [{ type: "text", text: `${SONNET}/high` }],
-    router_selection: {
+    dari_routing: {
       selected_model: SONNET,
       reasoning_effort: "high",
       reason: "The selector chose the stronger candidate.",
@@ -161,17 +170,7 @@ test("Dari policy keeps interleaved Anthropic assistant blocks in one chat turn"
   const router = createRouter({
     models: [MODELS[1]!],
     policy,
-    executors: {
-      mock: {
-        execute: () => ({
-          type: "complete",
-          output: {
-            content: [{ type: "text", text: "unused" }],
-            finishReason: "stop",
-          },
-        }),
-      },
-    },
+    executors: UNUSED_EXECUTORS,
   });
 
   await router.select(anthropicRequest({
@@ -239,13 +238,7 @@ test("Dari policy classifies Pi selector execution failures as policy failures",
       selectorModel: "selector/model",
       selectorContextWindowChars: 100_000,
     }),
-    executors: {
-      mock: {
-        execute: () => {
-          throw new Error("executor must not run");
-        },
-      },
-    },
+    executors: UNUSED_EXECUTORS,
   });
 
   await expect(router.select(openAIChatRequest({
@@ -261,17 +254,6 @@ test("Dari policy classifies Pi selector execution failures as policy failures",
 });
 
 test("Dari policy preserves deterministic core error semantics", async () => {
-  const executors = {
-    mock: {
-      execute: () => ({
-        type: "complete" as const,
-        output: {
-          content: [{ type: "text" as const, text: "unused" }],
-          finishReason: "stop" as const,
-        },
-      }),
-    },
-  };
   const invalidRequestRouter = createRouter({
     models: [MODELS[1]!],
     policy: createDariRoutingPolicy({
@@ -281,7 +263,7 @@ test("Dari policy preserves deterministic core error semantics", async () => {
       selectorModel: "selector/model",
       selectorContextWindowChars: 100_000,
     }),
-    executors,
+    executors: UNUSED_EXECUTORS,
   });
 
   await expect(invalidRequestRouter.select(anthropicRequest({
@@ -306,7 +288,7 @@ test("Dari policy preserves deterministic core error semantics", async () => {
       selectorModel: "selector/model",
       selectorContextWindowChars: 100_000,
     }),
-    executors,
+    executors: UNUSED_EXECUTORS,
   });
 
   await expect(invalidSelectorRouter.select(openAIChatRequest({

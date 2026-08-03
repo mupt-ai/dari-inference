@@ -44,12 +44,26 @@ export type RouterToolResultItem = {
 
 // Provider-hosted tools (for example OpenAI/Anthropic web search). These are
 // replayable provider-native calls, not user-defined function tools.
+export type RouterHostedToolCallStatus =
+  | "in_progress"
+  | "searching"
+  | "completed"
+  | "incomplete"
+  | "failed";
+
+export function isRouterHostedToolCallStatus(
+  value: unknown,
+): value is RouterHostedToolCallStatus {
+  return value === "in_progress" || value === "searching" || value === "completed" ||
+    value === "incomplete" || value === "failed";
+}
+
 export type RouterHostedToolCallItem = {
   type: "hosted_tool_call";
   id: string;
   tool: "web_search";
   providerType: "web_search_call";
-  status?: "in_progress" | "searching" | "completed" | "incomplete" | "failed";
+  status?: RouterHostedToolCallStatus;
   payload: Record<string, unknown>;
   source?: RouterProviderIdentity;
 };
@@ -221,7 +235,7 @@ export type RouterOutputHostedToolCall = {
   id: string;
   tool: "web_search";
   providerType: "web_search_call";
-  status?: "in_progress" | "searching" | "completed" | "incomplete" | "failed";
+  status?: RouterHostedToolCallStatus;
   payload: Record<string, unknown>;
   source?: RouterProviderIdentity;
 };
@@ -316,7 +330,12 @@ export type RouterLease = {
 // Pluggable lease storage. The default in-memory implementation has a
 // 30-minute TTL; inject a persistent store for cross-process leases. Methods
 // may be synchronous or return promises (DB-backed stores). Read-modify-write
-// atomicity under concurrent requests is the store's responsibility.
+// atomicity under concurrent requests is the store's responsibility. Store
+// failures (throws or rejections) are non-fatal: leases are an optimization,
+// so the router treats every call as advisory — a failed read degrades to
+// policy-only selection, a failed write serves the selection without
+// persisting the lease, and a failed delete falls back to the TTL/turns
+// expiry. A store error never changes the response.
 export interface LeaseStore {
   get(cacheKey: string): RouterLease | undefined | Promise<RouterLease | undefined>;
   set(cacheKey: string, lease: RouterLease): void | Promise<void>;
@@ -347,9 +366,14 @@ export type RouterHooks<Metadata = unknown> = {
   onError?(error: RouterFrameworkError, selection: RouterSelection<Metadata>): void;
 };
 
+// Executor-failure fallback for createRouter (the framework serving path).
+// Not the same type as RouteFallbackConfig, which belongs to the lower-level
+// phased prepareRoute API and defaults both flags ON; here everything
+// defaults OFF and must be opted into.
 export type RouterFallbackConfig = {
   // Whether fallback is enabled (default: false).
   enabled?: boolean;
-  // Require the fallback model to be from a different provider.
+  // Require the fallback model to be from a different provider than the
+  // failed primary (default: false).
   requiresDifferentProvider?: boolean;
 };

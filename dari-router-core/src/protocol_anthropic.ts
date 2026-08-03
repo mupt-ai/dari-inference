@@ -9,6 +9,7 @@ import {
 } from "./portable_reasoning_state.js";
 import { RouterFrameworkError } from "./framework_error.js";
 import {
+  dariRoutingPayload,
   invalidProtocolRequest as invalid,
   isAllEmptyText,
   optionalBoolean,
@@ -21,7 +22,6 @@ import {
   prefixedWireId,
   rejectUnknownFields,
   requiredString,
-  routerSelectionPayload,
   stopSequenceValues,
   validateToolChoice,
 } from "./protocol_validation.js";
@@ -93,9 +93,9 @@ export function anthropicRequest(payload: unknown): RouterRequest {
   const stream = optionalBoolean(payload.stream, "stream") ?? false;
   const cacheKey = optionalCacheKey(payload.prompt_cache_key, "prompt_cache_key");
   const metadata = optionalRecord(payload.metadata, "metadata");
-  const user = metadata && typeof metadata.user_id === "string"
-    ? metadata.user_id
-    : undefined;
+  const user = metadata === undefined
+    ? undefined
+    : optionalString(metadata.user_id, "metadata.user_id");
 
   return {
     protocol: "anthropic_messages",
@@ -122,6 +122,7 @@ export function anthropicRequest(payload: unknown): RouterRequest {
 export function anthropicResponse<Metadata>(args: {
   id: string;
   model: string;
+  requestedModel: string;
   output: RouterCompletion;
   selection: RouterSelection<Metadata>;
 }): Record<string, unknown> {
@@ -134,7 +135,7 @@ export function anthropicResponse<Metadata>(args: {
     stop_reason: anthropicStopReason(args.output.finishReason),
     stop_sequence: null,
     usage: anthropicUsage(args.output.usage),
-    router_selection: routerSelectionPayload(args.selection),
+    dari_routing: dariRoutingPayload(args.requestedModel, args.selection),
   };
 }
 
@@ -182,7 +183,8 @@ export function anthropicStopReason(reason: RouterCompletion["finishReason"]): s
 // Anthropic semantics: input_tokens excludes cache reads/writes, which are
 // reported as the separate cache_read_input_tokens and
 // cache_creation_input_tokens fields — matching RouterUsage, where
-// inputTokens is likewise cache-exclusive.
+// inputTokens is likewise cache-exclusive. The real API always reports
+// usage, so missing executor usage zero-fills rather than omitting.
 export function anthropicUsage(usage: RouterCompletion["usage"]): Record<string, unknown> {
   return {
     input_tokens: usage?.inputTokens ?? 0,
@@ -199,6 +201,7 @@ export function anthropicUsage(usage: RouterCompletion["usage"]): Record<string,
 export function anthropicMessageStart<Metadata>(args: {
   id: string;
   model: string;
+  requestedModel: string;
   selection: RouterSelection<Metadata>;
 }): Record<string, unknown> {
   return {
@@ -212,7 +215,7 @@ export function anthropicMessageStart<Metadata>(args: {
       stop_reason: null,
       stop_sequence: null,
       usage: { input_tokens: 0, output_tokens: 0 },
-      router_selection: routerSelectionPayload(args.selection),
+      dari_routing: dariRoutingPayload(args.requestedModel, args.selection),
     },
   };
 }

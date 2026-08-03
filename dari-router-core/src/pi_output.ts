@@ -8,15 +8,17 @@ import type {
 import { RouterFrameworkError } from "./framework_error.js";
 import { decodeOpenAIReasoningSignature } from "./pi_reasoning_signature.js";
 import { isRecord } from "./types.js";
-import type {
-  ProviderContinuationState,
-  ProviderIdentity,
+import {
+  isOpenAIResponsesApi,
+  type ProviderContinuationState,
+  type ProviderIdentity,
 } from "./continuation_state.js";
-import type {
-  RouterCompletion,
-  RouterOutputHostedToolCall,
-  RouterOutputReasoning,
-  RouterStreamEvent,
+import {
+  isRouterHostedToolCallStatus,
+  type RouterCompletion,
+  type RouterOutputHostedToolCall,
+  type RouterOutputReasoning,
+  type RouterStreamEvent,
 } from "./framework_types.js";
 
 export function routerCompletion(
@@ -279,16 +281,7 @@ function hostedToolCall(
 }
 
 function hostedToolCallStatus(value: unknown): RouterOutputHostedToolCall["status"] {
-  if (value === undefined) return undefined;
-  if (
-    value === "in_progress"
-    || value === "searching"
-    || value === "completed"
-    || value === "incomplete"
-    || value === "failed"
-  ) {
-    return value;
-  }
+  if (value === undefined || isRouterHostedToolCallStatus(value)) return value;
   throw unsupportedHostedTool(`web_search_call status '${String(value)}' is not replayable`);
 }
 
@@ -321,7 +314,7 @@ function routerReasoning(
     ? part.thinkingSignature
     : undefined;
   let continuation: ProviderContinuationState | undefined;
-  if ((source.api === "openai-responses" || source.api === "azure-openai-responses") && signature) {
+  if (isOpenAIResponsesApi(source.api) && signature) {
     const native = decodeOpenAIReasoningSignature(signature);
     if (native?.encryptedContent) {
       continuation = {

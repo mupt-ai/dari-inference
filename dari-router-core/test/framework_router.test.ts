@@ -38,6 +38,34 @@ const RICH_MODEL: RouterModel = {
   },
 };
 
+const FALLBACK_MODEL: RouterModel = {
+  id: "fallback/model",
+  executor: "fallback-mock",
+  provider: "fallback",
+  api: "fallback",
+  reasoningEfforts: ["high"],
+};
+
+const FALLBACK_LOW_MODEL: RouterModel = {
+  ...FALLBACK_MODEL,
+  reasoningEfforts: ["low"],
+  defaultReasoningEffort: "low",
+  capabilities: { streaming: true },
+};
+
+function textExecutor(text: string): RouterExecutor {
+  return {
+    execute: () => ({
+      type: "complete",
+      output: { content: [{ type: "text", text }], finishReason: "stop" },
+    }),
+  };
+}
+
+function servedModel(response: Response): string {
+  return response.headers.get("X-Router-Selected-Model")!;
+}
+
 function jsonRequest(
   path: string,
   body: unknown,
@@ -114,7 +142,8 @@ test("OpenAI and Anthropic requests share policy and executor boundaries", async
       finish_reason: "tool_calls",
     }],
     usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
-    router_selection: {
+    dari_routing: {
+      requested_model: "my-router",
       selected_model: RICH,
       reasoning_effort: "high",
       reason: "test policy",
@@ -139,7 +168,8 @@ test("OpenAI and Anthropic requests share policy and executor boundaries", async
     ],
     stop_reason: "tool_use",
     usage: { input_tokens: 10, output_tokens: 4 },
-    router_selection: {
+    dari_routing: {
+      requested_model: "my-router",
       selected_model: RICH,
       reasoning_effort: "high",
       reason: "test policy",
@@ -892,9 +922,6 @@ test("completion validation rejects malformed content and usage", async () => {
     });
   }
 });
-function servedModel(response: Response): string {
-  return response.headers.get("X-Router-Selected-Model")!;
-}
 
 test("lease short-circuit serves the same model without calling the policy", async () => {
   let policyCalls = 0;
@@ -904,7 +931,7 @@ test("lease short-circuit serves the same model without calling the policy", asy
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 2 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const baseBody = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conversation-1" };
@@ -938,7 +965,7 @@ test("select inspection does not consume or commit leases", async () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-inspect" };
@@ -962,7 +989,7 @@ test("lease is not applied without a cacheKey", async () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const body = { model: "my-router", messages: [{ role: "user", content: "hello" }] };
@@ -981,7 +1008,7 @@ test("abandoned leases expire after the TTL", async () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-expiry" };
@@ -1013,7 +1040,7 @@ test("active lease refreshes its TTL on each served turn", async () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-refresh" };
@@ -1068,7 +1095,7 @@ test("custom LeaseStore is used instead of the in-memory default", async () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 3 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
     leaseStore: store,
   });
 
@@ -1103,7 +1130,7 @@ test("async LeaseStore methods are awaited and expired leases are never honored"
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 3 };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
     leaseStore: store,
   });
 
@@ -1156,7 +1183,7 @@ test("hooks fire on selection, completion, and error", async () => {
   const router = createRouter({
     models: [RICH_MODEL],
     policy: () => ({ model: RICH, reasoningEffort: "high" }),
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "result" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("result") },
     hooks: {
       onSelection: (selection) => selections.push(selection.decision.selectedModel),
       onCompletion: (completion) => completions.push(completion.content[0]?.type === "text" ? completion.content[0].text : ""),
@@ -1175,13 +1202,6 @@ test("hooks fire on selection, completion, and error", async () => {
 });
 
 test("fallback retries on a different model when the primary executor fails", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["high"],
-  };
   let primaryCalls = 0;
   let fallbackCalls = 0;
   const router = createRouter({
@@ -1214,17 +1234,10 @@ test("fallback retries on a different model when the primary executor fails", as
   expect(fallbackCalls).toBe(1);
   const body = await response.json();
   expect(body.model).toBe("fallback/model");
-  expect(body.router_selection.selected_model).toBe("fallback/model");
+  expect(body.dari_routing.selected_model).toBe("fallback/model");
 });
 
 test("fallback reports an honest selection to payloads and hooks", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["high"],
-  };
   const selectionDecisions: unknown[] = [];
   const completionDecisions: unknown[] = [];
   const router = createRouter({
@@ -1259,7 +1272,8 @@ test("fallback reports an honest selection to payloads and hooks", async () => {
 
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body.router_selection).toEqual({
+  expect(body.dari_routing).toEqual({
+    requested_model: "my-router",
     selected_model: "fallback/model",
     reasoning_effort: "high",
     reason: "Fell back to 'fallback/model' after executor for 'rich/model' failed. Original reason: primary is best",
@@ -1289,7 +1303,7 @@ test("throwing hooks never affect non-streaming responses", async () => {
   const router = createRouter({
     models: [RICH_MODEL],
     policy: () => ({ model: RICH, reasoningEffort: "high" }),
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "still served" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("still served") },
     hooks: failingHooks,
   });
 
@@ -1676,13 +1690,6 @@ test("OpenAI streamed usage arrives in a separate final chunk with empty choices
 });
 
 test("fallback success dissolves the lease pinning the failing primary", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["high"],
-  };
   let policyCalls = 0;
   const router = createRouter({
     models: [RICH_MODEL, FALLBACK_MODEL],
@@ -1939,7 +1946,7 @@ test("leases dissolve when the leased model is no longer a candidate", async () 
         leaseTurnsRemaining: 5,
       };
     },
-    executors: { mock: { execute: () => ({ type: "complete", output: { content: [{ type: "text", text: "hi" }], finishReason: "stop" } }) } },
+    executors: { mock: textExecutor("hi") },
   });
 
   const textBody = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-image" };
@@ -1963,19 +1970,10 @@ test("leases dissolve when the leased model is no longer a candidate", async () 
 });
 
 test("fallback serves streamed responses and reports its own model and effort", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["low"],
-    defaultReasoningEffort: "low",
-    capabilities: { streaming: true },
-  };
   let fallbackEffort: string | undefined;
   const streamCloseDecisions: unknown[] = [];
   const router = createRouter({
-    models: [RICH_MODEL, FALLBACK_MODEL],
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
     policy: () => ({
       model: RICH,
       reasoningEffort: "high",
@@ -2019,7 +2017,7 @@ test("fallback serves streamed responses and reports its own model and effort", 
   expect(response.headers.get("X-Router-Reasoning-Effort")).toBe("low");
   expect(body).toContain('"content":"fallback stream"');
   expect(body).toContain('"selected_model":"fallback/model"');
-  // The streamed router_selection describes the fallback, not the failed
+  // The streamed dari_routing describes the fallback, not the failed
   // primary decision.
   expect(body).toContain(
     JSON.stringify("Fell back to 'fallback/model' after executor for 'rich/model' failed. Original reason: primary is best"),
@@ -2035,19 +2033,10 @@ test("fallback serves streamed responses and reports its own model and effort", 
 });
 
 test("streaming fallback retries when the primary stream fails priming", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["low"],
-    defaultReasoningEffort: "low",
-    capabilities: { streaming: true },
-  };
   let policyCalls = 0;
   let primaryIteratorClosed = false;
   const router = createRouter({
-    models: [RICH_MODEL, FALLBACK_MODEL],
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
     policy: () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
@@ -2109,18 +2098,10 @@ test("streaming fallback retries when the primary stream fails priming", async (
 });
 
 test("cancellation during stream priming maps to request_cancelled without fallback", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["low"],
-    capabilities: { streaming: true },
-  };
   const requestController = new AbortController();
   let fallbackCalls = 0;
   const router = createRouter({
-    models: [RICH_MODEL, FALLBACK_MODEL],
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
     policy: () => ({ model: RICH, reasoningEffort: "high" }),
     executors: {
       mock: {
@@ -2191,18 +2172,9 @@ test("prime failures without fallback surface the provider error unchanged", asy
 });
 
 test("mode-mismatched leased primary retries the fallback and reports its model", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["low"],
-    defaultReasoningEffort: "low",
-    capabilities: { streaming: true },
-  };
   let policyCalls = 0;
   const router = createRouter({
-    models: [RICH_MODEL, FALLBACK_MODEL],
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
     policy: () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
@@ -2301,18 +2273,11 @@ test("mode-mismatched leased primary without fallback surfaces the error and dro
 });
 
 test("aborts during the fallback attempt still drop the failed primary's lease", async () => {
-  const FALLBACK_MODEL: RouterModel = {
-    id: "fallback/model",
-    executor: "fallback-mock",
-    provider: "fallback",
-    api: "fallback",
-    reasoningEfforts: ["low"],
-  };
   const requestController = new AbortController();
   let policyCalls = 0;
   let primaryCalls = 0;
   const router = createRouter({
-    models: [RICH_MODEL, FALLBACK_MODEL],
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
     policy: () => {
       policyCalls += 1;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
@@ -2491,6 +2456,304 @@ test("Anthropic text interleaving with an open thinking block is a stream contra
   expect(body).toContain("event: error");
   expect(body).toContain("cannot interleave with an open thinking block");
   expect(body).not.toContain("event: message_stop");
+});
+
+test("OpenAI streamed reasoning without a continuation emits a portable detail that replays", async () => {
+  const source = { provider: "acme", api: "acme-api", model: "rich/model" };
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: () => ({ model: RICH }),
+    executors: {
+      mock: {
+        execute: () => ({
+          type: "stream",
+          events: asyncEvents([
+            { type: "reasoning_delta", index: 0, delta: "Let me think." },
+            { type: "reasoning_end", index: 0, source },
+            { type: "text_delta", index: 1, delta: "Answer." },
+            { type: "finish", finishReason: "stop" },
+          ]),
+        }),
+      },
+    },
+  });
+
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+    model: "my-router",
+    messages: [{ role: "user", content: "think" }],
+    stream: true,
+  }));
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  const detailChunk = body
+    .split("\n\n")
+    .filter((line) => line.startsWith("data: ") && !line.includes("[DONE]"))
+    .map((line) => JSON.parse(line.slice("data: ".length)))
+    .find((chunk) => chunk.choices?.[0]?.delta?.reasoning_details !== undefined);
+  expect(detailChunk).toBeDefined();
+  const detail = detailChunk.choices[0].delta.reasoning_details[0];
+  expect(String(detail.data)).toStartWith("dari-ir-v1.");
+
+  const replayed = openAIChatRequest({
+    model: "my-router",
+    messages: [
+      { role: "user", content: "think" },
+      {
+        role: "assistant",
+        content: "Answer.",
+        reasoning_content: "Let me think.",
+        reasoning_details: [detail],
+      },
+      { role: "user", content: "next" },
+    ],
+  });
+  const reasoning = replayed.items.find((item) => item.type === "reasoning");
+  expect(reasoning).toMatchObject({ type: "reasoning", source });
+});
+
+test("fallback with requiresDifferentProvider skips same-provider candidates", async () => {
+  const executed: string[] = [];
+  const succeedingExecutor = (label: string): RouterExecutor => ({
+    execute: () => {
+      executed.push(label);
+      return {
+        type: "complete",
+        output: { content: [{ type: "text", text: label }], finishReason: "stop" },
+      };
+    },
+  });
+  const router = createRouter({
+    models: [
+      { id: "acme/primary", executor: "primary-mock", reasoningEfforts: ["high"] },
+      // Same provider as the primary and earlier in candidate order: it must
+      // be skipped when requiresDifferentProvider is set.
+      { id: "acme/backup", executor: "same-provider-mock", reasoningEfforts: ["high"] },
+      { id: "other/backup", executor: "other-provider-mock", reasoningEfforts: ["high"] },
+    ],
+    policy: () => ({ model: "acme/primary", reasoningEffort: "high" }),
+    executors: {
+      "primary-mock": {
+        execute: () => {
+          executed.push("primary");
+          throw new Error("primary down");
+        },
+      },
+      "same-provider-mock": succeedingExecutor("same-provider"),
+      "other-provider-mock": succeedingExecutor("other-provider"),
+    },
+    fallback: { enabled: true, requiresDifferentProvider: true },
+  });
+
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+    model: "my-router",
+    messages: [{ role: "user", content: "hello" }],
+  }));
+
+  expect(response.status).toBe(200);
+  expect(executed).toEqual(["primary", "other-provider"]);
+  const body = await response.json();
+  expect(body.dari_routing.selected_model).toBe("other/backup");
+  expect(servedModel(response)).toBe("other/backup");
+});
+
+test("mid-stream failure with fallback enabled emits an error frame without retrying", async () => {
+  let fallbackCalls = 0;
+  const router = createRouter({
+    models: [RICH_MODEL, FALLBACK_LOW_MODEL],
+    policy: () => ({ model: RICH, reasoningEffort: "high" }),
+    executors: {
+      mock: {
+        execute: () => ({
+          type: "stream",
+          events: {
+            async *[Symbol.asyncIterator]() {
+              yield { type: "text_delta", index: 0, delta: "partial" } as const;
+              throw new Error("provider connection lost");
+            },
+          },
+        }),
+      },
+      "fallback-mock": {
+        execute: () => {
+          fallbackCalls += 1;
+          throw new Error("fallback must not run after bytes were sent");
+        },
+      },
+    },
+    fallback: { enabled: true },
+  });
+
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+    model: "my-router",
+    messages: [{ role: "user", content: "hello" }],
+    stream: true,
+  }));
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(body).toContain('"content":"partial"');
+  expect(body).toContain('"message":"provider connection lost"');
+  expect(body).not.toContain("data: [DONE]");
+  // Bytes already reached the client, so fallback must not re-execute.
+  expect(fallbackCalls).toBe(0);
+});
+
+test("onError receives the normalized error and the served selection", async () => {
+  const observed: Array<{ code: string; message: string; model: string }> = [];
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: () => ({ model: RICH, reasoningEffort: "high" }),
+    executors: { mock: { execute: () => { throw new Error("upstream unavailable"); } } },
+    hooks: {
+      onError: (error, selection) => observed.push({
+        code: error.code,
+        message: error.message,
+        model: selection.decision.selectedModel,
+      }),
+    },
+  });
+
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+    model: "my-router",
+    messages: [{ role: "user", content: "hello" }],
+  }));
+
+  expect(response.status).toBe(502);
+  expect(observed).toEqual([{
+    code: "executor_setup_failed",
+    message: "upstream unavailable",
+    model: RICH,
+  }]);
+});
+
+test("Anthropic completions carry cache usage on the wire fields", async () => {
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: () => ({ model: RICH, reasoningEffort: "high" }),
+    executors: {
+      mock: {
+        execute: () => ({
+          type: "complete",
+          output: {
+            content: [{ type: "text", text: "cached answer" }],
+            finishReason: "stop",
+            usage: {
+              inputTokens: 10,
+              outputTokens: 4,
+              cacheReadTokens: 90,
+              cacheWriteTokens: 6,
+            },
+          },
+        }),
+      },
+    },
+  });
+
+  const response = await router.fetch(jsonRequest("/v1/messages", {
+    model: "my-router",
+    max_tokens: 64,
+    messages: [{ role: "user", content: "hello" }],
+  }));
+
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.usage).toEqual({
+    input_tokens: 10,
+    output_tokens: 4,
+    cache_read_input_tokens: 90,
+    cache_creation_input_tokens: 6,
+  });
+});
+
+// Lease-store failures are advisory: leases are an optimization, so a flaky
+// injected store (Redis blip, DB timeout) must never fail routing. A failed
+// read degrades to policy-only selection; a failed write serves the selection
+// without persisting the lease.
+test("a rejecting LeaseStore degrades to policy-only selection", async () => {
+  let getPolicyCalls = 0;
+  const rejectingGet: LeaseStore = {
+    get: () => Promise.reject(new Error("store get down")),
+    set: () => {},
+    delete: () => {},
+    pruneExpired: () => Promise.reject(new Error("store prune down")),
+  };
+  const getRouter = createRouter({
+    models: [RICH_MODEL],
+    policy: () => {
+      getPolicyCalls += 1;
+      return { model: RICH, reasoningEffort: "high" };
+    },
+    executors: { mock: textExecutor("hi") },
+    leaseStore: rejectingGet,
+  });
+  const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "reject-store" };
+  const getResponse = await getRouter.fetch(jsonRequest("/v1/chat/completions", body));
+  expect(getResponse.status).toBe(200);
+  expect(getPolicyCalls).toBe(1);
+  const getBody = await getResponse.json();
+  expect(getBody.choices[0].message.content).toBe("hi");
+
+  let setPolicyCalls = 0;
+  const rejectingSet: LeaseStore = {
+    get: () => undefined,
+    set: () => Promise.reject(new Error("store set down")),
+    delete: () => {},
+    pruneExpired: () => {},
+  };
+  const setRouter = createRouter({
+    models: [RICH_MODEL],
+    policy: () => {
+      setPolicyCalls += 1;
+      return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 3 };
+    },
+    executors: { mock: textExecutor("hi") },
+    leaseStore: rejectingSet,
+  });
+  const first = await setRouter.fetch(jsonRequest("/v1/chat/completions", body));
+  expect(first.status).toBe(200);
+  // No lease was persisted, so the next same-cacheKey request runs the
+  // policy again instead of serving a committed lease.
+  const second = await setRouter.fetch(jsonRequest("/v1/chat/completions", body));
+  expect(second.status).toBe(200);
+  expect(setPolicyCalls).toBe(2);
+});
+
+test("concurrent same-cacheKey selections both succeed and leave one consistent lease", async () => {
+  let policyCalls = 0;
+  let release: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: async () => {
+      policyCalls += 1;
+      // Hold both selections open until each has passed the lease lookup, so
+      // the two set() writes genuinely race on the default in-memory store.
+      if (policyCalls === 2) release!();
+      await gate;
+      return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 3 };
+    },
+    executors: { mock: textExecutor("hi") },
+  });
+
+  const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "race-key" };
+  const [first, second] = await Promise.all([
+    router.fetch(jsonRequest("/v1/chat/completions", body)),
+    router.fetch(jsonRequest("/v1/chat/completions", body)),
+  ]);
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  expect(policyCalls).toBe(2);
+
+  // Last write wins: whichever selection committed second left a 3-turn
+  // lease, so the next turn short-circuits without another policy call.
+  const third = await router.fetch(jsonRequest("/v1/chat/completions", body));
+  expect(third.status).toBe(200);
+  expect(servedModel(third)).toBe(RICH);
+  expect(policyCalls).toBe(2);
 });
 
 test("wrong-method requests to known routes return 405 with Allow", async () => {

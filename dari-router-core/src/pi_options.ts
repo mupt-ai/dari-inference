@@ -1,5 +1,6 @@
 import type { SimpleStreamOptions } from "@mupt-ai/pi-ai";
 
+import { isOpenAIResponsesApi } from "./continuation_state.js";
 import { RouterFrameworkError } from "./framework_error.js";
 import { isRecord } from "./types.js";
 import type { RouterContent, RouterRequest, RouterToolChoice } from "./framework_types.js";
@@ -83,10 +84,7 @@ export async function piOptions(
 // The fork hard-throws for these (api, option) pairs inside streamSimple;
 // reject them up front as client errors instead of surfacing 502s.
 function rejectUnsupportedOptions(request: RouterRequest, model: PiModel): void {
-  if (
-    request.generation.stop !== undefined &&
-    (model.api === "openai-responses" || model.api === "azure-openai-responses")
-  ) {
+  if (request.generation.stop !== undefined && isOpenAIResponsesApi(model.api)) {
     throw unsupportedPiOption("stop sequences", model.api);
   }
   if (request.generation.topP !== undefined && model.api === "anthropic-messages") {
@@ -151,11 +149,8 @@ function payloadPatch(
   const thinkingPatch = model.api === "anthropic-messages" && (
     request.reasoning?.enabled === false || request.reasoning?.budgetTokens !== undefined
   );
-  const imageDetailPatch = imageDetails.size > 0 && (
-    model.api === "openai-responses" ||
-    model.api === "azure-openai-responses" ||
-    model.api === "openai-completions"
-  );
+  const imageDetailPatch = imageDetails.size > 0 &&
+    (isOpenAIResponsesApi(model.api) || model.api === "openai-completions");
   if (
     imageDetails.size > 0 &&
     !imageDetailPatch &&

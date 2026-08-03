@@ -58,7 +58,7 @@ curl http://localhost:3000/v1/chat/completions \
   -d '{"model": "my-router", "messages": [{"role": "user", "content": "Explain cache locality."}]}'
 ```
 
-The response includes `router_selection` and `X-Router-Selected-Model`. The incoming `model` is a caller-facing name — it doesn't force the policy's choice. The same handler also accepts `/v1/messages` for Anthropic.
+The response includes `dari_routing` (`requested_model`, `selected_model`, `reasoning_effort`, `reason` — the same shape the managed Dari platform emits) and `X-Router-Selected-Model`. The incoming `model` is a caller-facing name — it doesn't force the policy's choice. The same handler also accepts `/v1/messages` for Anthropic.
 
 ## Documentation
 

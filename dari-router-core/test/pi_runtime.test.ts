@@ -15,6 +15,7 @@ import {
   encodeProviderContinuationState,
   type PiCredentialInput,
   type PiModelRegistry,
+  type PiRuntime,
   type RouterCompletion,
   type RouterRequest,
 } from "../src/index.js";
@@ -222,11 +223,7 @@ test("Pi runtime translates provider streams into Anthropic SSE", async () => {
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "anthropic-key" });
-  const router = createRouter({
-    models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, ANTHROPIC_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -267,11 +264,7 @@ test("Pi runtime reconciles output present only in a terminal stream message", a
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const response = await router.fetch(jsonRequest("/v1/chat/completions", {
     model: "my-router",
@@ -361,11 +354,7 @@ test("Pi streams reasoning as Anthropic thinking and signature_delta", async () 
     ]),
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, ANTHROPIC_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -409,11 +398,7 @@ test("Pi streams redacted thinking as redacted_thinking content blocks", async (
     ]),
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, ANTHROPIC_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -483,11 +468,7 @@ test("Pi stream aborts return cancellation errors instead of successful SSE", as
       stream: () => asyncEvents(events),
     });
     const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-    const router = createRouter({
-      models: [runtime.model(OPENAI_ID)],
-      runtime,
-      policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-    });
+    const router = singleModelRouter(runtime, OPENAI_ID);
 
     const response = await router.fetch(jsonRequest("/v1/chat/completions", {
       model: "my-router",
@@ -554,7 +535,8 @@ test("Dari policy uses the same Pi runtime for selector and model execution", as
   expect(await response.json()).toMatchObject({
     model: ANTHROPIC_ID,
     choices: [{ message: { content: "final answer" } }],
-    router_selection: {
+    dari_routing: {
+      requested_model: "my-router",
       selected_model: ANTHROPIC_ID,
       reasoning_effort: "off",
       reason: "The only eligible model.",
@@ -619,6 +601,14 @@ test("Pi replays same-provider continuation and degrades cross-provider reasonin
   expect(crossAssistant?.content.some((part) => part.type === "thinking")).toBe(false);
   expect(crossAssistant?.content.some((part) => part.type === "text" && part.text === "Inspect first.")).toBe(true);
 });
+
+function singleModelRouter(runtime: PiRuntime, modelId: string) {
+  return createRouter({
+    models: [runtime.model(modelId)],
+    runtime,
+    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
+  });
+}
 
 function fakeRegistry(
   models: Model<Api>[],
@@ -780,11 +770,7 @@ test("piOptions rejects options the fork hard-throws for, per API", async () => 
 test("unsupported Pi options surface as 400s through the router", async () => {
   const registry = fakeRegistry([ANTHROPIC_MODEL], {});
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, ANTHROPIC_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -847,11 +833,7 @@ test("started-but-unended thinking blocks reconcile from the terminal message", 
     ]),
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, ANTHROPIC_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -892,11 +874,7 @@ test("replayed tool calls with empty-string arguments become empty objects", asy
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const response = await router.fetch(jsonRequest("/v1/chat/completions", {
     model: "my-router",
@@ -985,11 +963,7 @@ test("hosted web_search executions round-trip from Pi output through the OpenAI 
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const first = await router.fetch(jsonRequest("/v1/chat/completions", {
     model: "my-router",
@@ -1051,11 +1025,7 @@ test("streamed hosted web_search executions surface as complete OpenAI tool-call
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const response = await router.fetch(jsonRequest("/v1/chat/completions", {
     model: "my-router",
@@ -1092,11 +1062,7 @@ test("streamed hosted web_search executions fail closed on the Anthropic protoco
     },
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const response = await router.fetch(jsonRequest("/v1/messages", {
     model: "my-router",
@@ -1119,11 +1085,7 @@ test("unsupported Pi provider items fail closed instead of being dropped", async
     }),
   });
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
-  const router = createRouter({
-    models: [runtime.model(OPENAI_ID)],
-    runtime,
-    policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  });
+  const router = singleModelRouter(runtime, OPENAI_ID);
 
   const response = await router.fetch(jsonRequest("/v1/chat/completions", {
     model: "my-router",

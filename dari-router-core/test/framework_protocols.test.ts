@@ -154,6 +154,7 @@ test("OpenAI Chat Completions emits readable and encrypted reasoning output", ()
   const response = openAIChatResponse({
     id: "response-1",
     model: "openai/gpt-5.4",
+    requestedModel: "my-router",
     output: {
       content: [
         { type: "reasoning", text: "Inspect first.", source: continuation.source, continuation },
@@ -166,6 +167,12 @@ test("OpenAI Chat Completions emits readable and encrypted reasoning output", ()
       candidates: [],
     },
   });
+  expect(response.dari_routing).toEqual({
+    requested_model: "my-router",
+    selected_model: "openai/gpt-5.4",
+    reasoning_effort: "high",
+    reason: "test",
+  });
   const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
   expect(message.reasoning_content).toBe("Inspect first.");
   expect(message.reasoning_details).toEqual([{
@@ -173,6 +180,54 @@ test("OpenAI Chat Completions emits readable and encrypted reasoning output", ()
     id: "reasoning_0",
     data: encodeProviderContinuationState(continuation),
   }]);
+});
+
+test("OpenAI plain reasoning round-trips its provenance through a portable envelope", () => {
+  const source = { provider: "moonshot", api: "openai-completions", model: "moonshot/kimi-k2.5" };
+  const response = openAIChatResponse({
+    id: "response-1",
+    model: "moonshot/kimi-k2.5",
+    requestedModel: "my-router",
+    output: {
+      content: [
+        { type: "reasoning", text: "Kimi inspected the patch.", source },
+        { type: "text", text: "Answer." },
+      ],
+      finishReason: "stop",
+    },
+    selection: {
+      decision: { selectedModel: "moonshot/kimi-k2.5", reasoningEffort: "high", reason: "test" },
+      candidates: [],
+    },
+  });
+  const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
+  const details = message.reasoning_details as Array<Record<string, unknown>>;
+  expect(details).toHaveLength(1);
+  expect(details[0]).toMatchObject({ type: "reasoning.encrypted", id: "reasoning_0" });
+  expect(String(details[0]!.data)).toStartWith("dari-ir-v1.");
+
+  // Replaying the response through the request parser restores the source.
+  const replayed = openAIChatRequest({
+    model: "my-router",
+    messages: [
+      { role: "user", content: "inspect" },
+      {
+        role: "assistant",
+        content: "Answer.",
+        reasoning_content: "Kimi inspected the patch.",
+        reasoning_details: details,
+      },
+      { role: "user", content: "next" },
+    ],
+  });
+  const reasoning = replayed.items.find((item) => item.type === "reasoning");
+  expect(reasoning).toEqual({
+    type: "reasoning",
+    id: "reasoning_0",
+    summary: ["Kimi inspected the patch."],
+    content: [],
+    source,
+  });
 });
 
 test("OpenAI tool-only assistant messages normalize empty and null content equally", () => {
@@ -467,6 +522,7 @@ test("OpenAI Chat round-trips hosted web_search tool calls", () => {
   const response = openAIChatResponse({
     id: "resp_1",
     model: "openai/gpt-5.4",
+    requestedModel: "my-router",
     output: {
       content: [{
         type: "hosted_tool_call",
@@ -543,6 +599,7 @@ test("OpenAI reasoning detail ids number emitted details identically in response
   const response = openAIChatResponse({
     id: "response-1",
     model: "openai/gpt-5.4",
+    requestedModel: "my-router",
     output: {
       content: [
         { type: "reasoning", text: "readable only", source: first.source },
@@ -559,14 +616,96 @@ test("OpenAI reasoning detail ids number emitted details identically in response
   });
   const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
   const details = message.reasoning_details as Array<Record<string, unknown>>;
-  expect(details.map((detail) => detail.id)).toEqual(["reasoning_0", "reasoning_1"]);
+  // Continuation-less reasoning emits a portable envelope, so every
+  // reasoning item claims a detail id.
+  expect(details.map((detail) => detail.id)).toEqual([
+    "reasoning_0",
+    "reasoning_1",
+    "reasoning_2",
+  ]);
+  expect(String(details[0]!.data)).toStartWith("dari-ir-v1.");
+  expect(String(details[1]!.data)).toStartWith("dari-pcs-v1.");
 
-  const streamed = [first, second].map((state, index) =>
-    openAIStreamDelta({ type: "reasoning_end", index: 0, continuation: state }, undefined, index),
-  );
+  const streamed = [
+    openAIStreamDelta({ type: "reasoning_end", index: 0, source: first.source }, undefined, 0),
+    openAIStreamDelta({ type: "reasoning_end", index: 0, continuation: first }, undefined, 1),
+    openAIStreamDelta({ type: "reasoning_end", index: 0, continuation: second }, undefined, 2),
+  ];
   expect(streamed.map((delta) =>
     (delta?.reasoning_details as Array<Record<string, unknown>>)[0]!.id,
-  )).toEqual(["reasoning_0", "reasoning_1"]);
+  )).toEqual(["reasoning_0", "reasoning_1", "reasoning_2"]);
+});
+
+test("Anthropic non-string metadata.user_id is rejected like the OpenAI user field", () => {
+  const reject = () => anthropicRequest({
+    model: "my-router",
+    max_tokens: 64,
+    messages: [{ role: "user", content: "hello" }],
+    metadata: { user_id: 42 },
+  });
+  expect(reject).toThrow(/metadata\.user_id must be a string/);
+  try {
+    reject();
+  } catch (error) {
+    expect(error).toMatchObject({ code: "invalid_request", param: "metadata.user_id" });
+  }
+});
+
+test("malformed OpenAI image_url blames image_url, not the part type", () => {
+  expect(() => openAIChatRequest({
+    model: "my-router",
+    messages: [{
+      role: "user",
+      content: [{ type: "image_url", image_url: "https://example.com/image.png" }],
+    }],
+  })).toThrow(/messages\.0\.content\.0\.image_url must be an object/);
+});
+
+test("OpenAI unsupported-shape errors carry the Anthropic adapter's specific codes", () => {
+  const cases: Array<{ run: () => unknown; code: string }> = [
+    {
+      run: () => openAIChatRequest({
+        model: "my-router",
+        messages: [{ role: "user", content: [{ type: "input_audio" }] }],
+      }),
+      code: "unsupported_content_block",
+    },
+    {
+      run: () => openAIChatRequest({
+        model: "my-router",
+        messages: [{ role: "user", content: "hello" }],
+        tools: [{ type: "custom", custom: { name: "lookup" } }],
+      }),
+      code: "unsupported_tool",
+    },
+    {
+      run: () => openAIChatRequest({
+        model: "my-router",
+        messages: [{ role: "user", content: "hello" }],
+        response_format: { type: "grammar" },
+      }),
+      code: "unsupported_response_format",
+    },
+    {
+      run: () => openAIChatRequest({
+        model: "my-router",
+        messages: [{
+          role: "assistant",
+          content: "Answer.",
+          reasoning_details: [{ type: "reasoning.encrypted", id: "r", data: "raw-provider-blob" }],
+        }],
+      }),
+      code: "invalid_provider_continuation_state",
+    },
+  ];
+  for (const { run, code } of cases) {
+    expect(run).toThrow(RouterFrameworkError);
+    try {
+      run();
+    } catch (error) {
+      expect(error).toMatchObject({ code });
+    }
+  }
 });
 
 test("OpenAI image detail accepts only auto, low, and high", () => {
@@ -607,6 +746,7 @@ test("OpenAI completion ids sanitize and truncate like Anthropic message ids", (
   const response = openAIChatResponse({
     id: "fallback",
     model: "openai/gpt-5.4",
+    requestedModel: "my-router",
     output: {
       id: `resp:with spaces${"x".repeat(80)}`,
       content: [{ type: "text", text: "Answer." }],

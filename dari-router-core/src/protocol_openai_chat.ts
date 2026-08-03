@@ -2,8 +2,15 @@ import {
   decodeUntrustedProviderContinuationState,
   encodeProviderContinuationState,
   type ProviderContinuationState,
+  type ProviderIdentity,
 } from "./continuation_state.js";
 import {
+  decodeUntrustedPortableReasoningState,
+  encodePortableReasoningState,
+} from "./portable_reasoning_state.js";
+import { RouterFrameworkError } from "./framework_error.js";
+import {
+  dariRoutingPayload,
   invalidProtocolRequest as invalid,
   isAllEmptyText,
   optionalBoolean,
@@ -16,21 +23,22 @@ import {
   prefixedWireId,
   rejectUnknownFields,
   requiredString,
-  routerSelectionPayload,
   stopSequenceValues,
   validateToolChoice,
 } from "./protocol_validation.js";
 import { isReasoningEffort, isRecord } from "./types.js";
-import type {
-  RouterCompletion,
-  RouterContent,
-  RouterOutputHostedToolCall,
-  RouterRequest,
-  RouterResponseFormat,
-  RouterSelection,
-  RouterStreamEvent,
-  RouterTool,
-  RouterToolChoice,
+import {
+  isRouterHostedToolCallStatus,
+  type RouterCompletion,
+  type RouterContent,
+  type RouterHostedToolCallStatus,
+  type RouterOutputHostedToolCall,
+  type RouterRequest,
+  type RouterResponseFormat,
+  type RouterSelection,
+  type RouterStreamEvent,
+  type RouterTool,
+  type RouterToolChoice,
 } from "./framework_types.js";
 
 export function openAIChatRequest(payload: unknown): RouterRequest {
@@ -221,6 +229,7 @@ export function openAIChatRequest(payload: unknown): RouterRequest {
 export function openAIChatResponse<Metadata>(args: {
   id: string;
   model: string;
+  requestedModel: string;
   output: RouterCompletion;
   selection: RouterSelection<Metadata>;
 }): Record<string, unknown> {
@@ -244,9 +253,14 @@ export function openAIChatResponse<Metadata>(args: {
       : [];
   });
   const reasoning = args.output.content.filter((item) => item.type === "reasoning");
-  const reasoningDetails = reasoning
-    .flatMap((item) => (item.continuation ? [item.continuation] : []))
-    .map((continuation, index) => encryptedReasoningDetail(index, continuation));
+  // Every reasoning item gets a reasoning_details entry: the provider
+  // continuation when one exists, otherwise a portable envelope so provenance
+  // survives an OpenAI-wire round trip (mirrors the Anthropic signature).
+  const reasoningDetails = reasoning.map((item, index) =>
+    item.continuation
+      ? encryptedReasoningDetail(index, item.continuation)
+      : portableReasoningDetail(index, item.source),
+  );
   return {
     id: prefixedWireId(args.output.id ?? args.id, "chatcmpl-"),
     object: "chat.completion",
@@ -265,8 +279,10 @@ export function openAIChatResponse<Metadata>(args: {
       },
       finish_reason: args.output.finishReason,
     }],
-    ...(args.output.usage === undefined ? {} : { usage: openAIUsage(args.output.usage) }),
-    router_selection: routerSelectionPayload(args.selection),
+    // The real OpenAI API always reports usage on completions; zero-fill
+    // when the executor omitted it, matching the Anthropic adapter.
+    usage: openAIUsage(args.output.usage ?? { inputTokens: 0, outputTokens: 0 }),
+    dari_routing: dariRoutingPayload(args.requestedModel, args.selection),
   };
 }
 
@@ -276,7 +292,7 @@ export function openAIChatChunk<Metadata>(args: {
   model: string;
   delta: Record<string, unknown>;
   finishReason: string | null;
-  selection?: RouterSelection<Metadata>;
+  routing?: { requestedModel: string; selection: RouterSelection<Metadata> };
   usage?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
@@ -285,9 +301,9 @@ export function openAIChatChunk<Metadata>(args: {
     created: args.created,
     model: args.model,
     choices: [{ index: 0, delta: args.delta, finish_reason: args.finishReason }],
-    ...(args.selection === undefined
+    ...(args.routing === undefined
       ? {}
-      : { router_selection: routerSelectionPayload(args.selection) }),
+      : { dari_routing: dariRoutingPayload(args.routing.requestedModel, args.routing.selection) }),
     ...(args.usage === undefined ? {} : { usage: args.usage }),
   };
 }
@@ -300,9 +316,15 @@ export function openAIStreamDelta(
   if (event.type === "text_delta") return { content: event.delta };
   if (event.type === "reasoning_delta") return { reasoning_content: event.delta };
   if (event.type === "reasoning_end") {
-    if (event.continuation === undefined) return null;
+    // Continuation-less reasoning still emits a portable envelope so
+    // provenance survives an OpenAI-wire round trip.
+    const detailIndex = reasoningDetailIndex ?? 0;
     return {
-      reasoning_details: [encryptedReasoningDetail(reasoningDetailIndex ?? 0, event.continuation)],
+      reasoning_details: [
+        event.continuation === undefined
+          ? portableReasoningDetail(detailIndex, event.source, event.itemId)
+          : encryptedReasoningDetail(detailIndex, event.continuation),
+      ],
     };
   }
   if (event.type === "tool_call_start") {
@@ -356,7 +378,10 @@ function openAIContent(value: unknown, param: string): RouterContent[] {
       if (typeof part.text !== "string") throw invalid(`${partParam}.text must be a string.`, `${partParam}.text`);
       return { type: "text" as const, text: part.text };
     }
-    if (part.type === "image_url" && isRecord(part.image_url)) {
+    if (part.type === "image_url") {
+      if (!isRecord(part.image_url)) {
+        throw invalid(`${partParam}.image_url must be an object.`, `${partParam}.image_url`);
+      }
       rejectUnknownFields(part, ["type", "image_url"], partParam);
       rejectUnknownFields(part.image_url, ["url", "detail"], `${partParam}.image_url`);
       const url = requiredString(part.image_url.url, `${partParam}.image_url.url`);
@@ -373,7 +398,12 @@ function openAIContent(value: unknown, param: string): RouterContent[] {
         ...(detail === undefined ? {} : { detail }),
       };
     }
-    throw invalid(`${partParam}.type is not supported.`, `${partParam}.type`);
+    throw new RouterFrameworkError(
+      "invalid_request",
+      `${partParam}.type is not supported.`,
+      "unsupported_content_block",
+      `${partParam}.type`,
+    );
   });
 }
 
@@ -384,7 +414,12 @@ function openAITools(value: unknown): RouterTool[] {
   return value.map((tool, index) => {
     const param = `tools.${index}`;
     if (!isRecord(tool) || tool.type !== "function" || !isRecord(tool.function)) {
-      throw invalid(`${param} must be an OpenAI function tool.`, param);
+      throw new RouterFrameworkError(
+        "invalid_request",
+        `${param} must be an OpenAI function tool.`,
+        "unsupported_tool",
+        param,
+      );
     }
     rejectUnknownFields(tool, ["type", "function"], param);
     rejectUnknownFields(
@@ -425,40 +460,49 @@ function openAIReasoningItems(
       `messages.${messageIndex}.reasoning_details`,
     );
   }
-  const continuations = (details ?? []).map((detail, detailIndex) => {
+  const entries = (details ?? []).map((detail, detailIndex) => {
     const param = `messages.${messageIndex}.reasoning_details.${detailIndex}`;
     if (!isRecord(detail)) throw invalid(`${param} must be an object.`, param);
     rejectUnknownFields(detail, ["type", "id", "data"], param);
     if (detail.type !== "reasoning.encrypted" || typeof detail.data !== "string") {
       throw invalid(
-        `${param}.data must be a Dari provider continuation envelope.`,
+        `${param}.data must be a Dari reasoning-state envelope.`,
         `${param}.data`,
       );
     }
     const continuation = decodeUntrustedProviderContinuationState(detail.data);
-    if (!continuation) {
-      throw invalid(
-        `${param}.data must be a Dari provider continuation envelope; raw provider state has no recoverable provider/model provenance.`,
+    const portable = continuation ? null : decodeUntrustedPortableReasoningState(detail.data);
+    if (!continuation && !portable) {
+      throw new RouterFrameworkError(
+        "invalid_request",
+        `${param}.data must be a Dari reasoning-state envelope; raw provider state has no recoverable provider/model provenance.`,
+        "invalid_provider_continuation_state",
         `${param}.data`,
       );
     }
     return {
-      id: typeof detail.id === "string" && detail.id.length > 0 ? detail.id : undefined,
+      id: typeof detail.id === "string" && detail.id.length > 0
+        ? detail.id
+        : portable?.itemId,
       continuation,
+      portable,
     };
   });
-  if (continuations.length === 0) {
+  if (entries.length === 0) {
     return readable
       ? [{ type: "reasoning", summary: [readable], content: [] }]
       : [];
   }
-  return continuations.map(({ id, continuation }, index) => ({
+  return entries.map(({ id, continuation, portable }, index) => ({
     type: "reasoning" as const,
     ...(id ? { id } : {}),
     summary: index === 0 && readable ? [readable] : [],
     content: [],
-    source: continuation.source,
-    continuation,
+    ...(continuation
+      ? { source: continuation.source, continuation }
+      : portable?.source
+        ? { source: portable.source }
+        : {}),
   }));
 }
 
@@ -504,17 +548,8 @@ function openAIToolArgumentsRecord(value: unknown): Record<string, unknown> | nu
 function hostedToolCallStatus(
   value: unknown,
   param: string,
-): "in_progress" | "searching" | "completed" | "incomplete" | "failed" | undefined {
-  if (value === undefined) return undefined;
-  if (
-    value === "in_progress"
-    || value === "searching"
-    || value === "completed"
-    || value === "incomplete"
-    || value === "failed"
-  ) {
-    return value;
-  }
+): RouterHostedToolCallStatus | undefined {
+  if (value === undefined || isRouterHostedToolCallStatus(value)) return value;
   throw invalid(`${param} is not supported.`, param);
 }
 
@@ -532,7 +567,12 @@ function openAIResponseFormat(value: unknown): RouterResponseFormat | undefined 
     return { type: value.type };
   }
   if (value.type !== "json_schema" || !isRecord(value.json_schema)) {
-    throw invalid("response_format.type is not supported.", "response_format.type");
+    throw new RouterFrameworkError(
+      "invalid_request",
+      "response_format.type is not supported.",
+      "unsupported_response_format",
+      "response_format.type",
+    );
   }
   rejectUnknownFields(value, ["type", "json_schema"], "response_format");
   rejectUnknownFields(
@@ -568,12 +608,10 @@ export function openAIUsage(
   return {
     prompt_tokens: promptTokens,
     completion_tokens: usage.outputTokens,
-    // OpenAI semantics: cached tokens are part of prompt_tokens (with
-    // prompt_tokens_details.cached_tokens as the subset), and total_tokens
-    // always equals prompt_tokens + completion_tokens. Upstream totalTokens
-    // may count cache fields differently (they are separate from inputTokens
-    // in RouterUsage), so once cache tokens were folded into prompt_tokens
-    // the total is computed from the emitted fields instead of trusted.
+    // OpenAI semantics: cached tokens are part of prompt_tokens and
+    // total_tokens equals prompt_tokens + completion_tokens, so once cache
+    // tokens are folded in the total is recomputed rather than trusting
+    // upstream totalTokens (which counts cache separately).
     total_tokens: cacheTokens > 0
       ? promptTokens + usage.outputTokens
       : usage.totalTokens ?? promptTokens + usage.outputTokens,
@@ -596,5 +634,21 @@ function encryptedReasoningDetail(
     type: "reasoning.encrypted",
     id: `reasoning_${index}`,
     data: encodeProviderContinuationState(continuation),
+  };
+}
+
+function portableReasoningDetail(
+  index: number,
+  source: ProviderIdentity | undefined,
+  itemId?: string,
+): Record<string, unknown> {
+  const id = itemId ?? `reasoning_${index}`;
+  return {
+    type: "reasoning.encrypted",
+    id,
+    data: encodePortableReasoningState({
+      ...(source === undefined ? {} : { source }),
+      itemId: id,
+    }),
   };
 }

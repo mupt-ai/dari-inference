@@ -10,6 +10,7 @@ import type {
 } from "./framework_types.js";
 import {
   compatibleProviderContinuation,
+  isOpenAIResponsesApi,
   type ProviderContinuationState,
 } from "./continuation_state.js";
 import type { PiModel } from "./pi_types.js";
@@ -105,9 +106,8 @@ export function piContext(request: RouterRequest, model: PiModel): Context {
       continue;
     }
     if (item.type === "hosted_tool_call") {
-      if (model.api !== "openai-responses" && model.api !== "azure-openai-responses") {
-        // Dropping the item would silently lose a conversation turn; fail
-        // closed like the Anthropic response serialization path does.
+      if (!isOpenAIResponsesApi(model.api)) {
+        // Dropping the item would silently lose a conversation turn.
         throw new RouterFrameworkError(
           "configuration",
           `Hosted tool calls are not representable on the '${model.api}' API; route hosted-tool conversations to a Responses-API model.`,

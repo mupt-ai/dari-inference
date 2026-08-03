@@ -45,23 +45,16 @@ test("createAutoRouter requires an apiKey", () => {
   expect(() => createAutoRouter({ apiKey: "" })).toThrow(RouterFrameworkError);
 });
 
-test("createAutoRouter rejects a custom strategy", () => {
-  const options = { apiKey: "dari-test-key", strategy: "custom" } as never;
-  expect(() => createAutoRouter(options)).toThrow(RouterFrameworkError);
-  expect(() => createAutoRouter(options)).toThrow(
-    "createAutoRouter does not support custom routing rules",
-  );
-});
-
-test("createAutoRouter rejects customConfig", () => {
-  const options = {
-    apiKey: "dari-test-key",
-    customConfig: { rules: [], default_target: null },
-  } as never;
-  expect(() => createAutoRouter(options)).toThrow(RouterFrameworkError);
-  expect(() => createAutoRouter(options)).toThrow(
-    "createAutoRouter does not support custom routing rules",
-  );
+test("createAutoRouter rejects custom strategies and configs", () => {
+  for (const options of [
+    { apiKey: "dari-test-key", strategy: "custom" },
+    { apiKey: "dari-test-key", customConfig: { rules: [], default_target: null } },
+  ] as never[]) {
+    expect(() => createAutoRouter(options)).toThrow(RouterFrameworkError);
+    expect(() => createAutoRouter(options)).toThrow(
+      "createAutoRouter does not support custom routing rules",
+    );
+  }
 });
 
 test("createAutoRouter sends the selector request to the endpoint and routes the decision", async () => {
@@ -73,9 +66,7 @@ test("createAutoRouter sends the selector request to the endpoint and routes the
     const url = String(input);
     if (url.endsWith("/select")) {
       capturedAuth = (init?.headers as Record<string, string> | undefined)?.["Authorization"];
-      const body = JSON.parse(String(init?.body));
-      capturedRequest = body;
-      // Return a decision selecting the first candidate.
+      capturedRequest = JSON.parse(String(init?.body));
       return new Response(
         JSON.stringify({
           selected_model: MINI,
@@ -109,13 +100,56 @@ test("createAutoRouter sends the selector request to the endpoint and routes the
 
     expect(response.status).toBe(200);
     expect(capturedAuth).toBe("Bearer dari-test-key");
-    expect(capturedRequest).toBeDefined();
     expect(capturedRequest!.model).toBe("dari/auto-router");
 
     const body = await response.json();
     expect(body.choices[0].message.content).toBe("hello from the selected model");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("createAutoRouter normalizes endpoints already ending in /select", async () => {
+  for (const endpoint of [
+    "https://routing.example/v1/auto-router/select",
+    "https://routing.example/v1/auto-router/select/",
+    "https://routing.example/v1/auto-router/",
+  ]) {
+    const fetchedUrls: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return new Response(
+        JSON.stringify({
+          selected_model: MINI,
+          reasoning_effort: "high",
+          reason: "Auto Router selected the mini model.",
+        }),
+        { status: 200, headers: { "content-type": "text/plain" } },
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const router = createRouter({
+        models: MODELS,
+        policy: createAutoRouter({ apiKey: "dari-test-key", endpoint }),
+        executors: { mock: mockExecutor() },
+      });
+      const response = await router.fetch(
+        new Request("https://test.test/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: "dari/routing",
+            messages: [{ role: "user", content: "hello" }],
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(fetchedUrls).toEqual(["https://routing.example/v1/auto-router/select"]);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   }
 });
 

@@ -28,9 +28,9 @@ export type ProviderContinuationState =
       data: string;
     };
 
-// Framework-prefixed aliases keep the public router vocabulary while the
-// canonical names stay identical to the managed interaction contract.
+/** @deprecated Alias kept for the framework-prefixed vocabulary; use {@link ProviderIdentity}. */
 export type RouterProviderIdentity = ProviderIdentity;
+/** @deprecated Alias kept for the framework-prefixed vocabulary; use {@link ProviderContinuationState}. */
 export type RouterContinuationState = ProviderContinuationState;
 
 const PREFIX = "dari-pcs-v1.";
@@ -91,15 +91,17 @@ export function decodeUntrustedProviderContinuationState(
   return stateFromEnvelope(validateEnvelope(decoded, "invalid_request"));
 }
 
+export function isOpenAIResponsesApi(api: string): boolean {
+  return api === "openai-responses" || api === "azure-openai-responses";
+}
+
 export function compatibleProviderContinuation(
   continuation: ProviderContinuationState | undefined,
   target: ProviderIdentity | null,
 ): ProviderContinuationState | null {
   if (!continuation || !target || !sameProviderIdentity(continuation.source, target)) return null;
   if (continuation.kind === "openai_reasoning") {
-    return target.api === "openai-responses" || target.api === "azure-openai-responses"
-      ? continuation
-      : null;
+    return isOpenAIResponsesApi(target.api) ? continuation : null;
   }
   return target.api === "anthropic-messages" ? continuation : null;
 }
@@ -108,7 +110,11 @@ export function sameProviderIdentity(a: ProviderIdentity, b: ProviderIdentity): 
   return a.provider === b.provider && a.api === b.api && a.model === b.model;
 }
 
-export function providerIdentityFromModel(model: Record<string, unknown>): ProviderIdentity {
+export function providerIdentityFromModel(model: {
+  provider?: unknown;
+  api?: unknown;
+  id?: unknown;
+}): ProviderIdentity {
   if (typeof model.provider !== "string" || typeof model.api !== "string" || typeof model.id !== "string") {
     throw new RouterFrameworkError(
       "configuration",
