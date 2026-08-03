@@ -127,6 +127,7 @@ class AdminPublicBenchmarkSyncResultResponseBody(BaseModel):
     skipped: bool
     error: str | None = None
     unmapped_labels: list[str]
+    dropped_labels: list[str] = []
 
 
 class AdminPublicBenchmarkSyncResponseBody(BaseModel):

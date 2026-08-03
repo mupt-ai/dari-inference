@@ -35,6 +35,7 @@ def extract_vals_ai_results(
 
     results: list[PublicBenchmarkResult] = []
     claimed_row_names: set[str] = set()
+    dropped_labels: dict[str, str] = {}
     for model_id, aliases in model_aliases.items():
         for alias in aliases:
             match = _matching_row(overall_results, (alias,))
@@ -44,13 +45,21 @@ def extract_vals_ai_results(
             row = overall_results[row_name]
             score = _accuracy(row)
             if score is None:
+                dropped_labels.setdefault(
+                    row_name, f"{row_name} -> {model_id}: missing accuracy"
+                )
                 continue
             thinking_level = matched_alias.thinking_level
             if thinking_level is None:
                 thinking_level = _source_reported_thinking_level(model_id, row)
             if thinking_level is None:
+                dropped_labels.setdefault(
+                    row_name,
+                    f"{row_name} -> {model_id}: unresolved thinking level",
+                )
                 continue
             claimed_row_names.add(row_name)
+            dropped_labels.pop(row_name, None)
             results.append(
                 PublicBenchmarkResult(
                     model_id=model_id,
@@ -61,10 +70,14 @@ def extract_vals_ai_results(
                 )
             )
     unmapped_labels = tuple(
-        row_name for row_name in overall_results if row_name not in claimed_row_names
+        row_name
+        for row_name in overall_results
+        if row_name not in claimed_row_names and row_name not in dropped_labels
     )
     return PublicBenchmarkExtraction(
-        results=tuple(results), unmapped_labels=unmapped_labels
+        results=tuple(results),
+        unmapped_labels=unmapped_labels,
+        dropped_labels=tuple(dropped_labels.values()),
     )
 
 

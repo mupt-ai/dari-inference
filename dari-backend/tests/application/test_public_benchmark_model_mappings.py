@@ -68,12 +68,18 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
         "anthropic/claude-sonnet-5"
     )
-    assert index.source_reported["vals_ai"]["anthropic/claude-opus-5"] == (
-        "anthropic/claude-opus-5"
-    )
+    assert index.source_wide["vals_ai"]["anthropic/claude-opus-5"] == {
+        "high": "anthropic/claude-opus-5"
+    }
+    assert index.source_wide["vals_ai"]["fireworks/moonshotai/Kimi-K3"] == {
+        "max": "kimi/kimi-k3"
+    }
+    assert index.source_wide["vals_ai"]["fireworks/zai-org/GLM-5.2"] == {
+        "max": "zai/glm-5.2"
+    }
     assert (
-        index.source_reported["vals_ai"]["fireworks/moonshotai/Kimi-K3"]
-        == "kimi/kimi-k3"
+        index.source_reported["vals_ai"]["fireworks/deepseek-ai/DeepSeek-V4-Flash-0731"]
+        == "deepseek/deepseek-v4-flash-0731"
     )
     assert index.source_reported["vals_ai"]["meta/muse-spark-1.1"] == (
         "meta/muse_spark_1_1"

@@ -27,10 +27,16 @@ class PublicBenchmarkResult:
 
 @dataclass(frozen=True, slots=True)
 class PublicBenchmarkExtraction:
-    """Mapped score rows plus upstream labels no alias claimed."""
+    """Mapped score rows plus upstream labels no alias claimed.
+
+    ``dropped_labels`` records rows an alias *did* claim but that were still
+    discarded (missing score, unresolvable thinking level, ...) so silent data
+    loss is observable downstream.
+    """
 
     results: tuple[PublicBenchmarkResult, ...]
     unmapped_labels: tuple[str, ...] = ()
+    dropped_labels: tuple[str, ...] = ()
 
 
 PublicBenchmarkExtractor = Callable[[str, AliasMapping], PublicBenchmarkExtraction]
@@ -81,3 +87,4 @@ class PublicBenchmarkSyncResult:
     skipped: bool
     error: str | None = None
     unmapped_labels: tuple[str, ...] = field(default=())
+    dropped_labels: tuple[str, ...] = field(default=())

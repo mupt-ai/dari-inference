@@ -46,9 +46,16 @@ class BenchmarkSourceTooLargeError(BenchmarkFetchError):
 class BenchmarkSyncError(Exception):
     """Raised when a public benchmark extractor/config is malformed."""
 
-    def __init__(self, message: str, *, unmapped_labels: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        unmapped_labels: Sequence[str] = (),
+        dropped_labels: Sequence[str] = (),
+    ) -> None:
         super().__init__(message)
         self.unmapped_labels = tuple(unmapped_labels)
+        self.dropped_labels = tuple(dropped_labels)
 
 
 class BenchmarkFetchClient(Protocol):
@@ -67,6 +74,7 @@ class _BenchmarkSyncPlan:
     config: PublicBenchmarkEvalConfig
     scores: tuple[PublicBenchmarkResult, ...]
     unmapped_labels: tuple[str, ...]
+    dropped_labels: tuple[str, ...]
 
 
 class HttpxBenchmarkFetchClient:
@@ -161,6 +169,7 @@ class PublicBenchmarkEvalService:
                         skipped=True,
                         error="sync_failed",
                         unmapped_labels=exc.unmapped_labels,
+                        dropped_labels=exc.dropped_labels,
                     )
                 )
 
@@ -226,12 +235,15 @@ class PublicBenchmarkEvalService:
         if not extraction.results and not config.allow_empty_scores:
             message = f"Public benchmark {config.id!r} produced no mapped score rows."
             raise BenchmarkSyncError(
-                message, unmapped_labels=extraction.unmapped_labels
+                message,
+                unmapped_labels=extraction.unmapped_labels,
+                dropped_labels=extraction.dropped_labels,
             )
         return _BenchmarkSyncPlan(
             config=config,
             scores=extraction.results,
             unmapped_labels=extraction.unmapped_labels,
+            dropped_labels=extraction.dropped_labels,
         )
 
 
@@ -283,6 +295,7 @@ async def _apply_sync_plan(
         inactive_score_count=inactive_count,
         skipped=False,
         unmapped_labels=plan.unmapped_labels,
+        dropped_labels=plan.dropped_labels,
     )
 
 

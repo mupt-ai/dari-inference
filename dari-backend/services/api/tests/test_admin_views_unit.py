@@ -272,6 +272,7 @@ async def test_run_admin_public_benchmark_sync_uses_strict_mode(
                     skipped=False,
                     error=None,
                     unmapped_labels=("missing-model",),
+                    dropped_labels=("row -> model: unresolved thinking level",),
                 )
             ]
 
@@ -289,6 +290,9 @@ async def test_run_admin_public_benchmark_sync_uses_strict_mode(
     assert calls == [(session, True)]
     assert len(response.results) == 1
     assert response.results[0].unmapped_labels == ["missing-model"]
+    assert response.results[0].dropped_labels == [
+        "row -> model: unresolved thinking level"
+    ]
 
 
 @pytest.mark.asyncio

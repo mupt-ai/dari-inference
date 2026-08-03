@@ -1061,6 +1061,11 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
                 "accuracy": 43.82,
                 "reasoning": True,
             },
+            "kimi/kimi-k3": {"accuracy": 80.899},
+            "deepseek/deepseek-v4-flash-0731": {
+                "accuracy": 67.041,
+                "reasoning": False,
+            },
         }
     )
 
@@ -1074,6 +1079,12 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
     assert terminal_by_key[("anthropic/claude-fable-5", "max")].score == 80.524
     assert terminal_by_key[("anthropic/claude-opus-4-8", "max")].score == 71.91
     assert terminal_by_key[("anthropic/claude-opus-4-8", "high")].score == 69.663
+    assert terminal_by_key[("fireworks/moonshotai/Kimi-K3", "max")].score == 80.899
+    assert (
+        terminal_by_key[("fireworks/deepseek-ai/DeepSeek-V4-Flash-0731", "off")].score
+        == 67.041
+    )
+    assert terminal_extraction.dropped_labels == ()
     assert "openai/gpt-5.5-codex" in terminal_extraction.unmapped_labels
     assert (
         "anthropic/claude-haiku-4-5-20251001-thinking"
@@ -1212,7 +1223,33 @@ def test_vals_ai_extractor_requires_exact_level_for_source_reported_aliases() ->
     assert by_model["router/compute"].thinking_level == "max"
     assert by_model["router/off"].thinking_level == "off"
     assert "router/unknown" not in by_model
-    assert "Model Unknown" in extraction.unmapped_labels
+    assert "Model Unknown" not in extraction.unmapped_labels
+    assert extraction.dropped_labels == (
+        "Model Unknown -> router/unknown: unresolved thinking level",
+    )
+
+
+def test_vals_ai_extractor_reports_dropped_rows_without_scores() -> None:
+    source_text = _vals_source_text(
+        {
+            "Model Scoreless": {"reasoning_effort": "high"},
+            "Model Fine": {"accuracy": 50.0, "reasoning_effort": "high"},
+        }
+    )
+    aliases = _alias_mapping(
+        {
+            "router/scoreless": (("Model Scoreless", None),),
+            "router/fine": (("Model Fine", None),),
+        }
+    )
+
+    extraction = extract_vals_ai_results(source_text, aliases)
+
+    assert {result.model_id for result in extraction.results} == {"router/fine"}
+    assert extraction.dropped_labels == (
+        "Model Scoreless -> router/scoreless: missing accuracy",
+    )
+    assert extraction.unmapped_labels == ()
 
 
 def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
@@ -1558,7 +1595,7 @@ def test_vals_ai_maps_source_reported_claude_sonnet_5_effort() -> None:
     assert sonnet_results[0].date == "2026-07-23"
 
 
-def test_vals_ai_skips_claude_opus_5_without_source_reported_effort() -> None:
+def test_vals_ai_pins_claude_opus_5_without_source_reported_effort() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
         source_id="vals_ai",
@@ -1577,10 +1614,15 @@ def test_vals_ai_skips_claude_opus_5_without_source_reported_effort() -> None:
 
     extraction = extract_vals_ai_results(source_text, aliases)
 
-    assert all(
-        result.model_id != "anthropic/claude-opus-5" for result in extraction.results
-    )
-    assert "anthropic/claude-opus-5" in extraction.unmapped_labels
+    opus_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "anthropic/claude-opus-5"
+    ]
+    assert len(opus_results) == 1
+    assert opus_results[0].score == 91.667
+    assert opus_results[0].thinking_level == "high"
+    assert extraction.dropped_labels == ()
 
 
 def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:

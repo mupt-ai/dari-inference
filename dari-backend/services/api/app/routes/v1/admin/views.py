@@ -350,6 +350,7 @@ async def run_admin_public_benchmark_sync(
                 skipped=result.skipped,
                 error=result.error,
                 unmapped_labels=list(result.unmapped_labels),
+                dropped_labels=list(result.dropped_labels),
             )
             for result in results
         ]
