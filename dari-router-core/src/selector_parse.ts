@@ -38,12 +38,17 @@ export function parseSelectorDecision(text: string): ParsedSelectorDecision {
     );
   }
   const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+  const leaseTurnsRemaining =
+    typeof record.lease_turns_remaining === "number" && Number.isFinite(record.lease_turns_remaining)
+      ? Math.trunc(record.lease_turns_remaining)
+      : undefined;
   const decision = {
     selectedModel: record.selected_model,
     reasoningEffort: record.reasoning_effort,
     reason:
       reason ||
       `Selector selected ${record.selected_model}/${record.reasoning_effort}; no reason was provided.`,
+    ...(leaseTurnsRemaining === undefined ? {} : { leaseTurnsRemaining }),
   };
   const fallbackModel = record.fallback_model;
   const fallbackEffort = record.fallback_reasoning_effort;

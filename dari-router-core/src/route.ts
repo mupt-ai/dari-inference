@@ -340,7 +340,7 @@ export function finalizeRoute(
 // request and return the model's raw output text. Credentials, transport,
 // and retries are entirely the implementation's concern.
 export type Selector = {
-  select(request: ChatCompletionRequest): Promise<string>;
+  select(request: ChatCompletionRequest, signal?: AbortSignal): Promise<string>;
 };
 
 export async function route(

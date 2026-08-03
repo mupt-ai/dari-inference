@@ -1,9 +1,12 @@
 {
   "name": "@dari/router-core",
   "version": "0.1.0",
-  "description": "Dari's deterministic model-routing decision core: candidate eligibility, eval matching, cache-aware cost estimates, pruning, selector prompt construction, and selector output validation.",
+  "description": "End-to-end TypeScript framework for routing across LLMs with built-in Pi AI execution and pluggable policies and executors.",
   "license": "Apache-2.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -22,7 +25,14 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "example": "bun run examples/basic_route.ts"
+    "example": "bun run examples/create_router.ts",
+    "example:pi": "bun run examples/pi_runtime.ts",
+    "example:dari-policy": "bun run examples/dari_policy.ts",
+    "example:decision-pipeline": "bun run examples/basic_route.ts",
+    "example:lease-stores": "bun run examples/lease_stores.ts"
+  },
+  "dependencies": {
+    "@mupt-ai/pi-ai": "0.80.6-mupt.2"
   },
   "devDependencies": {
     "@types/bun": "^1.3.4",
