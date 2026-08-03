@@ -1,10 +1,10 @@
 ---
-title: "Router Overview"
-description: "Route each model request across configured models."
+title: "Managed Router Overview"
+description: "Route model requests through Dari's hosted platform."
 icon: "route"
 ---
 
-Dari Router gives your application one model endpoint. For each request, it chooses a model and reasoning level using the request and model capabilities.
+Dari's managed router gives your application one hosted model endpoint. For each request, it chooses a model and reasoning level using the request and model capabilities. Dari owns endpoint authentication, provider execution, routing state, retries, fallbacks, telemetry, billing, and deployment.
 
 ```bash
 curl https://routing.dari.dev/v1/chat/completions \
@@ -24,6 +24,8 @@ Every organization starts with a default router at `/v1` that uses Dari-managed 
 
 The default router is an ordinary router. Edit it, or [create another router](/router/create-a-router) and set it as the default to change which router `/v1` uses. Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
 
+New routers enable [speculative routing](/router/speculative-routing) by default. Eligible follow-up requests begin on the previous compatible model while Dari selects and records the route for the next turn.
+
 ## Other Routers
 
 Create another router when you want a separate model set, [custom models](/router/configure-models#custom-models), different provider credentials, or different routing behavior and evals. Use its `rtr_...` endpoint directly, or set it as the default for `/v1`.
@@ -31,3 +33,7 @@ Create another router when you want a separate model set, [custom models](/route
 1. [Create a router](/router/create-a-router).
 2. [Choose models](/router/configure-models) and [provider keys](/router/configure-provider-keys).
 3. Use a Routing API key from the same organization as the router.
+
+## Self-Host The Framework
+
+Use the [Router Framework](/framework/overview) when you want to self-host the endpoint and own credentials, policies, routing state, and operational behavior. The framework and managed platform share routing concepts, but only the managed platform supplies hosted infrastructure and automatic speculative orchestration.

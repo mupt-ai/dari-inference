@@ -1,28 +1,32 @@
 ---
 title: "Dari Overview"
-description: "Route requests across the models you enable."
+description: "Use Dari's managed router or build and self-host your own."
 icon: "house"
 ---
 
-Dari gives applications and coding agents one model endpoint. Start with the default `/v1` router, which chooses a model and reasoning level for each request, then edit it or create another router with your own model set.
+Dari provides two ways to route model requests.
+
+The **managed platform** gives applications and coding agents a hosted endpoint with configured models, provider credentials, persistent routing state, retries, fallbacks, telemetry, and speculative routing. Start with the default `/v1` router and no router setup.
+
+The **Router Framework** is a TypeScript package for building and self-hosting your own endpoint. You provide models, policies, credentials, and operational infrastructure; the framework handles normalization, eligibility, provider execution, and protocol translation.
 
 <CardGroup cols={2}>
-  <Card title="Router Quickstart" icon="route" href="/router/quickstart">
-    Send your first request through the default router.
+  <Card title="Managed Router Quickstart" icon="bolt" href="/router/quickstart">
+    Send your first request through Dari's hosted default router.
   </Card>
-  <Card title="Router Overview" icon="arrows-split-up-and-left" href="/router/overview">
-    Understand routing and setup.
+  <Card title="Router Framework" icon="code" href="/framework/overview">
+    Build and self-host a router with pluggable policies.
   </Card>
-  <Card title="Claude Code" icon="terminal" href="/router/coding-agents/claude-code">
-    Run Claude Code through Dari.
+  <Card title="Managed Router Overview" icon="arrows-split-up-and-left" href="/router/overview">
+    Understand hosted routing, models, and configuration.
   </Card>
-  <Card title="Codex" icon="code" href="/router/coding-agents/codex">
-    Run Codex through Dari.
+  <Card title="Framework Quickstart" icon="route" href="/framework/quickstart">
+    Run Router Core locally and create a handler.
   </Card>
-  <Card title="Pi" icon="terminal" href="/router/coding-agents/pi">
-    Run Pi through Dari.
+  <Card title="Coding Agents" icon="terminal" href="/router/coding-agents/claude-code">
+    Run Claude Code, Codex, or Pi through the managed router.
   </Card>
-  <Card title="Router API" icon="book" href="/api-reference/overview">
-    View HTTP endpoints.
+  <Card title="Managed API" icon="book" href="/api-reference/overview">
+    View the hosted HTTP endpoints.
   </Card>
 </CardGroup>

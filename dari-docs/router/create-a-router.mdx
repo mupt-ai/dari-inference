@@ -12,7 +12,8 @@ Open **Routers** in the [Dari dashboard](https://app.dari.dev) and select **Crea
 
 - The models the router may use.
 - **Dari-managed** or **BYOK** keys for their providers.
-- **SLM Router** for automatic selection or **Describe Your Router** for natural-language rules.
+- **SLM (Small Language Model) Router**, which uses a small selector model for automatic selection, or **Describe Your Router**, which asks the selector to apply your natural-language rules.
+- Whether to use [Speculative Routing](/router/speculative-routing) for lower-latency follow-up turns. It is enabled by default.
 
 After creation, copy the endpoint from the router detail page:
 
@@ -24,7 +25,13 @@ Public catalog models and organization-registered [custom models](/router/config
 
 ## YAML
 
-You can also create a router from a local manifest:
+You can also create a router from a local manifest with the public Dari CLI. Install it on macOS or Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
+```
+
+Then create a manifest:
 
 ```yaml
 name: Production Router
@@ -44,4 +51,6 @@ dari router create ./router.yml
 
 `slm` is automatic routing. Use `provider_key_envs` to read BYOK values from environment variables instead of storing secrets in YAML.
 
-See [Configure Models](/router/configure-models), [Configure Provider Keys](/router/configure-provider-keys), and [Router Evals](/evals/overview) for optional settings.
+The YAML command uses the platform default and enables speculative routing. Use the dashboard when you need to switch it off; the current public CLI manifest does not expose that setting.
+
+See [Speculative Routing](/router/speculative-routing), [Configure Models](/router/configure-models), [Configure Provider Keys](/router/configure-provider-keys), and [Router Evals](/evals/overview) for optional settings.

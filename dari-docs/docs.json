@@ -15,7 +15,7 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Documentation",
+        "tab": "Managed Platform",
         "groups": [
           {
             "group": "Get Started",
@@ -29,6 +29,7 @@
             "pages": [
               "router/overview",
               "router/create-a-router",
+              "router/speculative-routing",
               "router/configure-models",
               "router/configure-provider-keys",
               "evals/overview",
@@ -61,7 +62,36 @@
         ]
       },
       {
-        "tab": "Router API Reference",
+        "tab": "Router Framework",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "framework/overview",
+              "framework/quickstart"
+            ]
+          },
+          {
+            "group": "Build A Router",
+            "pages": [
+              "framework/models", "framework/policies",
+              "framework/pi-runtime",
+              "framework/custom-executors",
+              "framework/protocols-and-streaming",
+              "framework/auto-router"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "framework/speculative-routing",
+              "framework/decision-pipeline"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Managed API Reference",
         "pages": [
           "api-reference/overview",
           "api-reference/router/chat-completions",
