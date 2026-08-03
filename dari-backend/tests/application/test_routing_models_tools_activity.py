@@ -254,8 +254,9 @@ async def test_models_separate_shared_conversation_ids_by_attributed_user(
 async def test_models_activity_savings_vs_most_expensive_model(
     activity_env: ActivityEnv,
 ) -> None:
-    """Per-model savings reprices observed tokens at the most expensive enabled
-    model's catalog rates; the benchmark model itself reports $0 savings."""
+    """Per-model savings replays each conversation as if the most expensive
+    enabled model had served every turn sticky, with prompt caching applied.
+    Benchmark-served turns are replayed too and can report negative savings."""
     # Expand the fixture router to include both a cheap (gpt-4.1-mini,
     # input=$0.4/MTok) and an expensive (claude-sonnet-4-6, input=$3/MTok) model.
     await activity_env.router_service.update_router(
@@ -284,6 +285,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 output_tokens=10_000,
                 total_tokens=110_000,
                 cost="0.056",
+                benchmark_replay_cost_usd="0.525",
             ),
             make_request(
                 activity_env,
@@ -298,6 +300,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 output_tokens=10_000,
                 total_tokens=110_000,
                 cost="0.45",
+                benchmark_replay_cost_usd="0.18",
             ),
             make_request(
                 activity_env,
@@ -330,18 +333,23 @@ async def test_models_activity_savings_vs_most_expensive_model(
     cheap = models["openai/gpt-4.1-mini"]
     expensive = models["anthropic/claude-sonnet-4-6"]
 
-    # Benchmark (sonnet) reprices only known-priced cheap usage. The unpriced
-    # request's much larger token count must not inflate the estimate.
+    # Turn 1 is a cold conversation start: a sticky sonnet would have written
+    # all 100k prompt tokens at its cache-write rate ($3.75/MTok) and produced
+    # the 10k outputs at $15/MTok: $0.525 against $0.056 actually spent. The
+    # unpriced request's much larger token count must not inflate the estimate.
     assert cheap.unpriced_model_steps == 1
     assert cheap.savings_vs_most_expensive_usd is not None
-    assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("0.394")
+    assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("0.469")
 
-    # The known-priced benchmark activity reports $0 savings.
-    assert expensive.savings_vs_most_expensive_usd == "0"
+    # Turn 2 billed 100k uncached input on sonnet, but a sticky sonnet would
+    # have read that prefix warm ($0.3/MTok): $0.18 against $0.45 spent. The
+    # replay charges that overspend instead of reporting $0.
+    assert expensive.savings_vs_most_expensive_usd is not None
+    assert Decimal(expensive.savings_vs_most_expensive_usd) == Decimal("-0.27")
 
     # Overview and Models use the same per-router, known-priced calculation.
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
-        "0.394"
+        "0.199"
     )
     overview = await activity_env.service.overview(
         activity_env.session,
@@ -355,7 +363,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
         ),
     )
     assert Decimal(overview.summary.savings_vs_most_expensive_usd or "0") == Decimal(
-        "0.394"
+        "0.199"
     )
 
 
@@ -388,6 +396,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
                 output_tokens=10_000,
                 total_tokens=110_000,
                 cost="0.056",
+                benchmark_replay_cost_usd="0.525",
             ),
             make_request(
                 activity_env,
@@ -434,7 +443,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
     assert models["anthropic/claude-sonnet-4-6"].savings_vs_most_expensive_usd is None
     assert models["selector-unresolved"].savings_vs_most_expensive_usd is None
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
-        "0.394"
+        "0.469"
     )
 
 
@@ -476,6 +485,7 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
                 suffix="multi-model-router",
                 received_at=start,
                 router_id=activity_env.router_id,
+                benchmark_replay_cost_usd="0.525",
                 **usage,
             ),
             make_request(
@@ -483,6 +493,7 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
                 suffix="cheap-only-router",
                 received_at=start + timedelta(seconds=1),
                 router_id=cheap_only_router.id,
+                benchmark_replay_cost_usd="0.056",
                 **usage,
             ),
         ]
@@ -499,13 +510,14 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
         ),
     )
 
-    # Only the request on the multi-model router saves $0.394. The cheap-only
-    # router must compare against its own enabled model and contribute $0.
+    # Only the request on the multi-model router saves $0.469. The cheap-only
+    # router replays against its own enabled model: a sticky gpt-4.1-mini would
+    # have billed the same cold prompt at its own rates, so it contributes $0.
     assert Decimal(activity.models[0].savings_vs_most_expensive_usd or "0") == Decimal(
-        "0.394"
+        "0.469"
     )
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
-        "0.394"
+        "0.469"
     )
 
 
@@ -538,6 +550,7 @@ async def test_activity_savings_benchmark_uses_highest_output_rate(
             output_tokens=100_000,
             total_tokens=101_000,
             cost="0.34974",
+            benchmark_replay_cost_usd="0.44140",
         )
     )
     await activity_env.session.commit()
@@ -591,6 +604,7 @@ async def test_activity_savings_breaks_output_rate_ties_by_input_rate(
             output_tokens=10_000,
             total_tokens=110_000,
             cost="0.056",
+            benchmark_replay_cost_usd="0.525",
         )
     )
     await activity_env.session.commit()
@@ -607,9 +621,10 @@ async def test_activity_savings_breaks_output_rate_ties_by_input_rate(
     )
 
     # Terra and Sonnet both cost $15/MTok output. Sonnet's input rate is
-    # higher ($3 vs $2.50/MTok), so it is the benchmark and yields $0.394.
+    # higher ($3 vs $2.50/MTok), so it is the benchmark: the cold 100k prompt
+    # writes at $3.75/MTok (terra would write at $3.125) and yields $0.469.
     assert activity.models[0].savings_vs_most_expensive_usd is not None
-    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.394")
+    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.469")
 
 
 @pytest.mark.asyncio
@@ -639,6 +654,7 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
             output_tokens=10_000,
             total_tokens=110_000,
             cost="0.056",
+            benchmark_replay_cost_usd="0.925",
         )
     )
     await activity_env.session.commit()
@@ -654,11 +670,207 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
         ),
     )
 
-    # Terra fast costs $4/MTok input and $24/MTok output, so the observed
-    # usage would cost $0.64 instead of $0.056. Standard Terra would yield
-    # only $0.264 savings and must not be used for a fast-enabled link.
+    # Terra fast writes the cold 100k prompt at $6.25/MTok and prices outputs
+    # at $30/MTok, so the replay costs $0.925 instead of the $0.056 spent.
+    # Standard Terra would yield only $0.4065 savings and must not be used for
+    # a fast-enabled link.
     assert activity.models[0].savings_vs_most_expensive_usd is not None
-    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.584")
+    assert Decimal(activity.models[0].savings_vs_most_expensive_usd) == Decimal("0.869")
+
+
+@pytest.mark.asyncio
+async def test_activity_savings_replays_conversation_cache_warmth(
+    activity_env: ActivityEnv,
+) -> None:
+    """Continuation turns bill the benchmark's cached rate on the depth the
+    conversation already reached; a gap past the cache freshness window
+    restarts the replay cold."""
+    await activity_env.router_service.update_router(
+        activity_env.session,
+        activity_env.organization_id,
+        activity_env.router_id,
+        user_id=activity_env.user_id,
+        name="Activity Router",
+        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+    )
+
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    common = {
+        "conversation_id": "conversation-replay",
+        "model": "openai/gpt-4.1-mini",
+        "provider": "openai",
+        "output_tokens": 10_000,
+    }
+    activity_env.session.add_all(
+        [
+            # Cold start: sonnet writes 100k at $3.75/MTok + 10k out at $15.
+            # Hypothetical $0.525 - $0.056 = $0.469.
+            make_request(
+                activity_env,
+                suffix="replay-1",
+                received_at=start,
+                input_tokens=100_000,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                total_tokens=110_000,
+                cost="0.056",
+                benchmark_replay_cost_usd="0.525",
+                **common,
+            ),
+            # Warm continuation to 110k depth: 100k reads at $0.3/MTok, the
+            # 10k delta writes at $3.75/MTok, 10k out at $15.
+            # Hypothetical $0.2175 - $0.0295 = $0.188.
+            make_request(
+                activity_env,
+                suffix="replay-2",
+                received_at=start + timedelta(seconds=60),
+                input_tokens=10_000,
+                cache_read_tokens=95_000,
+                cache_write_tokens=5_000,
+                total_tokens=120_000,
+                cost="0.0295",
+                benchmark_replay_cost_usd="0.2175",
+                **common,
+            ),
+            # Six minutes later the cache freshness window (5 min) has lapsed:
+            # a sticky sonnet would also restart cold, writing all 120k at
+            # $3.75/MTok. Hypothetical $0.60 - $0.064 = $0.536.
+            make_request(
+                activity_env,
+                suffix="replay-3",
+                received_at=start + timedelta(minutes=7),
+                input_tokens=120_000,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                total_tokens=130_000,
+                cost="0.064",
+                benchmark_replay_cost_usd="0.60",
+                **common,
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.models(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            router_id=activity_env.router_id,
+        ),
+    )
+
+    models = {item.model: item for item in activity.models}
+    cheap = models["openai/gpt-4.1-mini"]
+    assert cheap.savings_vs_most_expensive_usd is not None
+    assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("1.193")
+    assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
+        "1.193"
+    )
+
+
+@pytest.mark.asyncio
+async def test_activity_savings_route_filter_preserves_replay_context(
+    activity_env: ActivityEnv,
+) -> None:
+    """Route filters select savings rows without hiding intervening turns from replay."""
+    await activity_env.router_service.update_router(
+        activity_env.session,
+        activity_env.organization_id,
+        activity_env.router_id,
+        user_id=activity_env.user_id,
+        name="Activity Router",
+        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+    )
+
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    common = {
+        "conversation_id": "conversation-filtered-replay",
+        "output_tokens": 10_000,
+    }
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="filtered-replay-1",
+                received_at=start,
+                model="openai/gpt-4.1-mini",
+                provider="openai",
+                input_tokens=100_000,
+                total_tokens=110_000,
+                cost="0.056",
+                benchmark_replay_cost_usd="0.525",
+                **common,
+            ),
+            make_request(
+                activity_env,
+                suffix="filtered-replay-2",
+                received_at=start + timedelta(minutes=4),
+                model="anthropic/claude-sonnet-4-6",
+                provider="anthropic",
+                input_tokens=110_000,
+                total_tokens=120_000,
+                cost="0.48",
+                benchmark_replay_cost_usd="0.48",
+                **common,
+            ),
+            make_request(
+                activity_env,
+                suffix="filtered-replay-3",
+                received_at=start + timedelta(minutes=6),
+                model="openai/gpt-4.1-mini",
+                provider="openai",
+                input_tokens=120_000,
+                total_tokens=130_000,
+                cost="0.064",
+                benchmark_replay_cost_usd="0.2205",
+                **common,
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.models(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            router_id=activity_env.router_id,
+            models=("openai/gpt-4.1-mini",),
+        ),
+    )
+
+    assert len(activity.models) == 1
+    cheap = activity.models[0]
+    assert cheap.model == "openai/gpt-4.1-mini"
+    assert cheap.savings_vs_most_expensive_usd is not None
+    # The filtered-out sonnet turn keeps turn 3 warm: 110k cached + 10k fresh.
+    assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("0.6255")
+    assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
+        "0.6255"
+    )
+
+    overview = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            bucket_seconds=1800,
+            router_id=activity_env.router_id,
+            models=("openai/gpt-4.1-mini",),
+        ),
+    )
+    assert Decimal(overview.summary.savings_vs_most_expensive_usd or "0") == Decimal(
+        "0.6255"
+    )
 
 
 @pytest.mark.asyncio

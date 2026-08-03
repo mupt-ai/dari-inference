@@ -23,7 +23,7 @@ test("classifies anthropic family for direct Anthropic only", () => {
 test("tracks provider-specific cache token minimums", () => {
   expect(anthropicMinCacheTokens("anthropic/claude-fable-5")).toBe(512);
   expect(anthropicMinCacheTokens("anthropic/claude-sonnet-4-6")).toBe(1024);
-  expect(anthropicMinCacheTokens("anthropic/claude-opus-4.7")).toBe(2048);
+  expect(anthropicMinCacheTokens("anthropic/claude-opus-4.7")).toBe(1024);
   expect(anthropicMinCacheTokens("anthropic/claude-opus-4-6")).toBe(4096);
   expect(openAiCachedPrefixTokens(1023)).toBe(0);
   expect(openAiCachedPrefixTokens(1024)).toBe(1024);

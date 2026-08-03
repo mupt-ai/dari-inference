@@ -514,6 +514,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert len(resolved.prefix_hits) == 1
     assert resolved.prefix_hits[0].reasoning_bucket == "high"
     assert resolved.prefix_hits[0].next_reasoning_effort == "high"
+    assert resolved.prefix_hits[0].benchmark_replay_depth is None
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
     assert len(resolved.evals[0].scores) == 1

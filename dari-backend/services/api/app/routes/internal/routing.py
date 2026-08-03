@@ -255,6 +255,7 @@ async def resolve_model_router(
                 message_depth=hit.message_depth,
                 block_depth=hit.block_depth,
                 prompt_tokens=hit.prompt_tokens,
+                benchmark_replay_depth=hit.benchmark_replay_depth,
                 input_tokens=hit.input_tokens,
                 cache_read_tokens=hit.cache_read_tokens,
                 cache_write_tokens=hit.cache_write_tokens,

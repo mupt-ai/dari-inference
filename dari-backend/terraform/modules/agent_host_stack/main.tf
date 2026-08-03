@@ -29,6 +29,7 @@ locals {
   db_migration_job_name               = "agent-host-db-migrate"
   public_eval_sync_job_name           = "agent-host-public-eval-sync"
   public_eval_sync_scheduled_job_name = "agent-host-public-eval-sync-scheduled"
+  benchmark_replay_backfill_job_name  = "agent-host-benchmark-replay-backfill"
   public_eval_sync_scheduler_name     = "agent-host-public-eval-sync-daily"
   eval_sync_scheduler_account_id      = "agent-host-eval-sync-sched"
   cloud_scheduler_service_agent_email = "service-${data.google_project.current.number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com"
@@ -1392,6 +1393,82 @@ resource "google_cloud_run_v2_job" "public_eval_sync_scheduled" {
         image   = var.db_migration_image
         command = ["python"]
         args    = ["scripts/sync_public_benchmark_evals.py"]
+
+        env {
+          name  = "DATABASE_HOST"
+          value = google_sql_database_instance.postgres.private_ip_address
+        }
+
+        env {
+          name  = "DATABASE_NAME"
+          value = google_sql_database.app.name
+        }
+
+        env {
+          name  = "DATABASE_USER"
+          value = google_sql_user.app.name
+        }
+
+        env {
+          name  = "DATABASE_PORT"
+          value = "5432"
+        }
+
+        env {
+          name = "DATABASE_PASSWORD"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.database_password.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    google_artifact_registry_repository.main,
+    google_project_iam_member.worker_cloudsql_client,
+    google_secret_manager_secret_iam_member.worker_database_password_access,
+    google_secret_manager_secret_version.database_password,
+  ]
+}
+
+# One-time historical backfill for benchmark_replay_cost_usd. Triggered
+# manually by the backfill-benchmark-replay workflow_dispatch action, run
+# once per environment after the migration lands, then deleted in a
+# follow-up PR. Reuses the db-migrate image (which ships scripts/) and the
+# same worker SA / VPC connector / secret-backed DB password as the eval
+# sync job.
+resource "google_cloud_run_v2_job" "benchmark_replay_backfill" {
+  name                = local.benchmark_replay_backfill_job_name
+  project             = var.project_id
+  location            = var.region
+  deletion_protection = false
+
+  lifecycle {
+    ignore_changes = [
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  template {
+    template {
+      service_account = google_service_account.worker.email
+      timeout         = "1800s"
+      max_retries     = 0
+
+      vpc_access {
+        connector = google_vpc_access_connector.main.id
+        egress    = "PRIVATE_RANGES_ONLY"
+      }
+
+      containers {
+        image   = var.db_migration_image
+        command = ["python"]
+        args    = ["scripts/backfill_benchmark_replay_costs.py"]
 
         env {
           name  = "DATABASE_HOST"

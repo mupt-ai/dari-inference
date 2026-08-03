@@ -10,6 +10,7 @@ import {
   type CandidatePruningAudit,
   type ChainHits,
   type ChatCompletionRequest,
+  type PrefixHit,
   type PricingLookup,
   type ReasoningEffort,
   type RouterPrefixHit,
@@ -32,6 +33,7 @@ import {
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
 import { trackBackgroundTelemetry } from "./background";
+import { estimateBenchmarkReplay } from "./benchmark_replay";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
 type ReportableProviderOutcome =
@@ -117,6 +119,7 @@ export class RequestReporter {
       // Depth of the identity hit that recovered conversationId; null when
       // this turn started a fresh conversation.
       identityMatchDepth: number | null;
+      identityHit?: PrefixHit;
       hits: ChainHits;
       costEstimates: CandidateCostEstimate[];
       // Cache-aware selector-candidate pruning outcome. Null when custom
@@ -332,7 +335,18 @@ export class RequestReporter {
       const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
       const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
       const requestKindValue = requestKind(a.interaction);
+      const inputTokens = tokenCount(usage?.input) ?? 0;
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
+      const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
+      const outputTokens = tokenCount(usage?.output) ?? 0;
+      const benchmarkReplay = estimateBenchmarkReplay({
+        enabledModels: a.credentials.enabled_models,
+        modelPrices: a.credentials.model_prices ?? {},
+        priorHit: a.identityHit,
+        receivedAtMs: a.receivedAt.getTime(),
+        promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+        outputTokens,
+      });
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
       const completedPrefix =
@@ -365,6 +379,7 @@ export class RequestReporter {
               blockDepth: a.blockDepth,
               fingerprints: a.fingerprints,
               usage,
+              benchmarkReplayDepth: benchmarkReplay.depth,
             })
           : null;
       const prefixEntry = completedPrefix === null
@@ -494,6 +509,8 @@ export class RequestReporter {
                 usage: usageIngest(usage, pricingKnown === true),
               }
             : null,
+        benchmark_replay_cost_usd:
+          usage === null ? null : costString(benchmarkReplay.costUsd),
         tool_skill_events: toolSkillEvents({
           routerId: a.routerId,
           request: a.interaction,
@@ -596,6 +613,7 @@ export function buildCompletedPrefixHit(args: {
   blockDepth: number;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   usage: Record<string, unknown> | null;
+  benchmarkReplayDepth: number;
 }): CompletedPrefixHit | null {
   if (args.chain.length === 0) return null;
   const outputExtension = extendOutputPrefix({
@@ -622,6 +640,7 @@ export function buildCompletedPrefixHit(args: {
     cache_read_tokens: cacheReadTokens,
     cache_write_tokens: cacheWriteTokens,
     prompt_tokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+    benchmark_replay_depth: args.benchmarkReplayDepth,
     tool_choice_fp: args.fingerprints.tool_choice_fp,
     response_format_fp: args.fingerprints.response_format_fp,
     reasoning_bucket: args.reasoningBucket,

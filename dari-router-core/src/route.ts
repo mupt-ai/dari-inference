@@ -38,6 +38,7 @@ import type {
   ChatMessage,
   CustomRouterConfig,
   HardCapability,
+  PrefixHit,
   PreviousDecision,
   ReasoningEffort,
   RouterEval,
@@ -106,6 +107,9 @@ export type CandidatePreparation = {
   conversationId: string | null;
   // Depth of that identity hit, for host reporting. Null when no hit.
   identityMatchDepth: number | null;
+  // The same matched entry, exposed so hosts can carry synchronized
+  // conversation-level state forward without repeating identity matching.
+  identityHit?: PrefixHit;
   previousDecision?: PreviousDecision;
   // Unexpired lease recovered from the identity hit, when its target is still
   // a compatible candidate. The host may serve it without consulting the
@@ -147,6 +151,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
   let identityMatchDepth: number | null = null;
   let activeLease: ActiveLease | undefined;
   let pendingLease: PendingLease | undefined;
+  let identityHit: PrefixHit | undefined;
 
   try {
     // Warmth: strict chains over hits still inside the warmth window — cost
@@ -157,7 +162,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
       input.chainsByModel,
       warmPrefixHits(input.prefixHits, input.nowMs),
     );
-    const identityHit = deepestIdentityHit(
+    identityHit = deepestIdentityHit(
       input.chainsByModel,
       input.looseChain,
       input.prefixHits,
@@ -177,8 +182,9 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
       // writes a zero countdown; a fallback-served turn writes none, and its
       // broken commitment must not be resurrected by a stale prefetch.
       if (identityHit.entry.lease_turns_remaining === 0) {
+        const matchConversationId = identityHit.entry.conversation_id;
         const conversationHits = (input.prefixHits ?? [])
-          .filter((hit) => hit.conversation_id === identityHit.entry.conversation_id)
+          .filter((hit) => hit.conversation_id === matchConversationId)
           .sort((left, right) => right.updated_at.localeCompare(left.updated_at));
         for (const hit of conversationHits) {
           pendingLease = pendingLeaseFromHit(hit, compatible.candidates);
@@ -238,6 +244,7 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
     hits,
     conversationId,
     identityMatchDepth,
+    ...(identityHit !== undefined ? { identityHit } : {}),
     ...(previousDecision !== undefined ? { previousDecision } : {}),
     ...(activeLease !== undefined ? { activeLease } : {}),
     ...(pendingLease !== undefined ? { pendingLease } : {}),

@@ -44,6 +44,7 @@ import {
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
 import { trackBackgroundTelemetry } from "../telemetry/background";
+import { estimateBenchmarkReplay } from "../telemetry/benchmark_replay";
 import { buildCompletedPrefixHit, reportPendingLease, scrubSecrets } from "../telemetry/report";
 import { conversationTitleForRequest } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
@@ -299,16 +300,19 @@ async function prepareExplicitRoutedCompletion(
   args: ExplicitRoutedInteractionArgs,
 ): Promise<PreparedRoutedCompletion> {
   const payload = interactionToChatCompletions(args.interaction);
+  const receivedAt = new Date();
   const routing = await buildRoutingContext({
     routerId: args.routerId,
     interaction: args.interaction,
     payload,
     credentials: args.credentials,
     previousDecision: args.previousDecision,
+    receivedAt,
   });
   return {
     requestId: randomUUID(),
     routerId: args.routerId,
+    receivedAt,
     interaction: args.interaction,
     payload,
     protocol: inProcessProtocol,
@@ -845,6 +849,12 @@ function providerExecution(
   });
 }
 
+function tokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, Math.trunc(value))
+    : 0;
+}
+
 function runtimeResult(
   result: CompletedNonStreamingExecution,
   prepared: PreparedRoutedCompletion,
@@ -853,6 +863,18 @@ function runtimeResult(
   const chain = prepared.routing.prefix.chainByModel.get(decision.selectedModel);
   const target = prepared.routing.prefix.targetByModel.get(decision.selectedModel);
   const usage = isRecord(result.output.usage) ? result.output.usage : null;
+  const inputTokens = tokenCount(usage?.input);
+  const cacheReadTokens = tokenCount(usage?.cacheRead);
+  const cacheWriteTokens = tokenCount(usage?.cacheWrite);
+  const outputTokens = tokenCount(usage?.output);
+  const benchmarkReplay = estimateBenchmarkReplay({
+    enabledModels: prepared.credentials.enabled_models,
+    modelPrices: prepared.credentials.model_prices ?? {},
+    priorHit: prepared.routing.identityHit,
+    receivedAtMs: prepared.receivedAt.getTime(),
+    promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
+    outputTokens,
+  });
   const completedPrefix = chain === undefined || target === undefined
     ? null
     : buildCompletedPrefixHit({
@@ -871,6 +893,7 @@ function runtimeResult(
         blockDepth: prepared.routing.blockDepth,
         fingerprints: prepared.routing.prefix.fingerprints,
         usage,
+        benchmarkReplayDepth: benchmarkReplay.depth,
       });
   return {
     routing: decision,

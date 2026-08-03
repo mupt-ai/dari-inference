@@ -190,7 +190,10 @@ class RoutingRequestLogService:
         blob_keys = await self._write_blobs(payload, request_pk=request_pk)
         session.add(
             self._build_request_row(
-                payload, zdr=zdr, request_pk=request_pk, blob_keys=blob_keys
+                payload,
+                zdr=zdr,
+                request_pk=request_pk,
+                blob_keys=blob_keys,
             )
         )
         session.add_all(
@@ -551,6 +554,7 @@ class RoutingRequestLogService:
             total_latency_ms=payload.total_latency_ms,
             received_at=payload.received_at,
             completed_at=payload.completed_at,
+            benchmark_replay_cost_usd=payload.benchmark_replay_cost_usd,
             metadata_json={
                 "organization_id": payload.organization_id,
                 "router_id": payload.router_id,
@@ -596,6 +600,7 @@ class RoutingRequestLogService:
                 "cache_read_tokens": entry.cache_read_tokens,
                 "cache_write_tokens": entry.cache_write_tokens,
                 "prompt_tokens": entry.prompt_tokens,
+                "benchmark_replay_depth": entry.benchmark_replay_depth,
                 "tool_choice_fp": entry.tool_choice_fp,
                 "response_format_fp": entry.response_format_fp,
                 "reasoning_bucket": clip_optional_string(

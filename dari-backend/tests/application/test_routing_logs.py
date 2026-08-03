@@ -74,6 +74,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.provider_cache_read_tokens == 2000
     assert row.provider_total_cost_usd == Decimal("0.003105")
     assert row.provider_pricing_known is True
+    assert row.benchmark_replay_cost_usd == Decimal("0.003105")
 
     blob_keys = {
         "client_request": row.request_blob_key,
@@ -92,6 +93,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.prefix_hash == PREFIX_HASH
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
+    assert entry.benchmark_replay_depth == 2510
     assert entry.reasoning_bucket == "high"
 
 

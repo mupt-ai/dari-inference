@@ -21,6 +21,7 @@ import {
 export type PreparedRoutedCompletion = {
   requestId: string;
   routerId: string;
+  receivedAt: Date;
   interaction: InteractionRequest;
   payload: ChatCompletionRequest;
   protocol: RoutedProtocol;
@@ -93,6 +94,7 @@ export async function prepareRoutedCompletion(args: {
     startedMs: args.startedMs,
     conversationId: routing.conversationId,
     identityMatchDepth: routing.identityMatchDepth,
+    identityHit: routing.identityHit,
     hits: routing.hits,
     costEstimates: routing.reportingCostEstimates,
     pruning: candidateResolution.pruning,
@@ -106,6 +108,7 @@ export async function prepareRoutedCompletion(args: {
   return {
     requestId: args.requestId,
     routerId: canonicalRouterId,
+    receivedAt: args.receivedAt,
     interaction: args.interaction,
     payload,
     protocol: args.protocol,

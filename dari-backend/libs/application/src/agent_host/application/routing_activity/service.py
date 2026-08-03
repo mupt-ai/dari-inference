@@ -100,7 +100,6 @@ class RoutingActivityService:
             session,
             filters=normalized,
             criteria=criteria,
-            organization_id=organization_id,
         )
 
     async def series(
@@ -147,7 +146,6 @@ class RoutingActivityService:
             filters=normalized,
             base_criteria=unfiltered,
             filtered_criteria=filtered,
-            organization_id=organization_id,
         )
 
     async def people_keys(

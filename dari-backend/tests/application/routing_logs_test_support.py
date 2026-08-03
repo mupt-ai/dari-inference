@@ -155,7 +155,12 @@ def routing_log_payload(
     touched_prefix_hash: str | None = None,
     tool_skill_events: list[RoutingToolSkillEventIngest] | None = None,
     tool_result_observations: list[RoutingToolResultObservationIngest] | None = None,
+    benchmark_replay_cost_usd: Decimal | None = Decimal("0.003105"),
+    benchmark_replay_depth: int = 2510,
+    received_at: datetime | None = None,
+    completed_at: datetime | None = None,
 ) -> RoutingRequestIngestPayload:
+    timestamp = datetime.now(tz=UTC)
     usage = RoutingUsageIngest(
         input_tokens=10,
         cache_read_tokens=2000,
@@ -178,8 +183,8 @@ def routing_log_payload(
         attributed_user_id=attributed_user_id,
         source_protocol=source_protocol,
         request_kind=request_kind,
-        received_at=datetime.now(tz=UTC),
-        completed_at=datetime.now(tz=UTC),
+        received_at=received_at or timestamp,
+        completed_at=completed_at or timestamp,
         stream=False,
         zdr=zdr,
         status="completed",
@@ -233,6 +238,7 @@ def routing_log_payload(
             "note": "test",
             "selected_reasoning_effort": "high",
         },
+        benchmark_replay_cost_usd=benchmark_replay_cost_usd,
         prefix_entry=RoutingPrefixEntryIngest(
             prefix_hash=prefix_hash,
             conversation_id="c-123",
@@ -243,6 +249,7 @@ def routing_log_payload(
             cache_read_tokens=2000,
             cache_write_tokens=500,
             prompt_tokens=2510,
+            benchmark_replay_depth=benchmark_replay_depth,
             tool_choice_fp="t" * 64,
             response_format_fp="r" * 64,
             reasoning_bucket="high",

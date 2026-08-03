@@ -69,25 +69,13 @@ export function anthropicMinCacheTokens(model: string): number {
     .replace(/(?<=\d)\.(?=\d)/g, "-");
 
   if (
-    native.includes("mythos-preview") ||
-    native.includes("mythos-5-preview") ||
-    native.includes("opus-4-7") ||
-    native.includes("haiku-3-5") ||
-    native.includes("3-5-haiku")
-  ) {
-    return 2048;
-  }
-  if (
     native.includes("opus-4-6") ||
     native.includes("opus-4-5") ||
     native.includes("haiku-4-5")
   ) {
     return 4096;
   }
-  if (
-    native.includes("fable-5") ||
-    (native.includes("mythos-5") && !native.includes("preview"))
-  ) {
+  if (native.includes("fable-5")) {
     return 512;
   }
   return OPENAI_MIN_CACHE_TOKENS;

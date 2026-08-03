@@ -523,6 +523,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     message_depth: int
     block_depth: int
     prompt_tokens: int
+    benchmark_replay_depth: int | None = None
     input_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
@@ -669,6 +670,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     cache_read_tokens: int
     cache_write_tokens: int
     prompt_tokens: int
+    benchmark_replay_depth: int | None = None
     tool_choice_fp: str
     response_format_fp: str
     # Effective reasoning bucket the serving request ran with ("off" groups
@@ -757,6 +759,7 @@ class RoutingRequestIngestPayload(BaseModel):
     selector: RoutingSelectorIngest | None = None
     decision_details: dict[str, object] | None = None
     provider_call: RoutingProviderCallIngest | None = None
+    benchmark_replay_cost_usd: Decimal | None = None
     tool_skill_events: list[RoutingToolSkillEventIngest] = Field(
         default_factory=list,
         max_length=1000,

@@ -64,12 +64,15 @@ export const sum = (values: number[]): number =>
 export const unique = <T,>(values: T[]): T[] => Array.from(new Set(values));
 
 export function formatUsd(value: number, compact = false): string {
-  if (compact && value < 0.01) return `$${value.toFixed(4)}`;
+  const magnitude = Math.abs(value);
+  if (compact && magnitude < 0.01) {
+    return `${value < 0 ? "-" : ""}$${magnitude.toFixed(4)}`;
+  }
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: value < 1 ? 3 : 2,
-    maximumFractionDigits: value < 1 ? 3 : 2,
+    minimumFractionDigits: magnitude < 1 ? 3 : 2,
+    maximumFractionDigits: magnitude < 1 ? 3 : 2,
   }).format(value);
 }
 

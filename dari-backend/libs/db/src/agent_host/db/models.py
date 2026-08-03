@@ -2387,6 +2387,9 @@ class RoutingPrefixEntry(Base):
     cache_read_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cache_write_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     prompt_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    benchmark_replay_depth: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True
+    )
     tool_choice_fp: Mapped[str] = mapped_column(Text, nullable=False)
     response_format_fp: Mapped[str] = mapped_column(Text, nullable=False)
     # Effective reasoning bucket the serving request ran with ("off" groups
@@ -2627,6 +2630,9 @@ class RoutingRequest(Base):
         COST_DECIMAL, nullable=True
     )
     provider_pricing_known: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    benchmark_replay_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
 
     selector_latency_ms: Mapped[int | None] = mapped_column(
         BigInteger,

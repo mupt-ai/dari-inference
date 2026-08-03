@@ -83,7 +83,6 @@ async def load_models_activity(
     filters: RoutingActivityModelsFilters,
     base_criteria: ActivityCriteria,
     filtered_criteria: ActivityCriteria,
-    organization_id: str,
 ) -> RoutingActivityModels:
     models = await _load_model_activity(session, filtered_criteria)
     transition_rows = _transition_rows(
@@ -99,7 +98,6 @@ async def load_models_activity(
     # Compute savings vs most expensive model per router
     savings = await load_savings_estimates(
         session,
-        organization_id=organization_id,
         criteria=filtered_criteria,
     )
     models_with_savings: list[RoutingActivityModel] = []

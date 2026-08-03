@@ -366,11 +366,9 @@ function ModelPerformanceRow({
           : formatUsd(Number(model.provider_cost_per_step_usd), true)}
       </td>
       <td
-        className={
-          isPositiveSavings(model.savings_vs_most_expensive_usd)
-            ? "px-4 py-3 text-right tabular-nums text-emerald-400"
-            : "px-4 py-3 text-right tabular-nums"
-        }
+        className={`px-4 py-3 text-right tabular-nums${savingsToneClass(
+          model.savings_vs_most_expensive_usd
+        )}`}
       >
         {formatSavings(model.savings_vs_most_expensive_usd)}
       </td>
@@ -533,15 +531,19 @@ function formatMilliseconds(value: number): string {
   return `${seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)}s`;
 }
 
-function isPositiveSavings(savings: string | null): boolean {
-  return savings !== null && Number(savings) > 0;
+function savingsToneClass(savings: string | null): string {
+  if (savings === null) return "";
+  const value = Number(savings);
+  if (value > 0) return " text-emerald-400";
+  // Negative savings mean the router spent more than a sticky run on the most
+  // expensive enabled model would have (cold cache re-entries).
+  if (value < 0) return " text-red-300";
+  return "";
 }
 
 function formatSavings(savings: string | null): string {
   if (savings === null) return "—";
-  const value = Number(savings);
-  if (value <= 0) return formatUsd(0, true);
-  return formatUsd(value, true);
+  return formatUsd(Number(savings), true);
 }
 
 function providerFilterValue(provider: string | null): string {

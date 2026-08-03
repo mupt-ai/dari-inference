@@ -120,6 +120,10 @@ export type RouterPrefixHit = {
   message_depth: number;
   block_depth: number;
   prompt_tokens: number;
+  // Running maximum prompt depth of the hypothetical sticky benchmark.
+  // Hosts persist this with prefix state so future turns can price the
+  // benchmark incrementally without replaying request history.
+  benchmark_replay_depth?: number | null;
   input_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;

@@ -148,7 +148,6 @@ async def load_activity_overview(
     *,
     filters: RoutingActivityFilters,
     criteria: ActivityCriteria,
-    organization_id: str,
 ) -> RoutingActivityOverview:
     activity = await load_activity_series(
         session,
@@ -159,7 +158,6 @@ async def load_activity_overview(
         session,
         activity.summary,
         criteria=criteria,
-        organization_id=organization_id,
     )
     return RoutingActivityOverview(
         start=activity.start,
@@ -178,12 +176,10 @@ async def _summary_with_savings(
     summary: RoutingActivitySummary,
     *,
     criteria: ActivityCriteria,
-    organization_id: str,
 ) -> RoutingActivitySummary:
     """Augment the summary with aggregate savings vs each router's benchmark."""
     savings = await load_savings_estimates(
         session,
-        organization_id=organization_id,
         criteria=criteria,
     )
     return dataclasses.replace(

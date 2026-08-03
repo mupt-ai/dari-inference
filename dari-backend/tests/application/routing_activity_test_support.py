@@ -177,6 +177,7 @@ def make_request(
     prefix_warm_tokens: int | None = None,
     selector_input_tokens: int | None = None,
     selector_total_cost_usd: str | None = None,
+    benchmark_replay_cost_usd: str | None = None,
     conversation_id: str | None = None,
     has_conversation: bool = True,
     provider_latency_ms: int | None = None,
@@ -216,6 +217,11 @@ def make_request(
         selector_total_cost_usd=(
             Decimal(selector_total_cost_usd)
             if selector_total_cost_usd is not None
+            else None
+        ),
+        benchmark_replay_cost_usd=(
+            Decimal(benchmark_replay_cost_usd)
+            if benchmark_replay_cost_usd is not None
             else None
         ),
         received_at=received_at,

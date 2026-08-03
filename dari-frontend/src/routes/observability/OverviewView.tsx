@@ -92,7 +92,12 @@ export function OverviewView({
             label: "Estimated Savings",
             value: estimatedSavings === null ? "—" : formatUsd(estimatedSavings),
             detail: "Vs Most Expensive Enabled Model",
-            tone: estimatedSavings !== null && estimatedSavings > 0 ? "good" : "default",
+            tone:
+              estimatedSavings === null || estimatedSavings === 0
+                ? "default"
+                : estimatedSavings > 0
+                  ? "good"
+                  : "bad",
             icon: PiggyBank,
           },
           {

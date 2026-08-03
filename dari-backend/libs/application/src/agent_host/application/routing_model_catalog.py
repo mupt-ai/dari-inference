@@ -10,10 +10,12 @@ from functools import lru_cache
 from pathlib import Path
 import re
 from types import MappingProxyType
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, StrictInt
-from sqlalchemy import delete, select, text
+from sqlalchemy import case, delete, select, text
+from sqlalchemy.sql import ColumnElement
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -1087,6 +1089,83 @@ def _normalize_default_thinking_level(
             f"{label} must be one of the model's supported thinking levels."
         )
     return level
+
+
+_MTOK = Decimal("1000000")
+_OPENAI_MIN_CACHE_TOKENS = 1024
+
+
+def cached_rate(cost: RouterModelCost) -> Decimal:
+    """Per-token cost for cached input tokens (cached_input or fallback)."""
+    value = cost.cached_input if cost.cached_input is not None else cost.input
+    return Decimal(str(value))
+
+
+def _cache_write_rate(cost: RouterModelCost) -> Decimal | None:
+    value = cost.cache_write if cost.cache_write is not None else 0
+    return Decimal(str(value)) if value > 0 else None
+
+
+def provider_min_cache_tokens(model_id: str) -> int:
+    """Provider minimum prompt tokens before cache-write pricing applies.
+
+    Mirrors ``@dari/router-core``\'s ``providerMinCacheTokens`` so pricing
+    logic in both the runtime and the Python backfill stays in sync.
+    """
+    provider = model_id.partition("/")[0].lower()
+    if provider in ("fireworks", "meta"):
+        return 0
+    if provider != "anthropic":
+        return _OPENAI_MIN_CACHE_TOKENS
+    native = model_id.partition("/")[2].lower()
+    native = re.sub(r"(?<=\d)\.(?=\d)", "-", native)
+    if any(kw in native for kw in ("opus-4-6", "opus-4-5", "haiku-4-5")):
+        return 4096
+    if "fable-5" in native:
+        return 512
+    return _OPENAI_MIN_CACHE_TOKENS
+
+
+def fresh_rate(cost: RouterModelCost, *, model_id: str, prompt_tokens: int) -> Decimal:
+    """Per-token cost for fresh (non-cached) prompt tokens.
+
+    Uses the cache-write rate only when the provider minimum is met.
+    """
+    write = _cache_write_rate(cost)
+    if write is not None and prompt_tokens >= provider_min_cache_tokens(model_id):
+        return write
+    return Decimal(str(cost.input))
+
+
+def benchmark_replay_cost_expression(
+    cost: RouterModelCost,
+    model_id: str,
+    warm_tokens_expr: ColumnElement[int],
+    prompt_tokens_expr: ColumnElement[int],
+    output_tokens_expr: ColumnElement[int],
+) -> ColumnElement[Decimal]:
+    """SQLAlchemy expression for the hypothetical benchmark cost of one turn.
+
+    Composes the per-token rate helpers so SQL CTEs don't duplicate the
+    pricing logic. The warm/cold classification (``warm_tokens_expr``) is
+    provided by the caller since it depends on conversation replay state.
+    """
+    write_rate = _cache_write_rate(cost)
+    if write_rate is not None:
+        fresh_input_rate = case(
+            (
+                prompt_tokens_expr >= provider_min_cache_tokens(model_id),
+                write_rate,
+            ),
+            else_=Decimal(str(cost.input)),
+        )
+    else:
+        fresh_input_rate = Decimal(str(cost.input))
+    return (
+        warm_tokens_expr * cached_rate(cost)
+        + (prompt_tokens_expr - warm_tokens_expr) * fresh_input_rate
+        + output_tokens_expr * Decimal(str(cost.output))
+    ) / _MTOK
 
 
 def _validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> None:

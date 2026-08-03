@@ -273,6 +273,7 @@ class ResolvedRoutingPrefixHit:
     message_depth: int
     block_depth: int
     prompt_tokens: int
+    benchmark_replay_depth: int | None
     input_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
@@ -1214,6 +1215,7 @@ class ModelRouterService:
                 message_depth=entry.message_depth,
                 block_depth=entry.block_depth,
                 prompt_tokens=entry.prompt_tokens,
+                benchmark_replay_depth=entry.benchmark_replay_depth,
                 input_tokens=entry.input_tokens,
                 cache_read_tokens=entry.cache_read_tokens,
                 cache_write_tokens=entry.cache_write_tokens,

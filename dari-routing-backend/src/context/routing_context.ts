@@ -7,6 +7,7 @@ import {
   type CandidateModelMetadata,
   type ChainHits,
   type ChatCompletionRequest,
+  type PrefixHit,
   type PreviousDecision,
   type PricingLookup,
   type StrategyCandidateResolution,
@@ -49,6 +50,7 @@ export type RoutingContext = {
   // Depth of the identity hit that recovered the conversation id (strict or
   // loose tier, warm or merely recent); null for a fresh conversation.
   identityMatchDepth: number | null;
+  identityHit?: PrefixHit;
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
@@ -164,6 +166,9 @@ export async function buildRoutingContext(args: {
     conversationId,
     isNewConversation,
     identityMatchDepth: prepared.identityMatchDepth,
+    ...(prepared.identityHit !== undefined
+      ? { identityHit: prepared.identityHit }
+      : {}),
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
     prefix,
