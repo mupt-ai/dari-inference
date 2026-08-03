@@ -14,6 +14,7 @@ import {
   type CustomRouterRule,
   type CustomSelectorInput,
   type PreviousDecision,
+  type ReasoningEffort,
   type RouterEval,
   type RoutingCandidate,
   type RoutingDecision,
@@ -152,13 +153,14 @@ export type SelectorBackends = {
 export function createLlmSelectorBackend(config: {
   model: string;
   apiKey: string;
+  reasoningEffort?: ReasoningEffort;
 }): SelectorBackend {
   const model = requiredSelectorConfig(config.model, "LLM selector model");
   const apiKey = requiredSelectorConfig(config.apiKey, "LLM selector API key");
   return {
     selectorModel: model,
     contextWindowChars: () => selectorContextWindowChars(model),
-    select: (args) => callLlmSelector(args, apiKey),
+    select: (args) => callLlmSelector(args, apiKey, config.reasoningEffort),
   };
 }
 
@@ -229,6 +231,7 @@ async function selectorContextWindowChars(selectorModel: string): Promise<number
 async function callLlmSelector(
   args: SelectorAdapterArgs,
   selectorApiKey: string,
+  reasoningEffort?: ReasoningEffort,
 ): Promise<SelectorRun> {
   const rejectedOutputTexts: string[] = [];
   const usages: Array<Record<string, unknown> | null> = [];
@@ -241,6 +244,7 @@ async function callLlmSelector(
         request: internalChatCompletionsToInteraction(args.selectorRequest),
         apiKey: selectorApiKey,
         sessionId: args.sessionId,
+        ...(reasoningEffort ? { selectedReasoningEffort: reasoningEffort } : {}),
       });
       message = completion.message;
     } catch {

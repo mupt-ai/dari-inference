@@ -631,6 +631,40 @@ test("failure trace includes accumulated usage across malformed attempts", async
   });
 });
 
+test("shares a failed lease discovery briefly instead of re-probing", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test/",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let modelsCalls = 0;
+  let endpointHealthy = false;
+  globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+    expect(String(input).endsWith("/models")).toBe(true);
+    modelsCalls += 1;
+    if (!endpointHealthy) throw new Error("connect ETIMEDOUT");
+    return Response.json(modelsAdvertisement(true));
+  }) as typeof fetch;
+
+  // The runtime probes before selection and select probes again for the menu;
+  // both belong to the same request and must share one failed probe.
+  await expect(selectorBackend.negotiatedLeaseTurns!()).rejects.toThrow();
+  await expect(selectorBackend.negotiatedLeaseTurns!()).rejects.toThrow();
+  expect(modelsCalls).toBe(1);
+
+  // A later request re-probes once the failure cache expires.
+  await Bun.sleep(1_100);
+  endpointHealthy = true;
+  expect((await selectorBackend.negotiatedLeaseTurns!()).length).toBeGreaterThan(0);
+  expect(modelsCalls).toBe(2);
+
+  // A successful probe stays cached past the failure window: no stale timer
+  // may expire it and force extra probes during recovery.
+  await Bun.sleep(1_100);
+  expect((await selectorBackend.negotiatedLeaseTurns!()).length).toBeGreaterThan(0);
+  expect(modelsCalls).toBe(2);
+});
+
 function mediumCandidates(...models: string[]) {
   return models.map((model) => ({ model, reasoningEffort: "medium" as const }));
 }

@@ -7,6 +7,7 @@ import type { InteractionRequest } from "../interaction/types";
 let selectorMessage: Record<string, unknown>;
 let selectorMessageQueue: Array<Record<string, unknown>>;
 let selectorRequests: Array<Record<string, unknown>>;
+let selectorEfforts: Array<string | undefined>;
 let selectorError: Error | null;
 let selectorContextWindows: Record<string, number | null>;
 
@@ -15,8 +16,12 @@ function mediumCandidates(...models: string[]) {
 }
 
 mock.module("../providers/pi", () => ({
-  completeInteractionModel: async (args: { request: InteractionRequest }) => {
+  completeInteractionModel: async (args: {
+    request: InteractionRequest;
+    selectedReasoningEffort?: string;
+  }) => {
     selectorRequests.push(interactionToChatCompletions(args.request));
+    selectorEfforts.push(args.selectedReasoningEffort);
     if (selectorError) throw selectorError;
     return {
       message: selectorMessageQueue.shift() ?? selectorMessage,
@@ -60,6 +65,7 @@ beforeEach(() => {
     apiKey: "sk-selector",
   });
   selectorRequests = [];
+  selectorEfforts = [];
   selectorMessageQueue = [];
   selectorError = null;
   selectorContextWindows = {
@@ -212,6 +218,22 @@ test("selects a model returned as strict JSON", async () => {
   });
   expect(run.selectorModel).toBe("openai/gpt-5.6-luna");
   expect(run.outputText).toContain("openai/gpt-4.1-mini");
+  expect(selectorEfforts).toEqual([undefined]);
+});
+
+test("passes a configured reasoning effort to the selector completion", async () => {
+  selectorBackend = createLlmSelectorBackend({
+    model: "openai/gpt-5.6-luna",
+    apiKey: "sk-selector",
+    reasoningEffort: "low",
+  });
+
+  await selectModel({
+    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+  });
+
+  expect(selectorEfforts).toEqual(["low"]);
 });
 
 test("keeps custom routing on the LLM selector", async () => {

@@ -27,7 +27,15 @@ import {
 } from "./routing";
 
 const DEFAULT_MAX_PROMPT_TOKENS = 65_536;
-const DEFAULT_TIMEOUT_MS = 10 * 60_000;
+// Bounds how long a request waits on the policy before the LLM selector
+// fallback takes over. Generous enough for decode batching/coalescing, but a
+// wedged or cold-starting worker (2026-08-03: ~14 minutes) must not hold
+// requests — the fallback exists for exactly that window.
+const DEFAULT_TIMEOUT_MS = 60_000;
+// How long a failed lease discovery stays cached. Long enough to cover the
+// gap between the runtime's pre-selection probe and select's own probe within
+// one request; short enough that recovery is picked up on the next request.
+const DISCOVERY_FAILURE_CACHE_MS = 1_000;
 const ROUTER_HISTORY_CHAR_BUDGET = 16_000;
 const UINT32_RANGE = 0x1_0000_0000;
 
@@ -73,14 +81,25 @@ export function createGrpoPolicySelectorBackend(
   };
   // The menu itself is the code constant SELECTOR_LEASE_TURNS; the endpoint
   // only advertises whether the deployed policy speaks the lease protocol
-  // (/v1/models lease_protocol). Cached for the process lifetime; a failed
-  // discovery fails the request loudly and retries on the next one.
+  // (/v1/models lease_protocol). A success is cached for the process
+  // lifetime. A failure stays cached briefly so the same request's second
+  // probe (the runtime probes before selection, and select probes again for
+  // the menu) shares the rejection instead of waiting out a second timeout
+  // against a wedged endpoint; later requests re-probe.
   let advertisedProtocol: Promise<boolean> | undefined;
   const negotiatedLeaseTurns = (): Promise<readonly number[]> => {
-    advertisedProtocol ??= fetchLeaseProtocol(config).catch((error) => {
-      advertisedProtocol = undefined;
-      throw error;
-    });
+    if (advertisedProtocol === undefined) {
+      const probe: Promise<boolean> = fetchLeaseProtocol(config).catch((error) => {
+        const clear = setTimeout(() => {
+          // Guarded so a late-firing timer can only expire its own failed
+          // probe, never a probe cached after it.
+          if (advertisedProtocol === probe) advertisedProtocol = undefined;
+        }, DISCOVERY_FAILURE_CACHE_MS);
+        clear.unref?.();
+        throw error;
+      });
+      advertisedProtocol = probe;
+    }
     return advertisedProtocol.then((leases) => (leases ? SELECTOR_LEASE_TURNS : []));
   };
   return {
