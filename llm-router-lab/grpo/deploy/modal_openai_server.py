@@ -37,6 +37,11 @@ RESOLVED = CONFIG["resolved"]
 ADAPTER_ROOT = Path(RESOLVED["adapter_dir"])
 OPENAI_CONTRACT_PATH = Path(__file__).with_name("openai_contract.py")
 UPLOAD_FILES = ("adapter_config.json", "adapter_model.safetensors")
+# Cold boots and container losses take minutes, far past the routing
+# backend's 60s abort, so waiting longer than this only produces completions
+# nobody receives. Under this bound the caller gets a clean 503 and its LLM
+# selector fallback takes over; Modal cancels the queued GPU input.
+POLICY_WAIT_SECONDS = 45
 CHAT_COMPLETION_FIELDS = {
     "logprobs",
     "max_completion_tokens",
@@ -262,7 +267,8 @@ def validated_prompt_token_ids(
 
 
 _GPU_CLS_KWARGS = dict(
-    gpu=MODAL["gpu"],
+    # Fallback list: the scheduler takes the first type with capacity.
+    gpu=MODAL["gpu"].split(","),
     min_containers=MODAL["gpu_min_containers"],
     max_containers=MODAL["gpu_max_containers"],
     scaledown_window=MODAL["gpu_scaledown_window_seconds"],
@@ -286,6 +292,20 @@ class VllmModel:
 
     @modal.enter()
     def load(self) -> None:
+        import torch
+
+        # Compiled graphs and autotuned kernels are architecture-specific:
+        # an H100-built fp8 graph fails to load on A100 ("fp8e4nv not
+        # supported in this architecture"), and vLLM then pays a failed
+        # autotune before recompiling from scratch. Since the GPU is a
+        # fallback list, key the caches on the capability of the GPU this
+        # container actually landed on rather than a shared path.
+        major, minor = torch.cuda.get_device_capability()
+        cache_root = Path(f"/model-cache/runtime-cache/sm{major}{minor}")
+        os.environ["VLLM_CACHE_ROOT"] = str(cache_root / "vllm")
+        os.environ["TRITON_CACHE_DIR"] = str(cache_root / "triton")
+        os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(cache_root / "torchinductor")
+
         from transformers import AutoTokenizer
         from vllm import AsyncEngineArgs
 
@@ -315,9 +335,22 @@ class VllmModel:
                 + 64,
                 gpu_memory_utilization=0.92,
                 enable_prefix_caching=True,
+                # Modal caps this class at 32 concurrent inputs and each input
+                # runs one sequence at a time, so the default 1024-seq batch
+                # only inflates CUDA graph capture and warmup during cold boot.
+                max_num_seqs=64,
             )
         )
         self.merged_sha256 = manifest["merged_sha256"]
+
+    @modal.exit()
+    def stop_engine(self) -> None:
+        # Without an explicit engine shutdown, SIGINT drains wedge on vLLM's
+        # multiprocessing atexit join and Modal escalates to grace-period or
+        # heartbeat-timeout kills (900s on 2026-08-03), stalling replacement.
+        shutdown = getattr(getattr(self, "engine", None), "shutdown", None)
+        if shutdown is not None:
+            shutdown()
 
     @staticmethod
     def async_engine_class():
@@ -535,6 +568,7 @@ Model = app.cls(image=vllm_image, **_GPU_CLS_KWARGS)(
 @modal.concurrent(max_inputs=64)
 @modal.asgi_app()
 def web():
+    import asyncio
     import secrets
 
     from fastapi import FastAPI, HTTPException, Request
@@ -614,7 +648,18 @@ def web():
         except (ValueError, KeyError, TypeError) as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         try:
-            return await Model().complete.remote.aio(body)
+            return await asyncio.wait_for(
+                Model().complete.remote.aio(body),
+                timeout=POLICY_WAIT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "policy worker did not answer within "
+                    f"{POLICY_WAIT_SECONDS}s (cold boot or saturation)"
+                ),
+            ) from None
         except Exception as error:
             raise HTTPException(
                 status_code=500,

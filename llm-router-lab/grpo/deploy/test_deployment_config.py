@@ -217,6 +217,26 @@ class VllmEngineConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing=\\['mergedModelName'\\]"):
                 load_deployment_config(config_path)
 
+    def test_accepts_a_gpu_fallback_list(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["modal"]["gpu"] = "A100-80GB, H100"
+            config_path.write_text(json.dumps(raw))
+
+            config = load_deployment_config(config_path)
+
+        self.assertEqual(config.modal.gpu, "A100-80GB,H100")
+
+    def test_rejects_empty_gpu_fallback_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["modal"]["gpu"] = "A100-80GB,,H100"
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "comma-separated GPU types"):
+                load_deployment_config(config_path)
+
     def test_rejects_the_removed_engine_selector(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

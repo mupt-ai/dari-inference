@@ -57,6 +57,9 @@ class ModalConfig:
     environment: str
     api_secret_name: str
     model_cache_volume: str
+    # Comma-separated fallback list, first entry preferred. A single pinned
+    # type left prod unschedulable for 88 minutes during an A100 capacity
+    # crunch (2026-08-03); every entry must fit the merged fp8 weights + KV.
     gpu: str
     gpu_min_containers: int
     gpu_max_containers: int
@@ -264,7 +267,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         environment=_string(modal["environment"], "modal.environment"),
         api_secret_name=api_secret_name,
         model_cache_volume=model_cache_volume,
-        gpu=_string(modal["gpu"], "modal.gpu"),
+        gpu=_gpu_types(modal["gpu"], "modal.gpu"),
         gpu_min_containers=gpu_min,
         gpu_max_containers=gpu_max,
         gpu_scaledown_window_seconds=_positive_integer(
@@ -412,6 +415,14 @@ def _string(value: Any, label: str) -> str:
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError(f"{label} must be a non-empty trimmed string")
     return value
+
+
+def _gpu_types(value: Any, label: str) -> str:
+    result = _string(value, label)
+    types = [token.strip() for token in result.split(",")]
+    if any(not token for token in types):
+        raise ValueError(f"{label} must be comma-separated GPU types")
+    return ",".join(types)
 
 
 def _resource_name(value: Any, label: str) -> str:
