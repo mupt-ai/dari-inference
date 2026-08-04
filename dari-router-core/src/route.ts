@@ -254,11 +254,8 @@ export function prepareCandidates(input: CandidatePreparationInput): CandidatePr
   };
 }
 
-// Resolved fallback posture for the phased prepareRoute API. Not the same
-// type as the framework's RouterFallbackConfig (createRouter option): here
-// both flags default ON (opt out via modelFallbackEnabled /
-// fallbackRequiresDifferentProvider: false), while createRouter's fallback
-// defaults OFF.
+// Resolved fallback posture for the phased prepareRoute API. Distinct from
+// createRouter's RouterFallbackConfig: here both flags default ON.
 export type RouteFallbackConfig = {
   enabled: boolean;
   requiresDifferentProvider: boolean;

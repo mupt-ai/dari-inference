@@ -1,16 +1,7 @@
-// Shared lease stores for ephemeral or replicated deployments.
-//
-// The default in-memory lease store is correct for a single long-lived
-// process, but on serverless platforms instances scale to zero and requests
-// fan out across replicas, so leases are lost or fragmented. Nothing breaks
-// (the policy just re-selects), but prompt-cache affinity and selection-cost
-// amortization mostly evaporate — and with createAutoRouter every lost lease
-// is a billed re-selection. Inject a store backed by shared infrastructure
-// instead. Both stores below are written against minimal structural client
-// interfaces, so any redis/postgres client matching the shape works.
-//
-// The demo runs against in-file fakes (no external services) to show leases
-// surviving a router "restart".
+// Shared lease stores for ephemeral or replicated deployments: redis- and
+// postgres-backed LeaseStore implementations against minimal structural client
+// interfaces. The demo runs on in-file fakes (no external services) to show
+// leases surviving a router "restart".
 //
 // Run with: bun run example:lease-stores
 

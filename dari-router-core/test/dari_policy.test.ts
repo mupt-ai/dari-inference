@@ -33,7 +33,6 @@ const MODELS: RouterModel[] = [
   },
 ];
 
-// For tests that only exercise router.select(), where execution must not happen.
 const UNUSED_EXECUTORS = {
   mock: {
     execute: () => {

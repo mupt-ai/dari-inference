@@ -330,12 +330,8 @@ export type RouterLease = {
 // Pluggable lease storage. The default in-memory implementation has a
 // 30-minute TTL; inject a persistent store for cross-process leases. Methods
 // may be synchronous or return promises (DB-backed stores). Read-modify-write
-// atomicity under concurrent requests is the store's responsibility. Store
-// failures (throws or rejections) are non-fatal: leases are an optimization,
-// so the router treats every call as advisory — a failed read degrades to
-// policy-only selection, a failed write serves the selection without
-// persisting the lease, and a failed delete falls back to the TTL/turns
-// expiry. A store error never changes the response.
+// atomicity under concurrent requests is the store's responsibility. Every
+// call is advisory: a store that throws or rejects never fails the request.
 export interface LeaseStore {
   get(cacheKey: string): RouterLease | undefined | Promise<RouterLease | undefined>;
   set(cacheKey: string, lease: RouterLease): void | Promise<void>;
@@ -366,14 +362,11 @@ export type RouterHooks<Metadata = unknown> = {
   onError?(error: RouterFrameworkError, selection: RouterSelection<Metadata>): void;
 };
 
-// Executor-failure fallback for createRouter (the framework serving path).
-// Not the same type as RouteFallbackConfig, which belongs to the lower-level
-// phased prepareRoute API and defaults both flags ON; here everything
-// defaults OFF and must be opted into.
+// Executor-failure fallback for createRouter. Distinct from the phased API's
+// RouteFallbackConfig, which defaults both flags ON; here everything defaults OFF.
 export type RouterFallbackConfig = {
   // Whether fallback is enabled (default: false).
   enabled?: boolean;
-  // Require the fallback model to be from a different provider than the
-  // failed primary (default: false).
+  // Require the fallback model to be from a different provider (default: false).
   requiresDifferentProvider?: boolean;
 };

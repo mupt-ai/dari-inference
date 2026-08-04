@@ -32,8 +32,6 @@ const EVALS: RouterEval[] = [
   },
 ];
 
-// Raw selector-input JSON for malformed-payload cases that buildSelectorRequest
-// would refuse to produce.
 function rawSelectorInput(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     candidate_pairs: [
@@ -112,8 +110,6 @@ test("decode round-trips what buildSelectorRequest encodes", () => {
 
   expect(decoded.candidates).toEqual(TWO_CANDIDATES);
   expect(decoded.previousDecision).toEqual(previousDecision);
-  // The wire hop is JSON.stringify/JSON.parse, so the selector input survives
-  // losslessly.
   expect(decoded.selectorInput).toEqual(
     JSON.parse(JSON.stringify(built.selectorInput)),
   );
@@ -354,8 +350,6 @@ test("assertAnonymizableSelectorInput skips single-candidate selections", () => 
     selectorInputBody(
       rawSelectorInput({
         candidate_pairs: [{ model: "openai/gpt-5.6-sol", thinking_level: "high" }],
-        // Malformed on purpose: single-candidate selections bypass
-        // anonymization, so this must not throw.
         imported_evals: [{ name: 42, scores: [] }],
       }),
     ),

@@ -206,7 +206,6 @@ test("OpenAI plain reasoning round-trips its provenance through a portable envel
   expect(details[0]).toMatchObject({ type: "reasoning.encrypted", id: "reasoning_0" });
   expect(String(details[0]!.data)).toStartWith("dari-ir-v1.");
 
-  // Replaying the response through the request parser restores the source.
   const replayed = openAIChatRequest({
     model: "my-router",
     messages: [
@@ -616,8 +615,6 @@ test("OpenAI reasoning detail ids number emitted details identically in response
   });
   const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
   const details = message.reasoning_details as Array<Record<string, unknown>>;
-  // Continuation-less reasoning emits a portable envelope, so every
-  // reasoning item claims a detail id.
   expect(details.map((detail) => detail.id)).toEqual([
     "reasoning_0",
     "reasoning_1",

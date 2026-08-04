@@ -46,8 +46,6 @@ export function createAutoRouter<Metadata = unknown>(
       "auto_router_custom_rules_unsupported",
     );
   }
-  // Tolerate endpoints pasted with a trailing slash or the /select path
-  // already appended; both would otherwise produce /select/select.
   const endpoint = (options.endpoint ?? DEFAULT_AUTO_ROUTER_ENDPOINT)
     .replace(/\/+$/, "")
     .replace(/\/select$/, "");

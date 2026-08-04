@@ -253,9 +253,6 @@ export function openAIChatResponse<Metadata>(args: {
       : [];
   });
   const reasoning = args.output.content.filter((item) => item.type === "reasoning");
-  // Every reasoning item gets a reasoning_details entry: the provider
-  // continuation when one exists, otherwise a portable envelope so provenance
-  // survives an OpenAI-wire round trip (mirrors the Anthropic signature).
   const reasoningDetails = reasoning.map((item, index) =>
     item.continuation
       ? encryptedReasoningDetail(index, item.continuation)
@@ -279,8 +276,6 @@ export function openAIChatResponse<Metadata>(args: {
       },
       finish_reason: args.output.finishReason,
     }],
-    // The real OpenAI API always reports usage on completions; zero-fill
-    // when the executor omitted it, matching the Anthropic adapter.
     usage: openAIUsage(args.output.usage ?? { inputTokens: 0, outputTokens: 0 }),
     dari_routing: dariRoutingPayload(args.requestedModel, args.selection),
   };
@@ -316,8 +311,6 @@ export function openAIStreamDelta(
   if (event.type === "text_delta") return { content: event.delta };
   if (event.type === "reasoning_delta") return { reasoning_content: event.delta };
   if (event.type === "reasoning_end") {
-    // Continuation-less reasoning still emits a portable envelope so
-    // provenance survives an OpenAI-wire round trip.
     const detailIndex = reasoningDetailIndex ?? 0;
     return {
       reasoning_details: [
@@ -608,10 +601,8 @@ export function openAIUsage(
   return {
     prompt_tokens: promptTokens,
     completion_tokens: usage.outputTokens,
-    // OpenAI semantics: cached tokens are part of prompt_tokens and
-    // total_tokens equals prompt_tokens + completion_tokens, so once cache
-    // tokens are folded in the total is recomputed rather than trusting
-    // upstream totalTokens (which counts cache separately).
+    // OpenAI counts cached tokens inside prompt_tokens; once cache tokens are
+    // folded in, recompute the total rather than trusting upstream totalTokens.
     total_tokens: cacheTokens > 0
       ? promptTokens + usage.outputTokens
       : usage.totalTokens ?? promptTokens + usage.outputTokens,

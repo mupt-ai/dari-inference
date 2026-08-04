@@ -2017,8 +2017,6 @@ test("fallback serves streamed responses and reports its own model and effort", 
   expect(response.headers.get("X-Router-Reasoning-Effort")).toBe("low");
   expect(body).toContain('"content":"fallback stream"');
   expect(body).toContain('"selected_model":"fallback/model"');
-  // The streamed dari_routing describes the fallback, not the failed
-  // primary decision.
   expect(body).toContain(
     JSON.stringify("Fell back to 'fallback/model' after executor for 'rich/model' failed. Original reason: primary is best"),
   );
@@ -2526,8 +2524,6 @@ test("fallback with requiresDifferentProvider skips same-provider candidates", a
   const router = createRouter({
     models: [
       { id: "acme/primary", executor: "primary-mock", reasoningEfforts: ["high"] },
-      // Same provider as the primary and earlier in candidate order: it must
-      // be skipped when requiresDifferentProvider is set.
       { id: "acme/backup", executor: "same-provider-mock", reasoningEfforts: ["high"] },
       { id: "other/backup", executor: "other-provider-mock", reasoningEfforts: ["high"] },
     ],
@@ -2595,7 +2591,6 @@ test("mid-stream failure with fallback enabled emits an error frame without retr
   expect(body).toContain('"content":"partial"');
   expect(body).toContain('"message":"provider connection lost"');
   expect(body).not.toContain("data: [DONE]");
-  // Bytes already reached the client, so fallback must not re-execute.
   expect(fallbackCalls).toBe(0);
 });
 
@@ -2666,10 +2661,6 @@ test("Anthropic completions carry cache usage on the wire fields", async () => {
   });
 });
 
-// Lease-store failures are advisory: leases are an optimization, so a flaky
-// injected store (Redis blip, DB timeout) must never fail routing. A failed
-// read degrades to policy-only selection; a failed write serves the selection
-// without persisting the lease.
 test("a rejecting LeaseStore degrades to policy-only selection", async () => {
   let getPolicyCalls = 0;
   const rejectingGet: LeaseStore = {
@@ -2712,8 +2703,6 @@ test("a rejecting LeaseStore degrades to policy-only selection", async () => {
   });
   const first = await setRouter.fetch(jsonRequest("/v1/chat/completions", body));
   expect(first.status).toBe(200);
-  // No lease was persisted, so the next same-cacheKey request runs the
-  // policy again instead of serving a committed lease.
   const second = await setRouter.fetch(jsonRequest("/v1/chat/completions", body));
   expect(second.status).toBe(200);
   expect(setPolicyCalls).toBe(2);
@@ -2729,8 +2718,6 @@ test("concurrent same-cacheKey selections both succeed and leave one consistent 
     models: [RICH_MODEL],
     policy: async () => {
       policyCalls += 1;
-      // Hold both selections open until each has passed the lease lookup, so
-      // the two set() writes genuinely race on the default in-memory store.
       if (policyCalls === 2) release!();
       await gate;
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 3 };
@@ -2748,8 +2735,6 @@ test("concurrent same-cacheKey selections both succeed and leave one consistent 
   expect(second.status).toBe(200);
   expect(policyCalls).toBe(2);
 
-  // Last write wins: whichever selection committed second left a 3-turn
-  // lease, so the next turn short-circuits without another policy call.
   const third = await router.fetch(jsonRequest("/v1/chat/completions", body));
   expect(third.status).toBe(200);
   expect(servedModel(third)).toBe(RICH);

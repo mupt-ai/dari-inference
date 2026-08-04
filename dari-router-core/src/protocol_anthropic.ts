@@ -183,8 +183,7 @@ export function anthropicStopReason(reason: RouterCompletion["finishReason"]): s
 // Anthropic semantics: input_tokens excludes cache reads/writes, which are
 // reported as the separate cache_read_input_tokens and
 // cache_creation_input_tokens fields — matching RouterUsage, where
-// inputTokens is likewise cache-exclusive. The real API always reports
-// usage, so missing executor usage zero-fills rather than omitting.
+// inputTokens is likewise cache-exclusive.
 export function anthropicUsage(usage: RouterCompletion["usage"]): Record<string, unknown> {
   return {
     input_tokens: usage?.inputTokens ?? 0,

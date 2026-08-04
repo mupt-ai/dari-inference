@@ -72,12 +72,7 @@ export function createRouter<Metadata = unknown>(
   const LEASE_TTL_MS = 30 * 60_000;
   // Default in-memory lease store; callers can inject a persistent store.
   const leaseStore: LeaseStore = options.leaseStore ?? inMemoryLeaseStore();
-  // Leases are an optimization, not correctness state, so every store
-  // interaction is advisory: a throwing/rejecting injected store (flaky
-  // Redis, DB timeout) must never fail the request. Failed reads behave as
-  // "no lease" and fall through to the policy; failed writes serve the
-  // selection without persisting; failed deletes rely on the TTL/turns
-  // backstop.
+  // Store calls are advisory: an injected store that throws must never fail the request.
   const tryLeaseStore = async <T>(op: () => T | Promise<T>): Promise<T | undefined> => {
     try {
       return await op();
@@ -250,10 +245,8 @@ export function createRouter<Metadata = unknown>(
         candidate.reasoningEfforts.includes(selection.decision.reasoningEffort)
           ? selection.decision.reasoningEffort
           : candidate.defaultReasoningEffort;
-      // Streaming executors return lazy iterables whose provider failures
-      // only surface on the first pull, so priming and result-shape
-      // validation happen here, inside the fallback-covered region, before
-      // anything is sent to the client.
+      // Primes streams here: first-pull provider failures must surface inside
+      // the fallback-covered region, before anything reaches the client.
       const startWithModel = async (
         candidate: RouterCandidate<Metadata>,
       ): Promise<StartedExecution> => {
@@ -299,9 +292,7 @@ export function createRouter<Metadata = unknown>(
         // Pure cancellation keeps the lease: the user aborted, the model did
         // not fail.
         if (startError.kind === "cancelled") throw startError;
-        // Any lease pins the failing primary; drop it before the fallback
-        // attempt so later same-cacheKey turns select fresh regardless of
-        // how the fallback ends.
+        // Drop before the fallback attempt: any lease pins the failing primary.
         if (leaseKey !== undefined) await tryLeaseStore(() => leaseStore.delete(leaseKey));
         // Fallback: try a different model if configured and available.
         const fallback = fallbackCandidate(selection, model, fallbackConfig);
@@ -313,8 +304,6 @@ export function createRouter<Metadata = unknown>(
           throw executorStartError(fallbackError, fallback.executor);
         }
         executedModel = fallback;
-        // The served selection reflects the fallback; leaseTurnsRemaining is
-        // dropped because the lease was just deleted.
         effectiveSelection = {
           ...selection,
           decision: {
@@ -340,10 +329,7 @@ export function createRouter<Metadata = unknown>(
             primed: primedStream,
             controller,
             headers: selectionHeaders(served),
-            // Mirrors the start-failure lease drop for failures after the
-            // Response is already streaming. The store may be async and
-            // teardown must not stall on it, so the delete is fired without
-            // awaiting — worst case the lease dies via turns/TTL.
+            // Not awaited: stream teardown must not stall on the store; turns/TTL backstop.
             onStreamFailure: leaseKey === undefined ? undefined : () => {
               void tryLeaseStore(() => leaseStore.delete(leaseKey));
             },
@@ -450,7 +436,6 @@ async function primeStream(
   }
   try {
     validateStreamEvent(first.value);
-    // Everything else validateStreamEvent accepts is a legal opener.
     if (first.value.type === "tool_call_delta" || first.value.type === "tool_call_end") {
       throw streamContract("Executor stream must start with text, reasoning, a tool call, or finish.");
     }
@@ -579,8 +564,7 @@ function streamResponse<Metadata>(args: {
         event.type === "hosted_tool_call"
         ? openAIToolIndexes.get(event.index)
         : undefined,
-      // Every reasoning_end emits a detail (continuation or portable
-      // envelope), so the detail index advances for each one.
+      // openAIStreamDelta emits a detail for every reasoning_end, so the index always advances.
       event.type === "reasoning_end" ? nextOpenAIReasoningIndex++ : undefined,
     );
     if (delta !== null) sendOpenAIChunk(delta);
@@ -667,9 +651,8 @@ function streamResponse<Metadata>(args: {
           ? error
           : streamContract(errorMessage(error, "Executor stream failed."));
         if (!args.controller.signal.aborted) {
-          // An un-aborted controller here means a genuine provider or
-          // contract failure: client aborts and reader cancels abort the
-          // controller before the pump observes them.
+          // Client aborts and reader cancels abort the controller before the
+          // pump observes them, so un-aborted here means a genuine failure.
           args.onStreamFailure?.();
           const message = errorMessage(error, "Executor stream failed.");
           if (args.protocol === "openai_chat_completions") {

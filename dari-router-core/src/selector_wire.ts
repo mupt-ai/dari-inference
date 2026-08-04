@@ -1,9 +1,6 @@
-// Inverse codec for the versionless selector-request wire format that
-// buildSelectorRequest produces: the selector input travels as a
-// JSON-stringified user message inside a chat-completion request. Framework
-// clients and the hosted Dari Auto Router endpoint deploy independently
-// against this format, so the decode lives in core next to the encode, the
-// same way the continuation-state codecs pair encode and decode.
+// Inverse codec for the selector-request wire format buildSelectorRequest
+// produces: the selector input travels as a JSON-stringified user message
+// inside a chat-completion request.
 
 import {
   anonymizeSelectorInput,
@@ -27,10 +24,8 @@ export type DecodedSelectorRequest = {
   selectorInput: SelectorInput;
 };
 
-// Decodes and validates an untrusted POSTed selector request body (the
-// chat-completion request buildSelectorRequest built). Throws
-// RouterFrameworkError kind "invalid_request" on malformed input; transports
-// map that to their 400 contract.
+// Decodes an untrusted POSTed selector request body; throws kind
+// "invalid_request" on malformed input.
 export function decodeUntrustedSelectorRequest(payload: unknown): DecodedSelectorRequest {
   const selectorInput = parseSelectorInput(payload);
   const candidates: RoutingCandidate[] = [];
@@ -58,11 +53,8 @@ export function decodeUntrustedSelectorRequest(payload: unknown): DecodedSelecto
   return { candidates, ...(previousDecision !== undefined ? { previousDecision } : {}), selectorInput };
 }
 
-// Dry-run validation: anonymizeSelectorInput's validators throw plain Errors,
-// which would surface as internal errors at a transport boundary, so run the
-// same anonymization here to turn malformed imported_evals and cost_estimates
-// into invalid_request errors. Single-candidate selections bypass
-// anonymization entirely and skip the check.
+// anonymizeSelectorInput's validators throw plain Errors; dry-run it here so
+// malformed input surfaces as invalid_request instead of an internal error.
 export function assertAnonymizableSelectorInput(
   selectorInput: SelectorInput,
   candidates: RoutingCandidate[],
@@ -99,8 +91,6 @@ function parsePreviousDecision(value: unknown): PreviousDecision | undefined {
   return { ...candidate, reason: value.reason };
 }
 
-// Validates the model/thinking_level pair shape shared by candidate_pairs
-// entries and previous_decision.
 function parseCandidatePair(
   value: Record<string, unknown>,
   subject: "candidate" | "previous_decision",
@@ -118,8 +108,6 @@ function parseCandidatePair(
   return { model: value.model, reasoningEffort: value.thinking_level };
 }
 
-// Parses the SelectorInput from the selector request's user message content.
-// The content is a JSON string; the system message is the selector prompt.
 function parseSelectorInput(payload: unknown): SelectorInput {
   if (!isRecord(payload)) {
     throw invalidSelectorRequest("Selector request must be a JSON object.");
@@ -150,8 +138,7 @@ function parseSelectorInput(payload: unknown): SelectorInput {
   if (!Array.isArray(parsed.candidate_pairs)) {
     throw invalidSelectorRequest("Selector input is missing candidate_pairs.");
   }
-  // Hosted decoding serves only the default policy, and the anonymization
-  // step would silently drop custom rules rather than apply them.
+  // Anonymization would silently drop custom rules rather than apply them.
   if ("custom_rules" in parsed || "default_target" in parsed) {
     throw new RouterFrameworkError(
       "invalid_request",

@@ -51,10 +51,7 @@ export function validateToolChoice(
   }
 }
 
-// Routing metadata attached to responses as `dari_routing`, matching the
-// managed Dari platform's wire shape. requested_model is the model id the
-// client sent in the request body (e.g. "my-router"); the managed platform
-// additionally emits conversation_id, which has no framework equivalent.
+// `dari_routing` response metadata, matching the managed Dari platform's wire shape.
 export function dariRoutingPayload<Metadata>(
   requestedModel: string,
   selection: RouterSelection<Metadata>,
