@@ -1,0 +1,160 @@
+import type { ChatCompletionRequest } from "@dari/router-core";
+
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { buildContext } from "./pi_context";
+import { buildOptions } from "./pi_options";
+
+import type { ResolvedRouterModelConfig } from "../types";
+
+// routing.test.ts and server.test.ts mock ./pi at module scope. Bun keeps those
+// module mocks process-wide when test files share a worker, so load the real Pi
+// adapter through a cache-busted specifier before asserting registry behavior.
+const piModulePath = "./pi.ts?actual";
+export const { buildModel, completeProviderEventStream, modelContextWindow, modelMetadataLookup } =
+  (await import(piModulePath)) as typeof import("./pi");
+
+export const modelFixtures: Record<string, Record<string, unknown>> = {
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    id: "deepseek-ai/DeepSeek-V4-Pro",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    thinkingLevelMap: { high: "high", max: "max" },
+    supportedThinkingLevels: ["off", "high", "max"],
+    defaultThinkingLevel: "high",
+  },
+  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+    id: "deepseek-ai/DeepSeek-V4-Flash-0731",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    thinkingLevelMap: { high: "high", max: "max" },
+    supportedThinkingLevels: ["off", "high", "max"],
+    defaultThinkingLevel: "high",
+  },
+  "fireworks/moonshotai/Kimi-K2.6": {
+    id: "moonshotai/Kimi-K2.6",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off"],
+  },
+  "fireworks/zai-org/GLM-5.2": {
+    id: "zai-org/GLM-5.2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://inference.fireworks.co/v1",
+    reasoning: true,
+    thinkingLevelMap: { off: "none", max: "max" },
+    supportedThinkingLevels: ["off", "high", "max"],
+    defaultThinkingLevel: "max",
+  },
+  "openai/gpt-5.5-pro": {
+    id: "gpt-5.5-pro",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    thinkingLevelMap: { off: null, xhigh: "xhigh", minimal: null, low: null },
+    supportedThinkingLevels: ["medium", "high", "xhigh"],
+  },
+  "openai/gpt-5.6-sol": {
+    id: "gpt-5.6-sol",
+    provider: "openai-codex",
+    api: "openai-codex-responses",
+    baseUrl: "https://chatgpt.com/backend-api",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "high"],
+  },
+  "openai/o3": {
+    id: "o3",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+  },
+  "openai/gpt-4.1-mini": {
+    id: "gpt-4.1-mini",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: false,
+    supportedThinkingLevels: ["off"],
+  },
+  "openai/gpt-5.6-terra": {
+    id: "gpt-5.6-terra",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "medium",
+  },
+  "anthropic/claude-fable-5": {
+    id: "claude-fable-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+    supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "high",
+  },
+};
+
+export const piFixture = {
+  completeSimple: async () => {
+    throw new Error("completeSimple should not be called in pi option tests");
+  },
+  streamSimple: () => {
+    throw new Error("streamSimple should not be called in pi option tests");
+  },
+  getSupportedThinkingLevels: (model: Record<string, unknown>) => {
+    const levels = model.supportedThinkingLevels;
+    return Array.isArray(levels) ? levels : ["off"];
+  },
+};
+
+const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
+
+export function buildReasoningOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildModelOptions(selectedModel, request);
+}
+
+export function buildModelOptions(
+  selectedModel: string,
+  request: ChatCompletionRequest
+): Record<string, unknown> {
+  return buildOptions(
+    chatCompletionsToInteraction(request),
+    "sk-test",
+    selectedModel,
+    modelFixtures[selectedModel],
+    piFixture
+  );
+}
+
+export function buildTestContext(request: ChatCompletionRequest): Record<string, unknown> {
+  return buildContext(chatCompletionsToInteraction(request), OPENAI_TARGET);
+}
+
+export function requestWithReasoning(reasoning: Partial<Pick<ChatCompletionRequest, "reasoning_effort">>): ChatCompletionRequest {
+  return {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    ...reasoning,
+  };
+}
+
+export async function* providerEvents(
+  events: Array<Record<string, unknown>>
+): AsyncIterable<Record<string, unknown>> {
+  yield* events;
+}

@@ -13,15 +13,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import json
-
 from agent_host.contracts import (
     RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
     RoutingPrefixStateIngestPayload,
     RoutingRequestIngestPayload,
 )
-from agent_host.contracts.helpers.json_payloads import minified_json_dumps, utf8_size
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import (
     clip_optional_display_string,
@@ -39,6 +36,14 @@ from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 
+from .routing_log_projection import (
+    CONVERSATION_ID_MAX_CHARS,
+    MODEL_NAME_MAX_CHARS,
+    REASON_MAX_CHARS,
+    _bounded_json as _bounded_json,
+    build_request_row,
+)
+
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
 # Prefix entries are useless for warmth prediction after ~5 minutes and for
 # conversation identity after ROUTING_CONVERSATION_LOOKBACK; rows older than
@@ -50,18 +55,9 @@ ROUTING_PREFIX_RETENTION = timedelta(hours=1)
 # TODO: move this cleanup into a separate deterministic scheduled job instead
 # of piggybacking on ingest transactions.
 ROUTING_PREFIX_CLEANUP_PROBABILITY = 0.01
-# Column hygiene: blobs are the full-fidelity record, so DB columns are
-# bounded projections. Oversized JSON becomes a sentinel pointing at the
-# blob; text fields are truncated. Reports are never rejected for size.
-ROUTING_JSON_COLUMN_MAX_BYTES = 64 * 1024
-ERROR_MESSAGE_MAX_CHARS = 2000
-MODEL_NAME_MAX_CHARS = 240
-REASON_MAX_CHARS = 2000
 # A 512-token thinking trace is ~3k chars; the cap only guards against a
 # runaway completion being fanned across every recent prefix row.
 PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS = 20_000
-ERROR_CODE_MAX_CHARS = 120
-CONVERSATION_ID_MAX_CHARS = 64
 CONVERSATION_TITLE_MAX_CHARS = 80
 REASONING_BUCKET_MAX_CHARS = 32
 
@@ -85,19 +81,6 @@ def _prefix_entry_insert(session: AsyncSession):
     if dialect == "sqlite":
         return sqlite_insert(RoutingPrefixEntry)
     raise RuntimeError(f"Unsupported database dialect {dialect!r}.")
-
-
-def _bounded_json(value: object) -> object:
-    if value is None:
-        return None
-    try:
-        encoded = minified_json_dumps(value)
-    except (TypeError, ValueError):
-        return {"_truncated": True, "reason": "not_json_serializable"}
-    size = utf8_size(encoded)
-    if size > ROUTING_JSON_COLUMN_MAX_BYTES:
-        return {"_truncated": True, "size_bytes": size}
-    return json.loads(encoded)
 
 
 def _zdr_scrubbed_request(
@@ -189,11 +172,12 @@ class RoutingRequestLogService:
         request_pk = generate_prefixed_id("rreq")
         blob_keys = await self._write_blobs(payload, request_pk=request_pk)
         session.add(
-            self._build_request_row(
+            build_request_row(
                 payload,
                 zdr=zdr,
                 request_pk=request_pk,
                 blob_keys=blob_keys,
+                blob_bucket=self._bucket,
             )
         )
         session.add_all(
@@ -401,166 +385,6 @@ class RoutingRequestLogService:
             )
         )
         return dict(zip(texts, keys, strict=True))
-
-    def _build_request_row(
-        self,
-        payload: RoutingRequestIngestPayload,
-        *,
-        zdr: bool,
-        request_pk: str,
-        blob_keys: dict[str, str | None],
-    ) -> RoutingRequest:
-        selector = payload.selector
-        selector_usage = selector.usage if selector is not None else None
-        call = payload.provider_call
-        call_usage = call.usage if call is not None else None
-        wrote_blobs = any(key is not None for key in blob_keys.values())
-
-        return RoutingRequest(
-            id=request_pk,
-            organization_id=payload.organization_id,
-            router_id=payload.router_id,
-            api_key_id=payload.api_key_id,
-            attributed_user_id=payload.attributed_user_id,
-            request_id=payload.request_id,
-            client_request_id=payload.client_request_id,
-            source_protocol=payload.source_protocol,
-            request_kind=payload.request_kind,
-            conversation_id=clip_optional_string(
-                payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
-            ),
-            prefix_match_depth=payload.prefix_match_depth,
-            prefix_warm_tokens=payload.prefix_warm_tokens,
-            prefix_hash=(
-                payload.prefix_entry.prefix_hash
-                if payload.prefix_entry is not None
-                else None
-            ),
-            stream=payload.stream,
-            zdr=zdr,
-            status=payload.status,
-            error_code=clip_optional_string(
-                payload.error_code, max_chars=ERROR_CODE_MAX_CHARS
-            ),
-            # Provider errors can echo request content; ZDR retains the
-            # code only. Secret scrubbing happens reporter-side.
-            error_message=clip_optional_string(
-                payload.error_message,
-                max_chars=ERROR_MESSAGE_MAX_CHARS,
-            ),
-            message_count=payload.message_count,
-            has_tools=payload.has_tools,
-            request_metadata=_bounded_json(payload.request_metadata),
-            selected_model=clip_optional_string(
-                payload.selected_model, max_chars=MODEL_NAME_MAX_CHARS
-            ),
-            selected_provider=payload.selected_provider,
-            provider_key_source=payload.provider_key_source,
-            blob_bucket=self._bucket if wrote_blobs else None,
-            request_blob_key=blob_keys["client_request"],
-            response_blob_key=blob_keys["client_response"],
-            selector_prompt_blob_key=blob_keys["selector_prompt"],
-            selector_output_blob_key=blob_keys["selector_output"],
-            selector_model=(
-                clip_optional_string(
-                    selector.selector_model, max_chars=MODEL_NAME_MAX_CHARS
-                )
-                if selector
-                else None
-            ),
-            selector_candidate_models=(
-                _bounded_json(list(selector.candidate_models)) if selector else None
-            ),
-            selector_evals=(
-                _bounded_json(
-                    [
-                        {"id": record.id, "name": record.name}
-                        for record in selector.evals
-                    ]
-                )
-                if selector
-                else None
-            ),
-            selector_cost_estimates=(
-                _bounded_json(selector.cost_estimates) if selector else None
-            ),
-            selector_previous_model=(
-                clip_optional_string(
-                    selector.previous_model, max_chars=MODEL_NAME_MAX_CHARS
-                )
-                if selector
-                else None
-            ),
-            selector_reason=(
-                clip_optional_string(selector.reason, max_chars=REASON_MAX_CHARS)
-                if selector
-                else None
-            ),
-            selector_input_tokens=(
-                selector_usage.input_tokens if selector_usage else None
-            ),
-            selector_cache_read_tokens=(
-                selector_usage.cache_read_tokens if selector_usage else None
-            ),
-            selector_cache_write_tokens=(
-                selector_usage.cache_write_tokens if selector_usage else None
-            ),
-            selector_output_tokens=(
-                selector_usage.output_tokens if selector_usage else None
-            ),
-            selector_input_cost_usd=(
-                selector_usage.input_cost_usd if selector_usage else None
-            ),
-            selector_cache_read_cost_usd=(
-                selector_usage.cache_read_cost_usd if selector_usage else None
-            ),
-            selector_cache_write_cost_usd=(
-                selector_usage.cache_write_cost_usd if selector_usage else None
-            ),
-            selector_output_cost_usd=(
-                selector_usage.output_cost_usd if selector_usage else None
-            ),
-            selector_total_cost_usd=(
-                selector_usage.total_cost_usd if selector_usage else None
-            ),
-            selector_pricing_known=(
-                selector_usage.pricing_known if selector_usage else None
-            ),
-            decision_details=_bounded_json(payload.decision_details),
-            provider_stop_reason=call.stop_reason if call else None,
-            provider_input_tokens=call_usage.input_tokens if call_usage else None,
-            provider_cache_read_tokens=(
-                call_usage.cache_read_tokens if call_usage else None
-            ),
-            provider_cache_write_tokens=(
-                call_usage.cache_write_tokens if call_usage else None
-            ),
-            provider_output_tokens=call_usage.output_tokens if call_usage else None,
-            provider_total_tokens=call_usage.total_tokens if call_usage else None,
-            provider_input_cost_usd=call_usage.input_cost_usd if call_usage else None,
-            provider_cache_read_cost_usd=(
-                call_usage.cache_read_cost_usd if call_usage else None
-            ),
-            provider_cache_write_cost_usd=(
-                call_usage.cache_write_cost_usd if call_usage else None
-            ),
-            provider_output_cost_usd=(
-                call_usage.output_cost_usd if call_usage else None
-            ),
-            provider_total_cost_usd=(call_usage.total_cost_usd if call_usage else None),
-            provider_pricing_known=(call_usage.pricing_known if call_usage else None),
-            selector_latency_ms=payload.selector_latency_ms,
-            provider_latency_ms=payload.provider_latency_ms,
-            total_latency_ms=payload.total_latency_ms,
-            received_at=payload.received_at,
-            completed_at=payload.completed_at,
-            benchmark_replay_cost_usd=payload.benchmark_replay_cost_usd,
-            metadata_json={
-                "organization_id": payload.organization_id,
-                "router_id": payload.router_id,
-                "cost_source": "pi_registry",
-            },
-        )
 
     async def _apply_prefix_state(
         self,

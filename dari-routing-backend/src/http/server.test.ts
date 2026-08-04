@@ -9,6 +9,7 @@ await import("./server_codex.cases");
 await import("./server_anthropic.cases");
 await import("./server_conversation_identity.cases");
 await import("./server_cache_telemetry.cases");
+await import("./server_ingest_telemetry.cases");
 await import("./server_activity_telemetry.cases");
 await import("./server_stream_billing.cases");
 await import("./server_speculative.cases");

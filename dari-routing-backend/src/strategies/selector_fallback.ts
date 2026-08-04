@@ -1,7 +1,7 @@
 import { SELECTOR_LEASE_TURNS } from "@dari/router-core";
 
 import { HttpError } from "../http/errors";
-import { scrubSecrets } from "../telemetry/report";
+import { scrubSecrets } from "../telemetry/scrub";
 import {
   selectModel,
   type SelectorAdapterArgs,

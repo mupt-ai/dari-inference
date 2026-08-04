@@ -3,51 +3,20 @@ import {
   useMemo,
   useRef,
   useState,
-  type AnchorHTMLAttributes,
   type ReactNode,
 } from "react";
+
+import { Benchmarks } from "./components/Benchmarks";
+import {
+  LinkButton,
+  Reveal,
+  SectionHeading,
+  SectionMarks,
+} from "./components/LandingPrimitives";
 
 const demoHref = "https://calendly.com/avyay-dari/30min";
 const appHref = "https://app.dari.dev/login";
 const docsHref = "https://docs.dari.dev";
-
-const buttonVariantClasses = {
-  primary: "bg-foreground text-background hover:bg-foreground/90",
-  outline:
-    "border border-border text-foreground hover:border-brand-dark hover:text-brand",
-} as const;
-
-type LinkButtonProps = Omit<
-  AnchorHTMLAttributes<HTMLAnchorElement>,
-  "className"
-> & {
-  children: ReactNode;
-  variant?: keyof typeof buttonVariantClasses;
-  compact?: boolean;
-  fullWidth?: boolean;
-};
-
-function LinkButton({
-  children,
-  variant = "outline",
-  compact = false,
-  fullWidth = false,
-  ...anchorProps
-}: LinkButtonProps) {
-  return (
-    <a
-      {...anchorProps}
-      className={[
-        "inline-flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand",
-        compact ? "h-9 px-4" : "h-11 px-5",
-        fullWidth ? "w-full" : "",
-        buttonVariantClasses[variant],
-      ].join(" ")}
-    >
-      {children}
-    </a>
-  );
-}
 
 function prefersReducedMotion(): boolean {
   return (
@@ -55,48 +24,6 @@ function prefersReducedMotion(): boolean {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
 }
-
-function Reveal({
-  children,
-  delay = 0,
-  className = "",
-}: {
-  children: ReactNode;
-  delay?: number;
-  className?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0 }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  return (
-    <div
-      ref={ref}
-      className={["reveal", visible ? "is-visible" : "", className].join(" ")}
-      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
-    >
-      {children}
-    </div>
-  );
-}
-
 type CodeToken = { text: string; cls?: string };
 
 const codeLines: CodeToken[][] = [
@@ -603,46 +530,6 @@ function YamlPanel() {
   );
 }
 
-function SectionHeading({
-  kicker,
-  children,
-}: {
-  kicker?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      {kicker ? (
-        <p className="text-xs uppercase tracking-widest text-brand">{kicker}</p>
-      ) : null}
-      <h2
-        className={[
-          kicker ? "mt-3" : "",
-          "text-2xl font-medium tracking-tight sm:text-3xl",
-        ].join(" ")}
-      >
-        {children}
-      </h2>
-    </div>
-  );
-}
-
-function SectionMarks() {
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 hidden select-none min-[1200px]:block"
-    >
-      <span className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 text-sm leading-none text-muted-foreground/50">
-        +
-      </span>
-      <span className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 text-sm leading-none text-muted-foreground/50">
-        +
-      </span>
-    </span>
-  );
-}
-
 function RouterShowcase() {
   const [active, setActive] = useState(0);
   const activeType = routerTypes[active];
@@ -1022,82 +909,6 @@ function Integrations() {
               </code>
             </pre>
           </figure>
-        </div>
-      </Reveal>
-    </section>
-  );
-}
-
-const benchmarkNotes = [
-  {
-    index: "01",
-    title: "Open-Weight Router SLM",
-    body: "A small language model post-trained on agent traces predicts the right model for each step, discounted by the cost of the run.",
-  },
-  {
-    index: "02",
-    title: "Speculative Routing",
-    body: "The SLM runs in parallel with the previous step's model and switches on the next step if it disagrees, so routing adds no latency.",
-  },
-  {
-    index: "03",
-    title: "Cache-Aware Switching",
-    body: "Switching models mid-loop resets the prompt cache, so the router weighs cache cost before every switch.",
-  },
-];
-
-function Benchmarks() {
-  return (
-    <section
-      id="benchmarks"
-      className="relative scroll-mt-14 border-t border-border px-4 py-14 sm:px-8 sm:py-20"
-    >
-      <SectionMarks />
-      <Reveal>
-        <SectionHeading kicker="Router Quality">
-          Benchmarks
-          <span className="mt-2 block text-base font-normal text-muted-foreground sm:text-lg">
-            79.8% on Terminal-Bench 2.1 for $76 in Total Cost.
-          </span>
-        </SectionHeading>
-      </Reveal>
-      <Reveal delay={90}>
-        <figure className="mt-5 border border-border bg-card sm:mt-6">
-          <img
-            src="/blog/dari-terminal-bench.png"
-            alt="Scatter plot of accuracy versus total cost on Terminal-Bench 2.1. The Dari Router with the mini-SWE harness scores 79.8% accuracy at $76 total cost. Other model runs range from 66% to 84% accuracy at $200 to $2,060 total cost."
-            loading="lazy"
-            className="w-full"
-          />
-          <figcaption className="flex flex-col gap-1 border-t border-border px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-            <span className="text-xs text-muted-foreground">
-              Dari Router with the mini-SWE harness on the full 89-task
-              Terminal-Bench 2.1 suite.
-            </span>
-            <span className="whitespace-nowrap text-[10px] uppercase tracking-widest text-muted-foreground">
-              Accuracy vs Total Cost
-            </span>
-          </figcaption>
-        </figure>
-      </Reveal>
-      <Reveal delay={140}>
-        <div className="mt-4 grid grid-cols-1 divide-y divide-border border border-border sm:mt-5 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-          {benchmarkNotes.map((note) => (
-            <div key={note.index} className="bg-card p-4 sm:p-5">
-              <span className="text-xs text-muted-foreground">
-                {note.index}
-              </span>
-              <h3 className="mt-1.5 text-sm font-medium">{note.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {note.body}
-              </p>
-            </div>
-          ))}
-        </div>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <LinkButton href="/blog/auto-routing-models" variant="primary">
-            Read the Benchmark Post
-          </LinkButton>
         </div>
       </Reveal>
     </section>

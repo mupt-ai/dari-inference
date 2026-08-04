@@ -1,168 +1,34 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowRight, Check, Copy, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DIALOG_OVERLAY_CLASS } from "@/components/ui/dialog-classes";
-import { Input } from "@/components/ui/input";
 import { createApiKey, type IssuedOrganizationApiKey } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 
-const DOCS_QUICKSTART_URL = "https://docs.dari.dev/router/quickstart";
-const KEY_PLACEHOLDER = "<ROUTING_API_KEY>";
-
-const STEPS = [
-  { key: "welcome", label: "Welcome" },
-  { key: "key", label: "Routing Key" },
-  { key: "request", label: "First Request" },
-  { key: "agents", label: "Coding Agents" },
-  { key: "next", label: "Next Steps" },
-] as const;
-
-const SNIPPET_LANGUAGES = [
-  { value: "curl", label: "cURL" },
-  { value: "python", label: "Python" },
-  { value: "javascript", label: "JavaScript" },
-] as const;
-type SnippetLanguage = (typeof SNIPPET_LANGUAGES)[number]["value"];
-
-const AGENT_TOOLS = [
-  { value: "claude-code", label: "Claude Code" },
-  { value: "codex", label: "Codex" },
-  { value: "pi", label: "Pi" },
-] as const;
-type AgentTool = (typeof AGENT_TOOLS)[number]["value"];
-
-function onboardingStorageKey(organizationId: string): string {
-  return `dari.onboardingDismissed.${organizationId}`;
-}
-
-export function isOnboardingDismissed(organizationId: string): boolean {
-  try {
-    return (
-      window.localStorage.getItem(onboardingStorageKey(organizationId)) === "1"
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function markOnboardingDismissed(organizationId: string): void {
-  try {
-    window.localStorage.setItem(onboardingStorageKey(organizationId), "1");
-  } catch {
-    // Ignore storage failures (private mode); the wizard just reopens next visit.
-  }
-}
-
-function routingEndpointBase(): string {
-  return ROUTING_URL ? `${ROUTING_URL}/v1` : "";
-}
-
-function buildSnippet(
-  language: SnippetLanguage,
-  endpointBase: string,
-  apiKey: string | null
-): string {
-  const key = apiKey ?? KEY_PLACEHOLDER;
-  switch (language) {
-    case "curl":
-      return `curl -X POST "${endpointBase}/chat/completions" \\
-  -H "Authorization: Bearer ${key}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "dari/routing",
-    "messages": [
-      {"role": "user", "content": "Hello from Dari"}
-    ]
-  }'`;
-    case "python":
-      return `from openai import OpenAI
-
-client = OpenAI(
-    base_url="${endpointBase}",
-    api_key="${key}",
-)
-
-response = client.chat.completions.create(
-    model="dari/routing",
-    messages=[{"role": "user", "content": "Hello from Dari"}],
-)
-print(response.choices[0].message.content)`;
-    case "javascript":
-      return `import OpenAI from "openai";
-
-const client = new OpenAI({
-  baseURL: "${endpointBase}",
-  apiKey: "${key}",
-});
-
-const response = await client.chat.completions.create({
-  model: "dari/routing",
-  messages: [{ role: "user", content: "Hello from Dari" }],
-});
-console.log(response.choices[0].message.content);`;
-  }
-}
-
-function buildAgentSnippet(
-  tool: AgentTool,
-  routingOrigin: string,
-  apiKey: string | null
-): string {
-  const key = apiKey ?? "dari_...";
-  switch (tool) {
-    case "claude-code":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-ANTHROPIC_BASE_URL="${routingOrigin}" \\
-ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \\
-ANTHROPIC_API_KEY="" \\
-CLAUDE_CODE_EFFORT_LEVEL="auto" \\
-claude --model dari/routing`;
-    case "codex":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-mkdir -p ~/.codex
-cat > ~/.codex/dari.config.toml <<'EOF'
-model = "dari/routing"
-model_provider = "dari"
-model_reasoning_summary = "none"
-
-[model_providers.dari]
-name = "Dari"
-base_url = "${routingOrigin}/v1"
-env_key = "DARI_ROUTING_API_KEY"
-wire_api = "responses"
-EOF
-
-codex --profile dari`;
-    case "pi":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-# Writes ~/.pi/agent/models.json only if it doesn't exist; if it does,
-# merge the "dari" provider below into it manually.
-mkdir -p ~/.pi/agent
-[ -f ~/.pi/agent/models.json ] && echo "models.json exists — merge manually" || cat > ~/.pi/agent/models.json <<'EOF'
-{
-  "providers": {
-    "dari": {
-      "baseUrl": "${routingOrigin}/v1",
-      "api": "openai-completions",
-      "apiKey": "$DARI_ROUTING_API_KEY",
-      "models": [
-        {"id": "dari/routing", "name": "Dari Router", "reasoning": false}
-      ]
-    }
-  }
-}
-EOF
-
-pi --provider dari --model dari/routing`;
-  }
-}
+import {
+  buildAgentSnippet,
+  buildSnippet,
+  routingEndpointBase,
+  STEPS,
+  type AgentTool,
+  type SnippetLanguage,
+} from "./onboardingConfig";
+import {
+  CodingAgentsStep,
+  FirstRequestStep,
+  NextStepsStep,
+  RoutingKeyStep,
+  WelcomeStep,
+} from "./OnboardingSteps";
+export {
+  isOnboardingDismissed,
+  markOnboardingDismissed,
+} from "./onboardingStorage";
+import { markOnboardingDismissed } from "./onboardingStorage";
 
 export function OnboardingWizard({
   open,
@@ -432,378 +298,66 @@ export function OnboardingWizard({
             </aside>
 
             <div className="min-h-[380px] min-w-0 flex-1 p-6">
-              {step.key === "welcome" ? (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-medium">
-                      One Endpoint, Every Model
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Dari gives you an OpenAI-compatible endpoint that routes
-                      each request to the best model for the job. No SDK
-                      changes — point your existing client at Dari and go.
-                    </p>
-                  </div>
-                  <ol className="divide-y divide-border border border-border">
-                    {[
-                      {
-                        title: "Create A Routing Key",
-                        detail:
-                          "Routing keys authenticate traffic to the router endpoint.",
-                      },
-                      {
-                        title: "Send Your First Request",
-                        detail:
-                          "Use the default /v1 router — no configuration needed.",
-                      },
-                      {
-                        title: "Connect A Coding Agent",
-                        detail:
-                          "Optional: route Claude Code, Codex, or Pi through Dari.",
-                      },
-                      {
-                        title: "Customize With Your Own Router",
-                        detail:
-                          "Pick models, provider keys, and evals when you're ready.",
-                      },
-                    ].map((item, index) => (
-                      <li key={item.title} className="flex gap-3 p-3">
-                        <span className="font-mono text-xs text-brand">
-                          {String(index + 1).padStart(2, "0")}
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-sm text-foreground">
-                            {item.title}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {item.detail}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ) : null}
+              {step.key === "welcome" ? <WelcomeStep /> : null}
 
               {step.key === "key" ? (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-medium">
-                      Create A Routing Key
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      This key authorizes requests to the router endpoint. The
-                      full key is shown only once, right after creation.
-                    </p>
-                  </div>
-                  {issued ? (
-                    <div className="border border-brand/60 bg-brand/5 p-4">
-                      <p className="text-sm font-medium">Copy Your Key Now</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Store it somewhere safe — you won't be able to retrieve
-                        it again. It's also pre-filled into the next step's
-                        code snippet.
-                      </p>
-                      <div className="mt-3 flex items-stretch gap-2">
-                        <div
-                          role="textbox"
-                          aria-label="New Routing API Key"
-                          tabIndex={0}
-                          onCopy={() => {
-                            keySavedRef.current = true;
-                          }}
-                          className="min-w-0 flex-1 select-all border border-border bg-card px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                        >
-                          <code className="break-all">{issued.api_key}</code>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleCopy("key", issued.api_key)}
-                          className="h-auto shrink-0"
-                        >
-                          {copiedTarget === "key" ? (
-                            <Check className="mr-1.5 h-3 w-3 text-brand" />
-                          ) : (
-                            <Copy className="mr-1.5 h-3 w-3" />
-                          )}
-                          {copiedTarget === "key" ? "Copied" : "Copy"}
-                        </Button>
-                      </div>
-                      {copyError ? (
-                        <p className="mt-2 text-xs text-destructive-foreground">
-                          {copyError}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : !canCreateKeys ? (
-                    <div className="border border-border bg-muted/20 p-3">
-                      <p className="text-sm font-medium">
-                        Ask An Admin For A Routing Key
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Creating API keys requires an owner or admin role in
-                        this organization. Once you have a key, continue — the
-                        next steps show where it goes.
-                      </p>
-                    </div>
-                  ) : (
-                    <form onSubmit={handleCreateKey} className="space-y-4">
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="onboarding-key-label"
-                          className="text-sm font-medium"
-                        >
-                          Label
-                        </label>
-                        <Input
-                          id="onboarding-key-label"
-                          value={keyLabel}
-                          onChange={(event) => setKeyLabel(event.target.value)}
-                          placeholder="e.g. Local Development"
-                          disabled={creating}
-                          maxLength={255}
-                        />
-                      </div>
-                      {createError ? (
-                        <p className="text-xs text-destructive-foreground">
-                          {createError}
-                        </p>
-                      ) : null}
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={creating || !keyLabel.trim()}
-                      >
-                        {creating ? "Creating…" : "Create Routing Key"}
-                      </Button>
-                      <p className="text-xs text-muted-foreground">
-                        Already have a routing key? Continue and use it in the
-                        next step instead.
-                      </p>
-                    </form>
-                  )}
-                </div>
+                <RoutingKeyStep
+                  issued={issued}
+                  canCreateKeys={canCreateKeys}
+                  keyLabel={keyLabel}
+                  creating={creating}
+                  createError={createError}
+                  copied={copiedTarget === "key"}
+                  copyError={copyError}
+                  onKeyLabelChange={setKeyLabel}
+                  onCreateKey={handleCreateKey}
+                  onCopy={() => {
+                    if (issued) void handleCopy("key", issued.api_key);
+                  }}
+                  onManualCopy={() => {
+                    keySavedRef.current = true;
+                  }}
+                />
               ) : null}
 
               {step.key === "request" ? (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-medium">
-                      Send Your First Request
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      The default router is live at <code>/v1</code> with a
-                      Dari-managed model set. Use <code>dari/routing</code> as
-                      the model and Dari picks the right one per request.
-                    </p>
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="Snippet Language"
-                    className="inline-flex divide-x divide-border border border-border text-xs"
-                  >
-                    {SNIPPET_LANGUAGES.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        aria-pressed={language === item.value}
-                        onClick={() => {
-                          clearCopyState();
-                          setLanguage(item.value);
-                        }}
-                        className={cn(
-                          "px-3 py-1.5 transition-colors",
-                          language === item.value
-                            ? "bg-accent text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <pre className="max-h-56 min-w-0 overflow-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 pr-12 font-mono text-xs text-foreground">
-                      <code>{snippet || "Routing URL Not Configured"}</code>
-                    </pre>
-                    {snippet ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label="Copy Code Snippet"
-                      onClick={() => void handleCopy("snippet", snippet)}
-                      className={cn(
-                        "absolute right-1.5 top-1.5 h-7 gap-1.5 border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground",
-                        copiedTarget === "snippet" &&
-                          "text-brand hover:text-brand"
-                      )}
-                    >
-                      {copiedTarget === "snippet" ? (
-                        <>
-                          <Check className="h-3.5 w-3.5" />
-                          Copied!
-                        </>
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                    ) : null}
-                  </div>
-                  {snippet ? (
-                    <p className="text-xs text-muted-foreground">
-                      {issued
-                        ? "Your new routing key is embedded in this snippet."
-                        : `Replace ${KEY_PLACEHOLDER} with a routing key from the API Keys page.`}
-                    </p>
-                  ) : null}
-                  <p className="text-xs text-muted-foreground">
-                    The response's{" "}
-                    <code className="text-foreground">
-                      dari_routing.selected_model
-                    </code>{" "}
-                    field shows which model handled the request.
-                  </p>
-                  {copyError ? (
-                    <p className="text-xs text-destructive-foreground">
-                      {copyError}
-                    </p>
-                  ) : null}
-                </div>
+                <FirstRequestStep
+                  language={language}
+                  snippet={snippet}
+                  hasIssuedKey={issued !== null}
+                  copied={copiedTarget === "snippet"}
+                  copyError={copyError}
+                  onLanguageChange={(nextLanguage) => {
+                    clearCopyState();
+                    setLanguage(nextLanguage);
+                  }}
+                  onCopy={() => void handleCopy("snippet", snippet)}
+                />
               ) : null}
 
               {step.key === "agents" ? (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-medium">
-                      Connect A Coding Agent
-                    </h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Optional — point Claude Code, Codex, or Pi at the router
-                      and every session gets per-request model routing. Skip
-                      this if you only need the API.
-                    </p>
-                  </div>
-                  <div
-                    role="group"
-                    aria-label="Coding Agent"
-                    className="inline-flex divide-x divide-border border border-border text-xs"
-                  >
-                    {AGENT_TOOLS.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        aria-pressed={agentTool === item.value}
-                        onClick={() => {
-                          clearCopyState();
-                          setAgentTool(item.value);
-                        }}
-                        className={cn(
-                          "px-3 py-1.5 transition-colors",
-                          agentTool === item.value
-                            ? "bg-accent text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="relative">
-                    <pre className="max-h-64 min-w-0 overflow-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 pr-12 font-mono text-xs text-foreground">
-                      <code>{agentSnippet || "Routing URL Not Configured"}</code>
-                    </pre>
-                    {agentSnippet ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label="Copy Agent Setup"
-                        onClick={() =>
-                          void handleCopy("agent-snippet", agentSnippet)
-                        }
-                        className={cn(
-                          "absolute right-1.5 top-1.5 h-7 gap-1.5 border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground",
-                          copiedTarget === "agent-snippet" &&
-                            "text-brand hover:text-brand"
-                        )}
-                      >
-                        {copiedTarget === "agent-snippet" ? (
-                          <>
-                            <Check className="h-3.5 w-3.5" />
-                            Copied!
-                          </>
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </Button>
-                    ) : null}
-                  </div>
-                  {agentSnippet ? (
-                    <p className="text-xs text-muted-foreground">
-                      {issued
-                        ? "Your new routing key is embedded in this snippet."
-                        : "Replace dari_... with a routing key from the API Keys page."}{" "}
-                      Watch each model selection under Activity.
-                    </p>
-                  ) : null}
-                  {copyError ? (
-                    <p className="text-xs text-destructive-foreground">
-                      {copyError}
-                    </p>
-                  ) : null}
-                </div>
+                <CodingAgentsStep
+                  agentTool={agentTool}
+                  snippet={agentSnippet}
+                  hasIssuedKey={issued !== null}
+                  copied={copiedTarget === "agent-snippet"}
+                  copyError={copyError}
+                  onAgentToolChange={(nextTool) => {
+                    clearCopyState();
+                    setAgentTool(nextTool);
+                  }}
+                  onCopy={() =>
+                    void handleCopy("agent-snippet", agentSnippet)
+                  }
+                />
               ) : null}
 
               {step.key === "next" ? (
-                <div className="space-y-4">
-                  <div>
-                    <h3 className="text-sm font-medium">You're Set Up</h3>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      The default <code>/v1</code> router works out of the box
-                      with a Dari-managed model set. When you want control over
-                      models, provider keys, or evals, create a router of your
-                      own.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {canCreateKeys ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleFinishTo("/routers/new")}
-                      >
-                        Create Custom Router
-                        <ArrowRight className="ml-1 h-4 w-4" />
-                      </Button>
-                    ) : null}
-                    {canBrowseTemplates ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleFinishTo("/routers/templates")}
-                      >
-                        Browse Templates
-                      </Button>
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Full walkthroughs, streaming, and coding-agent setup live
-                    in the{" "}
-                    <a
-                      href={DOCS_QUICKSTART_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-foreground underline underline-offset-2 hover:text-brand"
-                    >
-                      Quickstart docs
-                    </a>
-                    .
-                  </p>
-                </div>
+                <NextStepsStep
+                  canCreateKeys={canCreateKeys}
+                  canBrowseTemplates={canBrowseTemplates}
+                  onFinishTo={handleFinishTo}
+                />
               ) : null}
             </div>
           </div>

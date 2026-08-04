@@ -1,0 +1,407 @@
+import type { ChatCompletionRequest } from "@dari/router-core";
+import { expect, test } from "bun:test";
+import {
+  clampThinkingLevel,
+  getSupportedThinkingLevels as getPiSupportedThinkingLevels,
+} from "@mupt-ai/pi-ai";
+import {
+  completeSimple as completePiSimple,
+  getModel,
+  getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
+  streamSimple as streamPiSimple,
+} from "@mupt-ai/pi-ai/compat";
+
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
+import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import type { ResolvedRouterModelConfig } from "../types";
+import {
+  buildModel,
+  buildModelOptions,
+  buildReasoningOptions,
+  buildTestContext,
+  completeProviderEventStream,
+  modelContextWindow,
+  modelFixtures,
+  modelMetadataLookup,
+  piFixture,
+  providerEvents,
+  requestWithReasoning,
+} from "./pi.fixtures";
+
+test("Claude Fable 5 is available in the Pi model registry", () => {
+  const anthropic = getModel("anthropic", "claude-fable-5");
+
+  expect(anthropic?.contextWindow).toBe(1_000_000);
+  expect(anthropic?.cost).toEqual({
+    input: 10,
+    output: 50,
+    cacheRead: 1,
+    cacheWrite: 12.5,
+  });
+});
+test("Claude Sonnet 5 is available in the Pi model registry", () => {
+  const anthropic = getModel("anthropic", "claude-sonnet-5");
+
+  expect(anthropic?.contextWindow).toBe(1_000_000);
+  expect(anthropic?.maxTokens).toBe(128_000);
+  expect(anthropic?.cost).toEqual({
+    input: 2,
+    output: 10,
+    cacheRead: 0.2,
+    cacheWrite: 2.5,
+  });
+  expect(getCompatSupportedThinkingLevels(anthropic)).toEqual([
+    "off",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+});
+
+test("unknown Fireworks registry metadata is not invented", async () => {
+  expect(await modelContextWindow("fireworks/acme/custom-model")).toBeNull();
+});
+
+test("resolved model config overrides Pi registry execution metadata", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/deepseek-v4-pro",
+      provider: "fireworks",
+      api: "anthropic-messages",
+      baseUrl: "https://api.fireworks.ai/inference",
+      cost: { input: 999, output: 999, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 1_000_000,
+    }),
+  };
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 131_000,
+    supports_managed_key: true,
+    cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
+  };
+
+  const model = buildModel(
+    pi,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 },
+    config
+  );
+
+  expect(model.id).toBe("accounts/fireworks/models/deepseek-v4-pro");
+  expect(model.api).toBe("openai-completions");
+  expect(model.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
+  expect(model.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(model.contextWindow).toBe(131_000);
+});
+
+test("builds Claude Opus 5 from resolved catalog metadata without Pi registry support", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "anthropic",
+    native_model_id: "claude-opus-5",
+    api: "anthropic-messages",
+    base_url: "https://api.anthropic.com",
+    context_window: 1_000_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "high",
+    supports_managed_key: true,
+    fast_mode: true,
+    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
+  };
+
+  const model = buildModel(piFixture, "anthropic/claude-opus-5", null, config);
+
+  expect(model).toMatchObject({
+    id: "claude-opus-5",
+    name: "claude-opus-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    compat: { forceAdaptiveThinking: true },
+    defaultThinkingLevel: "high",
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    fastMode: true,
+  });
+});
+
+test("builds Meta Muse Spark from resolved catalog metadata without Pi registry support", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "meta",
+    native_model_id: "muse-spark-1.1",
+    api: "openai-completions",
+    base_url: "https://api.meta.ai/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["minimal", "low", "medium", "high", "xhigh"],
+    default_thinking_level: "medium",
+    supports_managed_key: true,
+    cost: { input: 1.25, output: 4.25, cached_input: 0.15, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "meta/muse-spark-1.1", null, config);
+
+  expect(model).toMatchObject({
+    id: "muse-spark-1.1",
+    name: "muse-spark-1.1",
+    provider: "meta",
+    api: "openai-completions",
+    baseUrl: "https://api.meta.ai/v1",
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "medium",
+    supportedThinkingLevels: ["minimal", "low", "medium", "high", "xhigh"],
+    cost: { input: 1.25, output: 4.25, cacheRead: 0.15, cacheWrite: 0 },
+  });
+});
+
+test("fireworks models get session affinity and system-role compat defaults", () => {
+  // Fireworks prompt caching is on by default but serverless cache hits ride
+  // on the affinity headers pi-ai sends only when compat requests them, and
+  // Fireworks chat templates can silently drop developer-role messages.
+  const model = buildModel(piFixture, "fireworks/acme/custom-model");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: false,
+  });
+
+  const openai = buildModel(piFixture, "openai/acme-custom");
+  expect(openai.compat).toBeUndefined();
+});
+
+test("registry compat keys win over the fireworks defaults", () => {
+  const pi = {
+    ...piFixture,
+    getModel: () => ({
+      id: "accounts/fireworks/models/kimi-k2p6",
+      provider: "fireworks",
+      api: "openai-completions",
+      baseUrl: "https://api.fireworks.ai/inference/v1",
+      compat: { supportsDeveloperRole: true, supportsCacheControlOnTools: false },
+    }),
+  };
+
+  const model = buildModel(pi, "fireworks/moonshotai/Kimi-K2.6");
+  expect(model.compat).toEqual({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: true,
+    supportsCacheControlOnTools: false,
+  });
+});
+
+test("Fireworks Kimi K3 applies DeepSeek thinking format, image input, and low/high/max efforts", () => {
+  // Kimi K3 is not in the installed Pi registry under the fireworks provider,
+  // so the routing backend must supply the DeepSeek thinking format (to parse
+  // the reasoning_content field Fireworks returns) and the image input
+  // modality (Fireworks supports image input for K3). K3 always reasons and
+  // accepts only low/high/max, so no level may map to a disabled wire value.
+  const kimiConfig: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/kimi-k3",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: true,
+    cost: { input: 3, output: 15, cached_input: 0.3, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "fireworks/moonshotai/Kimi-K3", null, kimiConfig);
+  expect(model.compat).toMatchObject({
+    sendSessionAffinityHeaders: true,
+    supportsDeveloperRole: false,
+    thinkingFormat: "deepseek",
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  });
+  expect(model.input).toEqual(["text", "image"]);
+  expect(model.reasoning).toBe(true);
+  expect(model.supportedThinkingLevels).toEqual(["low", "high", "max"]);
+  expect(model.defaultThinkingLevel).toBe("max");
+  // Unsupported levels must be nulled out, and "max" needs the explicit
+  // provider-native spelling because Pi does not infer extended levels.
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
+test("model metadata lookup uses Pi registry levels and local overrides", async () => {
+  const metadata = await modelMetadataLookup({
+    "openai/gpt-5.6-terra": {
+      provider: "openai",
+      native_model_id: "gpt-5.6-terra",
+      api: "openai-responses",
+      base_url: "https://api.openai.com/v1",
+      context_window: 1_050_000,
+      supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      default_thinking_level: "medium",
+      supports_managed_key: true,
+      cost: { input: 2.5, output: 15, cached_input: 0.25, cache_write: 3.125 },
+    },
+    "anthropic/claude-fable-5": {
+      provider: "anthropic",
+      native_model_id: "claude-fable-5",
+      api: "anthropic-messages",
+      base_url: "https://api.anthropic.com",
+      context_window: 1_000_000,
+      supported_thinking_levels: ["low", "medium", "high", "xhigh", "max"],
+      default_thinking_level: "high",
+      supports_managed_key: true,
+      cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 1_000_000,
+      supported_thinking_levels: ["off", "high", "max"],
+      default_thinking_level: "high",
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48 },
+    },
+  });
+  // Live Fireworks rejects reasoning_effort=minimal; the override drops it so
+  // the router filters it before provider execution.
+  expect(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
+    "off",
+    "high",
+    "max",
+  ]);
+  expect(metadata("anthropic/claude-fable-5").supportedThinkingLevels).toEqual([
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  const terra = metadata("openai/gpt-5.6-terra");
+  expect(terra.supportedThinkingLevels).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  expect(terra.model).toMatchObject({
+    reasoning: true,
+    defaultThinkingLevel: "medium",
+    thinkingLevelMap: {
+      minimal: null,
+      xhigh: "xhigh",
+      max: "max",
+    },
+  });
+  const terraPiModel = terra.model as unknown as Parameters<
+    typeof getPiSupportedThinkingLevels
+  >[0];
+  expect(getPiSupportedThinkingLevels(terraPiModel)).toEqual([
+    "off",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+  ]);
+  expect(clampThinkingLevel(terraPiModel, "max")).toBe("max");
+});
+
+test("Fireworks GLM pricing and config metadata are available to routing", async () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/glm-5p2",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 1_048_575,
+    supported_thinking_levels: ["off", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: true,
+    cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "fireworks/zai-org/GLM-5.2", null, config);
+  expect(model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 1_048_575,
+    defaultThinkingLevel: "max",
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
+  });
+
+  const metadata = await modelMetadataLookup({ "fireworks/zai-org/GLM-5.2": config });
+  expect(metadata("fireworks/zai-org/GLM-5.2").model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p2",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    contextWindow: 1_048_575,
+    defaultThinkingLevel: "max",
+  });
+  expect(metadata("fireworks/zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
+    "off",
+    "high",
+    "max",
+  ]);
+});
+
+test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () => {
+  const configs: Record<string, ResolvedRouterModelConfig> = {
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 1_000_000,
+      supports_managed_key: true,
+      cost: { input: 1.74, output: 3.48, cached_input: 0.145, cache_write: 0 },
+    },
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
+      provider: "fireworks",
+      native_model_id: "accounts/fireworks/models/deepseek-v4-flash",
+      api: "openai-completions",
+      base_url: "https://api.fireworks.ai/inference/v1",
+      context_window: 1_000_000,
+      supports_managed_key: true,
+      cost: { input: 0.14, output: 0.28, cached_input: 0.03, cache_write: 0 },
+    },
+  };
+
+  const pro = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Pro"]
+  );
+  const flash = buildModel(
+    piFixture,
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+    null,
+    configs["fireworks/deepseek-ai/DeepSeek-V4-Flash"]
+  );
+
+  expect(pro.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
+  expect(flash.cost).toEqual({ input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });
+});

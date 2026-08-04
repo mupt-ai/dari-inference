@@ -17,7 +17,7 @@ import {
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { providerKeyForSelectedModel } from "../strategies/routing";
-import { scrubSecrets } from "../telemetry/report";
+import { scrubSecrets } from "../telemetry/scrub";
 import {
   reportRoutingUsage,
   usageContextFor,
