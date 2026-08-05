@@ -236,7 +236,7 @@ test("passes a configured reasoning effort to the selector completion", async ()
   });
 
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -637,7 +637,7 @@ test("imputeEvalScores fills missing per-level scores by interpolation", async (
   // Candidate runs at "medium" but the card only has "low" and "high" rows.
   // With imputeEvalScores on, medium is linear-interpolated and flagged.
   await selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
     imputeEvalScores: true,
     evals: [

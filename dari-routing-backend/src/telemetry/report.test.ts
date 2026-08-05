@@ -128,7 +128,6 @@ test("divergent replies to the same opening prompt keep distinct identity hashes
         cacheRead: 0,
         cacheWrite: 0,
       },
-      leaseTurnsRemaining: null,
       benchmarkReplayDepth: 0,
     });
 

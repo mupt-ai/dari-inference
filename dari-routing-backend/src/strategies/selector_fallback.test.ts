@@ -67,7 +67,7 @@ test("falls back to the LLM selector when the policy select fails", async () => 
   });
 
   const run = await selectModel({
-    request: REQUEST,
+    messages: REQUEST.messages,
     candidates: CANDIDATES,
     selectorBackend: withSelectorFallback(failingPrimary(), fallback),
   });
@@ -92,7 +92,7 @@ test("does not consult the fallback when the policy succeeds", async () => {
   });
 
   const run = await selectModel({
-    request: REQUEST,
+    messages: REQUEST.messages,
     candidates: CANDIDATES,
     selectorBackend: withSelectorFallback(primary, fallback),
   });
@@ -111,7 +111,7 @@ test("propagates fallback failures when both selectors fail", async () => {
 
   await expect(
     selectModel({
-      request: REQUEST,
+      messages: REQUEST.messages,
       candidates: CANDIDATES,
       selectorBackend: withSelectorFallback(failingPrimary(), fallback),
     }),
@@ -134,7 +134,7 @@ test("rebuilds the selector request for the fallback backend", async () => {
   });
 
   await selectModel({
-    request: REQUEST,
+    messages: REQUEST.messages,
     candidates: CANDIDATES,
     selectorBackend: withSelectorFallback(primary, fallback),
   });

@@ -362,10 +362,7 @@ test("retries a malformed GRPO action once and retains the rejected output", asy
   }) as typeof fetch;
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -396,10 +393,7 @@ test("exposes both malformed GRPO attempts in the failed selector trace", async 
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -440,10 +434,7 @@ test("retries an empty GRPO completion envelope before failing", async () => {
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -489,10 +480,7 @@ test("retries a truncated (unparseable) policy body before failing", async () =>
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -536,10 +524,7 @@ test("transport error on retry preserves accumulated rejected output and usage",
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -587,10 +572,7 @@ test("failure trace includes accumulated usage across malformed attempts", async
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",

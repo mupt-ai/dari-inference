@@ -467,9 +467,9 @@ export class RequestReporter {
         selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
-        client_request_json: a.zdr ? null : JSON.stringify(legacyTelemetryRequest),
+        client_request_json: JSON.stringify(legacyTelemetryRequest),
         client_response_json:
-          a.zdr || !outcome.responseBody ? null : JSON.stringify(outcome.responseBody),
+          outcome.responseBody ? JSON.stringify(outcome.responseBody) : null,
         selector: selectorTrace
           ? selectorIngest({
               trace: selectorTrace,

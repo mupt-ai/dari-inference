@@ -57,7 +57,7 @@ export function leasedDecision(
 ): RoutedDecision | null {
   const lease = leasedRoutingDecision({
     strategy: prepared.routing.candidateResolution.strategy,
-    messages: prepared.payload.messages ?? [],
+    messages: prepared.routing.selectorMessages,
     previousDecision: prepared.routing.previousDecision,
   });
   if (!lease) return null;
@@ -148,7 +148,7 @@ export async function prefetchNextLease(
 ): Promise<void> {
   try {
     const routed = await routeDecision({
-      payload: prepared.payload,
+      selectorMessages: prepared.routing.selectorMessages,
       resolution: prepared.routing.candidateResolution,
       credentials: prepared.credentials,
       previousDecision: prepared.routing.previousDecision,

@@ -144,17 +144,19 @@ function selectorContentField(
     };
   }
   return {
-    content: content.map((part) =>
-      part.type === "text"
-        ? { type: "text", text: part.text }
-        : {
-            type: "image_url",
-            image_url: {
-              url: IMAGE_OMITTED,
-              ...(part.detail !== undefined ? { detail: part.detail } : {}),
-            },
-          },
-    ),
+    content: content.map((part) => {
+      if (part.type === "text") return { type: "text", text: part.text };
+      if (part.type === "tool_reference") {
+        return { type: "text", text: `Referenced tool: ${part.toolName}` };
+      }
+      return {
+        type: "image_url",
+        image_url: {
+          url: IMAGE_OMITTED,
+          ...(part.detail !== undefined ? { detail: part.detail } : {}),
+        },
+      };
+    }),
   };
 }
 
