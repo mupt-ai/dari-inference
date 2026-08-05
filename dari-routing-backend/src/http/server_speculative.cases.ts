@@ -492,7 +492,7 @@ test("a stale next_model falls back to the prefix's serving model", async () => 
   expect(testState.providerCalls[0].model).toBe("openai/gpt-4.1-mini");
 });
 
-test("speculative stream setup fallback reports a later selector failure without incumbent attribution", async () => {
+test("speculative stream setup failure with zero retries reports the incumbent provider", async () => {
   const payload = { ...chatTurn(), stream: true };
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error("stream setup failed");
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
@@ -502,18 +502,19 @@ test("speculative stream setup fallback reports a later selector failure without
       routing_strategy: "custom",
       custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
+      primary_retries: 0,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-setup-fallback" })],
     },
   });
 
   const response = await postChat(payload);
   await Bun.sleep(0);
-  expect(response.status).toBe(500);
+  expect(response.status).toBe(502);
   expect(testState.providerCalls).toHaveLength(1);
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({
-    status: "selector_error",
-    selected_model: null,
+    status: "provider_error",
+    selected_model: "openai/gpt-4.1-mini",
     provider_call: null,
   });
 });

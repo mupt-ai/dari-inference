@@ -10,7 +10,6 @@ import { HttpError } from "../http/errors";
 import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
-  isRetryableProviderFailure,
   providerFailureFromCaught,
   type ProviderStreamOutcome,
 } from "../runtime/provider_stream_outcome";
@@ -422,17 +421,13 @@ async function completeChoiceWithRetries(args: {
       lastFailure = providerFailureFromCaught(error);
     }
 
-    const retryable = isRetryableProviderFailure(lastFailure);
     args.reporter.recordProviderAttempt({
       model: args.choice.decision.selectedModel,
       reasoning_effort: args.choice.decision.reasoningEffort,
       role: args.choice.role,
       attempt,
-      outcome: retryable ? "retryable_error" : "terminal_error",
+      outcome: "error",
     });
-    if (!retryable) {
-      break;
-    }
   }
   return {
     choice: args.choice,
@@ -546,18 +541,14 @@ async function prepareChoiceStream(args: {
       };
     } catch (error) {
       lastFailure = providerFailureFromCaught(error);
-      const retryable = isRetryableProviderFailure(lastFailure);
       failedSetupLatencyMs += Date.now() - startedAt;
       args.reporter.recordProviderAttempt({
         model: args.choice.decision.selectedModel,
         reasoning_effort: args.choice.decision.reasoningEffort,
         role: args.choice.role,
         attempt,
-        outcome: retryable ? "retryable_error" : "terminal_error",
+        outcome: "error",
       });
-      if (!retryable) {
-        break;
-      }
     }
   }
   return {

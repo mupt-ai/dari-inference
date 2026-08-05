@@ -84,13 +84,13 @@ test("retries the primary model before falling back to a different provider", as
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "retryable_error",
+          outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 2,
-          outcome: "retryable_error",
+          outcome: "error",
         },
         {
           model: "anthropic/claude-sonnet-4-6",
@@ -103,7 +103,7 @@ test("retries the primary model before falling back to a different provider", as
   });
 });
 
-test("retries OpenAI connection errors before falling back", async () => {
+test("retries thrown provider errors", async () => {
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
     "Connection error.",
   );
@@ -135,7 +135,7 @@ test("retries OpenAI connection errors before falling back", async () => {
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "retryable_error",
+          outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
@@ -148,7 +148,7 @@ test("retries OpenAI connection errors before falling back", async () => {
   });
 });
 
-test("retries an OpenAI stream that fails before producing output", async () => {
+test("retries a stream that fails before producing output", async () => {
   let streamAttempt = 0;
   let failedStreamClosed = false;
   testState.streamEvents = () => ({
@@ -213,7 +213,7 @@ test("retries an OpenAI stream that fails before producing output", async () => 
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "retryable_error",
+          outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
@@ -252,7 +252,7 @@ test("omitted fallback setting keeps fallback enabled", async () => {
   ]);
 });
 
-test("terminal primary failures skip retries and continue to fallback", async () => {
+test("retries primary failures regardless of their error details before fallback", async () => {
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
@@ -273,6 +273,8 @@ test("terminal primary failures skip retries and continue to fallback", async ()
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4.1-mini",
     "anthropic/claude-sonnet-4-6",
   ]);
   expect(testState.ingestPayloads[0]).toMatchObject({
@@ -284,7 +286,19 @@ test("terminal primary failures skip retries and continue to fallback", async ()
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "terminal_error",
+          outcome: "error",
+        },
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 2,
+          outcome: "error",
+        },
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 3,
+          outcome: "error",
         },
         {
           model: "anthropic/claude-sonnet-4-6",
@@ -297,7 +311,7 @@ test("terminal primary failures skip retries and continue to fallback", async ()
   });
 });
 
-test("terminal stream setup failures skip retries and continue to fallback", async () => {
+test("retries stream setup failures despite their error details", async () => {
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
     "401 invalid API key",
   );
@@ -315,28 +329,28 @@ test("terminal stream setup failures skip retries and continue to fallback", asy
 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
+    "openai/gpt-4.1-mini",
   );
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
+    "openai/gpt-4.1-mini",
   ]);
   expect(testState.ingestPayloads[0]).toMatchObject({
     status: "completed",
-    selected_model: "anthropic/claude-sonnet-4-6",
+    selected_model: "openai/gpt-4.1-mini",
     decision_details: {
       provider_attempts: [
         {
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "terminal_error",
+          outcome: "error",
         },
         {
-          model: "anthropic/claude-sonnet-4-6",
-          role: "fallback",
-          attempt: 1,
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 2,
           outcome: "completed",
         },
       ],
@@ -379,13 +393,13 @@ test("stream setup exhaustion attributes failure to the final fallback", async (
           model: "openai/gpt-4.1-mini",
           role: "primary",
           attempt: 1,
-          outcome: "retryable_error",
+          outcome: "error",
         },
         {
           model: "anthropic/claude-sonnet-4-6",
           role: "fallback",
           attempt: 1,
-          outcome: "retryable_error",
+          outcome: "error",
         },
       ],
     },

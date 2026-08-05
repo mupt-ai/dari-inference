@@ -59,7 +59,7 @@ export type ProviderAttemptReport = {
   reasoning_effort: string;
   role: "primary" | "fallback";
   attempt: number;
-  outcome: "completed" | "retryable_error" | "terminal_error";
+  outcome: "completed" | "error" | "terminal_error";
 };
 
 // Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer

@@ -46,7 +46,6 @@ import { buildCompletedPrefixHit } from "../telemetry/prefix_state";
 import { scrubSecrets } from "../telemetry/scrub";
 import { conversationTitleForRequest } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
-import { isRetryableProviderFailure } from "./provider_stream_outcome";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import {
   clearPendingLease,
@@ -517,7 +516,6 @@ async function startSpeculativeExecution(
         const started = await startProviderStream({ interaction, execution });
         return { transport: "stream", decision, execution, started };
       } catch (initialError) {
-        if (!isRetryableProviderFailure(initialError)) return null;
         return { transport: "stream", decision, execution, initialError };
       }
     }
