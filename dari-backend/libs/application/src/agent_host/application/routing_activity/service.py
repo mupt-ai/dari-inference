@@ -17,12 +17,10 @@ from .query import (
     RoutingActivityFilterOptions,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
-    RoutingActivitySourceScope,
+    RoutingActivitySourceProtocols,
     base_criteria,
     dimension_criteria,
     load_filter_options,
-    organization_time_criteria,
-    source_scope_criteria,
     validated_filters,
     validated_models_filters,
 )
@@ -62,7 +60,7 @@ class RoutingActivityService:
         user_id: str,
         start: datetime,
         end: datetime,
-        source_scope: RoutingActivitySourceScope = "openai_chat",
+        source_protocols: RoutingActivitySourceProtocols,
     ) -> RoutingActivityFilterOptions:
         await _require_admin_membership(
             session,
@@ -70,12 +68,16 @@ class RoutingActivityService:
             user_id=user_id,
         )
         normalized = validated_models_filters(
-            RoutingActivityModelsFilters(start=start, end=end)
+            RoutingActivityModelsFilters(
+                start=start,
+                end=end,
+                source_protocols=source_protocols,
+            )
         )
         return await load_filter_options(
             session,
             organization_id,
-            source_scope_criteria(organization_id, normalized, source_scope),
+            base_criteria(organization_id, normalized),
         )
 
     async def overview(
@@ -93,7 +95,7 @@ class RoutingActivityService:
         )
         normalized = validated_filters(filters)
         criteria = [
-            *source_scope_criteria(organization_id, normalized, "all"),
+            *base_criteria(organization_id, normalized),
             *dimension_criteria(normalized),
         ]
         return await load_activity_overview(
@@ -227,7 +229,7 @@ class RoutingActivityService:
             bucket_seconds=normalized.bucket_seconds,
             mode=mode,
             criteria=[
-                *organization_time_criteria(organization_id, normalized),
+                *base_criteria(organization_id, normalized),
                 *dimension_criteria(normalized),
             ],
             series_ids=_validated_series_ids(series_ids),
@@ -260,7 +262,7 @@ class RoutingActivityService:
             mode=mode,
             capability_id=capability_id,
             criteria=[
-                *organization_time_criteria(organization_id, normalized),
+                *base_criteria(organization_id, normalized),
                 *dimension_criteria(normalized),
             ],
         )

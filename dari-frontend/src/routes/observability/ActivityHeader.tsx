@@ -23,6 +23,7 @@ export function ActivityHeader({
   onFiltersChange,
   isRefreshing,
   onRefresh,
+  showSourceProtocols = false,
 }: {
   title?: string;
   organizationName: string;
@@ -33,6 +34,7 @@ export function ActivityHeader({
   onFiltersChange: (filters: DashboardFilters) => void;
   isRefreshing: boolean;
   onRefresh: () => void;
+  showSourceProtocols?: boolean;
 }) {
   const [showRefreshIndicator, setShowRefreshIndicator] = useState(false);
   const refreshStartedAt = useRef<number | null>(null);
@@ -106,6 +108,7 @@ export function ActivityHeader({
             onChange={onFiltersChange}
             options={filterOptions}
             placement="tab-line"
+            showSourceProtocols={showSourceProtocols}
           />
         </div>
       </div>

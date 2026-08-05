@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     PEOPLE_KEYS_DEFAULT_LIMIT,
     PEOPLE_KEYS_MAX_LIMIT,
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingActivityPeopleKeysQuery,
     RoutingActivityService,
 )
@@ -30,6 +32,7 @@ from app.dependencies import (
 from app.routes.v1.routing.activity_common import (
     ActivityQuery,
     activity_error_boundary,
+    activity_source_protocols,
     get_activity_query,
 )
 from app.routes.v1.routing.activity_responses import (
@@ -49,20 +52,24 @@ router = APIRouter()
     response_model=RoutingActivityFilterOptionsResponseBody,
 )
 async def get_routing_activity_filter_options(
-    source_scope: Literal["openai_chat", "all"] = Query(default="openai_chat"),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingActivityService = Depends(get_routing_activity_service),
 ) -> RoutingActivityFilterOptionsResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         options = await service.filter_options(
             session,
             org.organization_id,
             user_id=org.user_id,
             start=query.start,
             end=query.end,
-            source_scope=source_scope,
+            source_protocols=selected_protocols,
         )
     return filter_options_response(options)
 
@@ -70,17 +77,25 @@ async def get_routing_activity_filter_options(
 @router.get("/overview", response_model=RoutingActivityOverviewResponseBody)
 async def get_routing_activity_overview(
     bucket_seconds: int = Query(ge=60),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingActivityService = Depends(get_routing_activity_service),
 ) -> RoutingActivityOverviewResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         overview = await service.overview(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.activity_filters(bucket_seconds=bucket_seconds),
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=selected_protocols,
+            ),
         )
     return overview_response(overview)
 
@@ -98,7 +113,10 @@ async def get_routing_activity_series(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.activity_filters(bucket_seconds=bucket_seconds),
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            ),
         )
     return series_response(activity)
 
@@ -115,7 +133,9 @@ async def get_routing_activity_models(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.models_filters(),
+            filters=query.models_filters(
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            ),
         )
     return models_response(activity)
 
@@ -150,7 +170,9 @@ async def get_routing_activity_people_keys(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.models_filters(),
+            filters=query.models_filters(
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            ),
             query=RoutingActivityPeopleKeysQuery(
                 search=search,
                 identity_scope=identity_scope,
@@ -177,7 +199,10 @@ async def get_routing_activity_people_series(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.activity_filters(bucket_seconds=bucket_seconds),
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            ),
             comparison_user_ids=tuple(comparison_user_id or ()),
         )
     return people_series_response(activity)

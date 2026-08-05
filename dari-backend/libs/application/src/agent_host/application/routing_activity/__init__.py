@@ -43,13 +43,18 @@ from .people_types import (
     RoutingActivityPersonSeriesPoint,
 )
 from .query import (
+    CHAT_ACTIVITY_SOURCE_PROTOCOL,
+    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingActivityApiKeyOption,
     RoutingActivityFilterOptions,
     RoutingActivityFilters,
     RoutingActivityModelOption,
     RoutingActivityModelsFilters,
+    RoutingActivitySourceProtocols,
     RoutingActivityRouterOption,
     RoutingActivityUserOption,
+    validated_activity_source_protocols,
 )
 from .service import RoutingActivityService
 from .tool_skill_types import (
@@ -69,9 +74,12 @@ __all__ = [
     "CONVERSATION_DETAIL_MAX_LIMIT",
     "CONVERSATIONS_DEFAULT_LIMIT",
     "CONVERSATIONS_MAX_LIMIT",
+    "CHAT_ACTIVITY_SOURCE_PROTOCOL",
+    "CHAT_ACTIVITY_SOURCE_PROTOCOLS",
     "PEOPLE_COMPARISON_MAX_USERS",
     "PEOPLE_KEYS_DEFAULT_LIMIT",
     "PEOPLE_KEYS_MAX_LIMIT",
+    "SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS",
     "RoutingActivityActivePeoplePoint",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",
@@ -88,6 +96,7 @@ __all__ = [
     "RoutingActivityModels",
     "RoutingActivityModelsFilters",
     "RoutingActivityModelsSummary",
+    "RoutingActivitySourceProtocols",
     "RoutingActivityModelTransition",
     "RoutingActivityOverview",
     "RoutingActivityPeopleKeys",
@@ -116,4 +125,5 @@ __all__ = [
     "RoutingToolSkillSource",
     "RoutingToolSkillTopIdentity",
     "RoutingToolSkillVersion",
+    "validated_activity_source_protocols",
 ]

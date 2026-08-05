@@ -14,7 +14,8 @@ from sqlalchemy.sql.selectable import Subquery
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from .query import (
-    ACTIVITY_SOURCE_PROTOCOL,
+    CHAT_ACTIVITY_SOURCE_PROTOCOL,
+    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     ActivityCriterion,
     RoutingActivityModelsFilters,
     base_criteria,
@@ -78,6 +79,7 @@ def validated_conversation_filters(
         RoutingActivityModelsFilters(
             start=filters.start,
             end=filters.end,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=filters.router_id,
             api_key_ids=tuple(api_key_values),
             user_ids=tuple(user_values),
@@ -409,7 +411,7 @@ async def load_conversation_titles(
         )
         .where(
             RoutingRequest.organization_id == organization_id,
-            RoutingRequest.source_protocol == ACTIVITY_SOURCE_PROTOCOL,
+            RoutingRequest.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
             RoutingRequest.conversation_title.is_not(None),
             or_(*(group_condition(key) for key in keys)),
         )
@@ -433,6 +435,7 @@ def conversation_criteria(
     common = RoutingActivityModelsFilters(
         start=filters.start,
         end=filters.end,
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         router_id=filters.router_id,
         api_key_ids=filters.api_key_ids,
         user_ids=filters.user_ids,

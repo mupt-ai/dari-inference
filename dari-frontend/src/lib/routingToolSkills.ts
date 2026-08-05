@@ -3,6 +3,7 @@ import {
   routingActivityParams,
   type RoutingActivityOverviewFilters,
 } from "@/lib/routingActivity";
+import { activitySourceScopeParam } from "@/lib/routingActivitySources";
 
 export type RoutingToolSkillMode = "tools" | "skills";
 
@@ -131,5 +132,6 @@ function routingToolSkillParams(
   const params = routingActivityParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("mode", filters.mode);
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return params;
 }

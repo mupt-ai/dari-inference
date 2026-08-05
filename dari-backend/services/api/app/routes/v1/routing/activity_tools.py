@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import RoutingActivityService
+from agent_host.application import (
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    RoutingActivityService,
+)
 from agent_host.contracts import (
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
@@ -21,6 +24,7 @@ from app.dependencies import (
 from app.routes.v1.routing.activity_common import (
     ActivityQuery,
     activity_error_boundary,
+    activity_source_protocols,
     get_activity_query,
 )
 from app.routes.v1.routing.activity_tool_responses import (
@@ -35,6 +39,7 @@ router = APIRouter()
 async def get_routing_tool_skill_activity(
     mode: Literal["tools", "skills"],
     bucket_seconds: int = Query(ge=60),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     series_id: list[str] | None = Query(default=None),
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
@@ -42,11 +47,18 @@ async def get_routing_tool_skill_activity(
     service: RoutingActivityService = Depends(get_routing_activity_service),
 ) -> RoutingToolSkillActivityResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         activity = await service.tool_skills(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.activity_filters(bucket_seconds=bucket_seconds),
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=selected_protocols,
+            ),
             mode=mode,
             series_ids=tuple(series_id or ()),
         )
@@ -61,17 +73,25 @@ async def get_routing_tool_skill_detail(
     mode: Literal["tools", "skills"],
     capability_id: str = Query(min_length=1, max_length=512),
     bucket_seconds: int = Query(ge=60),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingActivityService = Depends(get_routing_activity_service),
 ) -> RoutingToolSkillDetailResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         detail = await service.tool_skill_detail(
             session,
             org.organization_id,
             user_id=org.user_id,
-            filters=query.activity_filters(bucket_seconds=bucket_seconds),
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=selected_protocols,
+            ),
             mode=mode,
             capability_id=capability_id,
         )

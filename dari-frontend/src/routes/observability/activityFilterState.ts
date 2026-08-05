@@ -10,8 +10,10 @@ import { useSearchParams } from "react-router-dom";
 import {
   getRoutingActivityFilterOptions,
   type RoutingActivityFilterOptions,
-  type RoutingActivitySourceScope,
 } from "@/lib/routingActivity";
+import type {
+  RoutingActivitySourceProtocol,
+} from "@/lib/routingActivitySources";
 import {
   activityFilterOptions,
   type ObservabilityFilterOptions,
@@ -32,6 +34,10 @@ import {
   type TrackActivityRequest,
 } from "@/routes/observability/activityRefreshState";
 import type { DashboardFilters, TimeRange } from "@/routes/observability/types";
+import {
+  activitySourceProtocolsForView,
+  type ActivityViewId,
+} from "@/routes/observability/activityViews";
 
 const ACTIVITY_REFRESH_INTERVAL_MS = 60_000;
 
@@ -53,13 +59,14 @@ export type ActivityFilterState = {
   isRefreshing: boolean;
   lastUpdatedAt: number | null;
   trackActivityRequest: TrackActivityRequest;
+  sourceProtocols: RoutingActivitySourceProtocol[];
 };
 
 export type { TrackActivityRequest } from "@/routes/observability/activityRefreshState";
 
 export function useActivityFilters(
   organizationId: string,
-  sourceScope: RoutingActivitySourceScope,
+  viewId: ActivityViewId,
   viewScope: string,
 ): ActivityFilterState {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,9 +93,13 @@ export function useActivityFilters(
         : parsedFilters,
     [organizationFilterResetPending, parsedFilters],
   );
+  const sourceProtocols = useMemo<RoutingActivitySourceProtocol[]>(
+    () => activitySourceProtocolsForView(viewId, filters.sourceProtocols),
+    [filters.sourceProtocols, viewId],
+  );
   const filterOptionsScopeKey = JSON.stringify([
     organizationId,
-    sourceScope,
+    sourceProtocols,
     filters.range,
     filters.rangeStart,
     filters.rangeEnd,
@@ -99,7 +110,7 @@ export function useActivityFilters(
     );
   const refreshScopeKey = JSON.stringify([
     organizationId,
-    sourceScope,
+    sourceProtocols,
     viewScope,
   ]);
   const timeRange = useMemo(
@@ -191,7 +202,7 @@ export function useActivityFilters(
           {
             start: new Date(timeRange.startMs),
             end: new Date(timeRange.endMs),
-            sourceScope,
+            sourceProtocols,
           },
           controller.signal,
         ),
@@ -209,7 +220,7 @@ export function useActivityFilters(
     filterOptionsResource.begin,
     refreshVersion,
     refreshState.trackActivityRequest,
-    sourceScope,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
   ]);
@@ -230,6 +241,7 @@ export function useActivityFilters(
     isRefreshing: refreshState.isRefreshing,
     lastUpdatedAt: refreshState.lastUpdatedAt,
     trackActivityRequest: refreshState.trackActivityRequest,
+    sourceProtocols,
   };
 }
 

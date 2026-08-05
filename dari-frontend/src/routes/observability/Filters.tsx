@@ -3,18 +3,19 @@ import { FilterX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import type { RoutingActivityFilterOptions } from "@/lib/routingActivity";
+import { cn } from "@/lib/utils";
 import { DateRangeFilter } from "@/routes/observability/DateRangeFilter";
 import {
   SearchableMultiSelect,
   type MultiSelectOption,
 } from "@/routes/observability/SearchableMultiSelect";
 import { formatProviderName } from "@/routes/observability/activityMetrics";
+import { SourceProtocolFilter } from "@/routes/observability/SourceProtocolFilter";
 import {
   DEFAULT_FILTERS,
   replaceIdentityKindSelection,
 } from "@/routes/observability/activityFilterParams";
 import type { DashboardFilters } from "@/routes/observability/types";
-import { cn } from "@/lib/utils";
 
 const statusOptions = [
   { value: "all", label: "All Statuses" },
@@ -116,17 +117,19 @@ export function Filters({
   onChange,
   options,
   placement = "bar",
+  showSourceProtocols = false,
 }: {
   value: DashboardFilters;
   onChange: (value: DashboardFilters) => void;
   options: ObservabilityFilterOptions;
   placement?: "bar" | "tab-line";
+  showSourceProtocols?: boolean;
 }) {
   const update = <K extends keyof DashboardFilters>(
     key: K,
     next: DashboardFilters[K],
   ) => onChange({ ...value, [key]: next });
-  const canReset = !activityFiltersAreDefault(value);
+  const canReset = !activityFiltersAreDefault(value, showSourceProtocols);
   const selectedPeople = value.peopleOrKeys.filter((identity) =>
     identity.startsWith("person:"),
   );
@@ -163,7 +166,14 @@ export function Filters({
           size="sm"
           disabled={!canReset}
           onClick={() =>
-            onChange({ ...DEFAULT_FILTERS, peopleOrKeys: [], models: [] })
+            onChange({
+              ...DEFAULT_FILTERS,
+              sourceProtocols: showSourceProtocols
+                ? DEFAULT_FILTERS.sourceProtocols
+                : value.sourceProtocols,
+              peopleOrKeys: [],
+              models: [],
+            })
           }
           aria-label="Reset Activity Filters"
           title="Reset Activity Filters"
@@ -171,6 +181,12 @@ export function Filters({
         >
           <FilterX className="size-3.5" aria-hidden="true" />
         </Button>
+        {showSourceProtocols ? (
+          <SourceProtocolFilter
+            value={value.sourceProtocols}
+            onChange={(next) => update("sourceProtocols", next)}
+          />
+        ) : null}
         <div className="shrink-0">
           <DropdownSelect
             value={value.routerId}
@@ -271,7 +287,17 @@ export function Filters({
   );
 }
 
-function activityFiltersAreDefault(filters: DashboardFilters): boolean {
+function activityFiltersAreDefault(
+  filters: DashboardFilters,
+  includeSourceProtocols: boolean,
+): boolean {
+  const sourceProtocolsAreDefault =
+    !includeSourceProtocols ||
+    (filters.sourceProtocols.length === DEFAULT_FILTERS.sourceProtocols.length &&
+      filters.sourceProtocols.every(
+        (protocol, index) =>
+          protocol === DEFAULT_FILTERS.sourceProtocols[index],
+      ));
   return (
     filters.range === DEFAULT_FILTERS.range &&
     filters.rangeStart === null &&
@@ -280,6 +306,7 @@ function activityFiltersAreDefault(filters: DashboardFilters): boolean {
     filters.peopleOrKeys.length === 0 &&
     filters.models.length === 0 &&
     filters.provider === DEFAULT_FILTERS.provider &&
-    filters.status === DEFAULT_FILTERS.status
+    filters.status === DEFAULT_FILTERS.status &&
+    sourceProtocolsAreDefault
   );
 }

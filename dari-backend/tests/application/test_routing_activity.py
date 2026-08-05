@@ -4,9 +4,12 @@ from decimal import Decimal
 import pytest
 
 from agent_host.application import (
+    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
     RoutingActivityPeopleKeysQuery,
+    validated_activity_source_protocols,
 )
 from agent_host.contracts import CreateOrganizationApiKeyRequest
 from agent_host.db import OrganizationApiKey, OrganizationMembership, User
@@ -25,6 +28,27 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
     activity_env: ActivityEnv,
 ) -> None:
     start, end = await seed_activity(activity_env)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="unknown-source-excluded",
+                received_at=start + timedelta(minutes=10),
+                source_protocol="legacy_unknown",
+                total_tokens=999_999,
+                cost="99",
+            ),
+            make_request(
+                activity_env,
+                suffix="null-source-excluded",
+                received_at=start + timedelta(minutes=15),
+                source_protocol=None,
+                total_tokens=999_999,
+                cost="99",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
 
     overview = await activity_env.service.overview(
         activity_env.session,
@@ -34,6 +58,7 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -72,6 +97,7 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
     assert series.summary.messages_sent == 3
@@ -99,6 +125,7 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
         user_id=activity_env.user_id,
         start=start,
         end=end,
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     )
     assert [(item.id, item.name) for item in options.routers] == [
         (activity_env.router_id, "Activity Router")
@@ -118,12 +145,38 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
         user_id=activity_env.user_id,
         start=start,
         end=end,
-        source_scope="all",
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     )
     assert {item.id for item in all_protocol_options.models} >= {
         "openai/gpt-5.5",
         "anthropic/claude-haiku-4-5",
     }
+
+    responses_only = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=end,
+            bucket_seconds=1800,
+            source_protocols=("openai_responses",),
+        ),
+    )
+    assert responses_only.summary.messages_sent == 1
+    assert responses_only.summary.model_steps == 1
+    assert responses_only.summary.provider_total_tokens == 110
+
+
+def test_activity_source_protocols_are_validated_and_canonicalized() -> None:
+    assert validated_activity_source_protocols(
+        ("anthropic_messages", "openai_chat", "anthropic_messages")
+    ) == ("openai_chat", "anthropic_messages")
+
+    with pytest.raises(ValueError, match="Select at least one"):
+        validated_activity_source_protocols(())
+    with pytest.raises(ValueError, match="legacy_unknown"):
+        validated_activity_source_protocols(("legacy_unknown",))
 
 
 @pytest.mark.asyncio
@@ -166,6 +219,7 @@ async def test_overview_returns_all_matching_api_keys(
             start=start,
             end=start + timedelta(hours=1),
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -188,6 +242,7 @@ async def test_people_keys_aggregates_request_time_identities_and_series(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=end,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -229,6 +284,7 @@ async def test_people_keys_aggregates_request_time_identities_and_series(
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
     assert len(charts.people_series) == 1
@@ -277,6 +333,7 @@ async def test_people_keys_groups_multiple_keys_under_the_assigned_person(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=end,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -328,6 +385,7 @@ async def test_people_keys_conversation_count_uses_request_row_fallback(
         filters=RoutingActivityModelsFilters(
             start=start - timedelta(minutes=1),
             end=start + timedelta(minutes=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -346,6 +404,7 @@ async def test_people_keys_conversation_count_uses_request_row_fallback(
             start=start,
             end=start + timedelta(minutes=1),
             bucket_seconds=60,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
         comparison_user_ids=(activity_env.user_id,),
     )
@@ -389,6 +448,7 @@ async def test_people_keys_pages_searches_and_sorts_more_than_twenty_identities(
     filters = RoutingActivityModelsFilters(
         start=start,
         end=start + timedelta(hours=1),
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     )
 
     first_page = await activity_env.service.people_keys(
@@ -503,6 +563,7 @@ async def test_people_keys_bounds_comparison_series_and_counts_active_people(
         start=start,
         end=start + timedelta(hours=1),
         bucket_seconds=1800,
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     )
 
     activity = await activity_env.service.people_series(
@@ -548,6 +609,7 @@ async def test_people_keys_applies_shared_activity_dimensions(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=end,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
             api_key_ids=(activity_env.shared_key_id,),
             models=("anthropic/claude-sonnet-4-6",),
@@ -582,6 +644,7 @@ async def test_overview_applies_model_identity_provider_and_status_filters(
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             user_ids=(activity_env.user_id,),
             models=("openai/gpt-4.1-mini",),
             provider="openai",
@@ -600,6 +663,7 @@ async def test_overview_applies_model_identity_provider_and_status_filters(
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             models=("selector-unresolved",),
             status="selector_error",
         ),
@@ -630,6 +694,7 @@ async def test_overview_uses_request_time_user_attribution_after_key_reassignmen
             start=start,
             end=end,
             bucket_seconds=1800,
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
             user_ids=(activity_env.user_id,),
         ),
     )
@@ -648,6 +713,7 @@ async def test_overview_uses_request_time_user_attribution_after_key_reassignmen
         user_id=activity_env.user_id,
         start=start,
         end=end,
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     )
     assert [user.id for user in options.users] == [activity_env.user_id]
     key_option = next(
@@ -662,6 +728,7 @@ async def test_overview_uses_request_time_user_attribution_after_key_reassignmen
         filters=RoutingActivityModelsFilters(
             start=start,
             end=end,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
     person = next(
@@ -731,6 +798,7 @@ async def test_overview_segments_spend_by_provider_key_source(
             start=start,
             end=start + timedelta(hours=1),
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -790,6 +858,7 @@ async def test_overview_filters_to_one_provider_key_source(
             start=start,
             end=start + timedelta(hours=1),
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             key_source="subscription",
         ),
     )

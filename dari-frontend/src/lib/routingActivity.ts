@@ -1,6 +1,10 @@
 import { apiFetch } from "@/lib/api";
 import type { ResolvedProviderKeySource } from "@/lib/auth";
 import { routingActivityParams } from "@/lib/routingActivityParams";
+import {
+  activitySourceScopeParam,
+  type RoutingActivitySourceProtocol,
+} from "@/lib/routingActivitySources";
 
 export { routingActivityParams } from "@/lib/routingActivityParams";
 
@@ -88,8 +92,6 @@ export type RoutingActivitySeries = {
   series: RoutingActivitySeriesPoint[];
 };
 
-export type RoutingActivitySourceScope = "openai_chat" | "all";
-
 export type RoutingActivityFilterOptions = {
   routers: Array<{ id: string; name: string }>;
   api_keys: Array<{
@@ -115,8 +117,12 @@ export type RoutingActivityQueryFilters = {
   status?: RoutingActivityStatus;
 };
 
-export type RoutingActivityOverviewFilters = RoutingActivityQueryFilters & {
+export type RoutingActivitySeriesFilters = RoutingActivityQueryFilters & {
   bucketSeconds: number;
+};
+
+export type RoutingActivityOverviewFilters = RoutingActivitySeriesFilters & {
+  sourceProtocols: RoutingActivitySourceProtocol[];
 };
 
 export type RoutingActivityModel = {
@@ -169,14 +175,12 @@ export type RoutingActivityModels = {
 export function getRoutingActivityFilterOptions(
   organizationId: string,
   filters: Pick<RoutingActivityQueryFilters, "start" | "end"> & {
-    sourceScope?: RoutingActivitySourceScope;
+    sourceProtocols: RoutingActivitySourceProtocol[];
   },
   signal?: AbortSignal,
 ): Promise<RoutingActivityFilterOptions> {
   const params = routingActivityParams(filters);
-  if (filters.sourceScope && filters.sourceScope !== "openai_chat") {
-    params.set("source_scope", filters.sourceScope);
-  }
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return apiFetch<RoutingActivityFilterOptions>(
     `/v1/organizations/${organizationId}/routing/activity/filter-options?${params}`,
     { signal },
@@ -185,7 +189,7 @@ export function getRoutingActivityFilterOptions(
 
 export function getRoutingActivitySeries(
   organizationId: string,
-  filters: RoutingActivityOverviewFilters,
+  filters: RoutingActivitySeriesFilters,
   signal?: AbortSignal,
 ): Promise<RoutingActivitySeries> {
   const params = routingActivityParams(filters);
@@ -203,6 +207,7 @@ export function getRoutingActivityOverview(
 ): Promise<RoutingActivityOverview> {
   const params = routingActivityParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
 
   return apiFetch<RoutingActivityOverview>(
     `/v1/organizations/${organizationId}/routing/activity/overview?${params}`,

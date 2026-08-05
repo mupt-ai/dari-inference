@@ -8,6 +8,7 @@ import {
   type RoutingToolSkillDetail,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
+import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import { errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
@@ -55,6 +56,7 @@ export function ToolsView({
   filters,
   timeRange,
   mode,
+  sourceProtocols,
   refreshVersion,
   trackActivityRequest,
 }: {
@@ -62,6 +64,7 @@ export function ToolsView({
   filters: DashboardFilters;
   timeRange: TimeRange;
   mode: RoutingToolSkillMode;
+  sourceProtocols: RoutingActivitySourceProtocol[];
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
@@ -101,6 +104,7 @@ export function ToolsView({
           ...routingQueryFilters(filters, timeRange),
           mode,
           bucketSeconds,
+          sourceProtocols,
           seriesIds: seriesIds ?? undefined,
         },
         controller.signal,
@@ -117,6 +121,7 @@ export function ToolsView({
     activityResource.begin,
     bucketSeconds,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
@@ -136,6 +141,7 @@ export function ToolsView({
           mode,
           capabilityId: selectedId,
           bucketSeconds,
+          sourceProtocols,
         },
         controller.signal,
       ),
@@ -152,6 +158,7 @@ export function ToolsView({
     detailScopeKey,
     detailResource.begin,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
