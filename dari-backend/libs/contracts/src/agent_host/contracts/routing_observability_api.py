@@ -13,17 +13,21 @@ class _RoutingObservabilityModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-_Count = Annotated[int, Field(ge=0, le=2_147_483_647)]
+_MAX_OBSERVABILITY_COUNT = 2_147_483_647
+_BoundedCount = Annotated[
+    int,
+    Field(ge=0, le=_MAX_OBSERVABILITY_COUNT),
+]
 
 
 class _RoutingItemCounts(_RoutingObservabilityModel):
-    total: _Count
-    message: _Count
-    reasoning: _Count
-    tool_call: _Count
-    tool_result: _Count
-    hosted_tool_call: _Count
-    hosted_tool_result: _Count
+    total: _BoundedCount
+    message: _BoundedCount
+    reasoning: _BoundedCount
+    tool_call: _BoundedCount
+    tool_result: _BoundedCount
+    hosted_tool_call: _BoundedCount
+    hosted_tool_result: _BoundedCount
 
     @model_validator(mode="after")
     def validate_total(self) -> _RoutingItemCounts:
@@ -40,20 +44,20 @@ class _RoutingItemCounts(_RoutingObservabilityModel):
 
 
 class _RoutingMessageRoleCounts(_RoutingObservabilityModel):
-    system: _Count
-    developer: _Count
-    user: _Count
-    assistant: _Count
+    system: _BoundedCount
+    developer: _BoundedCount
+    user: _BoundedCount
+    assistant: _BoundedCount
 
 
 class _RoutingToolKindCounts(_RoutingObservabilityModel):
-    function: _Count
-    custom: _Count
-    hosted: _Count
+    function: _BoundedCount
+    custom: _BoundedCount
+    hosted: _BoundedCount
 
 
 class _RoutingDeclaredToolCounts(_RoutingToolKindCounts):
-    total: _Count
+    total: _BoundedCount
 
     @model_validator(mode="after")
     def validate_total(self) -> _RoutingDeclaredToolCounts:
@@ -63,15 +67,15 @@ class _RoutingDeclaredToolCounts(_RoutingToolKindCounts):
 
 
 class _RoutingItemContentModalityCounts(_RoutingObservabilityModel):
-    text: _Count
-    image: _Count
+    text: _BoundedCount
+    image: _BoundedCount
 
 
 class _RoutingContinuationStateCounts(_RoutingObservabilityModel):
-    total: _Count
-    openai_reasoning: _Count
-    anthropic_thinking: _Count
-    anthropic_redacted_thinking: _Count
+    total: _BoundedCount
+    openai_reasoning: _BoundedCount
+    anthropic_thinking: _BoundedCount
+    anthropic_redacted_thinking: _BoundedCount
 
     @model_validator(mode="after")
     def validate_total(self) -> _RoutingContinuationStateCounts:
