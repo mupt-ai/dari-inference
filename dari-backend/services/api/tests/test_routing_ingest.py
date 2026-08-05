@@ -195,7 +195,7 @@ def _request_observability_metadata() -> dict[str, Any]:
             "anthropic_thinking": 0,
             "anthropic_redacted_thinking": 0,
         },
-        "instructions_present": False,
+        "instructions_present": True,
         "reasoning_history_present": False,
         "prompt_cache_key_present": False,
         "user_present": False,
