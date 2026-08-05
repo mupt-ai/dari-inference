@@ -1,4 +1,4 @@
-"""Authorized conversation reads over persisted Chat Completions activity."""
+"""Authorized conversation reads over protocol-scoped routing activity."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .conversation_types import (
     RoutingConversationPage,
     RoutingConversationPayload,
 )
-from .query import CHAT_ACTIVITY_SOURCE_PROTOCOL
+from .query import SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
 
 
 class RoutingConversationService:
@@ -129,7 +129,7 @@ class RoutingConversationService:
         if (
             reference is None
             or reference.organization_id != organization_id
-            or reference.source_protocol != CHAT_ACTIVITY_SOURCE_PROTOCOL
+            or reference.source_protocol not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
         ):
             raise OrganizationNotFoundError(
                 f"Unknown routing conversation {conversation_ref!r}."
@@ -139,7 +139,7 @@ class RoutingConversationService:
             select(RoutingRequest)
             .where(
                 RoutingRequest.organization_id == organization_id,
-                RoutingRequest.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
+                RoutingRequest.source_protocol == reference.source_protocol,
                 group_condition(key),
             )
             .order_by(RoutingRequest.received_at, RoutingRequest.id)
@@ -192,7 +192,7 @@ class RoutingConversationService:
         if (
             record is None
             or record.organization_id != organization_id
-            or record.source_protocol != CHAT_ACTIVITY_SOURCE_PROTOCOL
+            or record.source_protocol not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
         ):
             raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
         object_key = (

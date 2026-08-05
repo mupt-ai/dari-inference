@@ -7,6 +7,15 @@ export const ROUTING_ACTIVITY_SOURCE_PROTOCOLS = [
 export type RoutingActivitySourceProtocol =
   (typeof ROUTING_ACTIVITY_SOURCE_PROTOCOLS)[number];
 
+const ROUTING_ACTIVITY_SOURCE_PROTOCOL_LABELS: Record<
+  RoutingActivitySourceProtocol,
+  string
+> = {
+  openai_chat: "Chat Completions",
+  openai_responses: "OpenAI Responses",
+  anthropic_messages: "Anthropic Messages",
+};
+
 export const CHAT_ACTIVITY_SOURCE_PROTOCOLS: RoutingActivitySourceProtocol[] = [
   "openai_chat",
 ];
@@ -42,4 +51,10 @@ export function activitySourceScopeParam(
   return protocols.length === ROUTING_ACTIVITY_SOURCE_PROTOCOLS.length
     ? "all"
     : protocols.join(",");
+}
+
+export function activitySourceProtocolLabel(
+  value: RoutingActivitySourceProtocol,
+): string {
+  return ROUTING_ACTIVITY_SOURCE_PROTOCOL_LABELS[value];
 }

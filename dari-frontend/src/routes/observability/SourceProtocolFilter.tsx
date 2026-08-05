@@ -9,16 +9,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   ROUTING_ACTIVITY_SOURCE_PROTOCOLS,
+  activitySourceProtocolLabel,
   activitySourceProtocols,
   type RoutingActivitySourceProtocol,
 } from "@/lib/routingActivitySources";
 import { cn } from "@/lib/utils";
-
-const PROTOCOL_LABELS: Record<RoutingActivitySourceProtocol, string> = {
-  openai_chat: "Chat Completions",
-  openai_responses: "OpenAI Responses",
-  anthropic_messages: "Anthropic Messages",
-};
 
 export function SourceProtocolFilter({
   value,
@@ -33,7 +28,7 @@ export function SourceProtocolFilter({
   const triggerLabel = allSelected
     ? "All Protocols"
     : selected.length === 1
-      ? PROTOCOL_LABELS[selected[0]]
+      ? activitySourceProtocolLabel(selected[0])
       : `${selected.length} Protocols`;
 
   const toggleProtocol = (protocol: RoutingActivitySourceProtocol) => {
@@ -79,7 +74,7 @@ export function SourceProtocolFilter({
             onSelect={(event) => event.preventDefault()}
             onCheckedChange={() => toggleProtocol(protocol)}
           >
-            {PROTOCOL_LABELS[protocol]}
+            {activitySourceProtocolLabel(protocol)}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>

@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
+import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import { routingConversationParams } from "./routingConversationParams";
 import type { RoutingConversationSort } from "./routingConversationParams";
 
@@ -11,6 +12,7 @@ export type {
 export type RoutingConversationSummary = {
   conversation_ref: string;
   conversation_id: string | null;
+  source_protocol: RoutingActivitySourceProtocol;
   title: string | null;
   router_id: string | null;
   router_name: string | null;
@@ -49,6 +51,7 @@ export type RoutingConversationsPage = {
 
 export type RoutingConversationStep = {
   id: string;
+  source_protocol: RoutingActivitySourceProtocol;
   request_kind: string | null;
   status: "completed" | "provider_error" | "selector_error" | "aborted";
   error_code: string | null;
@@ -75,6 +78,8 @@ export type RoutingConversationStep = {
   client_request_url: string | null;
   client_response_url: string | null;
   selector_output_url: string | null;
+  client_request_format: "chat_projection_v1";
+  client_response_format: RoutingActivitySourceProtocol;
 };
 
 export type RoutingConversationDetail = {
@@ -87,6 +92,7 @@ export type RoutingConversationDetail = {
 };
 
 export type RoutingConversationListFilters = RoutingActivityQueryFilters & {
+  sourceProtocols: RoutingActivitySourceProtocol[];
   search?: string;
   sort: RoutingConversationSort;
   limit?: number;

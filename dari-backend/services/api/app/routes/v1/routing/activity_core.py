@@ -103,19 +103,24 @@ async def get_routing_activity_overview(
 @router.get("/series", response_model=RoutingActivitySeriesResponseBody)
 async def get_routing_activity_series(
     bucket_seconds: int = Query(ge=60),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingActivityService = Depends(get_routing_activity_service),
 ) -> RoutingActivitySeriesResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         activity = await service.series(
             session,
             org.organization_id,
             user_id=org.user_id,
             filters=query.activity_filters(
                 bucket_seconds=bucket_seconds,
-                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+                source_protocols=selected_protocols,
             ),
         )
     return series_response(activity)

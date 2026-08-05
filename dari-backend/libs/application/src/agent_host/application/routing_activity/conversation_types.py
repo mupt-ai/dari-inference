@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from agent_host.contracts import RoutingSourceProtocol
+
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
 CONVERSATION_DETAIL_DEFAULT_LIMIT = 25
@@ -28,6 +30,7 @@ PayloadKind = Literal["client_request", "client_response", "selector_output"]
 class RoutingConversationFilters:
     start: datetime
     end: datetime
+    source_protocols: tuple[RoutingSourceProtocol, ...] = ("openai_chat",)
     router_id: str | None = None
     api_key_ids: tuple[str, ...] = ()
     user_ids: tuple[str, ...] = ()
@@ -49,6 +52,7 @@ class RoutingConversationFilters:
 class RoutingConversationSummary:
     conversation_ref: str
     conversation_id: str | None
+    source_protocol: RoutingSourceProtocol
     title: str | None
     router_id: str | None
     router_name: str | None
@@ -89,6 +93,7 @@ class RoutingConversationPage:
 @dataclass(frozen=True, slots=True)
 class RoutingConversationStep:
     id: str
+    source_protocol: RoutingSourceProtocol
     request_kind: str | None
     status: str
     error_code: str | None
@@ -115,6 +120,8 @@ class RoutingConversationStep:
     client_request_available: bool
     client_response_available: bool
     selector_output_available: bool
+    client_request_format: Literal["chat_projection_v1"]
+    client_response_format: RoutingSourceProtocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +142,7 @@ class RoutingConversationPayload:
 
 @dataclass(frozen=True, slots=True)
 class ConversationGroupKey:
+    source_protocol: RoutingSourceProtocol
     conversation_key: str
     router_id: str | None
     api_key_id: str | None

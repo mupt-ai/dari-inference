@@ -17,6 +17,7 @@ from .conversation_types import (
     RoutingConversationStep,
     RoutingConversationSummary,
 )
+from .query import CHAT_ACTIVITY_SOURCE_PROTOCOL, activity_source_protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +100,12 @@ def conversation_summary(
     user = entities.users.get(first.attributed_user_id)
     current_router_zdr = bool(router and router.zdr)
     retention = _retention(records, current_router_zdr=current_router_zdr)
-    resolved_title = title if title is not None else _latest_conversation_title(records)
+    source_protocol = activity_source_protocol(first.source_protocol)
+    resolved_title = (
+        (title if title is not None else _latest_conversation_title(records))
+        if source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL
+        else None
+    )
     model_path = _consecutive_path(record.selected_model for record in records)
     provider_path = _consecutive_path(record.selected_provider for record in records)
     spend_values = [
@@ -124,6 +130,7 @@ def conversation_summary(
     return RoutingConversationSummary(
         conversation_ref=first.id,
         conversation_id=first.conversation_id or None,
+        source_protocol=source_protocol,
         title=resolved_title,
         router_id=first.router_id,
         router_name=router.name if router is not None else None,
@@ -168,8 +175,10 @@ def conversation_step(
     *,
     current_router_zdr: bool,
 ) -> RoutingConversationStep:
+    source_protocol = activity_source_protocol(record.source_protocol)
     return RoutingConversationStep(
         id=record.id,
+        source_protocol=source_protocol,
         request_kind=record.request_kind,
         status=record.status,
         error_code=record.error_code,
@@ -209,6 +218,8 @@ def conversation_step(
             record,
             kind="selector_output",
         ),
+        client_request_format="chat_projection_v1",
+        client_response_format=source_protocol,
     )
 
 

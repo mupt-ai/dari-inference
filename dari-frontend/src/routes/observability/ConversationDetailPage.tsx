@@ -21,6 +21,7 @@ import {
   type RoutingConversationDetail,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
@@ -312,6 +313,10 @@ function conversationHeaderContext(
     },
     { label: "API Key", value: conversation.api_key_label },
     { label: "Router", value: conversation.router_name ?? "Deleted Router" },
+    {
+      label: "Protocol",
+      value: activitySourceProtocolLabel(conversation.source_protocol),
+    },
   ].filter((item): item is { label: string; value: string } =>
     Boolean(item.value),
   );

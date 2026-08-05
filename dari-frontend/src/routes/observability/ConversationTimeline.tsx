@@ -9,6 +9,7 @@ import {
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
 import {
@@ -147,6 +148,7 @@ function ConversationStepRow({
     void loadConversationStepPayloads({
       requestUrl: step.client_request_url,
       responseUrl: step.client_response_url,
+      responseFormat: step.client_response_format,
       signal: controller.signal,
       loadPayload: getRoutingConversationPayload,
     })
@@ -175,6 +177,7 @@ function ConversationStepRow({
     expanded,
     loaded,
     step.client_request_url,
+    step.client_response_format,
     step.client_response_url,
   ]);
 
@@ -249,7 +252,7 @@ function ConversationStepRow({
               ) : payloads?.request.value ? (
                 <TranscriptSurface
                   role="input"
-                  label={inputLabel(payloads.request.value.role)}
+                  label="Normalized Request Input"
                   text={
                     formatInputText(payloads.request.value) ||
                     "No text content was stored for this input."
@@ -550,6 +553,7 @@ function StepMetadata({ step }: { step: RoutingConversationStep }) {
     ["Selector Latency", milliseconds(step.selector_latency_ms)],
     ["Provider Latency", milliseconds(step.provider_latency_ms)],
     ["Total Latency", milliseconds(step.total_latency_ms)],
+    ["Source Protocol", activitySourceProtocolLabel(step.source_protocol)],
     ["Request ID", step.id],
   ];
 
@@ -606,12 +610,6 @@ function requestKindLabel(kind: string | null): string {
   if (kind === "user_message") return "User Message And Response";
   if (kind === "tool_continuation") return "Tool Result And Response";
   return "Continuation And Response";
-}
-
-function inputLabel(role: string): string {
-  if (role === "user") return "User Message";
-  if (role === "tool") return "Tool Result";
-  return "Request Input";
 }
 
 function stepStatusLabel(

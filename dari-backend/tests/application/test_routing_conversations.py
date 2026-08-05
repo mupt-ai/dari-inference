@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
+    OrganizationNotFoundError,
     OrganizationService,
     RoutingConversationFilters,
     RoutingConversationService,
@@ -146,6 +147,7 @@ def _request(
     client_request_id: str | None = None,
     title: str | None = None,
     selector_output_blob: bool = False,
+    message_count: int = 1,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -162,7 +164,7 @@ def _request(
         stream=False,
         zdr=zdr,
         status=status,
-        message_count=1,
+        message_count=message_count,
         has_tools=kind == "tool_continuation",
         selected_model=model,
         selected_provider=provider,
@@ -341,6 +343,195 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     assert page.conversation_count == 3
     assert page.model_switches == 2
     assert page.conversations_with_model_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_conversations_are_grouped_and_resolved_within_source_protocol(
+    conversation_env: ConversationEnv,
+) -> None:
+    records = [
+        _request(
+            conversation_env,
+            suffix="protocol-chat",
+            at=START,
+            conversation_id="same-logical-id",
+            api_key_id=conversation_env.primary_key_id,
+            source_protocol="openai_chat",
+            title="Chat Title",
+        ),
+        _request(
+            conversation_env,
+            suffix="protocol-responses-first",
+            at=START + timedelta(seconds=1),
+            conversation_id="same-logical-id",
+            api_key_id=conversation_env.primary_key_id,
+            source_protocol="openai_responses",
+            title="Must Not Leak Into Responses",
+            request_blob=True,
+            response_blob=True,
+            message_count=7,
+        ),
+        _request(
+            conversation_env,
+            suffix="protocol-responses-tool",
+            at=START + timedelta(seconds=2),
+            conversation_id="same-logical-id",
+            api_key_id=conversation_env.primary_key_id,
+            source_protocol="openai_responses",
+            kind="tool_continuation",
+            model="anthropic/claude-sonnet-4-6",
+            provider="anthropic",
+            message_count=9,
+        ),
+        _request(
+            conversation_env,
+            suffix="protocol-anthropic",
+            at=START + timedelta(seconds=3),
+            conversation_id="same-logical-id",
+            api_key_id=conversation_env.primary_key_id,
+            source_protocol="anthropic_messages",
+            title="Must Not Leak Into Anthropic",
+            message_count=4,
+            zdr=True,
+        ),
+    ]
+    conversation_env.session.add_all(records)
+    await conversation_env.object_store.write_object(
+        bucket=BUCKET,
+        object_key="requests/protocol-responses-first.json",
+        content_type="application/json",
+        payload=b'{"messages":[{"role":"user","content":"normalized"}]}',
+    )
+    await conversation_env.object_store.write_object(
+        bucket=BUCKET,
+        object_key="responses/protocol-responses-first.json",
+        content_type="application/json",
+        payload=b'{"object":"response","output":[]}',
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+            source_protocols=(
+                "openai_chat",
+                "openai_responses",
+                "anthropic_messages",
+            ),
+            sort_by="last_active",
+            sort_direction="asc",
+        ),
+    )
+
+    assert page.conversation_count == 3
+    assert [item.source_protocol for item in page.conversations] == [
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    ]
+    chat, responses, anthropic = page.conversations
+    assert chat.title == "Chat Title"
+    assert responses.title is None
+    assert responses.messages_sent == 1
+    assert responses.model_steps == 2
+    assert responses.model_switches == 1
+    assert anthropic.title is None
+    assert page.model_switches == 1
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_protocol-responses-tool",
+        user_id=conversation_env.user_id,
+    )
+    assert detail.conversation.source_protocol == "openai_responses"
+    assert detail.conversation.title is None
+    assert [step.id for step in detail.steps] == [
+        "rreq_protocol-responses-first",
+        "rreq_protocol-responses-tool",
+    ]
+    assert [step.message_count for step in detail.steps] == [7, 9]
+    assert all(step.source_protocol == "openai_responses" for step in detail.steps)
+    assert all(
+        step.client_request_format == "chat_projection_v1" for step in detail.steps
+    )
+    assert all(
+        step.client_response_format == "openai_responses" for step in detail.steps
+    )
+
+    payload = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_protocol-responses-first",
+        user_id=conversation_env.user_id,
+        kind="client_response",
+    )
+    assert b"".join([chunk async for chunk in payload.chunks]) == (
+        b'{"object":"response","output":[]}'
+    )
+
+    anthropic_only = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+            source_protocols=("anthropic_messages",),
+        ),
+    )
+    assert anthropic_only.conversation_count == 1
+    assert anthropic_only.conversations[0].source_protocol == "anthropic_messages"
+
+    anthropic_detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_protocol-anthropic",
+        user_id=conversation_env.user_id,
+    )
+    assert anthropic_detail.conversation.retention == "zdr"
+    assert anthropic_detail.conversation.title is None
+    assert [step.id for step in anthropic_detail.steps] == ["rreq_protocol-anthropic"]
+    assert anthropic_detail.steps[0].source_protocol == "anthropic_messages"
+    assert anthropic_detail.steps[0].client_response_format == "anthropic_messages"
+    assert anthropic_detail.steps[0].client_request_available is False
+    assert anthropic_detail.steps[0].client_response_available is False
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_rejects_unrecognized_source_protocol(
+    conversation_env: ConversationEnv,
+) -> None:
+    record = _request(
+        conversation_env,
+        suffix="future-protocol",
+        at=START,
+        conversation_id="future-conversation",
+        api_key_id=conversation_env.primary_key_id,
+    )
+    record.source_protocol = None
+    conversation_env.session.add(record)
+    await conversation_env.session.commit()
+
+    with pytest.raises(OrganizationNotFoundError, match="Unknown routing conversation"):
+        await conversation_env.service.get_conversation(
+            conversation_env.session,
+            conversation_env.organization_id,
+            record.id,
+            user_id=conversation_env.user_id,
+        )
+    with pytest.raises(OrganizationNotFoundError, match="Unknown routing request"):
+        await conversation_env.service.get_request_payload(
+            conversation_env.session,
+            conversation_env.organization_id,
+            record.id,
+            user_id=conversation_env.user_id,
+            kind="client_request",
+        )
 
 
 @pytest.mark.asyncio

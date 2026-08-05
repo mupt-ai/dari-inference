@@ -20,6 +20,10 @@ import {
   type RoutingConversationSummary,
   type RoutingConversationsPage,
 } from "@/lib/routingConversations";
+import {
+  activitySourceProtocolLabel,
+  type RoutingActivitySourceProtocol,
+} from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
@@ -68,12 +72,14 @@ export function ConversationsView({
   organizationId,
   filters,
   timeRange,
+  sourceProtocols,
   refreshVersion,
   trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   timeRange: TimeRange;
+  sourceProtocols: RoutingActivitySourceProtocol[];
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
@@ -90,9 +96,15 @@ export function ConversationsView({
   const sort = readSort(searchParams);
   const requestedPage = readPage(searchParams.get("page"));
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
-  const activityScopeKey = JSON.stringify([filterScopeKey, "series"]);
+  const protocolScopeKey = JSON.stringify(sourceProtocols);
+  const activityScopeKey = JSON.stringify([
+    filterScopeKey,
+    protocolScopeKey,
+    "series",
+  ]);
   const pageScopeKey = JSON.stringify([
     filterScopeKey,
+    protocolScopeKey,
     "conversations",
     settledConversationQuery,
     sort.column,
@@ -135,6 +147,7 @@ export function ConversationsView({
         {
           ...routingQueryFilters(filters, timeRange),
           bucketSeconds: activityBucketSeconds(timeRange),
+          sourceProtocols,
         },
         controller.signal,
       ),
@@ -149,6 +162,7 @@ export function ConversationsView({
     activityScopeKey,
     activityResource.begin,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
@@ -164,6 +178,7 @@ export function ConversationsView({
         organizationId,
         {
           ...routingQueryFilters(filters, timeRange),
+          sourceProtocols,
           search: settledConversationQuery.trim() || undefined,
           sort,
           limit: CONVERSATIONS_PAGE_SIZE,
@@ -182,6 +197,7 @@ export function ConversationsView({
     pageScopeKey,
     pageResource.begin,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
@@ -425,7 +441,7 @@ function ConversationTable({
       className="w-full table-fixed text-left text-xs"
     >
       <caption className="sr-only">
-        Inferred Chat Completions conversations and their routing activity.
+        Routed conversations and their protocol-scoped model activity.
       </caption>
       <colgroup>
         <col className="w-[54%] md:w-[37%] xl:w-[31%]" />
@@ -578,6 +594,13 @@ function ConversationTable({
                           </span>
                         </span>
                       ))}
+                      <span className="inline-flex shrink-0 items-center gap-2 transition-colors group-hover:text-brand">
+                        <span
+                          className="h-3 w-px shrink-0 bg-border"
+                          aria-hidden="true"
+                        />
+                        {activitySourceProtocolLabel(conversation.source_protocol)}
+                      </span>
                       {conversation.retention !== "retained" ? (
                         <span className="inline-flex shrink-0 items-center gap-2 transition-colors group-hover:text-brand">
                           <span

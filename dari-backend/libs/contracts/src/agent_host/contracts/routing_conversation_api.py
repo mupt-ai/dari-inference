@@ -7,14 +7,15 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .routing_api import RoutingRequestStatus
+from .routing_api import RoutingRequestStatus, RoutingSourceProtocol
 
 
 class RoutingConversationSummaryResponseBody(BaseModel):
-    """Metadata-only summary of one inferred Chat Completions conversation."""
+    """Metadata-only summary of one protocol-scoped routed conversation."""
 
     conversation_ref: str
     conversation_id: str | None
+    source_protocol: RoutingSourceProtocol
     title: str | None
     router_id: str | None
     router_name: str | None
@@ -57,6 +58,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     """One persisted model step within a routed conversation."""
 
     id: str
+    source_protocol: RoutingSourceProtocol
     request_kind: str | None
     status: RoutingRequestStatus
     error_code: str | None
@@ -73,6 +75,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     selector_latency_ms: int | None
     provider_latency_ms: int | None
     total_latency_ms: int | None
+    # Canonical interaction-message count, not a native Responses item count.
     message_count: int
     has_declared_tools: bool
     received_at: datetime
@@ -83,6 +86,8 @@ class RoutingConversationStepResponseBody(BaseModel):
     client_request_url: str | None = None
     client_response_url: str | None = None
     selector_output_url: str | None = None
+    client_request_format: Literal["chat_projection_v1"]
+    client_response_format: RoutingSourceProtocol
 
 
 class RoutingConversationResponseBody(BaseModel):

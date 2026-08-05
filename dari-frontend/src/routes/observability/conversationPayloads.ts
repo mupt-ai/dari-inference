@@ -1,3 +1,5 @@
+import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
+
 export type ConversationInput = {
   role: string;
   text: string;
@@ -27,7 +29,16 @@ export function latestConversationInput(payload: unknown): ConversationInput | n
   };
 }
 
-export function conversationOutput(payload: unknown): ConversationOutput | null {
+export function conversationOutput(
+  payload: unknown,
+  format: RoutingActivitySourceProtocol,
+): ConversationOutput | null {
+  if (format === "openai_responses") return responsesOutput(payload);
+  if (format === "anthropic_messages") return anthropicOutput(payload);
+  return chatCompletionOutput(payload);
+}
+
+function chatCompletionOutput(payload: unknown): ConversationOutput | null {
   const body = objectValue(payload);
   const choices = Array.isArray(body?.choices) ? body.choices : [];
   const firstChoice = objectValue(choices[0]);
@@ -52,6 +63,65 @@ export function conversationOutput(payload: unknown): ConversationOutput | null 
   return { text: contentText(message.content), toolCalls };
 }
 
+function responsesOutput(payload: unknown): ConversationOutput | null {
+  const body = objectValue(payload);
+  if (!body || !Array.isArray(body.output)) return null;
+  const text: string[] = [];
+  const toolCalls: ConversationToolCall[] = [];
+  for (const value of body.output) {
+    const item = objectValue(value);
+    if (!item) continue;
+    const type = stringValue(item.type);
+    if (type === "message") {
+      const content = contentText(item.content);
+      if (content) text.push(content);
+      continue;
+    }
+    if (type !== "function_call" && type !== "custom_tool_call") continue;
+    const name = stringValue(item.name);
+    if (!name) continue;
+    toolCalls.push({
+      id: stringValue(item.call_id) ?? stringValue(item.id),
+      name,
+      arguments:
+        stringValue(item.arguments) ??
+        stringValue(item.input) ??
+        serializedObject(item.input),
+    });
+  }
+  return { text: text.join("\n"), toolCalls };
+}
+
+function anthropicOutput(payload: unknown): ConversationOutput | null {
+  const body = objectValue(payload);
+  if (!body || !Array.isArray(body.content)) return null;
+  const text: string[] = [];
+  const toolCalls: ConversationToolCall[] = [];
+  for (const value of body.content) {
+    const block = objectValue(value);
+    if (!block) continue;
+    const type = stringValue(block.type);
+    if (type === "text") {
+      const valueText = stringValue(block.text);
+      if (valueText) text.push(valueText);
+      continue;
+    }
+    if (type === "image") {
+      text.push("[Image]");
+      continue;
+    }
+    if (type !== "tool_use" && type !== "server_tool_use") continue;
+    const name = stringValue(block.name);
+    if (!name) continue;
+    toolCalls.push({
+      id: stringValue(block.id),
+      name,
+      arguments: serializedObject(block.input),
+    });
+  }
+  return { text: text.join("\n"), toolCalls };
+}
+
 function contentText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
@@ -60,7 +130,10 @@ function contentText(value: unknown): string {
       if (typeof part === "string") return [part];
       const item = objectValue(part);
       if (!item) return [];
-      const text = stringValue(item.text) ?? stringValue(item.content);
+      const text =
+        stringValue(item.text) ??
+        stringValue(item.content) ??
+        stringValue(item.refusal);
       if (text) return [text];
       const type = stringValue(item.type);
       if (type === "image_url" || type === "input_image") return ["[Image]"];
@@ -77,4 +150,14 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 
 function stringValue(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+function serializedObject(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return null;
+  }
 }
