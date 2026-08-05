@@ -288,6 +288,8 @@ class ResolvedRoutingPrefixHit:
     pending_lease_output_text: str | None
     reason: str | None
     updated_at: datetime
+    provider_block_depth: int | None = None
+    prompt_anchor_depth: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1214,6 +1216,8 @@ class ModelRouterService:
                 ),
                 message_depth=entry.message_depth,
                 block_depth=entry.block_depth,
+                provider_block_depth=entry.provider_block_depth,
+                prompt_anchor_depth=entry.prompt_anchor_depth,
                 prompt_tokens=entry.prompt_tokens,
                 benchmark_replay_depth=entry.benchmark_replay_depth,
                 input_tokens=entry.input_tokens,

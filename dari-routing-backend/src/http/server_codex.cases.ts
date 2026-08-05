@@ -298,6 +298,23 @@ test("codex responses treat null previous_response_id as absent", async () => {
   expect(testState.providerCalls).toHaveLength(2);
 });
 
+test("codex responses reject empty input before routing", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [],
+  });
+
+  expect(response.status).toBe(400);
+  const body = await response.json();
+  expect(body.error).toMatchObject({
+    message: "input must include at least one item.",
+    code: "invalid_request_error",
+    param: "input",
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.ingestPayloads).toHaveLength(0);
+});
+
 test("codex responses reject service tiers before routing", async () => {
   const response = await postResponses({
     model: "dari/routing",

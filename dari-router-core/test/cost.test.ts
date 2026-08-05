@@ -81,6 +81,7 @@ function estimates(args: {
   chain?: string[];
   candidates?: string[];
   incomingBlockCount?: number;
+  incomingProviderBlockCountFor?: (model: string) => number;
   newTailChars?: number;
   toolChoiceFp?: string;
   responseFormatFp?: string;
@@ -98,10 +99,14 @@ function estimates(args: {
     candidates,
     hits: sharedChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
     incomingBlockCount: args.incomingBlockCount ?? 3,
-    newTailCharsByCandidate: new Map(
+    incomingProviderBlockCountFor: args.incomingProviderBlockCountFor,
+    promptEstimatesByCandidate: new Map(
       candidates.map((candidate) => [
         routingCandidateKey(candidate),
-        args.newTailChars ?? 4000,
+        {
+          chars: args.newTailChars ?? 4000,
+          reusesStoredPromptTokens: true,
+        },
       ]),
     ),
     toolChoiceFp: args.toolChoiceFp ?? TOOL_FP,
@@ -154,10 +159,15 @@ test("warm anthropic candidate pays read on prefix and write on tail", () => {
   expect(sonnet.est_prompt_tokens).toBe(3000);
   expect(sonnet.est_input_cost_usd).toBeCloseTo((2000 * 0.3 + 1000 * 3.75) / 1e6, 10);
 
-  // Cold cross-tokenizer switch: 2000 × 1.1 + 1000 at plain input rate.
+  // Foreign-model token counts are not evidence for this provider-visible
+  // prompt. The cold candidate reserializes the full prompt as 1000 tokens,
+  // then applies the cross-tokenizer safety margin.
   expect(gpt.warm_tokens).toBe(0);
-  expect(gpt.est_prompt_tokens).toBe(3200);
-  expect(gpt.est_input_cost_usd).toBeCloseTo((3200 * 1.75) / 1e6, 10);
+  expect(gpt.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
+  expect(gpt.est_input_cost_usd).toBeCloseTo(
+    (1000 * CROSS_TOKENIZER_RATIO * 1.75) / 1e6,
+    10,
+  );
   expect(gpt.output_cost_per_mtok).toBe(14);
 });
 
@@ -362,8 +372,11 @@ test("fixed-turn estimates keep thinking-level variants distinct", () => {
     candidates,
     hits: sharedChainHits(["h1"], []),
     incomingBlockCount: 1,
-    newTailCharsByCandidate: new Map(
-      candidates.map((candidate) => [routingCandidateKey(candidate), 4000]),
+    promptEstimatesByCandidate: new Map(
+      candidates.map((candidate) => [
+        routingCandidateKey(candidate),
+        { chars: 4000, reusesStoredPromptTokens: true },
+      ]),
     ),
     toolChoiceFp: TOOL_FP,
     responseFormatFp: FORMAT_FP,
@@ -469,7 +482,7 @@ test("effort-keyed candidates ignore warm prefixes from other reasoning buckets"
   expect(sonnetHigh.warm_tokens).toBe(0);
   expect(gptHigh.warm_tokens).toBe(0);
   expect(sonnetHigh.est_prompt_tokens).toBe(1000);
-  expect(gptHigh.est_prompt_tokens).toBe(1000);
+  expect(gptHigh.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
 
   const [sonnetOff, gptOff] = estimates({ hits, reasoningEffort: "off" });
   expect(sonnetOff.warm_tokens).toBe(2000);
@@ -611,7 +624,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
   }
 });
 
-test("fireworks model-family switches use cross-tokenizer prompt estimates", () => {
+test("foreign-tokenizer history adds a margin to the provider's full prompt estimate", () => {
   const [glm] = estimates({
     candidates: ["fireworks/zai-org/GLM-5.2"],
     hits: [
@@ -629,7 +642,7 @@ test("fireworks model-family switches use cross-tokenizer prompt estimates", () 
   });
 
   expect(glm.warm_tokens).toBe(0);
-  expect(glm.est_prompt_tokens).toBe(Math.round(2000 * CROSS_TOKENIZER_RATIO) + 1000);
+  expect(glm.est_prompt_tokens).toBe(1000 * CROSS_TOKENIZER_RATIO);
 });
 
 test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () => {
@@ -647,6 +660,40 @@ test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () 
   });
   expect(cold.warm_tokens).toBe(0);
   expect(cold.est_input_cost_usd).toBeCloseTo((3000 * 3.75) / 1e6, 10);
+});
+
+test("anthropic lookback uses the candidate's provider-visible block depth", () => {
+  const results = estimates({
+    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    incomingBlockCount: 3,
+    incomingProviderBlockCountFor: (model) =>
+      model.startsWith("anthropic/")
+        ? 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1
+        : 3,
+  });
+  const byModel = new Map(results.map((item) => [item.model, item]));
+
+  expect(byModel.get("anthropic/claude-sonnet-4-6")?.warm_tokens).toBe(0);
+});
+
+test("anthropic lookback falls back to legacy depth for old prefix entries", () => {
+  const [result] = estimates({
+    hits: [hit({ block_depth: 2 })],
+    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
+    incomingProviderBlockCountFor: () =>
+      2 + ANTHROPIC_LOOKBACK_BLOCKS + 100,
+  });
+
+  expect(result.warm_tokens).toBe(2000);
+});
+
+test("provider-depth entries are cold when the caller omits provider depth", () => {
+  const [result] = estimates({
+    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    incomingBlockCount: 3,
+  });
+
+  expect(result.warm_tokens).toBe(0);
 });
 
 test("openai warmth requires the 1024-token cache minimum", () => {
@@ -819,9 +866,15 @@ test("divergent provider chains price each candidate from its own prefix tail", 
     candidates,
     hits,
     incomingBlockCount: 4,
-    newTailCharsByCandidate: new Map([
-      [routingCandidateKey(candidates[0]), 1200],
-      [routingCandidateKey(candidates[1]), 0],
+    promptEstimatesByCandidate: new Map([
+      [
+        routingCandidateKey(candidates[0]),
+        { chars: 1200, reusesStoredPromptTokens: true },
+      ],
+      [
+        routingCandidateKey(candidates[1]),
+        { chars: 0, reusesStoredPromptTokens: true },
+      ],
     ]),
     toolChoiceFp: TOOL_FP,
     responseFormatFp: FORMAT_FP,
@@ -838,7 +891,10 @@ test("a cold OpenAI partition is priced at the write rate, not the input rate", 
     candidates: [candidate],
     hits: sharedChainHits(["h1"], []),
     incomingBlockCount: 1,
-    newTailCharsByCandidate: new Map([[routingCandidateKey(candidate), 40_000]]),
+    promptEstimatesByCandidate: new Map([[
+      routingCandidateKey(candidate),
+      { chars: 40_000, reusesStoredPromptTokens: true },
+    ]]),
     toolChoiceFp: TOOL_FP,
     responseFormatFp: FORMAT_FP,
     pricing,
@@ -859,7 +915,10 @@ test("a provider that does not bill writes still prices fresh tokens as input", 
     candidates: [candidate],
     hits: sharedChainHits(["h1"], []),
     incomingBlockCount: 1,
-    newTailCharsByCandidate: new Map([[routingCandidateKey(candidate), 40_000]]),
+    promptEstimatesByCandidate: new Map([[
+      routingCandidateKey(candidate),
+      { chars: 40_000, reusesStoredPromptTokens: true },
+    ]]),
     toolChoiceFp: TOOL_FP,
     responseFormatFp: FORMAT_FP,
     pricing,

@@ -19,6 +19,7 @@ import { HttpError, errorCode } from "../http/errors";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
+import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
 import {
   selectorTraceFromError,
@@ -109,10 +110,9 @@ export class RequestReporter {
       clientRequestId: string | null;
       credentials: ResolvedRouter;
       routerId: string;
-      payload: ChatCompletionRequest;
       interaction: InteractionRequest;
-      // This request's cache-breakpoint block position (non-system messages).
       blockDepth: number;
+      providerBlockDepthFor: (model: string) => number;
       zdr: boolean;
       strategy: RoutingStrategy;
       receivedAt: Date;
@@ -132,7 +132,7 @@ export class RequestReporter {
       // The request's loose (client-durable) chain for the entry's loose
       // hash tier.
       looseChain: readonly string[];
-      targetByModel: ReadonlyMap<string, ProviderIdentity>;
+      targetsByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
     }
   ) {}
@@ -338,6 +338,10 @@ export class RequestReporter {
       const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
       const requestKindValue = requestKind(a.interaction);
       const inputTokens = tokenCount(usage?.input) ?? 0;
+      // Existing telemetry consumers expect Chat-shaped request fields. Keep
+      // this compatibility projection local to reporting so it cannot become
+      // an input to routing or provider execution.
+      const legacyTelemetryRequest = interactionToChatCompletions(a.interaction);
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       const outputTokens = tokenCount(usage?.output) ?? 0;
@@ -350,7 +354,9 @@ export class RequestReporter {
         outputTokens,
       });
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
-      const selectedTarget = selectedModel ? a.targetByModel.get(selectedModel) : undefined;
+      const selectedTarget = selectedModel
+        ? a.targetsByModel.get(selectedModel)
+        : undefined;
       const completedPrefix =
         outcome.status === "completed" &&
         outcome.interactionOutput &&
@@ -379,6 +385,8 @@ export class RequestReporter {
               target: selectedTarget,
               conversationId: a.conversationId,
               blockDepth: a.blockDepth,
+              providerBlockDepth:
+                a.providerBlockDepthFor(selectedModel),
               fingerprints: a.fingerprints,
               usage,
               benchmarkReplayDepth: benchmarkReplay.depth,
@@ -442,7 +450,7 @@ export class RequestReporter {
         request_kind: requestKindValue,
         received_at: a.receivedAt.toISOString(),
         completed_at: new Date().toISOString(),
-        stream: a.payload.stream === true,
+        stream: a.interaction.stream,
         zdr: a.zdr,
         status: outcome.status,
         error_code: outcome.errorCode ?? null,
@@ -450,16 +458,16 @@ export class RequestReporter {
         conversation_id: a.conversationId,
         prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
-        message_count: a.payload.messages?.length ?? 0,
-        has_tools: Boolean(a.payload.tools?.length),
-        request_metadata: safeRequestMetadata(a.payload),
+        message_count: legacyTelemetryRequest.messages?.length ?? 0,
+        has_tools: Boolean(legacyTelemetryRequest.tools?.length),
+        request_metadata: safeRequestMetadata(legacyTelemetryRequest),
         selected_model: selectedModel,
         selected_provider: selectedProvider,
         provider_key_source: keySource,
         selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
-        client_request_json: JSON.stringify(a.payload),
+        client_request_json: JSON.stringify(legacyTelemetryRequest),
         client_response_json:
           outcome.responseBody ? JSON.stringify(outcome.responseBody) : null,
         selector: selectorTrace
@@ -542,7 +550,7 @@ export class RequestReporter {
           request_kind: requestKindValue,
           status: outcome.status,
           error_code: outcome.errorCode ?? null,
-          stream: a.payload.stream === true,
+          stream: a.interaction.stream,
           zdr: a.zdr,
           strategy: a.strategy,
           selected_model: selectedModel,
@@ -554,8 +562,8 @@ export class RequestReporter {
           fallback_reasoning_effort:
             this.fallbackDecision?.reasoningEffort ?? null,
           provider_key_source: keySource,
-          message_count: a.payload.messages?.length ?? 0,
-          tool_count: a.payload.tools?.length ?? 0,
+          message_count: legacyTelemetryRequest.messages?.length ?? 0,
+          tool_count: legacyTelemetryRequest.tools?.length ?? 0,
           candidate_count: a.costEstimates.length,
           provider_attempt_count: this.providerAttempts.length,
           prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
@@ -607,7 +615,6 @@ function requestKind(interaction: InteractionRequest): "user_message" | "tool_co
   }
   return "other";
 }
-
 
 // Content-free request shape: roles, counts, and option values, never
 // message or tool content. Safe to persist even for ZDR routers, where it is

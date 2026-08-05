@@ -37,6 +37,8 @@ from routing_logs_test_support import (
     routing_log_payload,
 )
 
+HARNESS_CONVERSATION_ID = f"hconv_{'a' * 58}"
+
 
 async def test_record_request_writes_row_blobs_and_prefix_entry(
     log_env: LogEnv,
@@ -94,7 +96,39 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
     assert entry.benchmark_replay_depth == 2510
+    assert entry.provider_block_depth == 5
+    assert entry.prompt_anchor_depth == 3
     assert entry.reasoning_bucket == "high"
+
+
+async def test_harness_conversation_id_round_trips_through_prefix_resolution(
+    log_env: LogEnv,
+) -> None:
+    payload = env_payload(log_env)
+    assert payload.prefix_entry is not None
+    payload = payload.model_copy(
+        update={
+            "conversation_id": HARNESS_CONVERSATION_ID,
+            "prefix_entry": payload.prefix_entry.model_copy(
+                update={"conversation_id": HARNESS_CONVERSATION_ID}
+            ),
+        }
+    )
+
+    result = await log_env.service.record_request(log_env.session, payload)
+    request = await log_env.session.get(RoutingRequest, result.id)
+    assert request is not None
+    assert request.conversation_id == HARNESS_CONVERSATION_ID
+
+    resolved = await log_env.router_service.resolve_router_for_organization(
+        log_env.session,
+        router_id=log_env.router_id,
+        organization_id=log_env.organization_id,
+        prefix_hashes=[PREFIX_HASH],
+    )
+    assert resolved is not None
+    assert len(resolved.prefix_hits) == 1
+    assert resolved.prefix_hits[0].conversation_id == HARNESS_CONVERSATION_ID
 
 
 async def test_record_request_persists_client_correlation_and_activity_shape(

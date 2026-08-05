@@ -215,20 +215,155 @@ test("a prefetched lease is recovered from any recent conversation row", () => {
   expect(broken.pendingLease).toBeUndefined();
 });
 
-test("cross-model anchors size the tail from the candidate's chain", () => {
+test("cross-model history uses the candidate's full provider-visible prompt", () => {
   const prepared = prepareRoute(routeInput({
-    tailCharsFor: (model, hash) =>
-      new Map([
-        [MINI, new Map([["mini-h1", 4]])],
-        [SONNET, new Map([["sonnet-h1", 400]])],
-      ]).get(model)?.get(hash),
+    promptAccounting: {
+      anchorSemantics: "matched_prefix",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (model, anchor) => ({
+        chars: anchor
+          ? new Map([
+              [MINI, new Map([["mini-h1", 4]])],
+              [SONNET, new Map([["sonnet-h1", 400]])],
+            ]).get(model)?.get(anchor.hash) ?? 0
+          : 400,
+        reusesStoredPromptTokens: anchor !== undefined,
+      }),
+    },
   }));
   const estimateByModel = new Map(
     prepared.costEstimates.map((estimate) => [estimate.model, estimate]),
   );
 
   expect(estimateByModel.get(MINI)?.est_prompt_tokens).toBe(2049);
-  expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(2353);
+  expect(estimateByModel.get(SONNET)?.est_prompt_tokens).toBe(110);
+});
+
+test("stored input depth separates prompt accounting from output identity", () => {
+  const baseHit = routeInput().prefixHits?.[0];
+  if (!baseHit) throw new Error("expected prefix fixture");
+  const prepared = prepareRoute(routeInput({
+    prefixHits: [{
+      ...baseHit,
+      hash: "mini-h2",
+      message_depth: 2,
+      prompt_anchor_depth: 1,
+      prompt_tokens: 100,
+    }],
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (_model, anchor) => ({
+        chars: anchor?.hash === "mini-h1" ? 40_000 : 100_000,
+        reusesStoredPromptTokens: anchor?.hash === "mini-h1",
+      }),
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(mini?.est_prompt_tokens).toBe(10_100);
+});
+
+test("response format changes bypass stored prompt token anchors", () => {
+  const anchorsByModel = new Map<string, string | undefined>();
+  const prepared = prepareRoute(routeInput({
+    responseFormatFp: "changed-format",
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (model, anchor) => {
+        anchorsByModel.set(model, anchor?.hash);
+        return {
+          chars: anchor ? 400 : 40_000,
+          reusesStoredPromptTokens: anchor !== undefined,
+        };
+      },
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(anchorsByModel.get(MINI)).toBeUndefined();
+  expect(mini?.warm_tokens).toBe(0);
+  expect(mini?.est_prompt_tokens).toBe(10_000);
+});
+
+test("legacy output identity rows use a conservative full prompt estimate", () => {
+  const baseHit = routeInput().prefixHits?.[0];
+  if (!baseHit) throw new Error("expected prefix fixture");
+  const prepared = prepareRoute(routeInput({
+    prefixHits: [{
+      ...baseHit,
+      hash: "mini-h2",
+      message_depth: 2,
+      prompt_anchor_depth: null,
+      prompt_tokens: 2_000,
+    }],
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (_model, anchor) => ({
+        chars: anchor ? 40_000 : 100_000,
+        reusesStoredPromptTokens: anchor !== undefined,
+      }),
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(mini?.est_prompt_tokens).toBe(25_000);
+  expect(mini?.warm_tokens).toBe(1_920);
+});
+
+test("legacy output identity rows price a fresh tail when full estimates undercut warmth", () => {
+  const baseHit = routeInput().prefixHits?.[0];
+  if (!baseHit) throw new Error("expected prefix fixture");
+  const prepared = prepareRoute(routeInput({
+    prefixHits: [{
+      ...baseHit,
+      hash: "mini-h2",
+      message_depth: 2,
+      prompt_anchor_depth: null,
+      prompt_tokens: 2_000,
+    }],
+    promptAccounting: {
+      anchorSemantics: "stored_input",
+      defaultBlockDepth: 3,
+      providerBlockDepthFor: () => 3,
+      promptEstimateFor: (_model, anchor) => ({
+        chars: anchor ? 40_000 : 4_000,
+        reusesStoredPromptTokens: anchor !== undefined,
+      }),
+    },
+  }));
+  const mini = prepared.costEstimates.find(
+    (estimate) => estimate.model === MINI,
+  );
+
+  expect(mini?.est_prompt_tokens).toBe(2_920);
+  expect(mini?.warm_tokens).toBe(1_920);
+  expect(mini?.est_input_cost_usd).toBeCloseTo(0.000592, 12);
+});
+
+test("prepareCandidates preserves legacy messages and tailCharsFor inputs", () => {
+  const prepared = prepareRoute(routeInput({
+    promptAccounting: undefined,
+    tailCharsFor: (model, hash) =>
+      model === MINI && hash === "mini-h1" ? 40 : undefined,
+  }));
+  const estimateByModel = new Map(
+    prepared.costEstimates.map((estimate) => [estimate.model, estimate]),
+  );
+
+  expect(estimateByModel.get(MINI)?.est_prompt_tokens).toBe(2058);
 });
 
 test("finalizeRoute validates the selector output against the candidates", () => {

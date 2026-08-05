@@ -32,6 +32,7 @@ export function buildCompletedPrefixHit(args: {
   target: ProviderIdentity;
   conversationId: string;
   blockDepth: number;
+  providerBlockDepth: number;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   usage: Record<string, unknown> | null;
   benchmarkReplayDepth: number;
@@ -57,6 +58,8 @@ export function buildCompletedPrefixHit(args: {
     next_reasoning_effort: args.nextReasoningEffort,
     message_depth: args.chain.length + outputExtension.length,
     block_depth: args.blockDepth,
+    provider_block_depth: args.providerBlockDepth,
+    prompt_anchor_depth: args.chain.length,
     input_tokens: inputTokens,
     cache_read_tokens: cacheReadTokens,
     cache_write_tokens: cacheWriteTokens,

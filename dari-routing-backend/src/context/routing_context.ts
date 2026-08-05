@@ -1,31 +1,29 @@
 import {
   prepareCandidates,
-  conversationMessages,
   type ActiveLease,
   type PendingLease,
   type CandidateCostEstimate,
   type CandidateModelMetadata,
   type ChainHits,
-  type ChatCompletionRequest,
   type PrefixHit,
+  type ChatMessage,
   type PreviousDecision,
   type PricingLookup,
   type StrategyCandidateResolution,
 } from "@dari/router-core";
 import { randomUUID } from "node:crypto";
 
-
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
+import { requireCandidateModels } from "../models/ids";
 import { modelMetadataLookup } from "../providers/pi";
 import {
   modelSupportsImageInput,
   modelSupportsHostedWebSearch,
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
-import { validateRoutingRequest } from "../strategies/routing";
+import { selectorMessagesForInteraction } from "../strategies/selector_projection";
 import type { ResolvedRouter } from "../types";
 import {
   interactionPrefixContext,
@@ -33,6 +31,7 @@ import {
   type InteractionPrefixContext,
 } from "./interaction_fingerprint";
 import { pricingLookupForRouter } from "./pricing";
+import { providerPromptAccounting } from "./provider_prompt_accounting";
 
 export type RoutingContext = {
   blockDepth: number;
@@ -54,6 +53,9 @@ export type RoutingContext = {
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
   prefix: InteractionPrefixContext;
+  targetsByModel: ReadonlyMap<string, ProviderIdentity>;
+  selectorMessages: ChatMessage[];
+  providerBlockDepthFor: (model: string) => number;
 };
 
 // Router resolution only needs lookup hashes. Model-specific chains are
@@ -73,7 +75,6 @@ export function derivePrefixLookupHashes(
 export async function buildRoutingContext(args: {
   routerId: string;
   interaction: InteractionRequest;
-  payload: ChatCompletionRequest;
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
   explicitConversationId?: string;
@@ -81,11 +82,18 @@ export async function buildRoutingContext(args: {
   // request clock (experiments) default to now.
   receivedAt?: Date;
 }): Promise<RoutingContext> {
-  const configuredCandidateModels = validateRoutingRequest(
-    args.payload,
+  const configuredCandidateModels = requireCandidateModels(
     args.credentials.enabled_models,
   );
+  const selectorMessages = selectorMessagesForInteraction(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
+  const targetsByModel = new Map<string, ProviderIdentity>();
+  for (const model of configuredCandidateModels) {
+    targetsByModel.set(
+      model,
+      providerIdentityFromModel(metadataLookup(model).model),
+    );
+  }
   const capabilityLookup = (modelId: string): CandidateModelMetadata => {
     const metadata = metadataLookup(modelId);
     return {
@@ -100,8 +108,12 @@ export async function buildRoutingContext(args: {
   const prefix = derivePrefixContext({
     routerId: args.routerId,
     interaction: args.interaction,
-    candidateModels: configuredCandidateModels,
-    metadataLookup,
+    targetsByModel,
+  });
+  const promptAccounting = providerPromptAccounting({
+    request: args.interaction,
+    prefix,
+    targetsByModel,
   });
   const pricing = pricingLookupForRouter(args.credentials);
   // A validated harness identity is authoritative. Matching text from another
@@ -128,9 +140,8 @@ export async function buildRoutingContext(args: {
         config.average_output_tokens ?? null,
       ]),
     ),
-    messages: args.payload.messages ?? [],
+    promptAccounting,
     chainsByModel: prefix.chainByModel,
-    tailCharsFor: tailCharsLookup(args.interaction, prefix),
     // Resolve returns hits up to the control plane's conversation lookback;
     // core narrows them to the warmth window for cost estimation and keeps the
     // rest for conversation identity and the previous decision.
@@ -172,62 +183,34 @@ export async function buildRoutingContext(args: {
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
     prefix,
-  };
-}
-
-/**
- * Sizes the provider-visible tail that follows a matched prefix hash.
- *
- * Routing consults at most one hash per candidate — the anchor it actually
- * matched — so this resolves on demand. Sizing every hash in every chain up
- * front re-serialized a slice of the conversation once per message per model,
- * which grew quadratically and dominated router time on long agent sessions.
- * The tail depends only on where it starts, so results are shared across
- * models rather than recomputed per chain.
- */
-function tailCharsLookup(
-  interaction: InteractionRequest,
-  prefix: InteractionPrefixContext,
-): (model: string, hash: string) => number | undefined {
-  const sizeByItemIndex = new Map<number, number>();
-  return (model, hash) => {
-    const itemIndex = prefix.itemIndexByHashByModel.get(model)?.get(hash);
-    if (itemIndex === undefined) return undefined;
-    const cached = sizeByItemIndex.get(itemIndex);
-    if (cached !== undefined) return cached;
-    const tail = conversationMessages({
-      messages: interactionToChatCompletions({
-        ...interaction,
-        instructions: undefined,
-        items: interaction.items.slice(itemIndex + 1),
-      }).messages,
-    });
-    const size = JSON.stringify(tail).length;
-    sizeByItemIndex.set(itemIndex, size);
-    return size;
+    targetsByModel,
+    selectorMessages,
+    providerBlockDepthFor: promptAccounting.providerBlockDepthFor,
   };
 }
 
 function derivePrefixContext(args: {
   routerId: string;
   interaction: InteractionRequest;
-  candidateModels: string[];
-  metadataLookup: Awaited<ReturnType<typeof modelMetadataLookup>>;
+  targetsByModel: ReadonlyMap<string, ProviderIdentity>;
 }): InteractionPrefixContext {
   try {
-    const targets = new Map<string, ProviderIdentity>();
-    for (const model of args.candidateModels) {
-      targets.set(model, providerIdentityFromModel(args.metadataLookup(model).model));
-    }
-    return interactionPrefixContext(args.routerId, args.interaction, targets);
+    return interactionPrefixContext(
+      args.routerId,
+      args.interaction,
+      args.targetsByModel,
+    );
   } catch (error) {
     console.error("prefix fingerprinting failed", error);
     return {
-      chainByModel: new Map(args.candidateModels.map((model) => [model, []])),
-      itemIndexByHashByModel: new Map(
-        args.candidateModels.map((model) => [model, new Map<string, number>()]),
+      chainByModel: new Map(
+        [...args.targetsByModel].map(([model]) => [model, []]),
       ),
-      targetByModel: new Map(),
+      itemIndexByHashByModel: new Map(
+        [...args.targetsByModel].map(
+          ([model]) => [model, new Map<string, number>()],
+        ),
+      ),
       looseChain: [],
       fingerprints: { tool_choice_fp: "", response_format_fp: "" },
     };

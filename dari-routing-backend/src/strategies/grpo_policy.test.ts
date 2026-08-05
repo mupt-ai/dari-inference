@@ -41,10 +41,7 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
     "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   );
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "fix this deadlock" }],
-    },
+    messages: [{ role: "user", content: "fix this deadlock" }],
     candidates,
     modelFallbackEnabled: true,
     fallbackRequiresDifferentProvider: true,
@@ -98,17 +95,14 @@ test("compacts long policy history exactly like GRPO training", async () => {
     );
   }) as typeof fetch;
 
-  const request = {
-    model: "dari/routing",
-    messages: [
-      { role: "system", content: "coding-agent-instructions" },
-      { role: "user", content: `old-context-${"a".repeat(200_000)}` },
-      { role: "assistant", content: `middle-context-${"b".repeat(200_000)}` },
-      { role: "user", content: `latest-start-${"c".repeat(20_000)}-latest-end` },
-    ],
-  };
+  const messages = [
+    { role: "system", content: "coding-agent-instructions" },
+    { role: "user", content: `old-context-${"a".repeat(200_000)}` },
+    { role: "assistant", content: `middle-context-${"b".repeat(200_000)}` },
+    { role: "user", content: `latest-start-${"c".repeat(20_000)}-latest-end` },
+  ];
   const run = await selectModel({
-    request,
+    messages,
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -127,7 +121,7 @@ test("compacts long policy history exactly like GRPO training", async () => {
   expect(JSON.stringify(run.selectorInput.messages).length).toBeLessThan(
     17_000,
   );
-  expect(JSON.stringify(request.messages).length).toBeGreaterThan(420_000);
+  expect(JSON.stringify(messages).length).toBeGreaterThan(420_000);
 });
 
 test("requires complete configuration for both production selector backends", () => {
@@ -188,10 +182,7 @@ test("negotiates a lease when the policy advertises turn commitments", async () 
   }) as typeof fetch;
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "fix this deadlock" }],
-    },
+    messages: [{ role: "user", content: "fix this deadlock" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -228,7 +219,7 @@ test("rejects a malformed lease-protocol advertisement", async () => {
   }) as typeof fetch;
 
   const selection = selectModel({
-    request: { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
     selectorBackend,
   });
@@ -252,10 +243,7 @@ test("rejects a bare action completion when a lease was required", async () => {
   }) as unknown as typeof fetch;
 
   const selection = selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -282,10 +270,7 @@ test("rejects invalid GRPO policy actions", async () => {
   }) as unknown as typeof fetch;
 
   const selection = selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -377,10 +362,7 @@ test("retries a malformed GRPO action once and retains the rejected output", asy
   }) as typeof fetch;
 
   const run = await selectModel({
-    request: {
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hello" }],
-    },
+    messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates(
       "openai/gpt-4.1-mini",
       "anthropic/claude-sonnet-4-6",
@@ -411,10 +393,7 @@ test("exposes both malformed GRPO attempts in the failed selector trace", async 
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -455,10 +434,7 @@ test("retries an empty GRPO completion envelope before failing", async () => {
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -504,10 +480,7 @@ test("retries a truncated (unparseable) policy body before failing", async () =>
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -551,10 +524,7 @@ test("transport error on retry preserves accumulated rejected output and usage",
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",
@@ -602,10 +572,7 @@ test("failure trace includes accumulated usage across malformed attempts", async
   let thrown: unknown;
   try {
     await selectModel({
-      request: {
-        model: "dari/routing",
-        messages: [{ role: "user", content: "hello" }],
-      },
+      messages: [{ role: "user", content: "hello" }],
       candidates: mediumCandidates(
         "openai/gpt-4.1-mini",
         "anthropic/claude-sonnet-4-6",

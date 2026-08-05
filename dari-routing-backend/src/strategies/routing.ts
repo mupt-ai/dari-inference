@@ -22,18 +22,11 @@ import {
 } from "@dari/router-core";
 import { HttpError } from "../http/errors";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { validateChatCompletionsRequest } from "../protocol/input/chat_completions_validation";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
-import { requireCandidateModels } from "../models/ids";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
 import type { ClientHarness, ResolvedRouter } from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
-
-export function validateRoutingRequest(request: ChatCompletionRequest, enabledModels: string[]): string[] {
-  validateChatCompletionsRequest(request);
-  return requireCandidateModels(enabledModels);
-}
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
 // are already capped and ordered by their caller; this slice protects other
@@ -112,7 +105,7 @@ export type SelectorRun = SelectorTrace & {
 };
 
 export type SelectModelArgs = {
-  request: ChatCompletionRequest;
+  messages: ChatMessage[];
   candidates: RoutingCandidate[];
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
@@ -190,7 +183,7 @@ export async function selectModel(
   const selectorModel = selectorBackend.selectorModel;
   const startedAt = Date.now();
   const contextWindowChars = await selectorBackend.contextWindowChars();
-  const safeMessages = selectorSafeMessages(args.request.messages ?? []);
+  const safeMessages = selectorSafeMessages(args.messages);
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,

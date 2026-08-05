@@ -1,5 +1,5 @@
 import type {
-  ChatCompletionRequest,
+  ChatMessage,
   PreviousDecision,
   RoutingDecision,
   StrategyCandidateResolution,
@@ -17,7 +17,7 @@ export type RoutedDecision = {
 };
 
 type RouteDecisionArgs = {
-  payload: ChatCompletionRequest;
+  selectorMessages: ChatMessage[];
   resolution: StrategyCandidateResolution;
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
@@ -50,7 +50,7 @@ export async function routeDecision(
   }
 
   const run = await selectModel({
-    request: args.payload,
+    messages: args.selectorMessages,
     candidates: resolution.candidates,
     evals: custom
       ? credentials.evals ?? []

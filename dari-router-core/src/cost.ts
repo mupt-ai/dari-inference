@@ -42,6 +42,11 @@ export type ModelPricing = {
 // unknown), never as $0.
 export type PricingLookup = (model: string) => ModelPricing | null;
 
+export type CandidatePromptEstimate = {
+  chars: number;
+  reusesStoredPromptTokens: boolean;
+};
+
 // perModel/perModelBuckets key on raw model-id strings deliberately:
 // entry.model is a verbatim copy of the router's enabled_models entry that
 // served the turn, and candidate lookups use members of the same list, so
@@ -172,20 +177,18 @@ export function selectPromptAnchor(
   reasoningBucket: string,
   cacheScope: ReasoningCacheScopeLookup = reasoningCacheScope
 ): PrefixHit | undefined {
-  const compatible = selectPrefixHit(hits, model, reasoningBucket, cacheScope);
-  if (compatible) return compatible;
-  // A same-model hit here belongs to another effort-keyed cache partition.
-  // Treat this pair as a fresh prompt instead of using that partition's token
-  // count and message depth as its baseline. Models with no history can still
-  // use the deepest cross-model hit for a tokenizer-adjusted estimate.
-  return hits.perModel.has(model) ? undefined : hits.deepest;
+  // Prompt-token baselines are provider/model-specific. Cross-model hits can
+  // recover conversation identity elsewhere, but cannot anchor this model's
+  // provider-visible prompt estimate.
+  return selectPrefixHit(hits, model, reasoningBucket, cacheScope);
 }
 
 export function estimateCandidateCosts(args: {
   candidates: RoutingCandidate[];
   hits: ChainHits;
   incomingBlockCount: number;
-  newTailCharsByCandidate: ReadonlyMap<string, number>;
+  incomingProviderBlockCountFor?: (model: string) => number;
+  promptEstimatesByCandidate: ReadonlyMap<string, CandidatePromptEstimate>;
   toolChoiceFp: string;
   responseFormatFp: string;
   pricing: PricingLookup;
@@ -200,22 +203,35 @@ export function estimateCandidateCosts(args: {
     const price = args.pricing(model);
     const anthropicStyle = isAnthropicFamily(model);
     const openAiStyle = isOpenAiFamily(model);
-    const tailChars = args.newTailCharsByCandidate.get(
+    const promptEstimate = args.promptEstimatesByCandidate.get(
       routingCandidateKey(candidate),
     );
-    if (tailChars === undefined) {
+    if (promptEstimate === undefined) {
       throw new Error(
-        `missing new-tail estimate for ${model}/${reasoningEffort}`,
+        `missing prompt estimate for ${model}/${reasoningEffort}`,
       );
     }
-    const newTokens = Math.ceil(tailChars / CHARS_PER_TOKEN);
     const anchor = selectPromptAnchor(args.hits, model, reasoningEffort, cacheScope);
+    const reusesStoredPromptTokens = promptEstimate.reusesStoredPromptTokens;
+    const serializedTokens = Math.ceil(
+      promptEstimate.chars / CHARS_PER_TOKEN,
+    );
+    const tokenizerReference = anchor ?? args.hits.deepest;
+    const crossesTokenizerFamilies =
+      tokenizerReference !== undefined
+      && tokenizerFamily(model)
+        !== tokenizerFamily(tokenizerReference.entry.model);
+    // Candidate-specific serialization captures provider wire-shape
+    // differences. Preserve the separate pessimistic margin for tokenizer
+    // differences without borrowing the foreign model's measured token count.
+    const newTokens = crossesTokenizerFamilies
+      ? Math.round(serializedTokens * CROSS_TOKENIZER_RATIO)
+      : serializedTokens;
 
     let estPrompt = newTokens;
-    if (anchor) {
+    if (anchor && reusesStoredPromptTokens) {
       const knownTokens = anchor.entry.prompt_tokens;
-      const sameTokenizer = tokenizerFamily(model) === tokenizerFamily(anchor.entry.model);
-      estPrompt = (sameTokenizer ? knownTokens : Math.round(knownTokens * CROSS_TOKENIZER_RATIO)) + newTokens;
+      estPrompt = knownTokens + newTokens;
     }
 
     const hit = selectPrefixHit(args.hits, model, reasoningEffort, cacheScope);
@@ -228,8 +244,13 @@ export function estimateCandidateCosts(args: {
           hit.entry.response_format_fp === args.responseFormatFp
         : hit.entry.response_format_fp === args.responseFormatFp;
       const withinLookback =
-        !anthropicStyle ||
-        args.incomingBlockCount - hit.entry.block_depth <= ANTHROPIC_LOOKBACK_BLOCKS;
+        !anthropicStyle
+        || withinAnthropicLookback({
+          hit: hit.entry,
+          incomingLegacyDepth: args.incomingBlockCount,
+          incomingProviderDepth:
+            args.incomingProviderBlockCountFor?.(model),
+        });
       // Provider minimums apply to the cached prefix being re-read — this
       // candidate's own hit, counted by its own provider — not to the global
       // prompt estimate (which may anchor on another provider's deeper entry).
@@ -241,11 +262,24 @@ export function estimateCandidateCosts(args: {
           : hit.entry.prompt_tokens;
       }
     }
-    // Cross-tokenizer switch-backs can make the deepest global estimate
-    // smaller than this candidate's own provider-counted warm prefix. The
-    // tail after the deepest hit is fresh for every provider, so keep it
-    // billable when clamping the prompt estimate above the warm prefix.
-    estPrompt = Math.max(estPrompt, warmTokens + newTokens);
+    // Anchored estimates contain only a fresh suffix; complete-prompt
+    // estimates (used for legacy rows without an input depth) already include
+    // the warm prefix and must not add it a second time.
+    estPrompt = Math.max(
+      estPrompt,
+      reusesStoredPromptTokens ? warmTokens + newTokens : warmTokens,
+    );
+    // An unanchored hit (for example, a legacy row) leaves only a coarse
+    // complete-prompt estimate. If that estimate undercuts the confirmed warm
+    // prefix, its fresh/cached split is unknowable. Conservatively charge the
+    // coarse estimate as fresh instead of making the fresh portion free.
+    if (
+      warmTokens > 0
+      && !reusesStoredPromptTokens
+      && newTokens <= warmTokens
+    ) {
+      estPrompt = warmTokens + newTokens;
+    }
 
     let estCost: number | null = null;
     if (price) {
@@ -275,6 +309,24 @@ export function estimateCandidateCosts(args: {
         : null,
     } satisfies CandidateCostEstimate;
   });
+}
+
+function withinAnthropicLookback(args: {
+  hit: RouterPrefixHit;
+  incomingLegacyDepth: number;
+  incomingProviderDepth: number | undefined;
+}): boolean {
+  const storedProviderDepth = args.hit.provider_block_depth;
+  if (
+    storedProviderDepth !== undefined
+    && storedProviderDepth !== null
+  ) {
+    if (args.incomingProviderDepth === undefined) return false;
+    const delta = args.incomingProviderDepth - storedProviderDepth;
+    return delta >= 0 && delta <= ANTHROPIC_LOOKBACK_BLOCKS;
+  }
+  const delta = args.incomingLegacyDepth - args.hit.block_depth;
+  return delta >= 0 && delta <= ANTHROPIC_LOOKBACK_BLOCKS;
 }
 
 function fixedTurnCostEstimate(args: {

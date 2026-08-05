@@ -34,7 +34,16 @@ type PiAssistant = {
   timestamp: number;
 };
 
-export function buildContext(request: InteractionRequest, target: ProviderIdentity): Record<string, unknown> {
+export type PiContext = Record<string, unknown> & {
+  messages: Array<Record<string, unknown>>;
+  systemPrompt?: string;
+  tools?: Array<Record<string, unknown>>;
+};
+
+export function buildContext(
+  request: InteractionRequest,
+  target: ProviderIdentity,
+): PiContext {
   const systemParts: string[] = request.instructions ? [request.instructions] : [];
   const messages: Array<Record<string, unknown>> = [];
   const toolCalls = new Map<string, { id: string; name: string }>();
@@ -200,7 +209,7 @@ export function buildContext(request: InteractionRequest, target: ProviderIdenti
   }
   flushAssistant();
 
-  const context: Record<string, unknown> = { messages };
+  const context: PiContext = { messages };
   if (systemParts.length > 0) context.systemPrompt = systemParts.join("\n\n");
   const clientTools = request.tools.filter(
     (tool): tool is Exclude<InteractionTool, { kind: "hosted" }> =>

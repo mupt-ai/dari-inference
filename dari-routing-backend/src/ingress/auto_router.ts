@@ -51,7 +51,7 @@ export async function handleAutoRouterSelect(
     const startedAt = Date.now();
 
     const run: SelectorRun = await grpoPolicy.select({
-      request: payload,
+      messages: preparedMessages,
       candidates,
       ...(previousDecision !== undefined ? { previousDecision } : {}),
       selectorModel: grpoPolicy.selectorModel,
@@ -123,4 +123,3 @@ async function billAutoRouterCall(organizationId: string, startedAt: number): Pr
     },
   );
 }
-
