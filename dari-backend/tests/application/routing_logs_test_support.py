@@ -35,6 +35,43 @@ from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCiph
 BUCKET = "test-routing-logs"
 PREFIX_HASH = "a" * 64
 TOUCHED_HASH = "b" * 64
+IR_REQUEST_METADATA = {
+    "schema_version": 1,
+    "item_counts": {
+        "total": 3,
+        "message": 3,
+        "reasoning": 0,
+        "tool_call": 0,
+        "tool_result": 0,
+        "hosted_tool_call": 0,
+        "hosted_tool_result": 0,
+    },
+    "message_role_counts": {
+        "system": 1,
+        "developer": 0,
+        "user": 1,
+        "assistant": 1,
+    },
+    "tool_call_counts": {"function": 0, "custom": 0, "hosted": 0},
+    "declared_tool_counts": {
+        "total": 0,
+        "function": 0,
+        "custom": 0,
+        "hosted": 0,
+    },
+    "item_content_modality_counts": {"text": 3, "image": 0},
+    "continuation_state_counts": {
+        "total": 0,
+        "openai_reasoning": 0,
+        "anthropic_thinking": 0,
+        "anthropic_redacted_thinking": 0,
+    },
+    "instructions_present": True,
+    "reasoning_history_present": False,
+    "prompt_cache_key_present": False,
+    "user_present": False,
+    "controls": {},
+}
 BLOB_KINDS = (
     "client_request",
     "client_response",
@@ -194,7 +231,7 @@ def routing_log_payload(
         prefix_warm_tokens=2000,
         message_count=3,
         has_tools=False,
-        request_metadata={"message_roles": ["system", "user", "assistant"]},
+        request_metadata=IR_REQUEST_METADATA,
         selected_model="anthropic/claude-sonnet-4-6",
         selected_provider="anthropic",
         provider_key_source="user",

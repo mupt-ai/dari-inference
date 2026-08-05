@@ -28,6 +28,7 @@ from agent_host.db import (
 from routing_logs_test_support import (
     BLOB_KINDS,
     BUCKET,
+    IR_REQUEST_METADATA,
     PREFIX_HASH,
     TOUCHED_HASH,
     LogEnv,
@@ -371,7 +372,7 @@ async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> 
     assert row.provider_total_cost_usd == Decimal("0.003105")
     assert row.selector_reason is None
     assert row.error_message is None
-    assert row.request_metadata == {"message_roles": ["system", "user", "assistant"]}
+    assert row.request_metadata == IR_REQUEST_METADATA
     assert (
         await log_env.session.execute(select(RoutingToolSkillEvent))
     ).scalar_one_or_none() is None
@@ -394,7 +395,10 @@ async def test_record_request_replaces_oversized_json_with_sentinel(
     log_env: LogEnv,
 ) -> None:
     oversized = env_payload(log_env).model_copy(
-        update={"decision_details": {"blob": "x" * (70 * 1024)}}
+        update={
+            "decision_details": {"blob": "x" * (70 * 1024)},
+            "request_metadata": {"blob": "x" * (70 * 1024)},
+        }
     )
     result = await log_env.service.record_request(log_env.session, oversized)
     row = (await log_env.session.execute(select(RoutingRequest))).scalar_one()
@@ -402,6 +406,9 @@ async def test_record_request_replaces_oversized_json_with_sentinel(
     assert row.decision_details is not None
     assert row.decision_details["_truncated"] is True
     assert row.decision_details["size_bytes"] > 64 * 1024
+    assert row.request_metadata is not None
+    assert row.request_metadata["_truncated"] is True
+    assert row.request_metadata["size_bytes"] > 64 * 1024
     # Bounded columns never reject the row.
     assert row.status == "completed"
 
