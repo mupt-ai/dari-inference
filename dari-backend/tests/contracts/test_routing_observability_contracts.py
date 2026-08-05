@@ -21,6 +21,7 @@ def metadata() -> dict[str, object]:
             "tool_call": 1,
             "tool_result": 1,
             "hosted_tool_call": 0,
+            "hosted_tool_result": 0,
         },
         "message_role_counts": {
             "system": 0,
@@ -151,6 +152,23 @@ def test_discards_missing_instruction_presence_for_instruction_messages() -> Non
     candidate["instructions_present"] = False
 
     assert sanitize_routing_request_metadata(candidate) is None
+
+
+def test_hosted_tool_results_do_not_inflate_hosted_call_counts() -> None:
+    candidate = metadata()
+    item_counts = candidate["item_counts"]
+    tool_call_counts = candidate["tool_call_counts"]
+    assert isinstance(item_counts, dict)
+    assert isinstance(tool_call_counts, dict)
+    item_counts.update(
+        tool_call=0,
+        tool_result=0,
+        hosted_tool_call=1,
+        hosted_tool_result=1,
+    )
+    tool_call_counts.update(function=0, hosted=1)
+
+    assert sanitize_routing_request_metadata(candidate) == candidate
 
 
 @pytest.mark.parametrize(

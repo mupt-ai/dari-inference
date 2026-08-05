@@ -199,6 +199,7 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
       tool_call: 0,
       tool_result: 0,
       hosted_tool_call: 0,
+      hosted_tool_result: 0,
     },
     message_role_counts: {
       system: 0,

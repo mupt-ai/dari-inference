@@ -11,6 +11,7 @@ type CountBy<T extends string> = Record<T, number>;
 
 type ItemKind =
   | "hosted_tool_call"
+  | "hosted_tool_result"
   | "message"
   | "reasoning"
   | "tool_call"
@@ -76,6 +77,7 @@ function interactionObservabilityMetadata(
     tool_call: 0,
     tool_result: 0,
     hosted_tool_call: 0,
+    hosted_tool_result: 0,
   };
   const messageRoleCounts: CountBy<MessageRole> = {
     system: 0,
@@ -102,13 +104,14 @@ function interactionObservabilityMetadata(
   };
 
   for (const item of request.items) {
-    itemCounts[item.type] += 1;
     if (item.type === "message") {
+      itemCounts.message += 1;
       messageRoleCounts[item.role] += 1;
       addContentModalities(itemContentModalityCounts, item.content);
       continue;
     }
     if (item.type === "reasoning") {
+      itemCounts.reasoning += 1;
       if (item.continuation) {
         continuationStateCounts.total += 1;
         continuationStateCounts[item.continuation.kind] += 1;
@@ -116,14 +119,21 @@ function interactionObservabilityMetadata(
       continue;
     }
     if (item.type === "tool_call") {
+      itemCounts.tool_call += 1;
       toolCallCounts[item.kind] += 1;
       continue;
     }
     if (item.type === "tool_result") {
+      itemCounts.tool_result += 1;
       addContentModalities(itemContentModalityCounts, item.output);
       continue;
     }
-    toolCallCounts.hosted += 1;
+    if (item.providerType === "tool_search_result") {
+      itemCounts.hosted_tool_result += 1;
+    } else {
+      itemCounts.hosted_tool_call += 1;
+      toolCallCounts.hosted += 1;
+    }
   }
 
   const declaredToolCounts = {

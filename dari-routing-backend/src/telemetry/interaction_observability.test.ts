@@ -142,6 +142,7 @@ test("extracts one bounded content-free schema from the interaction", () => {
       tool_call: 2,
       tool_result: 1,
       hosted_tool_call: 1,
+      hosted_tool_result: 0,
     },
     message_role_counts: {
       system: 0,
@@ -324,6 +325,7 @@ test("extracts Chat Completions facts after ingress", () => {
       tool_call: 1,
       tool_result: 1,
       hosted_tool_call: 0,
+      hosted_tool_result: 0,
     },
     message_role_counts: {
       system: 1,
@@ -413,6 +415,7 @@ test("extracts Responses facts after ingress", () => {
       tool_call: 2,
       tool_result: 2,
       hosted_tool_call: 0,
+      hosted_tool_result: 0,
     },
     tool_call_counts: {
       function: 1,
@@ -518,6 +521,7 @@ test("extracts Anthropic Messages facts after ingress", () => {
       tool_call: 1,
       tool_result: 1,
       hosted_tool_call: 0,
+      hosted_tool_result: 0,
     },
     message_role_counts: {
       system: 0,
@@ -591,12 +595,13 @@ test("normalizes Anthropic server tools without treating references as modalitie
       reasoning: 0,
       tool_call: 0,
       tool_result: 0,
-      hosted_tool_call: 2,
+      hosted_tool_call: 1,
+      hosted_tool_result: 1,
     },
     tool_call_counts: {
       function: 0,
       custom: 0,
-      hosted: 2,
+      hosted: 1,
     },
     declared_tool_counts: {
       total: 1,

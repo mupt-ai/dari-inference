@@ -23,6 +23,7 @@ class _RoutingItemCounts(_RoutingObservabilityModel):
     tool_call: _Count
     tool_result: _Count
     hosted_tool_call: _Count
+    hosted_tool_result: _Count
 
     @model_validator(mode="after")
     def validate_total(self) -> _RoutingItemCounts:
@@ -32,6 +33,7 @@ class _RoutingItemCounts(_RoutingObservabilityModel):
             + self.tool_call
             + self.tool_result
             + self.hosted_tool_call
+            + self.hosted_tool_result
         ):
             raise ValueError("item count total does not match item-kind counts")
         return self

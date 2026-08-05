@@ -167,6 +167,7 @@ def _request_observability_metadata() -> dict[str, Any]:
             "tool_call": 0,
             "tool_result": 0,
             "hosted_tool_call": 0,
+            "hosted_tool_result": 0,
         },
         "message_role_counts": {
             "system": 1,

@@ -53,8 +53,8 @@ than being duplicated inside this JSON object.
 
 Schema version 1 contains only bounded structural facts:
 
-- item counts by normalized message, reasoning, tool-call, tool-result, and
-  hosted-tool-history kind;
+- item counts by normalized message, reasoning, tool-call, tool-result,
+  hosted-tool-call, and hosted-tool-result kind;
 - message counts by normalized role;
 - tool-call history and declared-tool counts by function, custom, and hosted
   kind;
