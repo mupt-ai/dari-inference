@@ -65,6 +65,29 @@ Schema version 1 contains only bounded structural facts:
 - approved control enums and booleans for reasoning, response format, tool
   choice, and parallel tool calls.
 
+### Schema Evolution
+
+The version identifies the shape and meaning of `request_metadata`; it does
+not version the database schema, `InteractionRequest`, or the ingress
+protocol. Existing rows without `schema_version` are legacy metadata, not
+version 1.
+
+Keep version 1 for compatible extraction or validation fixes. Optional,
+additive fields may also remain version 1 when their absence is valid and all
+existing fields retain the same meaning. Roll those additions out backend
+first: the control plane must accept the optional field before the routing
+runtime emits it.
+
+Increment the version for incompatible changes, including renamed or removed
+fields, changed field types or meanings, newly required fields, or a
+reorganized structure. Add control-plane support for both versions before a
+routing runtime emits the new one. Version-specific parsing belongs at the
+ingest/read normalization boundary; Activity queries should consume one
+normalized representation rather than branch on versions throughout the
+application. If frequently queried metadata changes often, promote it to
+typed database columns with a migration instead of accumulating JSON schema
+versions.
+
 It never contains text, tool or skill names, arguments, results, IDs, cache-key
 values, continuation payloads, image bytes or URLs, client metadata, or
 inferred labels. The same metadata is permitted on ZDR rows. Malformed optional
