@@ -330,13 +330,19 @@ def _searchable_conversation_rows(
     ).select_from(relation)
     if filters.search:
         statement = statement.where(
-            _conversation_search_criterion(grouped, filters.search)
+            _conversation_search_criterion(
+                grouped,
+                organization_id=organization_id,
+                query=filters.search,
+            )
         )
     return statement.subquery()
 
 
 def _conversation_search_criterion(
     grouped: Subquery,
+    *,
+    organization_id: str,
     query: str,
 ) -> ActivityCriterion:
     return or_(
@@ -350,6 +356,26 @@ def _conversation_search_criterion(
         grouped.c.attributed_user_id.icontains(query, autoescape=True),
         User.display_name.icontains(query, autoescape=True),
         User.email.icontains(query, autoescape=True),
+        select(literal(1))
+        .where(
+            RoutingRequest.organization_id == organization_id,
+            RoutingRequest.source_protocol == grouped.c.source_protocol,
+            activity_conversation_key() == grouped.c.conversation_key,
+            nullable_columns_equal(
+                RoutingRequest.router_id,
+                grouped.c.router_id,
+            ),
+            nullable_columns_equal(
+                RoutingRequest.api_key_id,
+                grouped.c.api_key_id,
+            ),
+            nullable_columns_equal(
+                RoutingRequest.attributed_user_id,
+                grouped.c.attributed_user_id,
+            ),
+            RoutingRequest.conversation_title.icontains(query, autoescape=True),
+        )
+        .exists(),
     )
 
 

@@ -643,6 +643,48 @@ async def test_conversation_search_filters_complete_result_set_before_pagination
 
 
 @pytest.mark.asyncio
+async def test_conversation_search_matches_latest_title_outside_date_window(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add_all(
+        [
+            _request(
+                conversation_env,
+                suffix="title-before-window",
+                at=START - timedelta(days=1),
+                conversation_id="titled-conversation",
+                api_key_id=conversation_env.primary_key_id,
+                title="Review Authentication Edge Cases",
+            ),
+            _request(
+                conversation_env,
+                suffix="title-inside-window",
+                at=START,
+                conversation_id="titled-conversation",
+                api_key_id=conversation_env.primary_key_id,
+            ),
+        ]
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+            search="authentication edge",
+        ),
+    )
+
+    assert page.conversation_count == 1
+    assert [item.title for item in page.conversations] == [
+        "Review Authentication Edge Cases"
+    ]
+
+
+@pytest.mark.asyncio
 async def test_blank_conversation_id_uses_request_fallback_consistently(
     conversation_env: ConversationEnv,
 ) -> None:

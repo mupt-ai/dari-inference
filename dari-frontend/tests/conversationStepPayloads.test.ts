@@ -48,6 +48,54 @@ test("keeps the request visible when the retained response cannot be loaded", as
   expect(payloads.response.error).toBe("Response object is unavailable");
 });
 
+test("ignores trailing system metadata after the latest user input", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    responseFormat: "anthropic_messages",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      messages: [
+        { role: "system", content: "Claude Code system prompt" },
+        { role: "user", content: "Use Bash exactly once." },
+        { role: "system", content: "Loaded skills and agent metadata" },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toEqual({
+    role: "user",
+    text: "Use Bash exactly once.",
+    toolCallId: null,
+  });
+});
+
+test("prefers a tool result over trailing system metadata", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    responseFormat: "openai_responses",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      messages: [
+        { role: "user", content: "Read the file." },
+        {
+          role: "tool",
+          content: "File contents",
+          tool_call_id: "call_123",
+        },
+        { role: "system", content: "Runtime metadata" },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toEqual({
+    role: "tool",
+    text: "File contents",
+    toolCallId: "call_123",
+  });
+});
+
 test("reads typed Responses messages and tool calls without treating reasoning as text", async () => {
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",

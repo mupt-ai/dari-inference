@@ -20,7 +20,14 @@ export type ConversationOutput = {
 export function latestConversationInput(payload: unknown): ConversationInput | null {
   const body = objectValue(payload);
   const messages = Array.isArray(body?.messages) ? body.messages : [];
-  const message = objectValue(messages.at(-1));
+  const message =
+    [...messages]
+      .reverse()
+      .map(objectValue)
+      .find((candidate) => {
+        const role = stringValue(candidate?.role);
+        return role === "user" || role === "tool";
+      }) ?? objectValue(messages.at(-1));
   if (!message) return null;
   return {
     role: stringValue(message.role) ?? "input",
