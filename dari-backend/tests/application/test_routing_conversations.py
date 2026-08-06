@@ -685,6 +685,39 @@ async def test_conversation_search_matches_latest_title_outside_date_window(
 
 
 @pytest.mark.asyncio
+async def test_conversation_search_ignores_hidden_non_chat_titles(
+    conversation_env: ConversationEnv,
+) -> None:
+    conversation_env.session.add(
+        _request(
+            conversation_env,
+            suffix="responses-hidden-title",
+            at=START,
+            conversation_id="responses-hidden-title",
+            api_key_id=conversation_env.primary_key_id,
+            source_protocol="openai_responses",
+            title="Hidden Responses Title",
+        )
+    )
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=1),
+            source_protocols=("openai_responses",),
+            search="hidden responses",
+        ),
+    )
+
+    assert page.conversation_count == 0
+    assert page.conversations == ()
+
+
+@pytest.mark.asyncio
 async def test_blank_conversation_id_uses_request_fallback_consistently(
     conversation_env: ConversationEnv,
 ) -> None:
