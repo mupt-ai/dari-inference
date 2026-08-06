@@ -41,13 +41,14 @@ export function activitySourceProtocols(
   const protocols = ROUTING_ACTIVITY_SOURCE_PROTOCOLS.filter((protocol) =>
     requested.has(protocol),
   );
-  return protocols.length ? protocols : [...ROUTING_ACTIVITY_SOURCE_PROTOCOLS];
+  return protocols;
 }
 
 export function activitySourceScopeParam(
   values: readonly RoutingActivitySourceProtocol[],
 ): string {
   const protocols = activitySourceProtocols(values);
+  if (!protocols.length) return "none";
   return protocols.length === ROUTING_ACTIVITY_SOURCE_PROTOCOLS.length
     ? "all"
     : protocols.join(",");

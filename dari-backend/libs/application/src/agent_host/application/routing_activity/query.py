@@ -187,8 +187,6 @@ def validated_activity_source_protocols(
     source_protocols: Sequence[str],
 ) -> RoutingActivitySourceProtocols:
     requested = set(source_protocols)
-    if not requested:
-        raise ValueError("Select at least one Activity source protocol.")
     unsupported = requested.difference(SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS)
     if unsupported:
         names = ", ".join(sorted(unsupported))

@@ -235,7 +235,7 @@ function ConversationStepRow({
       {expanded ? (
         <div
           id={contentId}
-          className="border-t border-border bg-background/30 px-4 py-4 sm:px-10"
+          className="border-t border-border bg-background/30 px-4 py-4 sm:px-5"
         >
           {loading ? (
             <div className="space-y-3">

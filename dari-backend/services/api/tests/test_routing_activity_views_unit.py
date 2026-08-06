@@ -505,9 +505,12 @@ def test_activity_source_scope_supports_subsets_and_all_alias() -> None:
         "anthropic_messages, openai_chat,anthropic_messages",
         default=default,
     ) == ("openai_chat", "anthropic_messages")
+    assert activity_source_protocols("none", default=default) == ()
 
     with pytest.raises(ValueError, match="cannot be combined"):
         activity_source_protocols("all,openai_chat", default=default)
+    with pytest.raises(ValueError, match="cannot be combined"):
+        activity_source_protocols("none,openai_chat", default=default)
     with pytest.raises(ValueError, match="legacy_unknown"):
         activity_source_protocols("legacy_unknown", default=default)
 

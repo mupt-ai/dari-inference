@@ -70,6 +70,16 @@ export function activityFiltersFromSearchParams(
     rangeEnd !== null &&
     Date.parse(rangeStart) <= Date.parse(rangeEnd);
   const status = params.get("status");
+  const sourceScopeValues = params.getAll("source_scope");
+  const requestedSourceProtocols = activitySourceProtocols(sourceScopeValues);
+  const explicitlySelectedNone = sourceScopeValues.some((value) =>
+    value.split(",").some((part) => part.trim() === "none"),
+  );
+  const sourceProtocols = requestedSourceProtocols.length
+    ? requestedSourceProtocols
+    : explicitlySelectedNone
+      ? []
+      : [...ROUTING_ACTIVITY_SOURCE_PROTOCOLS];
 
   return {
     range: customRangeValid ? "custom" : range === "custom" ? "1w" : range,
@@ -83,7 +93,7 @@ export function activityFiltersFromSearchParams(
     provider: params.get("provider") || DEFAULT_FILTERS.provider,
     status:
       status && REQUEST_STATUSES.has(status) ? status : DEFAULT_FILTERS.status,
-    sourceProtocols: activitySourceProtocols(params.getAll("source_scope")),
+    sourceProtocols,
   };
 }
 
@@ -165,7 +175,9 @@ export function replaceActivityFilterParams(
   if (filters.status !== DEFAULT_FILTERS.status) {
     params.set("status", filters.status);
   }
-  if (
+  if (sourceProtocols.length === 0) {
+    params.set("source_scope", "none");
+  } else if (
     sourceProtocols.length !== ROUTING_ACTIVITY_SOURCE_PROTOCOLS.length
   ) {
     for (const protocol of sourceProtocols) {

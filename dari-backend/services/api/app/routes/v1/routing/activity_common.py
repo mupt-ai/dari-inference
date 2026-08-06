@@ -156,6 +156,12 @@ def activity_source_protocols(
                 "Activity source scope 'all' cannot be combined with protocols."
             )
         return SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
+    if "none" in values:
+        if len(values) != 1:
+            raise ValueError(
+                "Activity source scope 'none' cannot be combined with protocols."
+            )
+        return ()
     return validated_activity_source_protocols(values)
 
 
