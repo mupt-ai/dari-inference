@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 from sqlalchemy import (
     ColumnElement,
@@ -200,13 +200,9 @@ def validated_activity_source_protocols(
 
 def activity_source_protocol(value: str | None) -> RoutingSourceProtocol:
     """Return a typed protocol after validating a persisted database value."""
-    if value == "openai_chat":
-        return "openai_chat"
-    if value == "openai_responses":
-        return "openai_responses"
-    if value == "anthropic_messages":
-        return "anthropic_messages"
-    raise ValueError("Routing request has an unsupported Activity source protocol.")
+    if value not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS:
+        raise ValueError("Routing request has an unsupported Activity source protocol.")
+    return cast(RoutingSourceProtocol, value)
 
 
 def organization_time_criteria(
