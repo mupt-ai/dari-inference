@@ -11,6 +11,7 @@ from agent_host.application import (
     OrganizationPermissionError,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
+    RoutingToolSkillInventoryQuery,
 )
 from agent_host.db import OrganizationMembership
 from agent_host.domain import OrganizationRole
@@ -1103,6 +1104,39 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     assert read.top_identity.uses == 2
     assert sum(point.uses for point in activity.series) == 4
 
+    inventory_filters = RoutingActivityModelsFilters(
+        start=start,
+        end=start + timedelta(hours=2),
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    )
+    first_page = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=inventory_filters,
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(
+            sort_by="name",
+            sort_direction="asc",
+            limit=1,
+        ),
+    )
+    assert first_page.total_items == 2
+    assert [item.capability_id for item in first_page.items] == ["apply_patch"]
+    assert first_page.next_offset == 1
+
+    searched = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=inventory_filters,
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(search="read", limit=1),
+    )
+    assert searched.total_items == 1
+    assert [item.capability_id for item in searched.items] == ["Read"]
+    assert searched.next_offset is None
+
     responses_only = await activity_env.service.tool_skills(
         activity_env.session,
         activity_env.organization_id,
@@ -1157,6 +1191,56 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
         (activity_env.assigned_key_id, 2)
     ]
     assert sum(point.uses for point in detail.series) == 3
+
+
+@pytest.mark.asyncio
+async def test_tool_inventory_searches_beyond_activity_item_cap(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 21, tzinfo=UTC)
+    activity_env.session.add(
+        make_request(
+            activity_env,
+            suffix="large-tool-inventory",
+            received_at=start,
+            api_key_id=activity_env.assigned_key_id,
+            attributed_user_id=activity_env.user_id,
+        )
+    )
+    await activity_env.session.flush()
+    activity_env.session.add_all(
+        [
+            make_tool_skill_event(
+                suffix=f"large-tool-{index}",
+                request_suffix="large-tool-inventory",
+                ordinal=index,
+                event_type="tool_call",
+                capability_id=f"inventory_tool_{index:04d}",
+            )
+            for index in range(1_005)
+        ]
+    )
+    await activity_env.session.commit()
+
+    page = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(
+            search="inventory_tool_1004",
+            limit=20,
+        ),
+    )
+
+    assert page.total_items == 1
+    assert [item.capability_id for item in page.items] == ["inventory_tool_1004"]
+    assert page.next_offset is None
 
 
 @pytest.mark.asyncio

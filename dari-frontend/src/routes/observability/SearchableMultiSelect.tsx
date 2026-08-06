@@ -132,7 +132,7 @@ export function SearchableMultiSelect({
         <DialogPrimitive.Content
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-h-[min(42rem,calc(100vh-2rem))] max-w-4xl overflow-hidden border border-border"
+            "flex max-h-[min(42rem,calc(100dvh-2rem))] max-w-4xl flex-col overflow-hidden border border-border"
           )}
         >
           <div className="flex items-start justify-between gap-4">
@@ -155,9 +155,9 @@ export function SearchableMultiSelect({
             </DialogPrimitive.Close>
           </div>
 
-          <form onSubmit={apply}>
-            <div className="mt-5 grid min-h-0 border-y border-border md:grid-cols-2">
-              <section className="min-w-0 py-4 md:pr-5">
+          <form onSubmit={apply} className="flex min-h-0 flex-1 flex-col">
+            <div className="mt-5 grid min-h-0 flex-1 overflow-y-auto border-y border-border md:grid-cols-2 md:overflow-hidden">
+              <section className="min-w-0 py-4 md:flex md:min-h-0 md:flex-col md:pr-5">
                 <label htmlFor={searchId} className="sr-only">
                   Search {countLabel}
                 </label>
@@ -194,7 +194,7 @@ export function SearchableMultiSelect({
                   </button>
                 </div>
 
-                <fieldset className="mt-3 max-h-72 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <fieldset className="mt-3 max-h-72 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] md:min-h-0 md:max-h-none md:flex-1 [&::-webkit-scrollbar]:hidden">
                   <legend className="sr-only">Available {countLabel}</legend>
                   {visibleOptions.length ? (
                     visibleOptions.map((option) => {
@@ -226,7 +226,7 @@ export function SearchableMultiSelect({
                 </fieldset>
               </section>
 
-              <section className="min-w-0 border-t border-border py-4 md:border-l md:border-t-0 md:pl-5">
+              <section className="min-w-0 border-t border-border py-4 md:flex md:min-h-0 md:flex-col md:border-l md:border-t-0 md:pl-5">
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <h3 className="font-medium text-foreground">
                     Selected ({selectedOptions.length}
@@ -241,7 +241,7 @@ export function SearchableMultiSelect({
                     Clear
                   </button>
                 </div>
-                <div className="mt-3 max-h-80 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="mt-3 max-h-80 space-y-1 overflow-y-auto py-1 [scrollbar-width:none] md:min-h-0 md:max-h-none md:flex-1 [&::-webkit-scrollbar]:hidden">
                   {selectedOptions.length ? (
                     selectedOptions.map((option) => (
                       <div
@@ -268,7 +268,7 @@ export function SearchableMultiSelect({
               </section>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-5 flex shrink-0 justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>

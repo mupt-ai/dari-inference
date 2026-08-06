@@ -40,11 +40,15 @@ from .people_types import (
 from .tool_skill_activity import (
     load_tool_skill_activity,
     load_tool_skill_detail,
+    load_tool_skill_inventory,
 )
 from .tool_skill_types import (
     MAX_SELECTED_SERIES,
+    TOOL_SKILL_INVENTORY_MAX_LIMIT,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
+    RoutingToolSkillInventoryPage,
+    RoutingToolSkillInventoryQuery,
     ToolSkillMode,
 )
 
@@ -267,6 +271,33 @@ class RoutingActivityService:
             ],
         )
 
+    async def tool_skill_inventory(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        filters: RoutingActivityModelsFilters,
+        mode: ToolSkillMode,
+        query: RoutingToolSkillInventoryQuery,
+    ) -> RoutingToolSkillInventoryPage:
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized = validated_models_filters(filters)
+        return await load_tool_skill_inventory(
+            session,
+            organization_id=organization_id,
+            mode=mode,
+            criteria=[
+                *base_criteria(organization_id, normalized),
+                *dimension_criteria(normalized),
+            ],
+            query=_validated_inventory_query(query),
+        )
+
 
 def _validated_series_ids(series_ids: tuple[str, ...]) -> tuple[str, ...]:
     normalized = tuple(dict.fromkeys(series_ids))
@@ -275,3 +306,29 @@ def _validated_series_ids(series_ids: tuple[str, ...]) -> tuple[str, ...]:
     if any(not series_id or len(series_id) > 512 for series_id in normalized):
         raise ValueError("Tool or skill series IDs must contain 1 to 512 characters.")
     return normalized
+
+
+def _validated_inventory_query(
+    query: RoutingToolSkillInventoryQuery,
+) -> RoutingToolSkillInventoryQuery:
+    search = query.search.strip()
+    if len(search) > 200:
+        raise ValueError("Tool or skill search must be at most 200 characters.")
+    if query.sort_by not in {"name", "uses", "latest"}:
+        raise ValueError("Unsupported tool or skill sort column.")
+    if query.sort_direction not in {"asc", "desc"}:
+        raise ValueError("Unsupported tool or skill sort direction.")
+    if not 1 <= query.limit <= TOOL_SKILL_INVENTORY_MAX_LIMIT:
+        raise ValueError(
+            "Tool or skill page limit must be between "
+            f"1 and {TOOL_SKILL_INVENTORY_MAX_LIMIT}."
+        )
+    if query.offset < 0:
+        raise ValueError("Tool or skill page offset must be non-negative.")
+    return RoutingToolSkillInventoryQuery(
+        search=search,
+        sort_by=query.sort_by,
+        sort_direction=query.sort_direction,
+        limit=query.limit,
+        offset=query.offset,
+    )

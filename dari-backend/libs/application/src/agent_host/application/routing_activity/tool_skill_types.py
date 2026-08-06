@@ -10,6 +10,10 @@ ToolSkillMode = Literal["tools", "skills"]
 MAX_ACTIVITY_ITEMS = 1000
 DEFAULT_SERIES_COUNT = 5
 MAX_SELECTED_SERIES = 10
+TOOL_SKILL_INVENTORY_DEFAULT_LIMIT = 20
+TOOL_SKILL_INVENTORY_MAX_LIMIT = 100
+ToolSkillInventorySort = Literal["name", "uses", "latest"]
+SortDirection = Literal["asc", "desc"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +55,22 @@ class RoutingToolSkillActivity:
     items: tuple[RoutingToolSkillItem, ...]
     series: tuple[RoutingToolSkillSeriesPoint, ...]
     selected_series_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillInventoryQuery:
+    search: str = ""
+    sort_by: ToolSkillInventorySort = "uses"
+    sort_direction: SortDirection = "desc"
+    limit: int = TOOL_SKILL_INVENTORY_DEFAULT_LIMIT
+    offset: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillInventoryPage:
+    total_items: int
+    items: tuple[RoutingToolSkillItem, ...]
+    next_offset: int | None
 
 
 @dataclass(frozen=True, slots=True)

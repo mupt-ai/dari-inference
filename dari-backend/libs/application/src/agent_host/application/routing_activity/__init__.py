@@ -58,15 +58,20 @@ from .query import (
 )
 from .service import RoutingActivityService
 from .tool_skill_types import (
+    TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
+    TOOL_SKILL_INVENTORY_MAX_LIMIT,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
     RoutingToolSkillIdentity,
     RoutingToolSkillIdentityApiKey,
     RoutingToolSkillItem,
+    RoutingToolSkillInventoryPage,
+    RoutingToolSkillInventoryQuery,
     RoutingToolSkillSeriesPoint,
     RoutingToolSkillSource,
     RoutingToolSkillTopIdentity,
     RoutingToolSkillVersion,
+    ToolSkillInventorySort,
 )
 
 __all__ = [
@@ -80,6 +85,8 @@ __all__ = [
     "PEOPLE_KEYS_DEFAULT_LIMIT",
     "PEOPLE_KEYS_MAX_LIMIT",
     "SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS",
+    "TOOL_SKILL_INVENTORY_DEFAULT_LIMIT",
+    "TOOL_SKILL_INVENTORY_MAX_LIMIT",
     "RoutingActivityActivePeoplePoint",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",
@@ -121,9 +128,12 @@ __all__ = [
     "RoutingToolSkillIdentity",
     "RoutingToolSkillIdentityApiKey",
     "RoutingToolSkillItem",
+    "RoutingToolSkillInventoryPage",
+    "RoutingToolSkillInventoryQuery",
     "RoutingToolSkillSeriesPoint",
     "RoutingToolSkillSource",
     "RoutingToolSkillTopIdentity",
     "RoutingToolSkillVersion",
+    "ToolSkillInventorySort",
     "validated_activity_source_protocols",
 ]

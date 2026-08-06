@@ -9,11 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
+    TOOL_SKILL_INVENTORY_MAX_LIMIT,
     RoutingActivityService,
+    RoutingToolSkillInventoryQuery,
 )
 from agent_host.contracts import (
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
+    RoutingToolSkillInventoryResponseBody,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -30,6 +34,7 @@ from app.routes.v1.routing.activity_common import (
 from app.routes.v1.routing.activity_tool_responses import (
     tool_skill_activity_response,
     tool_skill_detail_response,
+    tool_skill_inventory_response,
 )
 
 router = APIRouter()
@@ -63,6 +68,49 @@ async def get_routing_tool_skill_activity(
             series_ids=tuple(series_id or ()),
         )
     return tool_skill_activity_response(activity)
+
+
+@router.get(
+    "/tools-skills/inventory",
+    response_model=RoutingToolSkillInventoryResponseBody,
+)
+async def get_routing_tool_skill_inventory(
+    mode: Literal["tools", "skills"],
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
+    search: Annotated[str, Query(max_length=200)] = "",
+    sort_by: Literal["name", "uses", "latest"] = "uses",
+    sort_direction: Literal["asc", "desc"] = "desc",
+    limit: int = Query(
+        default=TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
+        ge=1,
+        le=TOOL_SKILL_INVENTORY_MAX_LIMIT,
+    ),
+    offset: int = Query(default=0, ge=0),
+    query: ActivityQuery = Depends(get_activity_query),
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: RoutingActivityService = Depends(get_routing_activity_service),
+) -> RoutingToolSkillInventoryResponseBody:
+    with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
+        page = await service.tool_skill_inventory(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+            filters=query.models_filters(source_protocols=selected_protocols),
+            mode=mode,
+            query=RoutingToolSkillInventoryQuery(
+                search=search,
+                sort_by=sort_by,
+                sort_direction=sort_direction,
+                limit=limit,
+                offset=offset,
+            ),
+        )
+    return tool_skill_inventory_response(page)
 
 
 @router.get(

@@ -2424,7 +2424,7 @@ class RoutingPrefixEntry(Base):
 
 
 class RoutingRequest(Base):
-    """One chat-completions request served by the routing runtime.
+    """One inference request served by the routing runtime.
 
     One wide row per request: request metadata, the selector run
     (``selector_*`` columns), the provider execution (``provider_*``

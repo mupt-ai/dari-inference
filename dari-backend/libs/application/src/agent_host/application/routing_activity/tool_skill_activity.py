@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -24,6 +24,8 @@ from .tool_skill_types import (
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
     RoutingToolSkillItem,
+    RoutingToolSkillInventoryPage,
+    RoutingToolSkillInventoryQuery,
     RoutingToolSkillSeriesPoint,
     RoutingToolSkillSource,
     RoutingToolSkillVersion,
@@ -154,6 +156,84 @@ async def load_tool_skill_detail(
             else ()
         ),
         sources=await _load_sources(session, criteria, event_type, capability_id),
+    )
+
+
+async def load_tool_skill_inventory(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    mode: ToolSkillMode,
+    criteria: ActivityCriteria,
+    query: RoutingToolSkillInventoryQuery,
+) -> RoutingToolSkillInventoryPage:
+    event_type = _event_type(mode)
+    aggregate = _item_statement(criteria, event_type).subquery()
+    filtered = select(aggregate)
+    if query.search:
+        filtered = filtered.where(
+            or_(
+                aggregate.c.capability_id.icontains(query.search, autoescape=True),
+                aggregate.c.observed_name.icontains(query.search, autoescape=True),
+            )
+        )
+    filtered_rows = filtered.subquery()
+    total_items = int(
+        (
+            await session.execute(select(func.count()).select_from(filtered_rows))
+        ).scalar_one()
+    )
+    sort_expression = {
+        "name": func.lower(filtered_rows.c.observed_name),
+        "uses": filtered_rows.c.uses,
+        "latest": filtered_rows.c.latest_at,
+    }[query.sort_by]
+    ordered_sort = (
+        sort_expression.asc()
+        if query.sort_direction == "asc"
+        else sort_expression.desc()
+    )
+    rows = (
+        await session.execute(
+            select(filtered_rows)
+            .order_by(ordered_sort, filtered_rows.c.capability_id)
+            .offset(query.offset)
+            .limit(query.limit + 1)
+        )
+    ).all()
+    has_more = len(rows) > query.limit
+    page_rows = rows[: query.limit]
+    item_rows = [
+        _ToolSkillItemRow(
+            capability_id=str(row.capability_id),
+            observed_name=str(row.observed_name),
+            uses=int(row.uses or 0),
+            latest_at=row.latest_at,
+        )
+        for row in page_rows
+    ]
+    identities = await load_tool_skill_item_identities(
+        session,
+        organization_id=organization_id,
+        criteria=criteria,
+        event_type=event_type,
+        capability_ids=tuple(row.capability_id for row in item_rows),
+    )
+    items = tuple(
+        RoutingToolSkillItem(
+            capability_id=row.capability_id,
+            observed_name=row.observed_name,
+            uses=row.uses,
+            identity_count=len(identities.get(row.capability_id, ())),
+            top_identity=(identities.get(row.capability_id, ()) or (None,))[0],
+            latest_at=row.latest_at,
+        )
+        for row in item_rows
+    )
+    return RoutingToolSkillInventoryPage(
+        total_items=total_items,
+        items=items,
+        next_offset=query.offset + query.limit if has_more else None,
     )
 
 
