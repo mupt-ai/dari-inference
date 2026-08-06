@@ -147,6 +147,9 @@ class ModelRouterSummary:
     routing_strategy: str = ROUTING_STRATEGY_SLM
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
+    model_output_token_overrides: dict[str, dict[str, int]] = field(
+        default_factory=dict
+    )
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
@@ -655,6 +658,7 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
+        model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         primary_retries: int | None = None,
@@ -685,6 +689,11 @@ class ModelRouterService:
             model_thinking_levels,
             models=normalized_models,
             model_configs=model_configs,
+        )
+        normalized_output_token_overrides = _normalize_model_output_token_overrides(
+            model_output_token_overrides,
+            models=normalized_models,
+            model_thinking_levels=normalized_model_thinking_levels,
         )
         normalized_fast_models = _normalize_fast_models(
             fast_models,
@@ -733,6 +742,7 @@ class ModelRouterService:
                 custom_config.to_json() if custom_config is not None else None
             ),
             model_thinking_levels=normalized_model_thinking_levels,
+            model_output_token_overrides=(normalized_output_token_overrides or None),
             speculative_routing=_stored_speculative_routing(
                 requested=speculative_routing,
                 current=None,
@@ -824,6 +834,7 @@ class ModelRouterService:
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
+        model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         primary_retries: int | None = None,
@@ -866,6 +877,12 @@ class ModelRouterService:
             models=normalized_models,
             model_configs=model_configs,
             current=record.model_thinking_levels,
+        )
+        normalized_output_token_overrides = _normalize_model_output_token_overrides(
+            model_output_token_overrides,
+            models=normalized_models,
+            model_thinking_levels=normalized_model_thinking_levels,
+            current=record.model_output_token_overrides,
         )
         normalized_fast_models = _normalize_fast_models(
             fast_models,
@@ -919,6 +936,7 @@ class ModelRouterService:
             custom_config.to_json() if custom_config is not None else None
         )
         record.model_thinking_levels = normalized_model_thinking_levels
+        record.model_output_token_overrides = normalized_output_token_overrides or None
         record.speculative_routing = _stored_speculative_routing(
             requested=speculative_routing,
             current=record.speculative_routing,
@@ -1122,8 +1140,21 @@ class ModelRouterService:
             current=stored_fast_models,
         )
         fast_model_set = set(fast_models)
+        output_token_overrides = _normalize_model_output_token_overrides(
+            None,
+            models=routable_models,
+            model_thinking_levels=model_thinking_levels,
+            current=router.model_output_token_overrides,
+        )
         resolved_model_configs = {
-            model_id: replace(config, fast_mode=model_id in fast_model_set)
+            model_id: replace(
+                config,
+                fast_mode=model_id in fast_model_set,
+                average_output_tokens=_merged_average_output_tokens(
+                    config.average_output_tokens,
+                    output_token_overrides.get(model_id),
+                ),
+            )
             for model_id, config in runtime_model_configs.items()
         }
         resolved = ResolvedModelRouter(
@@ -1334,6 +1365,12 @@ class ModelRouterService:
             model_configs=model_configs,
             current=record.model_thinking_levels,
         )
+        model_output_token_overrides = _normalize_model_output_token_overrides(
+            None,
+            models=enabled_models,
+            model_thinking_levels=model_thinking_levels,
+            current=record.model_output_token_overrides,
+        )
         fast_models = _normalize_fast_models(
             None,
             models=enabled_models,
@@ -1360,6 +1397,7 @@ class ModelRouterService:
                 model_configs=model_configs,
             ),
             model_thinking_levels=model_thinking_levels,
+            model_output_token_overrides=model_output_token_overrides,
             fast_models=fast_models,
             speculative_routing=record.speculative_routing,
             primary_retries=record.primary_retries,
@@ -2180,6 +2218,124 @@ def _normalize_model_thinking_levels(
             level for level in REASONING_EFFORT_VALUES if level in levels
         ]
     return normalized
+
+
+# Six digits: far above any real per-step output volume, small enough that
+# projections stay sane.
+ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX = 999_999
+
+
+def _normalize_model_output_token_overrides(
+    value: object,
+    *,
+    models: tuple[str, ...],
+    model_thinking_levels: dict[str, list[str]],
+    current: object = None,
+) -> dict[str, dict[str, int]]:
+    """Per-router expected-output-token overrides, keyed by model then level.
+
+    Overrides are sparse: absent models and levels fall back to catalog
+    metadata at resolve time. Explicit payloads validate strictly; stored
+    state replays leniently — stale or malformed entries drop instead of
+    failing the router, so a bad row can never break summary or resolve.
+    """
+    explicit = value is not None
+    source = value if explicit else current
+    if explicit and not isinstance(source, dict):
+        raise ValueError("Output token overrides must be an object keyed by model ID.")
+    configured = source if isinstance(source, dict) else {}
+
+    enabled_models = set(models)
+    normalized: dict[str, dict[str, int]] = {}
+    for raw_model, raw_levels in configured.items():
+        if not isinstance(raw_model, str):
+            if explicit:
+                raise ValueError("Output token override keys must be model ID strings.")
+            continue
+        if raw_model not in enabled_models:
+            if explicit:
+                raise ValueError(
+                    f"Output token overrides may only contain the router's enabled "
+                    f"models; {raw_model!r} is not enabled."
+                )
+            continue
+        if not isinstance(raw_levels, dict):
+            if explicit:
+                raise ValueError(
+                    f"Output token overrides for model {raw_model!r} must be an "
+                    f"object keyed by thinking level."
+                )
+            continue
+        enabled_levels = set(model_thinking_levels.get(raw_model, []))
+        levels: dict[str, int] = {}
+        for raw_level, raw_tokens in raw_levels.items():
+            if not isinstance(raw_level, str):
+                if explicit:
+                    raise ValueError(
+                        f"Output token override levels for model {raw_model!r} "
+                        f"must be strings."
+                    )
+                continue
+            level = raw_level.strip().lower()
+            if level not in REASONING_EFFORT_VALUES:
+                if explicit:
+                    supported_values = ", ".join(REASONING_EFFORT_VALUES)
+                    raise ValueError(
+                        f"Output token override level {raw_level!r} for model "
+                        f"{raw_model!r} must be one of: {supported_values}."
+                    )
+                continue
+            if level not in enabled_levels:
+                if explicit:
+                    raise ValueError(
+                        f"Output token override level {level!r} is not an enabled "
+                        f"thinking level for router model {raw_model!r}."
+                    )
+                continue
+            if (
+                isinstance(raw_tokens, bool)
+                or not isinstance(raw_tokens, int)
+                or raw_tokens <= 0
+                or raw_tokens > ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX
+            ):
+                if explicit:
+                    raise ValueError(
+                        f"Output token override for model {raw_model!r} level "
+                        f"{level!r} must be a positive integer at most "
+                        f"{ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX}."
+                    )
+                continue
+            if level in levels:
+                if explicit:
+                    raise ValueError(
+                        f"Output token overrides for model {raw_model!r} contain "
+                        f"duplicate thinking level {level!r}."
+                    )
+                continue
+            levels[level] = raw_tokens
+        if levels:
+            normalized[raw_model] = {
+                level: levels[level]
+                for level in REASONING_EFFORT_VALUES
+                if level in levels
+            }
+    return normalized
+
+
+def _merged_average_output_tokens(
+    catalog: dict[str, int] | None,
+    overrides: dict[str, int] | None,
+) -> dict[str, int] | None:
+    """Overlay router overrides on catalog per-level averages.
+
+    Custom models may have no catalog averages at all; an override alone then
+    enables fixed-turn cost projection for the overridden levels.
+    """
+    if not overrides:
+        return catalog
+    merged = dict(catalog or {})
+    merged.update(overrides)
+    return merged
 
 
 def _stored_custom_router_config(

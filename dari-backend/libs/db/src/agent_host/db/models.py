@@ -636,6 +636,12 @@ class ModelRouter(Base):
         JSON_TYPE,
         nullable=True,
     )
+    model_output_token_overrides: Mapped[dict[str, dict[str, int]] | None] = (
+        mapped_column(
+            JSON_TYPE,
+            nullable=True,
+        )
+    )
     speculative_routing: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

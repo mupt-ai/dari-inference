@@ -206,6 +206,7 @@ export type RouterModel = {
   max_output_tokens?: number | null;
   supported_thinking_levels?: ReasoningEffort[] | null;
   default_thinking_level?: ReasoningEffort | null;
+  average_output_tokens?: Partial<Record<ReasoningEffort, number>> | null;
   api?: string | null;
   custom?: boolean;
   supports_managed_key?: boolean;
@@ -264,6 +265,10 @@ export type Router = {
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
+  model_output_token_overrides: Record<
+    string,
+    Partial<Record<ReasoningEffort, number>>
+  >;
   fast_models: string[];
   created_by_user_id: string;
   created_at: string;
@@ -639,6 +644,10 @@ export type CreateRouterInput = {
   routing_strategy?: RoutingStrategy;
   custom_config?: RouterCustomConfig;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
+  model_output_token_overrides?: Record<
+    string,
+    Partial<Record<ReasoningEffort, number>>
+  >;
   fast_models?: string[];
   speculative_routing?: boolean;
   primary_retries?: number;
@@ -672,6 +681,10 @@ export async function updateRouter(
     routing_strategy?: RoutingStrategy;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
+    model_output_token_overrides?: Record<
+      string,
+      Partial<Record<ReasoningEffort, number>>
+    >;
     fast_models?: string[];
     speculative_routing?: boolean;
     primary_retries?: number;

@@ -142,6 +142,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     routing_strategy: RoutingStrategy = "slm"
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] = Field(default_factory=list)
     speculative_routing: bool = True
     primary_retries: int = Field(
@@ -173,6 +174,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     routing_strategy: RoutingStrategy | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
+    model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] | None = None
     speculative_routing: bool | None = None
     primary_retries: int | None = Field(
@@ -309,6 +311,9 @@ class RouterResponseBody(BaseModel):
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
     model_thinking_levels: dict[str, list[ReasoningEffort]]
+    model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] = Field(
+        default_factory=dict
+    )
     fast_models: list[str]
     created_by_user_id: str
     created_at: datetime

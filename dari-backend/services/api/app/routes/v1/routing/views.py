@@ -92,6 +92,7 @@ async def create_router(
                 else None
             ),
             model_thinking_levels=payload.model_thinking_levels,
+            model_output_token_overrides=payload.model_output_token_overrides,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             primary_retries=payload.primary_retries,
@@ -385,6 +386,7 @@ async def update_router(
                 else None
             ),
             model_thinking_levels=payload.model_thinking_levels,
+            model_output_token_overrides=payload.model_output_token_overrides,
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             primary_retries=payload.primary_retries,
@@ -478,6 +480,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),
             "model_thinking_levels": item.model_thinking_levels,
+            "model_output_token_overrides": item.model_output_token_overrides,
             "fast_models": list(item.fast_models),
             "speculative_routing": item.speculative_routing,
             "primary_retries": item.primary_retries,

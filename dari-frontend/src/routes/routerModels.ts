@@ -133,6 +133,18 @@ export function modelDisplayName(model: RouterModel): string {
   return model.display_name || shortModelName(model.id);
 }
 
+export function catalogModelById(
+  groups: RouterModelGroup[] | null | undefined,
+  modelId: string,
+): RouterModel | null {
+  for (const group of groups ?? []) {
+    for (const model of group.models) {
+      if (model.id === modelId) return model;
+    }
+  }
+  return null;
+}
+
 export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
   const cachedInput =
     model.cost.cached_input == null
