@@ -37,7 +37,10 @@ test("streamed completions report completed with a prefix entry", async () => {
   // The log's response body is reconstructed from the final stream message.
   expect(String(ingest.client_response_json)).toContain("hello");
   expect(ingest.prefix_entry).not.toBeNull();
-  expect((ingest.provider_call as Record<string, unknown>).usage).toMatchObject({ input_tokens: 4 });
+  expect(ingest.provider_call).toMatchObject({
+    stop_reason: "stop",
+    usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+  });
 });
 
 test("client disconnects mid-stream report aborted without a prefix entry", async () => {
@@ -69,6 +72,7 @@ test("client disconnects mid-stream report aborted without a prefix entry", asyn
   const ingest = testState.ingestPayloads[0];
   expect(ingest.status).toBe("aborted");
   expect(ingest.error_code).toBe("client_disconnected");
+  expect(ingest.provider_call).toBeNull();
   expect(providerStreamClosed).toBe(true);
   // The reply never fully reached the client, so no prefix entry is recorded.
   expect(ingest.prefix_entry).toBeNull();
@@ -191,6 +195,7 @@ test("provider errors mid-stream report provider_error", async () => {
         error: {
           stopReason: "error",
           errorMessage: "model rejected sk-streamsecret9876",
+          usage: { input: 3, output: 0, totalTokens: 3 },
           content: [],
         },
       };
@@ -208,6 +213,10 @@ test("provider errors mid-stream report provider_error", async () => {
   expect(String(ingest.error_message)).toContain("sk-…");
   expect(String(ingest.error_message)).not.toContain("sk-streamsecret");
   expect(ingest.prefix_entry).toBeNull();
+  expect(ingest.provider_call).toMatchObject({
+    stop_reason: "error",
+    usage: { input_tokens: 3, output_tokens: 0, total_tokens: 3 },
+  });
 });
 
 test("provider failures report scrubbed error detail", async () => {

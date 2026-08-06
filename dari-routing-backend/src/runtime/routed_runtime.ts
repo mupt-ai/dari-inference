@@ -668,11 +668,11 @@ function runtimeResult(
   const decision = result.choice.decision;
   const chain = prepared.routing.prefix.chainByModel.get(decision.selectedModel);
   const target = prepared.routing.targetsByModel.get(decision.selectedModel);
-  const usage = isRecord(result.output.usage) ? result.output.usage : null;
-  const inputTokens = tokenCount(usage?.input);
-  const cacheReadTokens = tokenCount(usage?.cacheRead);
-  const cacheWriteTokens = tokenCount(usage?.cacheWrite);
-  const outputTokens = tokenCount(usage?.output);
+  const usage = result.output.usage;
+  const inputTokens = tokenCount(usage.input);
+  const cacheReadTokens = tokenCount(usage.cacheRead);
+  const cacheWriteTokens = tokenCount(usage.cacheWrite);
+  const outputTokens = tokenCount(usage.output);
   const benchmarkReplay = estimateBenchmarkReplay({
     enabledModels: prepared.credentials.enabled_models,
     modelPrices: prepared.credentials.model_prices ?? {},

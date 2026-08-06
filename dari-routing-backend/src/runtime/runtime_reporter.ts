@@ -1,16 +1,31 @@
 import type { RoutingDecision } from "@dari/router-core";
-import type { ProviderAttemptReport } from "../telemetry/report";
+import type { InteractionOutput } from "../interaction/types";
 import type { SelectorRun } from "../strategies/routing";
-import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 
 export type ReportableProviderOutcome =
-  | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
+  | {
+      status: "completed";
+      output: InteractionOutput;
       responseBody: Record<string, unknown>;
       providerLatencyMs: number;
-    })
-  | (Exclude<ProviderStreamOutcome, { status: "completed" }> & {
+    }
+  | {
+      status: "provider_error";
+      message: Record<string, unknown>;
       providerLatencyMs: number;
-    });
+    }
+  | {
+      status: "aborted";
+      providerLatencyMs: number;
+    };
+
+export type ProviderAttemptReport = {
+  model: string;
+  reasoning_effort: string;
+  role: "primary" | "fallback";
+  attempt: number;
+  outcome: "completed" | "error" | "terminal_error";
+};
 
 export type RoutedRuntimeReporter = {
   attachSelectorRun(run: SelectorRun): void;

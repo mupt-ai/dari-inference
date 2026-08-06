@@ -310,7 +310,6 @@ export async function completeNonStreaming(args: {
   }
   args.reporter.reportProviderOutcome({
     status: "completed",
-    message: completion.message,
     output,
     responseBody,
     providerLatencyMs: result.providerLatencyMs,
@@ -647,7 +646,8 @@ function reportStreamOutcome(args: {
       conversationId: args.execution.conversationId,
     });
     args.reporter.reportProviderOutcome({
-      ...args.outcome,
+      status: "completed",
+      output: args.outcome.output,
       responseBody,
       providerLatencyMs: args.providerLatencyMs,
     });
@@ -664,9 +664,15 @@ function reportStreamOutcome(args: {
       attempt: args.attempt,
       outcome: "terminal_error",
     });
+    args.reporter.reportProviderOutcome({
+      status: "provider_error",
+      message: args.outcome.message,
+      providerLatencyMs: args.providerLatencyMs,
+    });
+    return;
   }
   args.reporter.reportProviderOutcome({
-    ...args.outcome,
+    status: "aborted",
     providerLatencyMs: args.providerLatencyMs,
   });
 }

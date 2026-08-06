@@ -115,6 +115,16 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
     request_kind: "user_message",
     message_count: 1,
     has_tools: true,
+    provider_call: {
+      stop_reason: "tool_use",
+      usage: {
+        input_tokens: 10,
+        cache_read_tokens: 2,
+        cache_write_tokens: 1,
+        output_tokens: 4,
+        total_tokens: 17,
+      },
+    },
   });
   expect(testState.ingestPayloads.at(-1)?.request_metadata).toEqual({
     schema_version: 1,
