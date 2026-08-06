@@ -343,41 +343,41 @@ export function ToolsView({
               />
             </div>
           </Panel>
-
-          {inventoryResource.error && inventory ? (
-            <ActivityErrorBanner message={inventoryResource.error} />
-          ) : null}
-          <ToolSkillInventory
-            mode={mode}
-            rows={rows}
-            totalCount={inventory?.total_items ?? 0}
-            loading={inventoryResource.isLoading && !inventory}
-            error={inventoryResource.error}
-            page={requestedPage}
-            pageCount={pageCount}
-            sort={sort}
-            searchQuery={searchQuery}
-            onSearchQueryChange={(query) => {
-              setSearchQuery(query);
-              setRequestedPage(1);
-              closeDetail();
-            }}
-            onSort={handleSort}
-            onPreviousPage={() => {
-              setRequestedPage((page) => Math.max(1, page - 1));
-              closeDetail();
-            }}
-            onNextPage={() => {
-              setRequestedPage((page) => Math.min(pageCount, page + 1));
-              closeDetail();
-            }}
-            onSelect={(row, trigger) => {
-              detailTriggerRef.current = trigger;
-              setSelectedId(row.capability_id);
-            }}
-          />
         </>
       )}
+
+      {inventoryResource.error && inventory ? (
+        <ActivityErrorBanner message={inventoryResource.error} />
+      ) : null}
+      <ToolSkillInventory
+        mode={mode}
+        rows={rows}
+        totalCount={inventory?.total_items ?? 0}
+        loading={inventoryResource.isLoading && !inventory}
+        error={inventoryResource.error}
+        page={requestedPage}
+        pageCount={pageCount}
+        sort={sort}
+        searchQuery={searchQuery}
+        onSearchQueryChange={(query) => {
+          setSearchQuery(query);
+          setRequestedPage(1);
+          closeDetail();
+        }}
+        onSort={handleSort}
+        onPreviousPage={() => {
+          setRequestedPage((page) => Math.max(1, page - 1));
+          closeDetail();
+        }}
+        onNextPage={() => {
+          setRequestedPage((page) => Math.min(pageCount, page + 1));
+          closeDetail();
+        }}
+        onSelect={(row, trigger) => {
+          detailTriggerRef.current = trigger;
+          setSelectedId(row.capability_id);
+        }}
+      />
 
       <ToolSkillDetailSheet
         mode={mode}

@@ -11,6 +11,7 @@ import { CHAT_ACTIVITY_SOURCE_PROTOCOLS } from "../src/lib/routingActivitySource
 mock.module("@/lib/utils", () => ({
   cn: (...values: Array<string | false | null | undefined>) =>
     values.filter(Boolean).join(" "),
+  errorMessage: (error: unknown) => String(error),
 }));
 mock.module("@/lib/routingActivitySources", () => ({
   CHAT_ACTIVITY_SOURCE_PROTOCOLS,
@@ -18,6 +19,7 @@ mock.module("@/lib/routingActivitySources", () => ({
 mock.module("@/routes/observability/activityFilterState", () => ({
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
+  routingQueryFilters: () => ({}),
 }));
 
 const activityViews = await import(
