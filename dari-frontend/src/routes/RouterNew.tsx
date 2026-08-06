@@ -18,6 +18,7 @@ import {
   RouterRoutingSection,
   RouterSpeculativeRoutingField,
 } from "@/components/RouterFormSections";
+import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,10 @@ import {
   defaultCustomFormState,
   validateCustomForm,
 } from "@/lib/routerCustomRules";
+import {
+  prunedOutputTokenOverrides,
+  type OutputTokenOverrides,
+} from "@/lib/routerOutputTokenOverrides";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -75,6 +80,8 @@ export default function RouterNew() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
+  const [outputTokenOverrides, setOutputTokenOverrides] =
+    useState<OutputTokenOverrides>({});
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -123,6 +130,7 @@ export default function RouterNew() {
       setEvalIds([]);
       setStrategy("slm");
       setCustom(defaultCustomFormState());
+      setOutputTokenOverrides({});
     }
 
     if (!templateId) {
@@ -229,6 +237,11 @@ export default function RouterNew() {
         routing_strategy: strategy,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
+        model_output_token_overrides: prunedOutputTokenOverrides(
+          outputTokenOverrides,
+          models,
+          modelThinkingLevels,
+        ),
         fast_models: fastModels,
         primary_retries: primaryRetries,
         model_fallback_enabled: modelFallbackEnabled,
@@ -352,74 +365,85 @@ export default function RouterNew() {
       ) : null}
 
       {step === "name" ? (
-        <div className="max-w-xl space-y-6">
-          <div className="space-y-2">
-            <label
-              htmlFor="router-create-name"
-              className="text-sm font-medium text-foreground"
-            >
-              Router Name
-            </label>
-            <Input
-              id="router-create-name"
-              form="router-create-form"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Router Name"
-              disabled={formDisabled}
-              autoFocus
-              className="h-8 max-w-sm px-2 text-sm"
-            />
+        <div className="space-y-6">
+          <div className="max-w-xl space-y-6">
+            <div className="space-y-2">
+              <label
+                htmlFor="router-create-name"
+                className="text-sm font-medium text-foreground"
+              >
+                Router Name
+              </label>
+              <Input
+                id="router-create-name"
+                form="router-create-form"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Router Name"
+                disabled={formDisabled}
+                autoFocus
+                className="h-8 max-w-sm px-2 text-sm"
+              />
+            </div>
+
+            <Separator />
+            <div className="space-y-4">
+              <RouterPrimaryRetriesField
+                value={primaryRetries}
+                onValueChange={setPrimaryRetries}
+                disabled={formDisabled}
+                id="router-create-primary-retries"
+              />
+              <RouterModelFallbackField
+                checked={modelFallbackEnabled}
+                onCheckedChange={setModelFallbackEnabled}
+                disabled={formDisabled}
+                id="router-create-model-fallback"
+              />
+              {modelFallbackEnabled ? (
+                <RouterFallbackProviderField
+                  requiresDifferentProvider={fallbackRequiresDifferentProvider}
+                  onRequiresDifferentProviderChange={
+                    setFallbackRequiresDifferentProvider
+                  }
+                  disabled={formDisabled}
+                  id="router-create-fallback-provider"
+                />
+              ) : null}
+              <RouterSpeculativeRoutingField
+                checked={speculativeRouting}
+                onCheckedChange={setSpeculativeRouting}
+                disabled={formDisabled}
+                id="router-create-speculative-routing"
+              />
+              {models.some((model) => model.startsWith("openai/")) ? (
+                  <RouterPersonalOAuthField
+                    checked={personalOAuthEnabled}
+                    onCheckedChange={setPersonalOAuthEnabled}
+                    disabled={formDisabled}
+                    id="router-create-personal-oauth"
+                  />
+              ) : null}
+              {personalOAuthEnabled &&
+              models.some((model) => model.startsWith("openai/")) ? (
+                  <RouterPersonalOAuthFallbackField
+                    checked={personalOAuthFallbackEnabled}
+                    onCheckedChange={setPersonalOAuthFallbackEnabled}
+                    disabled={formDisabled}
+                    id="router-create-personal-oauth-fallback"
+                  />
+              ) : null}
+            </div>
           </div>
 
-          <Separator />
-          <div className="space-y-4">
-            <RouterPrimaryRetriesField
-              value={primaryRetries}
-              onValueChange={setPrimaryRetries}
-              disabled={formDisabled}
-              id="router-create-primary-retries"
-            />
-            <RouterModelFallbackField
-              checked={modelFallbackEnabled}
-              onCheckedChange={setModelFallbackEnabled}
-              disabled={formDisabled}
-              id="router-create-model-fallback"
-            />
-            {modelFallbackEnabled ? (
-              <RouterFallbackProviderField
-                requiresDifferentProvider={fallbackRequiresDifferentProvider}
-                onRequiresDifferentProviderChange={
-                  setFallbackRequiresDifferentProvider
-                }
-                disabled={formDisabled}
-                id="router-create-fallback-provider"
-              />
-            ) : null}
-            <RouterSpeculativeRoutingField
-              checked={speculativeRouting}
-              onCheckedChange={setSpeculativeRouting}
-              disabled={formDisabled}
-              id="router-create-speculative-routing"
-            />
-            {models.some((model) => model.startsWith("openai/")) ? (
-                <RouterPersonalOAuthField
-                  checked={personalOAuthEnabled}
-                  onCheckedChange={setPersonalOAuthEnabled}
-                  disabled={formDisabled}
-                  id="router-create-personal-oauth"
-                />
-            ) : null}
-            {personalOAuthEnabled &&
-            models.some((model) => model.startsWith("openai/")) ? (
-                <RouterPersonalOAuthFallbackField
-                  checked={personalOAuthFallbackEnabled}
-                  onCheckedChange={setPersonalOAuthFallbackEnabled}
-                  disabled={formDisabled}
-                  id="router-create-personal-oauth-fallback"
-                />
-            ) : null}
-          </div>
+          <RouterOutputTokenOverridesField
+            models={models}
+            modelGroups={modelGroups}
+            modelThinkingLevels={modelThinkingLevels}
+            value={outputTokenOverrides}
+            onChange={setOutputTokenOverrides}
+            disabled={formDisabled}
+          />
 
           {error && (
             <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">

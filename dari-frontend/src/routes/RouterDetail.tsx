@@ -12,6 +12,7 @@ import {
   RouterRoutingSection,
   RouterEvalsSection,
 } from "@/components/RouterFormSections";
+import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -39,6 +40,11 @@ import {
 } from "@/lib/routerCustomRules";
 import { ROUTING_URL } from "@/lib/env";
 import { formatDateTime, formatDuration } from "@/lib/format";
+import {
+  outputTokenOverridesEqual,
+  prunedOutputTokenOverrides,
+  type OutputTokenOverrides,
+} from "@/lib/routerOutputTokenOverrides";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
@@ -78,6 +84,8 @@ export default function RouterDetail() {
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
+  const [outputTokenOverrides, setOutputTokenOverrides] =
+    useState<OutputTokenOverrides>({});
   const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
@@ -125,6 +133,7 @@ export default function RouterDetail() {
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
+        setOutputTokenOverrides(item.model_output_token_overrides ?? {});
       })
       .catch((e) => {
         if (!cancelled) setError(errorMessage(e));
@@ -234,6 +243,14 @@ export default function RouterDetail() {
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
         !customConfigsEqual(customConfig, router.custom_config)) ||
+      !outputTokenOverridesEqual(
+        prunedOutputTokenOverrides(
+          outputTokenOverrides,
+          models,
+          modelThinkingLevels,
+        ),
+        router.model_output_token_overrides ?? {},
+      ) ||
       providerCredentialsHaveChanges
     : false;
 
@@ -291,6 +308,11 @@ export default function RouterDetail() {
         routing_strategy: strategy,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
+        model_output_token_overrides: prunedOutputTokenOverrides(
+          outputTokenOverrides,
+          models,
+          modelThinkingLevels,
+        ),
         fast_models: fastModels,
         primary_retries: primaryRetries,
         model_fallback_enabled: modelFallbackEnabled,
@@ -319,6 +341,7 @@ export default function RouterDetail() {
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
+      setOutputTokenOverrides(updated.model_output_token_overrides ?? {});
     } catch (e) {
       setSaveError(errorMessage(e));
     } finally {
@@ -602,6 +625,19 @@ export default function RouterDetail() {
           onCustomChange={setCustom}
           disabled={saving}
         />
+      ) : null}
+
+      {tab === "routing" ? (
+        <div className="mt-6">
+          <RouterOutputTokenOverridesField
+            models={models}
+            modelGroups={modelGroups}
+            modelThinkingLevels={modelThinkingLevels}
+            value={outputTokenOverrides}
+            onChange={setOutputTokenOverrides}
+            disabled={saving}
+          />
+        </div>
       ) : null}
 
       {tab === "requests" ? (

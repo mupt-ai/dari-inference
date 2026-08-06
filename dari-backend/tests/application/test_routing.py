@@ -23,8 +23,11 @@ from agent_host.application import (
     serialize_subscription_oauth_credential,
 )
 from agent_host.application.routing import (
+    ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX,
     ModelRouterService,
+    _merged_average_output_tokens,
     _normalize_fast_models,
+    _normalize_model_output_token_overrides,
     _normalize_model_thinking_levels,
     _stored_custom_router_config,
 )
@@ -2437,6 +2440,144 @@ def test_model_thinking_levels_apply_catalog_aliases_to_stale_state() -> None:
     ) == {"fireworks/zai-org/GLM-5.2": ["high"]}
 
 
+def test_normalize_model_output_token_overrides_explicit_and_sparse() -> None:
+    thinking_levels = {
+        "openai/gpt-4.1-mini": ["off"],
+        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+    }
+    models = ("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6")
+
+    assert (
+        _normalize_model_output_token_overrides(
+            None,
+            models=models,
+            model_thinking_levels=thinking_levels,
+        )
+        == {}
+    )
+    # Sparse by design: one model, one level, and level keys normalize to the
+    # canonical effort ordering.
+    assert _normalize_model_output_token_overrides(
+        {"anthropic/claude-sonnet-4-6": {" HIGH ": 900, "medium": 700}},
+        models=models,
+        model_thinking_levels=thinking_levels,
+    ) == {"anthropic/claude-sonnet-4-6": {"medium": 700, "high": 900}}
+    # An explicit empty object clears every override.
+    assert (
+        _normalize_model_output_token_overrides(
+            {},
+            models=models,
+            model_thinking_levels=thinking_levels,
+            current={"openai/gpt-4.1-mini": {"off": 123}},
+        )
+        == {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("not-a-dict", "must be an object keyed by model ID"),
+        ({1: {"off": 5}}, "keys must be model ID strings"),
+        (
+            {"openai/other-model": {"off": 5}},
+            "may only contain the router's enabled models",
+        ),
+        (
+            {"openai/gpt-4.1-mini": ["off"]},
+            "must be an object keyed by thinking level",
+        ),
+        ({"openai/gpt-4.1-mini": {2: 5}}, "levels for model .* must be strings"),
+        (
+            {"openai/gpt-4.1-mini": {"bogus": 5}},
+            "must be one of",
+        ),
+        (
+            {"openai/gpt-4.1-mini": {"high": 5}},
+            "is not an enabled thinking level",
+        ),
+        ({"openai/gpt-4.1-mini": {"off": 0}}, "must be a positive integer"),
+        ({"openai/gpt-4.1-mini": {"off": -3}}, "must be a positive integer"),
+        ({"openai/gpt-4.1-mini": {"off": True}}, "must be a positive integer"),
+        ({"openai/gpt-4.1-mini": {"off": 1.5}}, "must be a positive integer"),
+        (
+            {"openai/gpt-4.1-mini": {"off": ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX + 1}},
+            "must be a positive integer",
+        ),
+        (
+            {"openai/gpt-4.1-mini": {"off": 5, "OFF": 6}},
+            "duplicate thinking level",
+        ),
+    ],
+)
+def test_normalize_model_output_token_overrides_validation_errors(
+    value: object, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _normalize_model_output_token_overrides(
+            value,
+            models=("openai/gpt-4.1-mini",),
+            model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+        )
+
+
+def test_normalize_model_output_token_overrides_prunes_stale_state() -> None:
+    # Stored state replays leniently: disabled models and levels drop, and
+    # malformed stored values are discarded instead of failing the router.
+    assert _normalize_model_output_token_overrides(
+        None,
+        models=("openai/gpt-4.1-mini",),
+        model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+        current={
+            "openai/gpt-4.1-mini": {"off": 150, "high": 260, "max": 0},
+            "anthropic/claude-sonnet-4-6": {"high": 465},
+            "openai/broken": "not-a-dict",
+        },
+    ) == {"openai/gpt-4.1-mini": {"off": 150}}
+
+
+def test_normalize_model_output_token_overrides_never_fails_on_stored_garbage() -> None:
+    # A corrupted row must degrade to no-override on read-back, never raise:
+    # summary and resolve replay stored state on every request.
+    kwargs = {
+        "models": ("openai/gpt-4.1-mini",),
+        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+    }
+    assert (
+        _normalize_model_output_token_overrides(None, current="garbage", **kwargs) == {}
+    )
+    assert _normalize_model_output_token_overrides(None, current=[1, 2], **kwargs) == {}
+    assert (
+        _normalize_model_output_token_overrides(None, current={7: {"off": 5}}, **kwargs)
+        == {}
+    )
+    assert (
+        _normalize_model_output_token_overrides(
+            None, current={"openai/gpt-4.1-mini": {3: 5, "bogus": 7}}, **kwargs
+        )
+        == {}
+    )
+    # Case-duplicate stored levels keep the first occurrence instead of raising.
+    assert _normalize_model_output_token_overrides(
+        None,
+        current={"openai/gpt-4.1-mini": {"off": 5, " OFF ": 9}},
+        **kwargs,
+    ) == {"openai/gpt-4.1-mini": {"off": 5}}
+
+
+def test_merged_average_output_tokens() -> None:
+    catalog = {"off": 99, "high": 260}
+    assert _merged_average_output_tokens(catalog, None) is catalog
+    assert _merged_average_output_tokens(catalog, {}) is catalog
+    assert _merged_average_output_tokens(catalog, {"high": 900}) == {
+        "off": 99,
+        "high": 900,
+    }
+    # Custom models have no catalog averages; an override alone enables the
+    # fixed-turn estimate for its levels.
+    assert _merged_average_output_tokens(None, {"off": 512}) == {"off": 512}
+
+
 def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() -> None:
     model_id = "fireworks/zai-org/GLM-5.2"
     config = RouterModelExecutionConfig(
@@ -3269,3 +3410,216 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
     assert switched_back.routing_strategy == "custom"
     assert switched_back.custom_config is not None
     assert switched_back.custom_config.to_json() == custom_config
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_output_token_overrides_lifecycle() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+            oauth_client=_UnexpectedOAuthRefresh(),
+        ),
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_overrides",
+                    email="router-overrides@example.test",
+                    display_name="Router Overrides",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_acme_overrides",
+                name="ACME_OVERRIDES_API_KEY",
+                value="sk-acme",
+            )
+            await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="acme/qwen3-coder",
+                    provider="acme",
+                    display_name="Qwen3 Coder",
+                    native_model_id="Qwen/Qwen3-Coder",
+                    base_url="https://llm.acme.example/v1",
+                    credential_id="cred_acme_overrides",
+                    context_window=128_000,
+                    cost=RouterModelCost(input=0.2, output=0.8),
+                ),
+            )
+
+            with pytest.raises(ValueError, match="is not an enabled thinking level"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Invalid Overrides",
+                    enabled_models=["openai/gpt-4.1-mini"],
+                    provider_keys={"openai": "sk-openai"},
+                    model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+                    model_output_token_overrides={"openai/gpt-4.1-mini": {"high": 400}},
+                )
+
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                    "acme/qwen3-coder",
+                ],
+                provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+                model_thinking_levels={
+                    "openai/gpt-4.1-mini": ["off"],
+                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                    "acme/qwen3-coder": ["off"],
+                },
+                model_output_token_overrides={
+                    "anthropic/claude-sonnet-4-6": {"high": 900},
+                    "acme/qwen3-coder": {"off": 512},
+                },
+            )
+            assert router.model_output_token_overrides == {
+                "anthropic/claude-sonnet-4-6": {"high": 900},
+                "acme/qwen3-coder": {"off": 512},
+            }
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved is not None
+            sonnet = resolved.model_configs["anthropic/claude-sonnet-4-6"]
+            assert sonnet.average_output_tokens is not None
+            # Overridden level wins; untouched levels keep catalog averages.
+            assert sonnet.average_output_tokens["high"] == 900
+            assert sonnet.average_output_tokens["medium"] == 465
+            custom = resolved.model_configs["acme/qwen3-coder"]
+            # Custom models have no catalog averages; the override alone
+            # enables fixed-turn estimates for its levels.
+            assert custom.average_output_tokens == {"off": 512}
+
+            # Omitting the field preserves stored overrides.
+            preserved = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                    "acme/qwen3-coder",
+                ],
+                provider_keys={},
+            )
+            assert preserved.model_output_token_overrides == {
+                "anthropic/claude-sonnet-4-6": {"high": 900},
+                "acme/qwen3-coder": {"off": 512},
+            }
+
+            # Removing a model prunes its overrides; the rest survive.
+            pruned = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                provider_keys={},
+            )
+            assert pruned.model_output_token_overrides == {
+                "anthropic/claude-sonnet-4-6": {"high": 900},
+            }
+
+            # Disabling the overridden thinking level prunes that override.
+            level_pruned = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                model_thinking_levels={
+                    "openai/gpt-4.1-mini": ["off"],
+                    "anthropic/claude-sonnet-4-6": ["medium"],
+                },
+                provider_keys={},
+            )
+            assert level_pruned.model_output_token_overrides == {}
+            stored = await session.get(ModelRouter, router.id)
+            assert stored is not None
+            assert stored.model_output_token_overrides is None
+
+            # An explicit empty object clears overrides.
+            recreated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                model_thinking_levels={
+                    "openai/gpt-4.1-mini": ["off"],
+                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                },
+                model_output_token_overrides={"openai/gpt-4.1-mini": {"off": 150}},
+                provider_keys={},
+            )
+            assert recreated.model_output_token_overrides == {
+                "openai/gpt-4.1-mini": {"off": 150}
+            }
+            cleared = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Override Router",
+                enabled_models=[
+                    "openai/gpt-4.1-mini",
+                    "anthropic/claude-sonnet-4-6",
+                ],
+                model_output_token_overrides={},
+                provider_keys={},
+            )
+            assert cleared.model_output_token_overrides == {}
+
+            with pytest.raises(ValueError, match="may only contain"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Override Router",
+                    enabled_models=[
+                        "openai/gpt-4.1-mini",
+                        "anthropic/claude-sonnet-4-6",
+                    ],
+                    model_output_token_overrides={
+                        "fireworks/zai-org/GLM-5.2": {"high": 300}
+                    },
+                    provider_keys={},
+                )
+    finally:
+        await engine.dispose()
