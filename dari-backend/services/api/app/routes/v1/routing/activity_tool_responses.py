@@ -5,6 +5,7 @@ from __future__ import annotations
 from agent_host.application import (
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
+    RoutingToolSkillInventoryPage,
     RoutingToolSkillItem,
 )
 from agent_host.contracts import (
@@ -12,6 +13,7 @@ from agent_host.contracts import (
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillIdentityApiKeyResponseBody,
     RoutingToolSkillIdentityResponseBody,
+    RoutingToolSkillInventoryResponseBody,
     RoutingToolSkillItemResponseBody,
     RoutingToolSkillSeriesPointResponseBody,
     RoutingToolSkillSourceResponseBody,
@@ -40,6 +42,16 @@ def tool_skill_activity_response(
             for point in activity.series
         ],
         selected_series_ids=list(activity.selected_series_ids),
+    )
+
+
+def tool_skill_inventory_response(
+    page: RoutingToolSkillInventoryPage,
+) -> RoutingToolSkillInventoryResponseBody:
+    return RoutingToolSkillInventoryResponseBody(
+        total_items=page.total_items,
+        items=[tool_skill_item_response(item) for item in page.items],
+        next_offset=page.next_offset,
     )
 
 

@@ -1,12 +1,12 @@
 # Routing Activity Data
 
 This directory exposes organization-scoped read APIs over routing telemetry.
-Overview reads aggregate every persisted source protocol. Series, models,
-people, and conversation reads remain intentionally limited to OpenAI Chat
-Completions traffic (`source_protocol = openai_chat`). Tool and skill reads
-aggregate structured child events across every supported source protocol.
-Aggregate endpoints read durable metadata and never read request or response
-blobs.
+Overview reads can aggregate any selected combination of the supported source
+protocols. Series, models, people, and conversation reads remain intentionally
+limited to OpenAI Chat Completions traffic (`source_protocol = openai_chat`).
+Tool and skill reads can aggregate structured child events across any selected
+combination of supported protocols. Aggregate endpoints read durable metadata
+and never read request or response blobs.
 
 The read endpoints are:
 
@@ -177,9 +177,17 @@ and status filters are applied in SQL before aggregation.
 The API uses `[from, to)` boundaries. Filter options are derived from the same
 organization and time window, but not from the current dimension filters, so a
 selected subset does not erase the other available choices. The filter-options
-endpoint defaults to Chat Completions. Overview, Tools, and Skills request its
-explicit `source_scope=all` scope so models, providers, people, and keys that
-appear only in Responses or Anthropic Messages remain selectable.
+endpoint defaults to Chat Completions. Overview, Tools, and Skills default to
+all supported protocols and their frontend views always send an explicit
+`source_scope`.
+
+`source_scope` accepts `all`, one protocol, or a comma-separated subset of
+`openai_chat`, `openai_responses`, and `anthropic_messages`. `all` means exactly
+that supported set; it never removes the source-protocol predicate and therefore
+does not include legacy null or unknown values. People & Keys, Conversations,
+Models & Routing, and the shared series endpoint remain Chat-only until their
+protocol-specific semantics are implemented. The frontend hides the source
+selector on those views and does not send mixed-protocol scope to their APIs.
 
 ## Models And Routing Metrics
 
@@ -351,8 +359,8 @@ telemetry, not an independently reconciled provider invoice.
 
 New rows carry `api_key_id`, `attributed_user_id`, `source_protocol`, and
 `request_kind`. Those columns are nullable for rolling deployment compatibility.
-Legacy rows with no protocol are excluded from the initial Chat Completions
-Overview rather than guessed into the scope.
+Legacy rows with no supported protocol are excluded from Activity rather than
+guessed into a selected scope.
 
 `routing_requests.request_id` is a Dari-generated UUID for one execution
 attempt. It is returned to the caller as `X-Request-Id` and remains the existing

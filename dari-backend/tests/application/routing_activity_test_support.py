@@ -159,7 +159,7 @@ def make_request(
     received_at: datetime,
     organization_id: str | None = None,
     router_id: str | None = None,
-    source_protocol: str = "openai_chat",
+    source_protocol: str | None = "openai_chat",
     request_kind: str | None = "user_message",
     api_key_id: str | None = None,
     attributed_user_id: str | None = None,

@@ -3,13 +3,9 @@ import { ConversationsView } from "@/routes/observability/ConversationsView";
 import { useActivityOutletContext } from "@/routes/observability/ActivityLayout";
 import { PeopleKeysView } from "@/routes/observability/PeopleKeysView";
 import { ToolsView } from "@/routes/observability/ToolsView";
+import type { ActivityViewId } from "@/routes/observability/activityViews";
 
-export type ActivitySection =
-  | "people"
-  | "conversations"
-  | "routing"
-  | "tools"
-  | "skills";
+export type ActivitySection = Exclude<ActivityViewId, "overview">;
 
 export default function ActivitySectionPage({
   section,
@@ -23,6 +19,7 @@ export default function ActivitySectionPage({
     filterOptions,
     refreshVersion,
     trackActivityRequest,
+    sourceProtocols,
   } = useActivityOutletContext();
 
   switch (section) {
@@ -35,6 +32,7 @@ export default function ActivitySectionPage({
           timeRange={timeRange}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
+          sourceProtocols={sourceProtocols}
         />
       );
     case "conversations":
@@ -66,6 +64,7 @@ export default function ActivitySectionPage({
           filters={filters}
           timeRange={timeRange}
           mode={section}
+          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
         />

@@ -55,6 +55,14 @@ class RoutingToolSkillActivityResponseBody(BaseModel):
     selected_series_ids: list[str]
 
 
+class RoutingToolSkillInventoryResponseBody(BaseModel):
+    """One searchable, sorted page of exact tool or skill identities."""
+
+    total_items: int
+    items: list[RoutingToolSkillItemResponseBody]
+    next_offset: int | None
+
+
 class RoutingToolSkillIdentityApiKeyResponseBody(BaseModel):
     """API-key breakdown within a person or unassigned-key aggregate."""
 

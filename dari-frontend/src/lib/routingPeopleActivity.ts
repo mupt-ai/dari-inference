@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type {
-  RoutingActivityOverviewFilters,
   RoutingActivityQueryFilters,
+  RoutingActivitySeriesFilters,
 } from "@/lib/routingActivity";
 import {
   routingActivityPeopleKeysParams,
@@ -104,7 +104,7 @@ export type RoutingActivityPeopleKeysFilters = RoutingActivityQueryFilters & {
   offset?: number;
 };
 
-export type RoutingActivityPeopleSeriesFilters = RoutingActivityOverviewFilters & {
+export type RoutingActivityPeopleSeriesFilters = RoutingActivitySeriesFilters & {
   comparisonUserIds?: string[];
 };
 

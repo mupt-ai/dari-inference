@@ -2,7 +2,12 @@ import { apiFetch } from "@/lib/api";
 import {
   routingActivityParams,
   type RoutingActivityOverviewFilters,
+  type RoutingActivityQueryFilters,
 } from "@/lib/routingActivity";
+import {
+  activitySourceScopeParam,
+  type RoutingActivitySourceProtocol,
+} from "@/lib/routingActivitySources";
 
 export type RoutingToolSkillMode = "tools" | "skills";
 
@@ -41,6 +46,12 @@ export type RoutingToolSkillActivity = {
   items: RoutingToolSkillItem[];
   series: RoutingToolSkillSeriesPoint[];
   selected_series_ids: string[];
+};
+
+export type RoutingToolSkillInventoryPage = {
+  total_items: number;
+  items: RoutingToolSkillItem[];
+  next_offset: number | null;
 };
 
 export type RoutingToolSkillIdentityApiKey = {
@@ -97,12 +108,23 @@ export type RoutingToolSkillDetailFilters = RoutingActivityOverviewFilters & {
   capabilityId: string;
 };
 
+export type RoutingToolSkillInventoryFilters = RoutingActivityQueryFilters & {
+  sourceProtocols: RoutingActivitySourceProtocol[];
+  mode: RoutingToolSkillMode;
+  search: string;
+  sortBy: "name" | "uses" | "latest";
+  sortDirection: "asc" | "desc";
+  limit: number;
+  offset: number;
+};
+
 export function getRoutingToolSkillActivity(
   organizationId: string,
   filters: RoutingToolSkillActivityFilters,
   signal?: AbortSignal
 ): Promise<RoutingToolSkillActivity> {
   const params = routingToolSkillParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
   for (const seriesId of filters.seriesIds ?? []) {
     params.append("series_id", seriesId);
   }
@@ -118,6 +140,7 @@ export function getRoutingToolSkillDetail(
   signal?: AbortSignal
 ): Promise<RoutingToolSkillDetail> {
   const params = routingToolSkillParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("capability_id", filters.capabilityId);
   return apiFetch<RoutingToolSkillDetail>(
     `/v1/organizations/${organizationId}/routing/activity/tools-skills/detail?${params}`,
@@ -125,11 +148,31 @@ export function getRoutingToolSkillDetail(
   );
 }
 
+export function getRoutingToolSkillInventory(
+  organizationId: string,
+  filters: RoutingToolSkillInventoryFilters,
+  signal?: AbortSignal,
+): Promise<RoutingToolSkillInventoryPage> {
+  const params = routingToolSkillParams(filters);
+  params.set("search", filters.search);
+  params.set("sort_by", filters.sortBy);
+  params.set("sort_direction", filters.sortDirection);
+  params.set("limit", String(filters.limit));
+  params.set("offset", String(filters.offset));
+  return apiFetch<RoutingToolSkillInventoryPage>(
+    `/v1/organizations/${organizationId}/routing/activity/tools-skills/inventory?${params}`,
+    { signal },
+  );
+}
+
 function routingToolSkillParams(
-  filters: RoutingToolSkillActivityFilters | RoutingToolSkillDetailFilters
+  filters: RoutingActivityQueryFilters & {
+    mode: RoutingToolSkillMode;
+    sourceProtocols: RoutingActivitySourceProtocol[];
+  },
 ): URLSearchParams {
   const params = routingActivityParams(filters);
-  params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("mode", filters.mode);
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return params;
 }

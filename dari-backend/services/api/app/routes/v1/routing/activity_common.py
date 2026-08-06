@@ -11,12 +11,15 @@ from typing import Literal
 from fastapi import HTTPException, Query
 
 from agent_host.application import (
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
+    RoutingActivitySourceProtocols,
     RoutingConversationFilters,
+    validated_activity_source_protocols,
 )
 from agent_host.contracts import ResolvedProviderKeySource, RoutingRequestStatus
 
@@ -33,11 +36,17 @@ class ActivityQuery:
     status: RoutingRequestStatus | None
     key_source: ResolvedProviderKeySource | None
 
-    def activity_filters(self, *, bucket_seconds: int) -> RoutingActivityFilters:
+    def activity_filters(
+        self,
+        *,
+        bucket_seconds: int,
+        source_protocols: RoutingActivitySourceProtocols,
+    ) -> RoutingActivityFilters:
         return RoutingActivityFilters(
             start=self.start,
             end=self.end,
             bucket_seconds=bucket_seconds,
+            source_protocols=source_protocols,
             router_id=self.router_id,
             api_key_ids=self.api_key_ids,
             user_ids=self.user_ids,
@@ -47,10 +56,15 @@ class ActivityQuery:
             key_source=self.key_source,
         )
 
-    def models_filters(self) -> RoutingActivityModelsFilters:
+    def models_filters(
+        self,
+        *,
+        source_protocols: RoutingActivitySourceProtocols,
+    ) -> RoutingActivityModelsFilters:
         return RoutingActivityModelsFilters(
             start=self.start,
             end=self.end,
+            source_protocols=source_protocols,
             router_id=self.router_id,
             api_key_ids=self.api_key_ids,
             user_ids=self.user_ids,
@@ -119,6 +133,28 @@ def get_activity_query(
         status=request_status,
         key_source=key_source,
     )
+
+
+def activity_source_protocols(
+    source_scope: str | None,
+    *,
+    default: RoutingActivitySourceProtocols,
+) -> RoutingActivitySourceProtocols:
+    if source_scope is None:
+        return validated_activity_source_protocols(default)
+
+    values = tuple(
+        dict.fromkeys(part.strip() for part in source_scope.split(",") if part.strip())
+    )
+    if not values:
+        raise ValueError("Select at least one Activity source protocol.")
+    if "all" in values:
+        if len(values) != 1:
+            raise ValueError(
+                "Activity source scope 'all' cannot be combined with protocols."
+            )
+        return SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
+    return validated_activity_source_protocols(values)
 
 
 @contextmanager

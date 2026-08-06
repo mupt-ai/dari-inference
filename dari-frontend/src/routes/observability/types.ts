@@ -1,3 +1,5 @@
+import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
+
 export type DateRangePreset =
   | "15m"
   | "30m"
@@ -18,6 +20,7 @@ export type DashboardFilters = {
   models: string[];
   provider: string;
   status: string;
+  sourceProtocols: RoutingActivitySourceProtocol[];
 };
 
 export type TimeRange = {

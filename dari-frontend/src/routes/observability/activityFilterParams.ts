@@ -2,6 +2,10 @@ import type {
   RoutingActivityQueryFilters,
   RoutingActivityStatus,
 } from "../../lib/routingActivity";
+import {
+  ROUTING_ACTIVITY_SOURCE_PROTOCOLS,
+  activitySourceProtocols,
+} from "../../lib/routingActivitySources";
 import type {
   DashboardFilters,
   DateRangePreset,
@@ -34,6 +38,7 @@ const ACTIVITY_FILTER_PARAMS = [
   "model",
   "provider",
   "status",
+  "source_scope",
 ] as const;
 
 export const DEFAULT_FILTERS: DashboardFilters = {
@@ -45,6 +50,7 @@ export const DEFAULT_FILTERS: DashboardFilters = {
   models: [],
   provider: "all",
   status: "all",
+  sourceProtocols: [...ROUTING_ACTIVITY_SOURCE_PROTOCOLS],
 };
 
 export function activityFiltersFromSearchParams(
@@ -77,6 +83,7 @@ export function activityFiltersFromSearchParams(
     provider: params.get("provider") || DEFAULT_FILTERS.provider,
     status:
       status && REQUEST_STATUSES.has(status) ? status : DEFAULT_FILTERS.status,
+    sourceProtocols: activitySourceProtocols(params.getAll("source_scope")),
   };
 }
 
@@ -133,6 +140,7 @@ export function replaceActivityFilterParams(
   params: URLSearchParams,
   filters: DashboardFilters,
 ): void {
+  const sourceProtocols = activitySourceProtocols(filters.sourceProtocols);
   for (const key of ACTIVITY_FILTER_PARAMS) params.delete(key);
 
   if (filters.range !== DEFAULT_FILTERS.range) {
@@ -156,6 +164,13 @@ export function replaceActivityFilterParams(
   }
   if (filters.status !== DEFAULT_FILTERS.status) {
     params.set("status", filters.status);
+  }
+  if (
+    sourceProtocols.length !== ROUTING_ACTIVITY_SOURCE_PROTOCOLS.length
+  ) {
+    for (const protocol of sourceProtocols) {
+      params.append("source_scope", protocol);
+    }
   }
 }
 

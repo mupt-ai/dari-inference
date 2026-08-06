@@ -95,7 +95,8 @@ export default function App() {
           <Route path="/models/edit" element={<ModelEdit />} />
           <Route path="/models/view" element={<ModelView />} />
           <Route path="/activity" element={<ActivityAccessBoundary />}>
-            <Route element={<ActivityLayout sourceScope="openai_chat" />}>
+            <Route element={<ActivityLayout />}>
+              <Route index element={<ActivityOverviewPage />} />
               <Route
                 path="people"
                 element={<ActivitySectionPage section="people" />}
@@ -108,9 +109,6 @@ export default function App() {
                 path="routing"
                 element={<ActivitySectionPage section="routing" />}
               />
-            </Route>
-            <Route element={<ActivityLayout sourceScope="all" />}>
-              <Route index element={<ActivityOverviewPage />} />
               <Route
                 path="tools"
                 element={<ActivitySectionPage section="tools" />}

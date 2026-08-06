@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Activity, BookOpen, Wrench } from "lucide-react";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   getRoutingToolSkillActivity,
   getRoutingToolSkillDetail,
+  getRoutingToolSkillInventory,
   type RoutingToolSkillActivity,
   type RoutingToolSkillDetail,
+  type RoutingToolSkillInventoryPage,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
+import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import { errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
@@ -28,7 +32,6 @@ import {
 import { ToolSkillDetailSheet } from "@/routes/observability/ToolSkillDetailSheet";
 import {
   ToolSkillInventory,
-  sortInventoryRows,
   type InventorySort,
   type InventorySortColumn,
 } from "@/routes/observability/ToolSkillInventory";
@@ -40,6 +43,7 @@ import type {
 } from "@/routes/observability/types";
 
 const DEFAULT_SORT: InventorySort = { column: "uses", direction: "desc" };
+const INVENTORY_PAGE_SIZE = 20;
 
 const DEFAULT_SORT_DIRECTIONS: Record<
   InventorySortColumn,
@@ -55,6 +59,7 @@ export function ToolsView({
   filters,
   timeRange,
   mode,
+  sourceProtocols,
   refreshVersion,
   trackActivityRequest,
 }: {
@@ -62,11 +67,14 @@ export function ToolsView({
   filters: DashboardFilters;
   timeRange: TimeRange;
   mode: RoutingToolSkillMode;
+  sourceProtocols: RoutingActivitySourceProtocol[];
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery.trim());
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
+  const [requestedPage, setRequestedPage] = useState(1);
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
@@ -77,6 +85,19 @@ export function ToolsView({
   const activityResource =
     useScopedActivityResource<RoutingToolSkillActivity>(activityScopeKey);
   const activity = activityResource.data;
+  const inventoryScopeKey = JSON.stringify([
+    filterScopeKey,
+    mode,
+    sourceProtocols,
+    deferredSearchQuery,
+    sort,
+    requestedPage,
+  ]);
+  const inventoryResource =
+    useScopedActivityResource<RoutingToolSkillInventoryPage>(
+      inventoryScopeKey,
+    );
+  const inventory = inventoryResource.data;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const detailScopeKey = JSON.stringify([
     filterScopeKey,
@@ -101,6 +122,7 @@ export function ToolsView({
           ...routingQueryFilters(filters, timeRange),
           mode,
           bucketSeconds,
+          sourceProtocols,
           seriesIds: seriesIds ?? undefined,
         },
         controller.signal,
@@ -117,6 +139,45 @@ export function ToolsView({
     activityResource.begin,
     bucketSeconds,
     refreshVersion,
+    sourceProtocols,
+    timeRange.endMs,
+    timeRange.startMs,
+    trackActivityRequest,
+  ]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const update = inventoryResource.begin();
+    void trackActivityRequest(
+      `${mode}-inventory`,
+      inventoryScopeKey,
+      getRoutingToolSkillInventory(
+        organizationId,
+        {
+          ...routingQueryFilters(filters, timeRange),
+          mode,
+          sourceProtocols,
+          search: deferredSearchQuery,
+          sortBy: sort.column,
+          sortDirection: sort.direction,
+          limit: INVENTORY_PAGE_SIZE,
+          offset: (requestedPage - 1) * INVENTORY_PAGE_SIZE,
+        },
+        controller.signal,
+      ),
+    )
+      .then(update.succeed)
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        update.fail(errorMessage(error));
+      });
+    return () => controller.abort();
+  }, [
+    deferredSearchQuery,
+    inventoryResource.begin,
+    inventoryScopeKey,
+    refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
@@ -136,6 +197,7 @@ export function ToolsView({
           mode,
           capabilityId: selectedId,
           bucketSeconds,
+          sourceProtocols,
         },
         controller.signal,
       ),
@@ -152,29 +214,27 @@ export function ToolsView({
     detailScopeKey,
     detailResource.begin,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,
   ]);
 
-  const rows = useMemo(() => {
-    const query = searchQuery.trim().toLocaleLowerCase();
-    const matching = (activity?.items ?? []).filter((item) =>
-      query
-        ? `${item.observed_name} ${item.capability_id}`
-            .toLocaleLowerCase()
-            .includes(query)
-        : true
-    );
-    return sortInventoryRows(matching, sort);
-  }, [activity?.items, searchQuery, sort]);
+  const rows = inventory?.items ?? [];
+  const pageCount = Math.max(
+    1,
+    Math.ceil((inventory?.total_items ?? 0) / INVENTORY_PAGE_SIZE),
+  );
   const selectedItem =
-    activity?.items.find((item) => item.capability_id === selectedId) ?? null;
+    rows.find((item) => item.capability_id === selectedId) ??
+    activity?.items.find((item) => item.capability_id === selectedId) ??
+    null;
   const selectedSeriesIds = seriesIds ?? activity?.selected_series_ids ?? [];
   const isTools = mode === "tools";
   const itemNoun = isTools ? "Tools" : "Skills";
   const usageNoun = isTools ? "Tool Calls" : "Skill Uses";
   const topItem = activity?.items[0] ?? null;
+  const activityLoading = activityResource.isLoading && !activity;
 
   const closeDetail = () => setSelectedId(null);
   const resetScope = () => {
@@ -184,7 +244,13 @@ export function ToolsView({
 
   useEffect(() => {
     resetScope();
+    setRequestedPage(1);
   }, [filterScopeKey]);
+  useEffect(() => {
+    if (!inventory || requestedPage <= pageCount) return;
+    setRequestedPage(pageCount);
+    closeDetail();
+  }, [inventory, pageCount, requestedPage]);
   const handleSort = (column: InventorySortColumn) => {
     setSort((current) =>
       current.column === column
@@ -194,6 +260,8 @@ export function ToolsView({
           }
         : { column, direction: DEFAULT_SORT_DIRECTIONS[column] }
     );
+    setRequestedPage(1);
+    closeDetail();
   };
 
   return (
@@ -213,7 +281,11 @@ export function ToolsView({
             metrics={[
               {
                 label: usageNoun,
-                value: String(activity?.total_uses ?? 0),
+                value: activityLoading ? (
+                  <Skeleton className="h-7 w-16" />
+                ) : (
+                  String(activity?.total_uses ?? 0)
+                ),
                 detail: isTools
                   ? "Model-Emitted Calls"
                   : "Explicit Skill Invocations",
@@ -221,7 +293,11 @@ export function ToolsView({
               },
               {
                 label: `Active ${itemNoun}`,
-                value: String(activity?.total_items ?? 0),
+                value: activityLoading ? (
+                  <Skeleton className="h-7 w-16" />
+                ) : (
+                  String(activity?.total_items ?? 0)
+                ),
                 detail: isTools
                   ? "Tools With At Least One Call"
                   : "Skills With At Least One Invocation",
@@ -229,12 +305,18 @@ export function ToolsView({
               },
               {
                 label: `Top ${isTools ? "Tool" : "Skill"} Share`,
-                value: formatPercent(
-                  activity?.total_uses && topItem
-                    ? topItem.uses / activity.total_uses
-                    : 0
+                value: activityLoading ? (
+                  <Skeleton className="h-7 w-16" />
+                ) : (
+                  formatPercent(
+                    activity?.total_uses && topItem
+                      ? topItem.uses / activity.total_uses
+                      : 0,
+                  )
                 ),
-                detail: topItem?.observed_name ?? `No ${itemNoun}`,
+                detail: activityLoading
+                  ? "Loading Activity"
+                  : topItem?.observed_name ?? `No ${itemNoun}`,
                 icon: isTools ? Wrench : BookOpen,
               },
             ]}
@@ -261,26 +343,41 @@ export function ToolsView({
               />
             </div>
           </Panel>
-
-          <ToolSkillInventory
-            mode={mode}
-            rows={rows}
-            totalCount={activity?.items.length ?? 0}
-            loading={activityResource.isLoading && !activity}
-            sort={sort}
-            searchQuery={searchQuery}
-            onSearchQueryChange={(query) => {
-              setSearchQuery(query);
-              closeDetail();
-            }}
-            onSort={handleSort}
-            onSelect={(row, trigger) => {
-              detailTriggerRef.current = trigger;
-              setSelectedId(row.capability_id);
-            }}
-          />
         </>
       )}
+
+      {inventoryResource.error && inventory ? (
+        <ActivityErrorBanner message={inventoryResource.error} />
+      ) : null}
+      <ToolSkillInventory
+        mode={mode}
+        rows={rows}
+        totalCount={inventory?.total_items ?? 0}
+        loading={inventoryResource.isLoading && !inventory}
+        error={inventoryResource.error}
+        page={requestedPage}
+        pageCount={pageCount}
+        sort={sort}
+        searchQuery={searchQuery}
+        onSearchQueryChange={(query) => {
+          setSearchQuery(query);
+          setRequestedPage(1);
+          closeDetail();
+        }}
+        onSort={handleSort}
+        onPreviousPage={() => {
+          setRequestedPage((page) => Math.max(1, page - 1));
+          closeDetail();
+        }}
+        onNextPage={() => {
+          setRequestedPage((page) => Math.min(pageCount, page + 1));
+          closeDetail();
+        }}
+        onSelect={(row, trigger) => {
+          detailTriggerRef.current = trigger;
+          setSelectedId(row.capability_id);
+        }}
+      />
 
       <ToolSkillDetailSheet
         mode={mode}

@@ -5,10 +5,13 @@ import pytest
 from sqlalchemy import select
 
 from agent_host.application import (
+    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     OrganizationAccessError,
     OrganizationPermissionError,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
+    RoutingToolSkillInventoryQuery,
 )
 from agent_host.db import OrganizationMembership
 from agent_host.domain import OrganizationRole
@@ -135,6 +138,7 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -175,6 +179,7 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             models=("anthropic/claude-sonnet-4-6",),
         ),
     )
@@ -240,6 +245,7 @@ async def test_models_separate_shared_conversation_ids_by_attributed_user(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -325,6 +331,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -359,6 +366,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
             start=start,
             end=start + timedelta(hours=1),
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -436,6 +444,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -507,6 +516,7 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
         ),
     )
 
@@ -562,6 +572,7 @@ async def test_activity_savings_benchmark_uses_highest_output_rate(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -616,6 +627,7 @@ async def test_activity_savings_breaks_output_rate_ties_by_input_rate(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -666,6 +678,7 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -759,6 +772,7 @@ async def test_activity_savings_replays_conversation_cache_warmth(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
         ),
     )
@@ -841,6 +855,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
         filters=RoutingActivityModelsFilters(
             start=start,
             end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
             models=("openai/gpt-4.1-mini",),
         ),
@@ -864,6 +879,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
             start=start,
             end=start + timedelta(hours=1),
             bucket_seconds=1800,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
             models=("openai/gpt-4.1-mini",),
         ),
@@ -887,6 +903,7 @@ async def test_overview_rejects_invalid_ranges_and_nonmembers(
                 start=start,
                 end=start,
                 bucket_seconds=3600,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             ),
         )
     with pytest.raises(ValueError, match="bucket"):
@@ -898,6 +915,7 @@ async def test_overview_rejects_invalid_ranges_and_nonmembers(
                 start=start,
                 end=start + timedelta(hours=1),
                 bucket_seconds=123,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             ),
         )
     with pytest.raises(OrganizationAccessError):
@@ -909,6 +927,7 @@ async def test_overview_rejects_invalid_ranges_and_nonmembers(
                 start=start,
                 end=start + timedelta(hours=1),
                 bucket_seconds=3600,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             ),
         )
 
@@ -931,6 +950,7 @@ async def test_overview_rejects_invalid_ranges_and_nonmembers(
                 start=start,
                 end=start + timedelta(hours=1),
                 bucket_seconds=3600,
+                source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             ),
         )
 
@@ -969,6 +989,14 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
             suffix="tool-other-org",
             received_at=start + timedelta(minutes=70),
             organization_id=activity_env.other_organization_id,
+        ),
+        make_request(
+            activity_env,
+            suffix="tool-legacy-source",
+            received_at=start + timedelta(minutes=75),
+            source_protocol="legacy_unknown",
+            model="custom/legacy-model",
+            provider="custom",
         ),
     ]
     activity_env.session.add_all(requests)
@@ -1010,6 +1038,13 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
                 event_type="tool_call",
                 capability_id="Read",
             ),
+            make_tool_skill_event(
+                suffix="tool-legacy-source-read",
+                request_suffix="tool-legacy-source",
+                ordinal=0,
+                event_type="tool_call",
+                capability_id="legacy_read",
+            ),
         ]
     )
     await activity_env.session.commit()
@@ -1020,6 +1055,7 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
         user_id=activity_env.user_id,
         start=start,
         end=start + timedelta(hours=2),
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     )
     assert "anthropic/claude-opus-4-6" not in {item.id for item in chat_options.models}
 
@@ -1029,17 +1065,21 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
         user_id=activity_env.user_id,
         start=start,
         end=start + timedelta(hours=2),
-        source_scope="all",
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     )
     assert "anthropic/claude-opus-4-6" in {
         item.id for item in all_protocol_options.models
     }
     assert "anthropic" in all_protocol_options.providers
+    assert "custom/legacy-model" not in {
+        item.id for item in all_protocol_options.models
+    }
 
     filters = RoutingActivityFilters(
         start=start,
         end=start + timedelta(hours=2),
         bucket_seconds=1800,
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     )
     activity = await activity_env.service.tool_skills(
         activity_env.session,
@@ -1063,6 +1103,57 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     assert read.top_identity.id == f"person:{activity_env.user_id}"
     assert read.top_identity.uses == 2
     assert sum(point.uses for point in activity.series) == 4
+
+    inventory_filters = RoutingActivityModelsFilters(
+        start=start,
+        end=start + timedelta(hours=2),
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    )
+    first_page = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=inventory_filters,
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(
+            sort_by="name",
+            sort_direction="asc",
+            limit=1,
+        ),
+    )
+    assert first_page.total_items == 2
+    assert [item.capability_id for item in first_page.items] == ["apply_patch"]
+    assert first_page.next_offset == 1
+
+    searched = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=inventory_filters,
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(search="read", limit=1),
+    )
+    assert searched.total_items == 1
+    assert [item.capability_id for item in searched.items] == ["Read"]
+    assert searched.next_offset is None
+
+    responses_only = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=2),
+            bucket_seconds=1800,
+            source_protocols=("openai_responses",),
+        ),
+        mode="tools",
+    )
+    assert responses_only.total_uses == 2
+    assert {item.capability_id for item in responses_only.items} == {
+        "Read",
+        "apply_patch",
+    }
 
     selected = await activity_env.service.tool_skills(
         activity_env.session,
@@ -1100,6 +1191,56 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
         (activity_env.assigned_key_id, 2)
     ]
     assert sum(point.uses for point in detail.series) == 3
+
+
+@pytest.mark.asyncio
+async def test_tool_inventory_searches_beyond_activity_item_cap(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 21, tzinfo=UTC)
+    activity_env.session.add(
+        make_request(
+            activity_env,
+            suffix="large-tool-inventory",
+            received_at=start,
+            api_key_id=activity_env.assigned_key_id,
+            attributed_user_id=activity_env.user_id,
+        )
+    )
+    await activity_env.session.flush()
+    activity_env.session.add_all(
+        [
+            make_tool_skill_event(
+                suffix=f"large-tool-{index}",
+                request_suffix="large-tool-inventory",
+                ordinal=index,
+                event_type="tool_call",
+                capability_id=f"inventory_tool_{index:04d}",
+            )
+            for index in range(1_005)
+        ]
+    )
+    await activity_env.session.commit()
+
+    page = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        mode="tools",
+        query=RoutingToolSkillInventoryQuery(
+            search="inventory_tool_1004",
+            limit=20,
+        ),
+    )
+
+    assert page.total_items == 1
+    assert [item.capability_id for item in page.items] == ["inventory_tool_1004"]
+    assert page.next_offset is None
 
 
 @pytest.mark.asyncio
@@ -1158,6 +1299,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         start=start,
         end=start + timedelta(hours=1),
         bucket_seconds=1800,
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     )
     activity = await activity_env.service.tool_skills(
         activity_env.session,

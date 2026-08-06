@@ -17,12 +17,10 @@ from .query import (
     RoutingActivityFilterOptions,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
-    RoutingActivitySourceScope,
+    RoutingActivitySourceProtocols,
     base_criteria,
     dimension_criteria,
     load_filter_options,
-    organization_time_criteria,
-    source_scope_criteria,
     validated_filters,
     validated_models_filters,
 )
@@ -42,11 +40,15 @@ from .people_types import (
 from .tool_skill_activity import (
     load_tool_skill_activity,
     load_tool_skill_detail,
+    load_tool_skill_inventory,
 )
 from .tool_skill_types import (
     MAX_SELECTED_SERIES,
+    TOOL_SKILL_INVENTORY_MAX_LIMIT,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
+    RoutingToolSkillInventoryPage,
+    RoutingToolSkillInventoryQuery,
     ToolSkillMode,
 )
 
@@ -62,7 +64,7 @@ class RoutingActivityService:
         user_id: str,
         start: datetime,
         end: datetime,
-        source_scope: RoutingActivitySourceScope = "openai_chat",
+        source_protocols: RoutingActivitySourceProtocols,
     ) -> RoutingActivityFilterOptions:
         await _require_admin_membership(
             session,
@@ -70,12 +72,16 @@ class RoutingActivityService:
             user_id=user_id,
         )
         normalized = validated_models_filters(
-            RoutingActivityModelsFilters(start=start, end=end)
+            RoutingActivityModelsFilters(
+                start=start,
+                end=end,
+                source_protocols=source_protocols,
+            )
         )
         return await load_filter_options(
             session,
             organization_id,
-            source_scope_criteria(organization_id, normalized, source_scope),
+            base_criteria(organization_id, normalized),
         )
 
     async def overview(
@@ -93,7 +99,7 @@ class RoutingActivityService:
         )
         normalized = validated_filters(filters)
         criteria = [
-            *source_scope_criteria(organization_id, normalized, "all"),
+            *base_criteria(organization_id, normalized),
             *dimension_criteria(normalized),
         ]
         return await load_activity_overview(
@@ -227,7 +233,7 @@ class RoutingActivityService:
             bucket_seconds=normalized.bucket_seconds,
             mode=mode,
             criteria=[
-                *organization_time_criteria(organization_id, normalized),
+                *base_criteria(organization_id, normalized),
                 *dimension_criteria(normalized),
             ],
             series_ids=_validated_series_ids(series_ids),
@@ -260,9 +266,36 @@ class RoutingActivityService:
             mode=mode,
             capability_id=capability_id,
             criteria=[
-                *organization_time_criteria(organization_id, normalized),
+                *base_criteria(organization_id, normalized),
                 *dimension_criteria(normalized),
             ],
+        )
+
+    async def tool_skill_inventory(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        filters: RoutingActivityModelsFilters,
+        mode: ToolSkillMode,
+        query: RoutingToolSkillInventoryQuery,
+    ) -> RoutingToolSkillInventoryPage:
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized = validated_models_filters(filters)
+        return await load_tool_skill_inventory(
+            session,
+            organization_id=organization_id,
+            mode=mode,
+            criteria=[
+                *base_criteria(organization_id, normalized),
+                *dimension_criteria(normalized),
+            ],
+            query=_validated_inventory_query(query),
         )
 
 
@@ -273,3 +306,29 @@ def _validated_series_ids(series_ids: tuple[str, ...]) -> tuple[str, ...]:
     if any(not series_id or len(series_id) > 512 for series_id in normalized):
         raise ValueError("Tool or skill series IDs must contain 1 to 512 characters.")
     return normalized
+
+
+def _validated_inventory_query(
+    query: RoutingToolSkillInventoryQuery,
+) -> RoutingToolSkillInventoryQuery:
+    search = query.search.strip()
+    if len(search) > 200:
+        raise ValueError("Tool or skill search must be at most 200 characters.")
+    if query.sort_by not in {"name", "uses", "latest"}:
+        raise ValueError("Unsupported tool or skill sort column.")
+    if query.sort_direction not in {"asc", "desc"}:
+        raise ValueError("Unsupported tool or skill sort direction.")
+    if not 1 <= query.limit <= TOOL_SKILL_INVENTORY_MAX_LIMIT:
+        raise ValueError(
+            "Tool or skill page limit must be between "
+            f"1 and {TOOL_SKILL_INVENTORY_MAX_LIMIT}."
+        )
+    if query.offset < 0:
+        raise ValueError("Tool or skill page offset must be non-negative.")
+    return RoutingToolSkillInventoryQuery(
+        search=search,
+        sort_by=query.sort_by,
+        sort_direction=query.sort_direction,
+        limit=query.limit,
+        offset=query.offset,
+    )

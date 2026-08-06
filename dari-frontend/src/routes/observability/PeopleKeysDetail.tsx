@@ -10,6 +10,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import type { RoutingActivityIdentityApiKey } from "@/lib/routingPeopleActivity";
+import type {
+  RoutingActivitySourceProtocol,
+} from "@/lib/routingActivitySources";
 import {
   getRoutingToolSkillActivity,
   type RoutingToolSkillActivity,
@@ -30,6 +33,7 @@ export function PeopleKeysDetail({
   organizationId,
   row,
   timeRange,
+  sourceProtocols,
   focusedApiKeyId,
   open,
   onOpenChange,
@@ -39,6 +43,7 @@ export function PeopleKeysDetail({
   organizationId: string;
   row: IdentityRow | null;
   timeRange: TimeRange;
+  sourceProtocols: RoutingActivitySourceProtocol[];
   focusedApiKeyId?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -91,6 +96,7 @@ export function PeopleKeysDetail({
             organizationId={organizationId}
             row={row}
             timeRange={timeRange}
+            sourceProtocols={sourceProtocols}
             open={open}
           />
 
@@ -153,11 +159,13 @@ function MostUsedCapabilities({
   organizationId,
   row,
   timeRange,
+  sourceProtocols,
   open,
 }: {
   organizationId: string;
   row: IdentityRow;
   timeRange: TimeRange;
+  sourceProtocols: RoutingActivitySourceProtocol[];
   open: boolean;
 }) {
   const [activity, setActivity] = useState<{
@@ -191,12 +199,20 @@ function MostUsedCapabilities({
     void Promise.allSettled([
       getRoutingToolSkillActivity(
         organizationId,
-        { ...filters, mode: "tools" },
+        {
+          ...filters,
+          mode: "tools",
+          sourceProtocols,
+        },
         controller.signal,
       ),
       getRoutingToolSkillActivity(
         organizationId,
-        { ...filters, mode: "skills" },
+        {
+          ...filters,
+          mode: "skills",
+          sourceProtocols,
+        },
         controller.signal,
       ),
     ])
@@ -227,6 +243,7 @@ function MostUsedCapabilities({
     open,
     organizationId,
     row.personId,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
   ]);

@@ -50,7 +50,10 @@ from agent_host.domain import OrganizationRole
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.routing import activity_core as activity_views
 from app.routes.v1.routing import activity_tools as tool_views
-from app.routes.v1.routing.activity_common import ActivityQuery
+from app.routes.v1.routing.activity_common import (
+    ActivityQuery,
+    activity_source_protocols,
+)
 from tests.helpers import build_test_client, install_test_supabase_user
 
 NOW = datetime(2026, 7, 14, tzinfo=UTC)
@@ -481,9 +484,32 @@ async def test_activity_filter_options_maps_range_and_response() -> None:
 
     assert service.calls[0]["start"] == NOW
     assert service.calls[0]["end"] == NOW + timedelta(days=1)
-    assert service.calls[0]["source_scope"] == "all"
+    assert service.calls[0]["source_protocols"] == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert response.routers[0].id == "rtr_123"
     assert response.providers == ["openai"]
+
+
+def test_activity_source_scope_supports_subsets_and_all_alias() -> None:
+    default = ("openai_chat",)
+    assert activity_source_protocols(None, default=default) == default
+    assert activity_source_protocols("all", default=default) == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
+    assert activity_source_protocols(
+        "anthropic_messages, openai_chat,anthropic_messages",
+        default=default,
+    ) == ("openai_chat", "anthropic_messages")
+
+    with pytest.raises(ValueError, match="cannot be combined"):
+        activity_source_protocols("all,openai_chat", default=default)
+    with pytest.raises(ValueError, match="legacy_unknown"):
+        activity_source_protocols("legacy_unknown", default=default)
 
 
 @pytest.mark.asyncio
@@ -498,6 +524,11 @@ async def test_activity_overview_maps_filters_and_response() -> None:
     )
 
     filters = service.calls[0]["filters"]
+    assert filters.source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
@@ -537,6 +568,7 @@ async def test_activity_models_maps_filters_and_response() -> None:
     )
 
     filters = service.calls[0]["filters"]
+    assert filters.source_protocols == ("openai_chat",)
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
@@ -627,6 +659,11 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     )
 
     filters = service.calls[0]["filters"]
+    assert filters.source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert service.calls[0]["mode"] == "tools"
@@ -655,6 +692,24 @@ async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
     assert response.identities[0].api_keys[0].id == "oak_123"
     assert response.versions[0].version == "sha256:example"
     assert response.sources[0].source == "codex_explicit_injection"
+
+
+@pytest.mark.asyncio
+async def test_activity_overview_maps_selected_source_protocols() -> None:
+    service = FakeActivityService(result=_overview())
+    await activity_views.get_routing_activity_overview(
+        bucket_seconds=900,
+        source_scope="openai_responses,anthropic_messages",
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["filters"].source_protocols == (
+        "openai_responses",
+        "anthropic_messages",
+    )
 
 
 @pytest.mark.asyncio
@@ -691,6 +746,25 @@ def test_activity_overview_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["summary"]["messages_sent"] == 0
+
+
+def test_activity_overview_rejects_unknown_or_ambiguous_source_scope() -> None:
+    with build_test_client() as client:
+        responses = [
+            client.get(
+                "/v1/organizations/current/routing/activity/overview",
+                headers={"Authorization": "Bearer platform-management-key"},
+                params={
+                    "from": NOW.isoformat(),
+                    "to": (NOW + timedelta(days=1)).isoformat(),
+                    "bucket_seconds": 900,
+                    "source_scope": source_scope,
+                },
+            )
+            for source_scope in ("legacy_unknown", "all,openai_chat", "")
+        ]
+
+    assert [response.status_code for response in responses] == [400, 400, 400]
 
 
 def test_activity_models_is_wired_in_full_app() -> None:

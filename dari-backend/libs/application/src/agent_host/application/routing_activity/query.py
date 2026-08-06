@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Literal, TypeAlias
+from typing import TypeAlias
 
 from sqlalchemy import (
     ColumnElement,
@@ -19,14 +19,23 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts import RoutingSourceProtocol
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
-ACTIVITY_SOURCE_PROTOCOL = "openai_chat"
+CHAT_ACTIVITY_SOURCE_PROTOCOL: RoutingSourceProtocol = "openai_chat"
+CHAT_ACTIVITY_SOURCE_PROTOCOLS: tuple[RoutingSourceProtocol, ...] = (
+    CHAT_ACTIVITY_SOURCE_PROTOCOL,
+)
+SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS: tuple[RoutingSourceProtocol, ...] = (
+    "openai_chat",
+    "openai_responses",
+    "anthropic_messages",
+)
 SELECTOR_UNRESOLVED_MODEL = "selector-unresolved"
 MAX_ACTIVITY_RANGE = timedelta(days=366)
-RoutingActivitySourceScope = Literal["openai_chat", "all"]
 ActivityCriterion: TypeAlias = ColumnElement[bool]
 ActivityCriteria: TypeAlias = Sequence[ActivityCriterion]
+RoutingActivitySourceProtocols: TypeAlias = tuple[RoutingSourceProtocol, ...]
 ALLOWED_BUCKET_SECONDS = frozenset(
     {
         60,
@@ -45,6 +54,7 @@ class RoutingActivityFilters:
     start: datetime
     end: datetime
     bucket_seconds: int
+    source_protocols: RoutingActivitySourceProtocols
     router_id: str | None = None
     api_key_ids: tuple[str, ...] = ()
     user_ids: tuple[str, ...] = ()
@@ -58,6 +68,7 @@ class RoutingActivityFilters:
 class RoutingActivityModelsFilters:
     start: datetime
     end: datetime
+    source_protocols: RoutingActivitySourceProtocols
     router_id: str | None = None
     api_key_ids: tuple[str, ...] = ()
     user_ids: tuple[str, ...] = ()
@@ -115,6 +126,7 @@ def validated_filters(filters: RoutingActivityFilters) -> RoutingActivityFilters
         start=start,
         end=end,
         bucket_seconds=filters.bucket_seconds,
+        source_protocols=validated_activity_source_protocols(filters.source_protocols),
         router_id=filters.router_id,
         api_key_ids=tuple(dict.fromkeys(filters.api_key_ids)),
         user_ids=tuple(dict.fromkeys(filters.user_ids)),
@@ -132,6 +144,7 @@ def validated_models_filters(
     return RoutingActivityModelsFilters(
         start=start,
         end=end,
+        source_protocols=validated_activity_source_protocols(filters.source_protocols),
         router_id=filters.router_id,
         api_key_ids=tuple(dict.fromkeys(filters.api_key_ids)),
         user_ids=tuple(dict.fromkeys(filters.user_ids)),
@@ -164,20 +177,27 @@ def base_criteria(
 ) -> list[ActivityCriterion]:
     return [
         *organization_time_criteria(organization_id, filters),
-        RoutingRequest.source_protocol == ACTIVITY_SOURCE_PROTOCOL,
+        RoutingRequest.source_protocol.in_(
+            validated_activity_source_protocols(filters.source_protocols)
+        ),
     ]
 
 
-def source_scope_criteria(
-    organization_id: str,
-    filters: RoutingActivityFilters | RoutingActivityModelsFilters,
-    source_scope: RoutingActivitySourceScope,
-) -> list[ActivityCriterion]:
-    if source_scope == "all":
-        return organization_time_criteria(organization_id, filters)
-    if source_scope == ACTIVITY_SOURCE_PROTOCOL:
-        return base_criteria(organization_id, filters)
-    raise ValueError("Unsupported Activity source scope.")
+def validated_activity_source_protocols(
+    source_protocols: Sequence[str],
+) -> RoutingActivitySourceProtocols:
+    requested = set(source_protocols)
+    if not requested:
+        raise ValueError("Select at least one Activity source protocol.")
+    unsupported = requested.difference(SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS)
+    if unsupported:
+        names = ", ".join(sorted(unsupported))
+        raise ValueError(f"Unsupported Activity source protocol: {names}.")
+    return tuple(
+        protocol
+        for protocol in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
+        if protocol in requested
+    )
 
 
 def organization_time_criteria(

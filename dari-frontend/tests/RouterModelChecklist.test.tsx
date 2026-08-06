@@ -22,6 +22,7 @@ mock.module("@/components/ui/input", () => ({
 
 mock.module("@/lib/utils", () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
+  errorMessage: (error: unknown) => String(error),
 }));
 
 const actualReasoning = await import("../src/lib/reasoning");

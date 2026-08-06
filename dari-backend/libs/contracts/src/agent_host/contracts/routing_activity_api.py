@@ -126,7 +126,7 @@ class RoutingActivityKeySourceResponseBody(BaseModel):
 
 
 class RoutingActivityOverviewResponseBody(BaseModel):
-    """Overview aggregates for organization Chat Completions activity."""
+    """Overview aggregates for organization routing activity."""
 
     from_at: datetime
     to_at: datetime
@@ -139,7 +139,7 @@ class RoutingActivityOverviewResponseBody(BaseModel):
 
 
 class RoutingActivitySeriesResponseBody(BaseModel):
-    """Shared time-series aggregates for Chat Completions activity."""
+    """Shared time-series aggregates for organization routing activity."""
 
     from_at: datetime
     to_at: datetime

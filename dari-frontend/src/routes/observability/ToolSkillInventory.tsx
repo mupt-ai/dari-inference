@@ -1,5 +1,6 @@
 import { BookOpen, Wrench } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type {
   RoutingToolSkillItem,
@@ -26,20 +27,30 @@ export function ToolSkillInventory({
   rows,
   totalCount,
   loading,
+  error,
+  page,
+  pageCount,
   sort,
   searchQuery,
   onSearchQueryChange,
   onSort,
+  onPreviousPage,
+  onNextPage,
   onSelect,
 }: {
   mode: RoutingToolSkillMode;
   rows: RoutingToolSkillItem[];
   totalCount: number;
   loading: boolean;
+  error: string | null;
+  page: number;
+  pageCount: number;
   sort: InventorySort;
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
   onSort: (column: InventorySortColumn) => void;
+  onPreviousPage: () => void;
+  onNextPage: () => void;
   onSelect: (row: RoutingToolSkillItem, trigger: HTMLButtonElement) => void;
 }) {
   const isTools = mode === "tools";
@@ -130,6 +141,15 @@ export function ToolSkillInventory({
                   </td>
                 </tr>
               ))
+            ) : error && rows.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-12 text-center">
+                  <p className="text-sm text-destructive">
+                    {noun} Could Not Be Loaded
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{error}</p>
+                </td>
+              </tr>
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={4} className="px-4 py-12 text-center">
@@ -213,30 +233,39 @@ export function ToolSkillInventory({
           </tbody>
         </table>
       </div>
+
+      {!loading && totalCount > 0 && pageCount > 1 ? (
+        <div className="flex justify-center border-t border-border px-3 py-2 text-xs text-muted-foreground">
+          <nav
+            aria-label={`${noun} Pagination`}
+            className="flex items-center gap-3"
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              disabled={page === 1}
+              onClick={onPreviousPage}
+            >
+              Previous
+            </Button>
+            <span className="whitespace-nowrap tabular-nums text-foreground">
+              Page {page} of {pageCount}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11"
+              disabled={page === pageCount}
+              onClick={onNextPage}
+            >
+              Next
+            </Button>
+          </nav>
+        </div>
+      ) : null}
     </Panel>
   );
-}
-
-export function sortInventoryRows(
-  rows: RoutingToolSkillItem[],
-  sort: InventorySort
-): RoutingToolSkillItem[] {
-  return [...rows].sort((left, right) => {
-    let comparison: number;
-    switch (sort.column) {
-      case "name":
-        comparison = left.observed_name.localeCompare(right.observed_name);
-        break;
-      case "uses":
-        comparison = left.uses - right.uses;
-        break;
-      case "latest":
-        comparison = Date.parse(left.latest_at) - Date.parse(right.latest_at);
-        break;
-    }
-    if (comparison !== 0) {
-      return sort.direction === "asc" ? comparison : -comparison;
-    }
-    return left.observed_name.localeCompare(right.observed_name);
-  });
 }

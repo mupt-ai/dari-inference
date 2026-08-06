@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 
 import {
+  CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+  ROUTING_ACTIVITY_SOURCE_PROTOCOLS,
+  activitySourceScopeParam,
+} from "../src/lib/routingActivitySources";
+import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
   hasOrganizationActivitySearchParams,
@@ -24,11 +29,17 @@ test("round-trips Activity filters and removes duplicate selections", () => {
       ["model", "openai/gpt-5.5"],
       ["provider", "openai"],
       ["status", "provider_error"],
+      ["source_scope", "openai_responses"],
+      ["source_scope", "anthropic_messages"],
     ]),
   );
 
   expect(filters.peopleOrKeys).toEqual(["person:usr_1", "key:oak_1"]);
   expect(filters.models).toEqual(["openai/gpt-5.5"]);
+  expect(filters.sourceProtocols).toEqual([
+    "openai_responses",
+    "anthropic_messages",
+  ]);
   expect(activityFiltersFromSearchParams(activityFilterSearchParams(filters))).toEqual(
     filters,
   );
@@ -61,6 +72,7 @@ test("maps people and key selections to separate backend filters", () => {
       models: ["openai/gpt-5.5"],
       provider: "openai",
       status: "completed",
+      sourceProtocols: [...ROUTING_ACTIVITY_SOURCE_PROTOCOLS],
     },
     { startMs: 0, endMs: 60_000 },
   );
@@ -144,6 +156,7 @@ test("clears organization-owned filters while preserving global filters", () => 
     models: ["openai/gpt-5.5"],
     provider: "openai",
     status: "completed",
+    sourceProtocols: ["openai_responses"],
   });
 
   expect(filters).toEqual({
@@ -155,6 +168,7 @@ test("clears organization-owned filters while preserving global filters", () => 
     models: ["openai/gpt-5.5"],
     provider: "openai",
     status: "completed",
+    sourceProtocols: ["openai_responses"],
   });
 
   const params = new URLSearchParams([
@@ -182,4 +196,49 @@ test("clears organization-owned filters while preserving global filters", () => 
   expect(params.get("status")).toBe("completed");
   expect(params.get("range")).toBe("1mo");
   expect(params.get("q")).toBe("customer support");
+});
+
+test("normalizes source protocols and omits the all-protocol default", () => {
+  const all = activityFiltersFromSearchParams(
+    new URLSearchParams([
+      ["source_scope", "unknown"],
+      ["source_scope", ""],
+    ]),
+  );
+  expect(all.sourceProtocols).toEqual(ROUTING_ACTIVITY_SOURCE_PROTOCOLS);
+  expect(activityFilterSearchParams(all).getAll("source_scope")).toEqual([]);
+  expect(activitySourceScopeParam(all.sourceProtocols)).toBe("all");
+
+  const subset = activityFiltersFromSearchParams(
+    new URLSearchParams([
+      ["source_scope", "anthropic_messages"],
+      ["source_scope", "openai_chat"],
+      ["source_scope", "anthropic_messages"],
+    ]),
+  );
+  expect(subset.sourceProtocols).toEqual([
+    "openai_chat",
+    "anthropic_messages",
+  ]);
+  expect(activityFilterSearchParams(subset).getAll("source_scope")).toEqual([
+    "openai_chat",
+    "anthropic_messages",
+  ]);
+  expect(activitySourceScopeParam(subset.sourceProtocols)).toBe(
+    "openai_chat,anthropic_messages",
+  );
+
+  expect(
+    activityFiltersFromSearchParams(
+      new URLSearchParams({
+        source_scope: "openai_responses,anthropic_messages",
+      }),
+    ).sourceProtocols,
+  ).toEqual(["openai_responses", "anthropic_messages"]);
+  expect(
+    activityFiltersFromSearchParams(
+      new URLSearchParams({ source_scope: "all" }),
+    ).sourceProtocols,
+  ).toEqual(ROUTING_ACTIVITY_SOURCE_PROTOCOLS);
+  expect(CHAT_ACTIVITY_SOURCE_PROTOCOLS).toEqual(["openai_chat"]);
 });

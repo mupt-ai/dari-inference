@@ -4,6 +4,7 @@ import { StaticRouter } from "react-router-dom/server";
 
 mock.module("@/lib/utils", () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
+  errorMessage: (error: unknown) => String(error),
 }));
 
 const { RouterSectionTabs } = await import(
