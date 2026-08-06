@@ -65,7 +65,9 @@ export function ConversationTimeline({
       {focusStepId && !focusFound ? (
         <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
           The linked request is outside the steps loaded so far.
-          {hasMore ? " Loading older steps to reach it." : ""}
+          {hasMore && !loadMoreError
+            ? " Loading older steps to reach it."
+            : ""}
         </p>
       ) : null}
       {newestFirst.length === 0 ? (
