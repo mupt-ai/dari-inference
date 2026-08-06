@@ -254,7 +254,7 @@ function ConversationStepRow({
               ) : payloads?.request.value ? (
                 <TranscriptSurface
                   role="input"
-                  label="Normalized Request Input"
+                  label="Request Input"
                   text={
                     formatInputText(payloads.request.value) ||
                     "No text content was stored for this input."
