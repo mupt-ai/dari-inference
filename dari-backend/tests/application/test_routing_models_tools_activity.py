@@ -983,6 +983,7 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
             activity_env,
             suffix="tool-shared",
             received_at=start + timedelta(minutes=65),
+            source_protocol="anthropic_messages",
             api_key_id=activity_env.shared_key_id,
         ),
         make_request(
@@ -1193,6 +1194,40 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     ]
     assert sum(point.uses for point in detail.series) == 3
 
+    chat_only = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=2),
+            bucket_seconds=1800,
+            source_protocols=("openai_chat",),
+        ),
+        mode="tools",
+    )
+    assert chat_only.total_uses == 1
+    assert [(item.capability_id, item.uses) for item in chat_only.items] == [
+        ("Read", 1)
+    ]
+
+    anthropic_only = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=2),
+            bucket_seconds=1800,
+            source_protocols=("anthropic_messages",),
+        ),
+        mode="tools",
+    )
+    assert anthropic_only.total_uses == 1
+    assert [(item.capability_id, item.uses) for item in anthropic_only.items] == [
+        ("Read", 1)
+    ]
+
 
 @pytest.mark.asyncio
 async def test_tool_inventory_searches_beyond_activity_item_cap(
@@ -1330,3 +1365,37 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         ("codex_explicit_injection", 1),
         ("anthropic_skill_activation", 1),
     }
+
+    responses_only_filters = RoutingActivityFilters(
+        start=start,
+        end=start + timedelta(hours=1),
+        bucket_seconds=1800,
+        source_protocols=("openai_responses",),
+    )
+    responses_only = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=responses_only_filters,
+        mode="skills",
+    )
+    assert responses_only.total_uses == 1
+    assert [(item.capability_id, item.uses) for item in responses_only.items] == [
+        ("implementation-journal", 1)
+    ]
+
+    responses_detail = await activity_env.service.tool_skill_detail(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=responses_only_filters,
+        mode="skills",
+        capability_id="implementation-journal",
+    )
+    assert responses_detail is not None
+    assert [
+        (version.version, version.uses) for version in responses_detail.versions
+    ] == [("sha256:one", 1)]
+    assert [(source.source, source.uses) for source in responses_detail.sources] == [
+        ("codex_explicit_injection", 1)
+    ]

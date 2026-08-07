@@ -170,6 +170,34 @@ test("exchange correlation ignores request-level instructions and tools", () => 
   );
 });
 
+test("skill-like tool names remain tool calls without explicit skill evidence", () => {
+  const emitted = toolSkillEvents({
+    routerId: "rtr_1",
+    request: request("anthropic_messages", [user]),
+    output: output([{
+      type: "tool_call",
+      callId: "toolu_skill_loader",
+      kind: "function",
+      name: "skill_loader",
+      input: { skill: "implementation-journal" },
+    }]),
+    zdr: false,
+  });
+
+  expect(emitted).toEqual([
+    {
+      event_type: "tool_call",
+      tool_call_id: "toolu_skill_loader",
+      exchange_context_hash: expect.any(String),
+      capability_id: "skill_loader",
+      observed_name: "skill_loader",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 0,
+    },
+  ]);
+});
+
 test("Chat correlation canonicalizes function argument key order", () => {
   const firstRequest = request("openai_chat", [user]);
   const call: InteractionOutput["items"][number] = {
@@ -454,6 +482,18 @@ test("Responses correlation normalizes regenerated hosted search metadata", () =
     output: output([hostedCall, functionCall]),
     zdr: false,
   });
+  expect(emitted).toEqual([
+    {
+      event_type: "tool_call",
+      tool_call_id: "call_after_search",
+      exchange_context_hash: expect.any(String),
+      capability_id: "read_file",
+      observed_name: "read_file",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 1,
+    },
+  ]);
   const observed = toolResultObservations({
     routerId: "rtr_1",
     request: request("openai_responses", [

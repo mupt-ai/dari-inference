@@ -887,6 +887,22 @@ test("codex responses streaming uses distinct output indexes for text and tools"
   expect(done.map((event) => event.data.output_index)).toEqual([0, 1]);
   expect(done[0].data.item).toMatchObject({ type: "message", role: "assistant" });
   expect(done[1].data.item).toMatchObject({ type: "function_call", call_id: "call_repo_after_text" });
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    source_protocol: "openai_responses",
+    status: "completed",
+    tool_skill_events: [
+      {
+        event_type: "tool_call",
+        tool_call_id: "call_repo_after_text",
+        capability_id: "mcp__repo.read_file",
+        observed_name: "mcp__repo.read_file",
+        evidence_source: "model_tool_call",
+        ordinal: 1,
+      },
+    ],
+  });
 });
 
 test("codex responses streaming maps flattened tool calls back to namespace items", async () => {
