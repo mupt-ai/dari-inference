@@ -16,10 +16,6 @@ const ROUTING_ACTIVITY_SOURCE_PROTOCOL_LABELS: Record<
   anthropic_messages: "Anthropic Messages",
 };
 
-export const CHAT_ACTIVITY_SOURCE_PROTOCOLS: RoutingActivitySourceProtocol[] = [
-  "openai_chat",
-];
-
 const ROUTING_ACTIVITY_SOURCE_PROTOCOL_SET = new Set<string>(
   ROUTING_ACTIVITY_SOURCE_PROTOCOLS,
 );

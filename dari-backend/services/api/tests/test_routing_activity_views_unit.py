@@ -587,6 +587,7 @@ async def test_activity_series_maps_selected_source_protocols() -> None:
 async def test_activity_models_maps_filters_and_response() -> None:
     service = FakeActivityService(result=_models())
     response = await activity_views.get_routing_activity_models(
+        source_scope="openai_responses,anthropic_messages",
         query=_activity_query(),
         session=object(),
         org=_org_context(),
@@ -594,7 +595,10 @@ async def test_activity_models_maps_filters_and_response() -> None:
     )
 
     filters = service.calls[0]["filters"]
-    assert filters.source_protocols == ("openai_chat",)
+    assert filters.source_protocols == (
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
@@ -623,6 +627,7 @@ async def test_activity_models_maps_filters_and_response() -> None:
 async def test_activity_people_keys_maps_range_and_response() -> None:
     service = FakeActivityService(result=_people_keys())
     response = await activity_views.get_routing_activity_people_keys(
+        source_scope=None,
         query=_activity_query(),
         search="ada",
         identity_scope="people",
@@ -642,6 +647,11 @@ async def test_activity_people_keys_maps_range_and_response() -> None:
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
     query = service.calls[0]["query"]
     assert query.search == "ada"
     assert query.identity_scope == "people"
@@ -659,6 +669,7 @@ async def test_activity_people_series_maps_selection_and_response() -> None:
     response = await activity_views.get_routing_activity_people_series(
         bucket_seconds=900,
         comparison_user_id=["usr_123"],
+        source_scope="anthropic_messages",
         query=_activity_query(),
         session=object(),
         org=_org_context(),
@@ -666,6 +677,9 @@ async def test_activity_people_series_maps_selection_and_response() -> None:
     )
 
     assert service.calls[0]["comparison_user_ids"] == ("usr_123",)
+    assert service.calls[0]["filters"].source_protocols == (
+        "anthropic_messages",
+    )
     assert response.active_people_series[0].active_people == 1
     assert response.comparison_users[0].name == "Ada"
     assert response.people_series[0].conversations == 2

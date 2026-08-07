@@ -231,6 +231,7 @@ def _conversation_counts(criteria: ActivityCriteria) -> CTE:
             identity_api_key.label("identity_api_key_id"),
             RoutingRequest.router_id,
             RoutingRequest.api_key_id,
+            RoutingRequest.source_protocol,
             conversation_marker.label("conversation_marker"),
         )
         .where(*criteria)

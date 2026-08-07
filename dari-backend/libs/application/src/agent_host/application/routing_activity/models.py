@@ -260,6 +260,7 @@ async def _load_observed_conversation_count(
             RoutingRequest.router_id,
             RoutingRequest.api_key_id,
             RoutingRequest.attributed_user_id,
+            RoutingRequest.source_protocol,
             conversation_id,
         )
         .where(
@@ -287,6 +288,7 @@ def _transition_rows(
         RoutingRequest.router_id,
         RoutingRequest.api_key_id,
         RoutingRequest.attributed_user_id,
+        RoutingRequest.source_protocol,
         conversation_id,
     )
     ordering = (RoutingRequest.received_at, RoutingRequest.id)
@@ -295,6 +297,7 @@ def _transition_rows(
             RoutingRequest.router_id.label("router_id"),
             RoutingRequest.api_key_id.label("api_key_id"),
             RoutingRequest.attributed_user_id.label("attributed_user_id"),
+            RoutingRequest.source_protocol.label("source_protocol"),
             conversation_id.label("conversation_id"),
             RoutingRequest.selected_model.label("to_model"),
             RoutingRequest.selected_provider.label("to_provider"),
@@ -346,6 +349,7 @@ def _transition_rows(
             ordered.c.router_id,
             ordered.c.api_key_id,
             ordered.c.attributed_user_id,
+            ordered.c.source_protocol,
             ordered.c.conversation_id,
             func.count().label("occurrences"),
             func.sum(
@@ -361,6 +365,7 @@ def _transition_rows(
             ordered.c.router_id,
             ordered.c.api_key_id,
             ordered.c.attributed_user_id,
+            ordered.c.source_protocol,
             ordered.c.conversation_id,
         )
         .cte("routing_transitions_per_conversation")
@@ -398,6 +403,7 @@ async def _load_transition_summary(
             transition_rows.c.router_id,
             transition_rows.c.api_key_id,
             transition_rows.c.attributed_user_id,
+            transition_rows.c.source_protocol,
             transition_rows.c.conversation_id,
         )
         .distinct()

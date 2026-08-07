@@ -13,7 +13,7 @@ from sqlalchemy.sql.selectable import Subquery
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from .query import (
-    CHAT_ACTIVITY_SOURCE_PROTOCOL,
+    CHAT_COMPLETIONS_SOURCE_PROTOCOL,
     ActivityCriterion,
     RoutingActivityModelsFilters,
     activity_source_protocol,
@@ -357,7 +357,7 @@ def _conversation_search_criterion(
         User.display_name.icontains(query, autoescape=True),
         User.email.icontains(query, autoescape=True),
         and_(
-            grouped.c.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
+            grouped.c.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL,
             select(literal(1))
             .where(
                 RoutingRequest.organization_id == organization_id,
@@ -431,7 +431,7 @@ async def load_conversation_titles(
 ) -> dict[ConversationGroupKey, str]:
     """Load stable titles even when their first request predates the page window."""
     chat_keys = tuple(
-        key for key in keys if key.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL
+        key for key in keys if key.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL
     )
     if not chat_keys:
         return {}
@@ -452,7 +452,7 @@ async def load_conversation_titles(
         )
         .where(
             RoutingRequest.organization_id == organization_id,
-            RoutingRequest.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
+            RoutingRequest.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL,
             RoutingRequest.conversation_title.is_not(None),
             or_(*(group_condition(key) for key in chat_keys)),
         )

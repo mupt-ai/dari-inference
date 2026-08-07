@@ -181,6 +181,7 @@ def make_request(
     conversation_id: str | None = None,
     has_conversation: bool = True,
     provider_latency_ms: int | None = None,
+    zdr: bool = False,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rr_{suffix}",
@@ -198,7 +199,7 @@ def make_request(
         ),
         prefix_warm_tokens=prefix_warm_tokens,
         stream=False,
-        zdr=False,
+        zdr=zdr,
         status=status,
         message_count=1,
         has_tools=request_kind == "tool_continuation",

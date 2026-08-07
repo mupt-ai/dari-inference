@@ -36,6 +36,7 @@ export function ModelsRoutingActivity({
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
+  const sourceProtocols = filters.sourceProtocols;
   const activityScopeKey = activityFilterScopeKey(organizationId, filters);
   const activity =
     useScopedActivityResource<RoutingActivityModels>(activityScopeKey);
@@ -48,7 +49,10 @@ export function ModelsRoutingActivity({
       activityScopeKey,
       getRoutingActivityModels(
         organizationId,
-        routingQueryFilters(filters, timeRange),
+        {
+          ...routingQueryFilters(filters, timeRange),
+          sourceProtocols,
+        },
         controller.signal,
       ),
     )
@@ -63,6 +67,7 @@ export function ModelsRoutingActivity({
     activityScopeKey,
     activity.begin,
     refreshVersion,
+    sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,

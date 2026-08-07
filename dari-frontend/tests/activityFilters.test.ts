@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
 import {
-  CHAT_ACTIVITY_SOURCE_PROTOCOLS,
   ROUTING_ACTIVITY_SOURCE_PROTOCOLS,
   activitySourceScopeParam,
 } from "../src/lib/routingActivitySources";
@@ -249,5 +248,4 @@ test("normalizes source protocols and omits the all-protocol default", () => {
     "none",
   ]);
   expect(activitySourceScopeParam(none.sourceProtocols)).toBe("none");
-  expect(CHAT_ACTIVITY_SOURCE_PROTOCOLS).toEqual(["openai_chat"]);
 });

@@ -5,10 +5,7 @@ import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
 } from "@/routes/observability/activityFilterState";
-import {
-  ACTIVITY_VIEWS,
-  activitySourceProtocolsForView,
-} from "@/routes/observability/activityViews";
+import { ACTIVITY_VIEWS } from "@/routes/observability/activityViews";
 
 export function ActivityTabs({ className }: { className?: string }) {
   const [searchParams] = useSearchParams();
@@ -23,13 +20,7 @@ export function ActivityTabs({ className }: { className?: string }) {
       aria-label="Activity Views"
     >
       {ACTIVITY_VIEWS.map((tab) => {
-        const filterSearch = activityFilterSearchParams({
-          ...filters,
-          sourceProtocols: activitySourceProtocolsForView(
-            tab.id,
-            filters.sourceProtocols,
-          ),
-        }).toString();
+        const filterSearch = activityFilterSearchParams(filters).toString();
         return (
           <NavLink
             key={tab.to}

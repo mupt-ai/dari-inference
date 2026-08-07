@@ -4,7 +4,6 @@ from decimal import Decimal
 import pytest
 
 from agent_host.application import (
-    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingActivityFilters,
     RoutingActivityModelsFilters,
@@ -21,6 +20,8 @@ from routing_activity_test_support import (
     make_request,
     seed_activity,
 )
+
+CHAT_ACTIVITY_SOURCE_PROTOCOLS = ("openai_chat",)
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,6 @@ export default function ActivitySectionPage({
     filterOptions,
     refreshVersion,
     trackActivityRequest,
-    sourceProtocols,
   } = useActivityOutletContext();
 
   switch (section) {
@@ -30,7 +29,6 @@ export default function ActivitySectionPage({
           filters={filters}
           peopleOptions={filterOptions.people}
           timeRange={timeRange}
-          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
         />
@@ -41,7 +39,6 @@ export default function ActivitySectionPage({
           organizationId={organizationId}
           filters={filters}
           timeRange={timeRange}
-          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
         />
@@ -65,7 +62,6 @@ export default function ActivitySectionPage({
           filters={filters}
           timeRange={timeRange}
           mode={section}
-          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
         />

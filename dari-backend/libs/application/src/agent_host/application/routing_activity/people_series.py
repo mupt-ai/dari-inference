@@ -205,6 +205,7 @@ async def _people_bucket_conversation_counts(
             RoutingRequest.attributed_user_id.label("attributed_user_id"),
             RoutingRequest.router_id,
             RoutingRequest.api_key_id,
+            RoutingRequest.source_protocol,
             conversation_marker.label("conversation_marker"),
         )
         .where(*criteria, RoutingRequest.attributed_user_id.in_(user_ids))

@@ -176,18 +176,17 @@ and status filters are applied in SQL before aggregation.
 
 The API uses `[from, to)` boundaries. Filter options are derived from the same
 organization and time window, but not from the current dimension filters, so a
-selected subset does not erase the other available choices. The filter-options
-endpoint defaults to Chat Completions. Overview, shared series, Conversations,
-Tools, and Skills default to all supported protocols; their multi-protocol
-frontend views always send an explicit `source_scope`.
+selected subset does not erase the other available choices. Filter options and
+every general Activity view default to all supported protocols. The frontend
+always sends an explicit `source_scope` so navigation and drilldowns retain the
+selected protocol subset.
 
 `source_scope` accepts `all`, one protocol, or a comma-separated subset of
 `openai_chat`, `openai_responses`, and `anthropic_messages`. `all` means exactly
 that supported set; it never removes the source-protocol predicate and therefore
-does not include legacy null or unknown values. People & Keys and Models &
-Routing remain Chat-only until their protocol-specific semantics are
-implemented. The frontend hides the source selector on those views and does not
-send mixed-protocol scope to their APIs.
+does not include legacy null or unknown values. Conversation-derived metrics in
+People & Keys and Models & Routing include `source_protocol` in their identity,
+so identical client conversation IDs cannot merge across wire protocols.
 
 ## Conversations
 
@@ -267,11 +266,12 @@ request or response bodies.
   summary's complete switch count.
 
 Transition detection first orders protocol-visible selected routes by
-`(received_at, id)` within each observed conversation, then compares adjacent
-rows. Router, API-key, and person filters constrain the conversation stream
-before adjacency is computed. Model, provider, and status filters apply to the
-destination request after adjacency is computed; this preserves the actual
-previous route instead of inventing transitions across filtered-out steps.
+`(received_at, id)` within each source-protocol-scoped observed conversation,
+then compares adjacent rows. Router, API-key, and person filters constrain the
+conversation stream before adjacency is computed. Model, provider, and status
+filters apply to the destination request after adjacency is computed; this
+preserves the actual previous route instead of inventing transitions across
+filtered-out steps.
 
 The response returns at most the 200 highest-volume exact transition pairs for
 display, while summary switch counts cover every matching transition.
@@ -282,8 +282,8 @@ node for a readable flow chart; the exact transition table remains ungrouped.
 
 ## People And Keys Metrics
 
-The People & Keys endpoint groups the same Chat Completions request rows into
-two mutually exclusive identity types:
+The People & Keys endpoint groups selected Chat Completions, OpenAI Responses,
+and Anthropic Messages request rows into two mutually exclusive identity types:
 
 - A row with `attributed_user_id` contributes to that person's aggregate. This
   is the request-time attribution snapshot, so later API-key reassignment does
@@ -300,14 +300,16 @@ request rows in the selected range. This lets the drawer show which assigned
 keys produced the displayed person total without storing duplicate key labels
 on every request.
 
-**Conversations** counts distinct `(router_id, api_key_id, conversation_marker)`
-tuples per identity. `conversation_marker` is the nonempty persisted
-`conversation_id` when present and falls back to the `routing_requests` row ID
-when a conversation could not be inferred. The fallback keeps ungrouped
-requests visible as separate conversations rather than merging unrelated
-traffic. Conversation search also matches the Dari-generated `request_id` and
-the optional caller-supplied `client_request_id` without reducing aggregates to
-only the matching request row.
+**Conversations** counts distinct
+`(source_protocol, router_id, api_key_id, conversation_marker)` tuples per
+identity. `conversation_marker` is the nonempty persisted `conversation_id`
+when present and falls back to the `routing_requests` row ID when a conversation
+could not be inferred. The protocol component prevents equal client IDs from
+merging across wire protocols. The fallback keeps ungrouped requests visible as
+separate conversations rather than merging unrelated traffic. Conversation
+search also matches the Dari-generated `request_id` and the optional
+caller-supplied `client_request_id` without reducing aggregates to only the
+matching request row.
 
 The bounded identity table and chart series are separate resources. The
 `people-keys` endpoint owns search, sort, and pagination and does not compute

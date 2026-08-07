@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type {
-  RoutingActivityQueryFilters,
+  RoutingActivityProtocolQueryFilters,
   RoutingActivitySeriesFilters,
 } from "@/lib/routingActivity";
 import {
@@ -95,7 +95,7 @@ export type RoutingActivityIdentitySort =
   | "spend"
   | "last_active";
 
-export type RoutingActivityPeopleKeysFilters = RoutingActivityQueryFilters & {
+export type RoutingActivityPeopleKeysFilters = RoutingActivityProtocolQueryFilters & {
   search?: string;
   identityScope?: RoutingActivityIdentityScope;
   sortBy?: RoutingActivityIdentitySort;

@@ -8,7 +8,6 @@ import {
   useActivityFilters,
   type ActivityFilterState,
 } from "@/routes/observability/activityFilterState";
-import { activityViewForPath } from "@/routes/observability/activityViews";
 
 export type ActivityOutletContext = ActivityFilterState & {
   organizationId: string;
@@ -17,10 +16,8 @@ export type ActivityOutletContext = ActivityFilterState & {
 export function ActivityLayout() {
   const ctx = useOutletContext<AppContext>();
   const location = useLocation();
-  const view = activityViewForPath(location.pathname);
   const activityFilters = useActivityFilters(
     ctx.currentOrg.id,
-    view.id,
     location.pathname,
   );
   const { filters, setFilters, timeRange, filterOptions } = activityFilters;
@@ -37,7 +34,6 @@ export function ActivityLayout() {
       isRefreshing: activityFilters.isRefreshing,
       lastUpdatedAt: activityFilters.lastUpdatedAt,
       trackActivityRequest: activityFilters.trackActivityRequest,
-      sourceProtocols: activityFilters.sourceProtocols,
       organizationId: ctx.currentOrg.id,
     }),
     [
@@ -50,7 +46,6 @@ export function ActivityLayout() {
       activityFilters.refresh,
       activityFilters.refreshVersion,
       activityFilters.trackActivityRequest,
-      activityFilters.sourceProtocols,
       setFilters,
       timeRange,
     ],
@@ -67,7 +62,7 @@ export function ActivityLayout() {
           onFiltersChange={setFilters}
           isRefreshing={activityFilters.isRefreshing}
           onRefresh={activityFilters.refresh}
-          showSourceProtocols={view.sourceSelection === "selectable"}
+          showSourceProtocols
         />
         {activityFilters.filterOptionsError ? (
           <div className="mt-4">
