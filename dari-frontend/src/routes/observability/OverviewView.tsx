@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Binary, Coins, DatabaseZap, KeyRound, MessageSquareText, PiggyBank } from "lucide-react";
+import { Binary, Coins, DatabaseZap, KeyRound, MessageSquareText, Percent, PiggyBank } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -92,18 +92,7 @@ export function OverviewView({
           },
           {
             label: "Estimated Savings",
-            value:
-              estimatedSavings === null ? (
-                "—"
-              ) : estimatedSavingsRate === null ? (
-                formatUsd(estimatedSavings)
-              ) : (
-                <>
-                  {formatUsd(estimatedSavings)}
-                  <span className="text-foreground"> | </span>
-                  {formatPercent(estimatedSavingsRate)}
-                </>
-              ),
+            value: estimatedSavings === null ? "—" : formatUsd(estimatedSavings),
             detail: "Vs Most Expensive Enabled Model",
             tone:
               estimatedSavings === null || estimatedSavings === 0
@@ -112,6 +101,21 @@ export function OverviewView({
                   ? "good"
                   : "bad",
             icon: PiggyBank,
+          },
+          {
+            label: "Savings Rate",
+            value:
+              estimatedSavingsRate === null
+                ? "—"
+                : formatPercent(estimatedSavingsRate),
+            detail: "Vs Most Expensive Enabled Model",
+            tone:
+              estimatedSavingsRate === null || estimatedSavingsRate === 0
+                ? "default"
+                : estimatedSavingsRate > 0
+                  ? "good"
+                  : "bad",
+            icon: Percent,
           },
           {
             label: "Provider Tokens",
