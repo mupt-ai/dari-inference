@@ -47,7 +47,8 @@ export function MetricBand({
     3: "xl:grid-cols-3",
     4: "xl:grid-cols-4",
     5: "xl:grid-cols-5",
-  }[Math.min(metrics.length, 5) as 1 | 2 | 3 | 4 | 5];
+    6: "xl:grid-cols-6",
+  }[Math.min(metrics.length, 6) as 1 | 2 | 3 | 4 | 5 | 6];
 
   return (
     <dl
@@ -75,7 +76,7 @@ export function MetricBand({
               {metric.value}
             </dd>
             {metric.detail ? (
-              <div className="mt-1 truncate text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[11px] text-muted-foreground">
                 {metric.detail}
               </div>
             ) : null}
