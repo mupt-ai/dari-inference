@@ -339,13 +339,24 @@ proves which call the model emitted; it does not prove that a harness executed
 the tool or returned a result. The child row does not store arguments, results,
 request bodies, or response bodies.
 
-For non-ZDR Chat Completions and Responses requests, emitted tool-call rows
-also carry a provider-neutral `exchange_context_hash`. A continuation request
-creates one append-only `routing_tool_result_observations` row for each newly
-submitted trailing tool result. An observation contains only the protocol
-`tool_call_id`, the same exchange-context hash, and the normalized IR ordinal;
-it never stores the tool result or arguments. Historical calls/results replayed
-earlier in a full-context request are not observed again.
+For non-ZDR requests in all three supported source protocols, normalized
+function and custom tool calls become emitted-call rows. Each row carries a
+provider-neutral `exchange_context_hash`. A continuation request creates one
+append-only `routing_tool_result_observations` row for each newly submitted
+trailing tool result. An observation contains only the protocol `tool_call_id`,
+the same exchange-context hash, and the normalized IR ordinal; it never stores
+the tool result or arguments. Historical calls/results replayed earlier in a
+full-context request are not observed again. Exact returned-result correlation
+has been validated for Chat Completions and Responses. Anthropic Messages
+result matching remains excluded from product metrics until parity is
+validated.
+
+Provider-hosted calls such as OpenAI `web_search_call` and Anthropic server
+tool use are not included in current Tool totals. They have different execution
+ownership and continuation semantics from harness-executed function/custom
+calls. Activity excludes hosted calls until their event and continuation
+semantics are implemented, rather than presenting them as ordinary harness
+tools.
 
 An emitted call and returned-result observation correlate only when both the
 exchange-context hash and protocol call ID match and their parent requests have
@@ -376,16 +387,17 @@ The list endpoint returns:
 
 The detail endpoint returns one item's focused series, complete person/key
 breakdown, and evidence sources. Skill detail also includes explicitly supplied
-versions. Both endpoints aggregate all source protocols that have emitted a
-structured child event; unlike Overview, they are not limited to Chat
-Completions.
+versions. Both endpoints apply the same selected source-protocol set as the
+other Activity tabs and default to all supported protocols.
 
-Skill use is intentionally empty until an integration supplies explicit,
-verifiable evidence. A declared skill, prompt-text mention, or matching display
-name is not counted. Accepted evidence sources are a configured Chat skill
-loader, Codex explicit injection, or Anthropic skill activation. Future
-extractors must preserve this evidence distinction and deduplicate replayed
-full-context history before ingest.
+Skill use is intentionally empty in current runtime traffic because no
+production extractor emits `skill_use` rows yet. A declared skill, prompt-text
+mention, skill-like tool name, or matching display name is not counted. The
+schema reserves evidence sources for a configured Chat skill loader, Codex
+explicit injection, and Anthropic skill activation, but those values become
+active only after an explicit-evidence extractor is implemented and validated.
+Future extractors must preserve this evidence distinction and deduplicate
+replayed full-context history before ingest.
 
 Under effective ZDR, the runtime sends no named tool/skill child events and no
 tool-result observations because protocol call IDs can reveal workflow intent.

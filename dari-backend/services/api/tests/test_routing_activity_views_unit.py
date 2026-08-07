@@ -677,9 +677,7 @@ async def test_activity_people_series_maps_selection_and_response() -> None:
     )
 
     assert service.calls[0]["comparison_user_ids"] == ("usr_123",)
-    assert service.calls[0]["filters"].source_protocols == (
-        "anthropic_messages",
-    )
+    assert service.calls[0]["filters"].source_protocols == ("anthropic_messages",)
     assert response.active_people_series[0].active_people == 1
     assert response.comparison_users[0].name == "Ada"
     assert response.people_series[0].conversations == 2
@@ -721,6 +719,7 @@ async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
         mode="skills",
         capability_id="implementation-journal",
         bucket_seconds=900,
+        source_scope="openai_responses,anthropic_messages",
         query=_activity_query(filtered=False),
         session=object(),
         org=_org_context(),
@@ -728,6 +727,10 @@ async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
     )
 
     assert service.calls[0]["capability_id"] == "implementation-journal"
+    assert service.calls[0]["filters"].source_protocols == (
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert response.item.observed_name == "Implementation Journal"
     assert response.identities[0].api_keys[0].id == "oak_123"
     assert response.versions[0].version == "sha256:example"

@@ -125,7 +125,6 @@ test("keeps the inventory visible when activity metrics fail", async () => {
         }}
         timeRange={{ startMs: 0, endMs: 1 }}
         mode="tools"
-        sourceProtocols={["openai_chat"]}
         refreshVersion={0}
         trackActivityRequest={async (_name, _scope, request) => request}
       />,
