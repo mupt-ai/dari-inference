@@ -56,7 +56,10 @@ Run commands from the relevant subproject unless shown otherwise.
 (cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
 
 # Web frontend
-(cd dari-frontend && bun install && bun run build)
+(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
+
+# Web browser smoke tests (isolated Compose + Playwright)
+(cd dari-frontend && bun install --frozen-lockfile && bunx playwright install chromium && bun run test:browser)
 
 # Landing page
 (cd dari-landing-page && bun install && bun run build)

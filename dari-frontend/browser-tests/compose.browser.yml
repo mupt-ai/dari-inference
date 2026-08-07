@@ -1,0 +1,15 @@
+services:
+  api:
+    environment:
+      SUPABASE_URL: ${BROWSER_TEST_SUPABASE_URL:?BROWSER_TEST_SUPABASE_URL is required}
+      SUPABASE_PUBLISHABLE_KEY: browser-test-publishable-key
+      DARI_ROUTING_INTERNAL_TOKEN: ${BROWSER_TEST_INTERNAL_TOKEN:?BROWSER_TEST_INTERNAL_TOKEN is required}
+      FIREWORKS_API_KEY: browser-test-fireworks-key
+      OPENAI_API_KEY: browser-test-openai-key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  web:
+    environment:
+      VITE_API_URL: ""
+      VITE_API_PROXY_TARGET: http://api:8080

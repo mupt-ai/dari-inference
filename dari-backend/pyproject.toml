@@ -48,16 +48,14 @@ asyncio_mode = "auto"
 parallel = true
 
 [tool.coverage.report]
-fail_under = 97
+fail_under = 93
+precision = 2
 skip_covered = true
+# Keep all shipped Python in the denominator. Tests and generated migration
+# revisions are the only intentional exclusions.
 omit = [
   "*/tests/*",
   "libs/db/alembic/*",
-  "libs/contracts/src/agent_host/contracts/helpers/event_payloads.py",
-  "libs/execution/src/agent_host/execution/llm/provider_request_refs.py",
-  "libs/execution/src/agent_host/execution/runtime/environment.py",
-  "libs/execution/src/agent_host/execution/runtime/prepared.py",
-  "libs/execution/src/agent_host/execution/sandboxes/*",
 ]
 
 [tool.ruff]

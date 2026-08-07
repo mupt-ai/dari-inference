@@ -245,4 +245,8 @@ workflows is available locally as:
 bash scripts/run_predeploy_checks.sh
 ```
 
+Backend coverage includes all shipped Python and enforces a 93% repository-wide
+floor. Only test code and generated Alembic revisions are omitted; production
+modules must not be excluded to preserve the headline percentage.
+
 The root package only installs the shared `agent_host.*` libraries.

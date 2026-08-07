@@ -1,6 +1,8 @@
 node_modules
 dist
 dist-ssr
+browser-test-results
+playwright-report
 *.tsbuildinfo
 *.local
 .env

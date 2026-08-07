@@ -21,6 +21,9 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: 5173,
+      watch: {
+        ignored: ["**/browser-test-results/**", "**/playwright-report/**"],
+      },
       ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
       proxy: {
         "/v1": {

@@ -146,8 +146,14 @@ Run checks from the relevant project:
 # Routing runtime
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 
-# Web app
-(cd dari-frontend && bun install && bun run build)
+# Web app unit tier
+(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
+
+# Web app browser smoke tier (isolated Compose + Playwright)
+(cd dari-frontend && bun install --frozen-lockfile && bunx playwright install chromium && bun run test:browser)
+
+# CLI/API/worker/routing system tier (no browser)
+bash e2e/scripts/run.sh
 ```
 
 Read [AGENTS.md](AGENTS.md) before changing the monorepo. Subprojects with their own `AGENTS.md` add more specific instructions.

@@ -1,0 +1,250 @@
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+type BrowserSession = {
+  access_token: string;
+  expires_at: number;
+  expires_in: number;
+  refresh_token: string;
+  token_type: string;
+  user: Record<string, unknown>;
+};
+
+type BootstrappedUser = {
+  organizations: Array<{ id: string }>;
+};
+
+type Router = {
+  id: string;
+  name: string;
+};
+
+const apiURL = requiredEnv("BROWSER_TEST_API_URL");
+const authURL = requiredEnv("BROWSER_TEST_AUTH_URL");
+const internalToken = requiredEnv("BROWSER_TEST_INTERNAL_TOKEN");
+const supabaseURL = requiredEnv("BROWSER_TEST_SUPABASE_URL");
+
+test("creates and edits a router", async ({ page, request }) => {
+  const session = await createSession(request, "router");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+
+  await page.goto("/routers/new");
+  await expect(page.getByRole("heading", { name: "Create Router" })).toBeVisible();
+
+  await page.getByRole("searchbox", { name: "Filter Models" }).fill("Kimi K3");
+  await page.getByRole("checkbox", { name: "Add Kimi K3" }).check();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Step 2 of 4: Evals")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Step 3 of 4: Routing")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Step 4 of 4: Settings")).toBeVisible();
+
+  await page.getByLabel("Router Name").fill("Browser Smoke Router");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/routers\/rtr_[^/]+$/);
+  await expect(
+    page.getByRole("heading", { name: "Browser Smoke Router" }),
+  ).toBeVisible();
+
+  await page.getByPlaceholder("Router Name").fill("Browser Smoke Router Edited");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser Smoke Router Edited" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+});
+
+test("filters conversations and opens conversation detail", async ({
+  page,
+  request,
+}) => {
+  const session = await createSession(request, "activity");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]?.id;
+  if (!organizationId) throw new Error("Bootstrapped user has no organization.");
+  const router = await createRouterFixture(
+    request,
+    session.access_token,
+    organizationId,
+  );
+  await ingestConversation(request, organizationId, router.id, "browser-smoke-target");
+  await ingestConversation(
+    request,
+    organizationId,
+    router.id,
+    "browser-smoke-distractor",
+  );
+  await signIn(page, session);
+
+  await page.goto("/activity/conversations");
+  const target = page.getByRole("button", {
+    name: "Open Conversation browser-smoke-target",
+  });
+  const distractor = page.getByRole("button", {
+    name: "Open Conversation browser-smoke-distractor",
+  });
+  await expect(target).toBeVisible();
+  await expect(distractor).toBeVisible();
+
+  await page
+    .getByRole("searchbox", { name: "Search conversations" })
+    .fill("browser-smoke-target");
+  await expect(target).toBeVisible();
+  await expect(distractor).toHaveCount(0);
+
+  await target.click();
+  await expect(page).toHaveURL(/\/activity\/conversations\//);
+  await expect(
+    page.getByRole("heading", {
+      name: "Conversation browser-smoke-target",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Conversation Timeline" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Show Route" }).click();
+  await expect(page.getByRole("list", { name: "Model Route" })).toBeVisible();
+});
+
+async function createSession(
+  request: APIRequestContext,
+  scenario: string,
+): Promise<BrowserSession> {
+  const suffix = `${scenario}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const response = await request.get(`${authURL}/test/session`, {
+    params: {
+      subject: `browser-${suffix}`,
+      email: `${suffix}@example.test`,
+      display_name: "Browser Test User",
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()) as BrowserSession;
+}
+
+async function bootstrapUser(
+  request: APIRequestContext,
+  accessToken: string,
+): Promise<BootstrappedUser> {
+  const response = await request.post(`${apiURL}/v1/me/bootstrap`, {
+    headers: authHeaders(accessToken),
+  });
+  expect(response.status()).toBe(200);
+  return (await response.json()) as BootstrappedUser;
+}
+
+async function signIn(page: Page, session: BrowserSession): Promise<void> {
+  const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
+  await page.addInitScript(
+    ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
+    { key: storageKey, value: session },
+  );
+  await page.goto("/routers");
+  await expect(page).toHaveURL(/\/routers$/);
+  await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
+}
+
+async function createRouterFixture(
+  request: APIRequestContext,
+  accessToken: string,
+  organizationId: string,
+): Promise<Router> {
+  const response = await request.post(
+    `${apiURL}/v1/organizations/${organizationId}/routers`,
+    {
+      headers: authHeaders(accessToken),
+      data: {
+        name: "Browser Activity Router",
+        enabled_models: ["openai/gpt-5.6-sol"],
+        provider_keys: {},
+        provider_key_sources: { openai: "managed" },
+      },
+    },
+  );
+  expect(response.status()).toBe(201);
+  return (await response.json()) as Router;
+}
+
+async function ingestConversation(
+  request: APIRequestContext,
+  organizationId: string,
+  routerId: string,
+  conversationId: string,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const usage = {
+    input_tokens: 24,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    output_tokens: 12,
+    total_tokens: 36,
+    input_cost_usd: "0.00003",
+    cache_read_cost_usd: "0",
+    cache_write_cost_usd: "0",
+    output_cost_usd: "0.00012",
+    total_cost_usd: "0.00015",
+    pricing_known: true,
+  };
+  const response = await request.post(`${apiURL}/internal/routing/requests`, {
+    headers: { "X-Dari-Internal-Token": internalToken },
+    data: {
+      request_id: `chatcmpl-${conversationId}`,
+      organization_id: organizationId,
+      router_id: routerId,
+      api_key_id: null,
+      attributed_user_id: null,
+      received_at: now,
+      completed_at: now,
+      stream: false,
+      zdr: false,
+      status: "completed",
+      source_protocol: "openai_chat",
+      request_kind: "user_message",
+      conversation_id: conversationId,
+      prefix_match_depth: null,
+      prefix_warm_tokens: null,
+      message_count: 1,
+      has_tools: false,
+      selected_model: "openai/gpt-5.6-sol",
+      selected_provider: "openai",
+      provider_key_source: "managed",
+      selector_latency_ms: 10,
+      provider_latency_ms: 20,
+      total_latency_ms: 30,
+      client_request_json: JSON.stringify({
+        model: routerId,
+        messages: [{ role: "user", content: `hello from ${conversationId}` }],
+      }),
+      client_response_json: JSON.stringify({
+        choices: [
+          { message: { role: "assistant", content: "browser smoke response" } },
+        ],
+      }),
+      selector: {
+        selector_model: "openai/gpt-5.6-luna",
+        candidate_models: ["openai/gpt-5.6-sol"],
+        evals: [],
+        cost_estimates: [],
+        previous_model: null,
+        reason: "browser smoke fixture",
+        prompt_json: null,
+        output_text: null,
+        usage,
+      },
+      provider_call: { stop_reason: "stop", usage },
+      prefix_entry: null,
+    },
+  });
+  expect(response.status()).toBe(202);
+}
+
+function authHeaders(accessToken: string): Record<string, string> {
+  return { Authorization: `Bearer ${accessToken}` };
+}
+
+function requiredEnv(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`${name} is required.`);
+  return value;
+}
