@@ -1464,6 +1464,9 @@ class RoutingRequest(Base):
     # routers. Never exposed through public APIs.
     blob_bucket: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Versioned normalized representation stored at request_blob_key. NULL
+    # when no request blob is retained (including ZDR traffic).
+    request_blob_format: Mapped[str | None] = mapped_column(Text, nullable=True)
     response_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     selector_prompt_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     selector_output_blob_key: Mapped[str | None] = mapped_column(Text, nullable=True)

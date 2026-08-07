@@ -296,6 +296,35 @@ def test_routing_request_attribution_requires_an_api_key() -> None:
     assert attributed.attributed_user_id == "usr_1"
 
 
+def test_routing_request_blob_format_supports_writer_rollout() -> None:
+    required = {
+        "request_id": "request_1",
+        "organization_id": "org_1",
+        "router_id": "router_1",
+        "api_key_id": None,
+        "attributed_user_id": None,
+        "received_at": datetime.now(tz=UTC),
+        "stream": False,
+        "zdr": False,
+        "status": "completed",
+        "message_count": 1,
+        "has_tools": False,
+        "client_request_json": '{"messages":[]}',
+    }
+
+    legacy = RoutingRequestIngestPayload.model_validate(required)
+    current = RoutingRequestIngestPayload.model_validate(
+        required | {"client_request_format": "interaction_request_v1"}
+    )
+
+    assert legacy.client_request_format == "chat_projection_v1"
+    assert current.client_request_format == "interaction_request_v1"
+    with pytest.raises(ValidationError):
+        RoutingRequestIngestPayload.model_validate(
+            required | {"client_request_format": "unknown_v2"}
+        )
+
+
 def test_routing_request_accepts_content_free_tool_result_observations() -> None:
     observation = RoutingToolResultObservationIngest(
         tool_call_id="call_read_1",

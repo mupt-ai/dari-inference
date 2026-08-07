@@ -38,6 +38,10 @@ RoutingSourceProtocol = Literal[
     "anthropic_messages",
 ]
 RoutingRequestKind = Literal["user_message", "tool_continuation", "other"]
+RoutingRequestBlobFormat = Literal[
+    "chat_projection_v1",
+    "interaction_request_v1",
+]
 RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
@@ -398,8 +402,9 @@ class RouterRequestResponseBody(BaseModel):
     decision_details: dict[str, Any]
     provider: RouterRequestProviderResponseBody | None
     stored_content: RouterRequestStoredContentResponseBody
-    # API path of the raw client request payload forwarded to the model, when
-    # a payload blob was stored. Populated by the view, not the summary.
+    client_request_format: RoutingRequestBlobFormat | None
+    # API path of the normalized retained request representation, when a
+    # payload blob was stored. Populated by the view, not the summary.
     client_request_url: str | None = None
     # API path of the stored selector output (the policy's thinking trace and
     # action), when its blob was stored. Populated by the view, not the summary.
@@ -770,6 +775,7 @@ class RoutingRequestIngestPayload(BaseModel):
     provider_latency_ms: int | None = None
     total_latency_ms: int | None = None
     client_request_json: str | None = None
+    client_request_format: RoutingRequestBlobFormat | None = None
     client_response_json: str | None = None
     selector: RoutingSelectorIngest | None = None
     decision_details: dict[str, object] | None = None
@@ -805,6 +811,11 @@ class RoutingRequestIngestPayload(BaseModel):
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:
         if self.attributed_user_id is not None and self.api_key_id is None:
             raise ValueError("api_key_id is required when attributed_user_id is set.")
+        if self.client_request_json is not None and self.client_request_format is None:
+            # Older routing revisions sent the Chat compatibility projection
+            # without a format marker. The API deploys before the new writer,
+            # so this compatibility inference only applies during rollout.
+            self.client_request_format = "chat_projection_v1"
         ordinals = [event.ordinal for event in self.tool_skill_events]
         if len(ordinals) != len(set(ordinals)):
             raise ValueError("tool_skill_events ordinals must be unique per request.")

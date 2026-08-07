@@ -1,4 +1,5 @@
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
+import type { RoutingClientRequestFormat } from "@/lib/routingConversations";
 
 export type ConversationInput = {
   role: string;
@@ -17,7 +18,17 @@ export type ConversationOutput = {
   toolCalls: ConversationToolCall[];
 };
 
-export function latestConversationInput(payload: unknown): ConversationInput | null {
+export function latestConversationInput(
+  payload: unknown,
+  format: RoutingClientRequestFormat,
+): ConversationInput | null {
+  if (format === "interaction_request_v1") {
+    return latestInteractionInput(payload);
+  }
+  return latestChatProjectionInput(payload);
+}
+
+function latestChatProjectionInput(payload: unknown): ConversationInput | null {
   const body = objectValue(payload);
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   const message =
@@ -34,6 +45,44 @@ export function latestConversationInput(payload: unknown): ConversationInput | n
     text: contentText(message.content),
     toolCallId: stringValue(message.tool_call_id),
   };
+}
+
+function latestInteractionInput(payload: unknown): ConversationInput | null {
+  const body = objectValue(payload);
+  const items = Array.isArray(body?.items) ? body.items : [];
+  const candidates = [...items]
+    .reverse()
+    .map(objectValue)
+    .filter((item): item is Record<string, unknown> => item !== null);
+  const candidate =
+    candidates.find((item) => {
+      if (item.type === "tool_result") return true;
+      return item.type === "message" && item.role === "user";
+    }) ??
+    candidates.find(
+      (item) => item.type === "message" && item.role !== "assistant",
+    );
+  if (!candidate) {
+    const instructions = stringValue(body?.instructions);
+    return instructions
+      ? { role: "instructions", text: instructions, toolCallId: null }
+      : null;
+  }
+  if (candidate.type === "tool_result") {
+    return {
+      role: "tool",
+      text: contentText(candidate.output),
+      toolCallId: stringValue(candidate.callId),
+    };
+  }
+  if (candidate.type === "message") {
+    return {
+      role: stringValue(candidate.role) ?? "input",
+      text: contentText(candidate.content),
+      toolCallId: null,
+    };
+  }
+  return null;
 }
 
 export function conversationOutput(
@@ -143,7 +192,13 @@ function contentText(value: unknown): string {
         stringValue(item.refusal);
       if (text) return [text];
       const type = stringValue(item.type);
-      if (type === "image_url" || type === "input_image") return ["[Image]"];
+      if (type === "image" || type === "image_url" || type === "input_image") {
+        return ["[Image]"];
+      }
+      if (type === "tool_reference") {
+        const toolName = stringValue(item.toolName);
+        return toolName ? [`[Tool: ${toolName}]`] : [];
+      }
       return [];
     })
     .join("\n");

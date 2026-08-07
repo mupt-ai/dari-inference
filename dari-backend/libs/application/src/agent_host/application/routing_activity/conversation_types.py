@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from agent_host.contracts import RoutingSourceProtocol
+from agent_host.contracts import RoutingRequestBlobFormat, RoutingSourceProtocol
 
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
@@ -120,7 +120,7 @@ class RoutingConversationStep:
     client_request_available: bool
     client_response_available: bool
     selector_output_available: bool
-    client_request_format: Literal["chat_projection_v1"]
+    client_request_format: RoutingRequestBlobFormat | None
     client_response_format: RoutingSourceProtocol
 
 
@@ -138,6 +138,7 @@ class RoutingConversationDetail:
 class RoutingConversationPayload:
     content_type: str
     chunks: AsyncIterator[bytes]
+    request_format: RoutingRequestBlobFormat | None = None
 
 
 @dataclass(frozen=True, slots=True)

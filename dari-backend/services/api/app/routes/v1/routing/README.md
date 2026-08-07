@@ -218,12 +218,22 @@ eligibility is independently validated for Responses and Messages. The latter
 protocols use their conversation identifier as the display fallback and do not
 reuse a Chat title with a colliding identity.
 
-For retained traffic, the request payload is explicitly labeled as the
-`chat_projection_v1` normalized request representation. It is not presented as
-the original protocol-native request. Retained responses are decoded according
-to their actual source protocol so supported user-visible Responses output items
-and Anthropic content blocks render faithfully. Reasoning and thinking blocks
-are not shown.
+For retained traffic, each request blob has an explicit representation marker.
+Existing blobs are `chat_projection_v1`; new routing revisions write the
+normalized canonical request as `interaction_request_v1`. Neither format is the
+original protocol-native wire request. Retained responses remain
+source-protocol-shaped, so supported user-visible Responses output items and
+Anthropic content blocks render faithfully. Reasoning and thinking blocks are
+not shown.
+
+The request format is versioned by decoding contract, not by every additive
+field. Optional fields may be added to `interaction_request_v1` while existing
+readers can ignore them. A new version is required when a reader must interpret
+an existing field differently or when the required structure changes. Readers
+reject unknown versions rather than guessing. Rows without retained request
+content, including ZDR rows, have no request format. Deploy the API and frontend
+readers before enabling a writer for a new format.
+
 Steps written under ZDR expose metadata only. Mixed-retention groups may render
 payloads for retained steps, while unavailable request, response, and selector
 blobs never receive content URLs.

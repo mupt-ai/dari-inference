@@ -95,6 +95,7 @@ def _zdr_scrubbed_request(
         update={
             "error_message": None,
             "client_request_json": None,
+            "client_request_format": None,
             "client_response_json": None,
             "selector": (
                 None

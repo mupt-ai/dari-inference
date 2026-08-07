@@ -78,9 +78,13 @@ export type RoutingConversationStep = {
   client_request_url: string | null;
   client_response_url: string | null;
   selector_output_url: string | null;
-  client_request_format: "chat_projection_v1";
+  client_request_format: RoutingClientRequestFormat | null;
   client_response_format: RoutingActivitySourceProtocol;
 };
+
+export type RoutingClientRequestFormat =
+  | "chat_projection_v1"
+  | "interaction_request_v1";
 
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
