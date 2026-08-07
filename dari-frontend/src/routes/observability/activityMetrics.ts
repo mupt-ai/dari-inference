@@ -90,6 +90,20 @@ export function formatPercent(value: number): string {
   }).format(value);
 }
 
+// Effective share of the most-expensive-model counterfactual that routing
+// saved: savings ÷ (observed spend + savings). The denominator reconstructs
+// the counterfactual total because persisted savings are exactly
+// counterfactual − observed over the same priced requests.
+export function savingsRate(
+  spendUsd: number,
+  savingsUsd: number | null,
+): number | null {
+  if (savingsUsd === null) return null;
+  const counterfactual = spendUsd + savingsUsd;
+  if (counterfactual <= 0) return null;
+  return savingsUsd / counterfactual;
+}
+
 export function formatShortDate(value: string): string {
   return new Intl.DateTimeFormat("en-US", {
     month: "short",

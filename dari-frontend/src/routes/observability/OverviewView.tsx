@@ -16,6 +16,7 @@ import {
   formatPercent,
   formatShortDate,
   formatUsd,
+  savingsRate,
 } from "@/routes/observability/activityMetrics";
 import { activityFilterSearchParams } from "@/routes/observability/activityFilterState";
 import {
@@ -71,6 +72,7 @@ export function OverviewView({
     summary.savings_vs_most_expensive_usd === null
       ? null
       : Number(summary.savings_vs_most_expensive_usd);
+  const estimatedSavingsRate = savingsRate(providerSpend, estimatedSavings);
 
   return (
     <div className="space-y-6">
@@ -90,7 +92,18 @@ export function OverviewView({
           },
           {
             label: "Estimated Savings",
-            value: estimatedSavings === null ? "—" : formatUsd(estimatedSavings),
+            value:
+              estimatedSavings === null ? (
+                "—"
+              ) : estimatedSavingsRate === null ? (
+                formatUsd(estimatedSavings)
+              ) : (
+                <>
+                  {formatUsd(estimatedSavings)}
+                  <span className="text-foreground"> | </span>
+                  {formatPercent(estimatedSavingsRate)}
+                </>
+              ),
             detail: "Vs Most Expensive Enabled Model",
             tone:
               estimatedSavings === null || estimatedSavings === 0
