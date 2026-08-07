@@ -320,8 +320,8 @@ function peopleKeyHref(apiKeyId: string, filters: DashboardFilters): string {
 function OverviewSkeleton() {
   return (
     <div className="space-y-6" aria-label="No activity in this range">
-      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-5">
-        {Array.from({ length: 5 }, (_, index) => (
+      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="bg-card px-4 py-3">
             <Skeleton className="h-3 w-28" />
             <Skeleton className="mt-2 h-6 w-20" />
