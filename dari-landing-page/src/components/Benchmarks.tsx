@@ -42,13 +42,13 @@ export function Benchmarks() {
         <figure className="mt-5 border border-border bg-card sm:mt-6">
           <img
             src="/blog/dari-terminal-bench.png"
-            alt="Scatter plot of accuracy versus total cost on Terminal-Bench 2.1. The Dari Router with the mini-SWE harness scores 79.8% accuracy at $76 total cost. Other model runs range from 66% to 84% accuracy at $200 to $2,060 total cost."
+            alt="Scatter plot of accuracy versus total cost on Terminal-Bench 2.1. The dari.dev Router with the mini-SWE harness scores 79.8% accuracy at $76 total cost. Other model runs range from 66% to 84% accuracy at $200 to $2,060 total cost."
             loading="lazy"
             className="w-full"
           />
           <figcaption className="flex flex-col gap-1 border-t border-border px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
             <span className="text-xs text-muted-foreground">
-              Dari Router with the mini-SWE harness on the full 89-task
+              dari.dev Router with the mini-SWE harness on the full 89-task
               Terminal-Bench 2.1 suite.
             </span>
             <span className="whitespace-nowrap text-[10px] uppercase tracking-widest text-muted-foreground">

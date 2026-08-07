@@ -164,7 +164,7 @@ function Markdown({ children }: { children: string }) {
 
 export function BlogNotFoundPage() {
   useEffect(() => {
-    document.title = "Post Not Found — Dari Blog";
+    document.title = "Post Not Found — dari.dev Blog";
   }, []);
 
   return (
@@ -194,7 +194,7 @@ export function BlogNotFoundPage() {
 
 export function BlogIndexPage() {
   useEffect(() => {
-    document.title = "Blog — Dari";
+    document.title = "Blog — dari.dev";
   }, []);
 
   return (
@@ -253,7 +253,7 @@ export function BlogIndexPage() {
 
 export function BlogPostPage({ post }: { post: BlogPost }) {
   useEffect(() => {
-    document.title = `${post.title} — Dari Blog`;
+    document.title = `${post.title} — dari.dev Blog`;
   }, [post.title]);
 
   return (

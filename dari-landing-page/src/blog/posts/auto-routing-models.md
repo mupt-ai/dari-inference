@@ -6,7 +6,7 @@ Unlike the field, we built a [state-of-the-art, open-weight](https://huggingface
 
 # Benchmark Results
 
-![Dari Router accuracy versus total cost on Terminal-Bench 2.1, full 89-task suite](/blog/dari-terminal-bench.png)
+![dari.dev Router accuracy versus total cost on Terminal-Bench 2.1, full 89-task suite](/blog/dari-terminal-bench.png)
 
 ## Implementation Details
 
