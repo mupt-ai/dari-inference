@@ -170,12 +170,7 @@ test("divergent replies to the same opening prompt keep distinct identity hashes
         tool_choice_fp: "tool-choice",
         response_format_fp: "response-format",
       },
-      usage: {
-        input: 10,
-        output: 2,
-        cacheRead: 0,
-        cacheWrite: 0,
-      },
+      usage: output(text).usage,
       benchmarkReplayDepth: 0,
     });
 

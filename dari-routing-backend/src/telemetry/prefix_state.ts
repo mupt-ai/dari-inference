@@ -10,6 +10,7 @@ import {
 import type {
   InteractionOutput,
   InteractionRequest,
+  InteractionUsage,
   ProviderIdentity,
 } from "../interaction/types";
 import { internalBackendFetch } from "../platform/internal_backend";
@@ -34,7 +35,7 @@ export function buildCompletedPrefixHit(args: {
   blockDepth: number;
   providerBlockDepth: number;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
-  usage: Record<string, unknown> | null;
+  usage: InteractionUsage;
   benchmarkReplayDepth: number;
 }): CompletedPrefixHit | null {
   if (args.chain.length === 0) return null;

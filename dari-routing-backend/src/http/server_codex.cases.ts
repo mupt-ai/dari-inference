@@ -766,6 +766,10 @@ test("codex responses serialize declared custom tool calls back to Responses cus
     },
   ]);
   await Bun.sleep(0);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    stop_reason: "tool_use",
+    usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+  });
   expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
     {
       event_type: "tool_call",
@@ -817,6 +821,15 @@ test("codex responses streaming emits Responses SSE frames", async () => {
   expect(testState.providerCalls[1].sessionId).toBe("codex-stream-cache");
   await Bun.sleep(0);
   expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    stop_reason: "stop",
+    usage: {
+      input_tokens: 4,
+      cache_read_tokens: 1,
+      output_tokens: 2,
+      total_tokens: 7,
+    },
+  });
   const loggedResponse = JSON.parse(String(testState.ingestPayloads[0].client_response_json));
   expect(loggedResponse.object).toBe("response");
   expect(loggedResponse.output[0]).toMatchObject({ type: "message", role: "assistant" });
@@ -1066,6 +1079,7 @@ test("codex responses client disconnect reports aborted without billing", async 
 
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({ status: "aborted", error_code: "client_disconnected" });
+  expect(testState.ingestPayloads[0].provider_call).toBeNull();
   expect(testState.ingestPayloads[0].prefix_entry).toBeNull();
   expect(testState.usageCalls).toHaveLength(0);
 });

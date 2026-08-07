@@ -50,7 +50,15 @@ test("reports completed requests with a prefix entry and conversation id", async
   const selector = ingest.selector as Record<string, unknown>;
   expect(typeof selector.prompt_json).toBe("string");
   const providerCall = ingest.provider_call as Record<string, unknown>;
-  expect((providerCall.usage as Record<string, unknown>).input_tokens).toBe(4);
+  expect(providerCall).toMatchObject({
+    stop_reason: "stop",
+    usage: {
+      input_tokens: 4,
+      cache_read_tokens: 1,
+      output_tokens: 2,
+      total_tokens: 7,
+    },
+  });
 });
 
 test("generates a unique durable request id and retains caller ids only for correlation", async () => {
@@ -150,6 +158,14 @@ test("reports model-emitted Chat Completions tool calls as structured events", a
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    stop_reason: "tool_use",
+    usage: {
+      input_tokens: 4,
+      output_tokens: 2,
+      total_tokens: 6,
+    },
+  });
   expect(testState.ingestPayloads[0].tool_skill_events).toEqual([
     {
       event_type: "tool_call",
@@ -199,7 +215,33 @@ test("omits named tool events from ZDR telemetry", async () => {
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    stop_reason: "tool_use",
+    usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+  });
   expect(testState.ingestPayloads[0].tool_skill_events).toEqual([]);
+});
+
+test("reports canonical length stop reasons from completed output", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "length",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_length",
+    usage: { input: 6, output: 3, totalTokens: 9 },
+    content: [{ type: "text", text: "truncated" }],
+  };
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "write a long answer" }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    stop_reason: "length",
+    usage: { input_tokens: 6, output_tokens: 3, total_tokens: 9 },
+  });
 });
 
 test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {

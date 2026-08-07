@@ -15,11 +15,19 @@ import {
   type RoutingStrategy,
 } from "@dari/router-core";
 import { HttpError, errorCode } from "../http/errors";
-import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type {
+  InteractionOutput,
+  InteractionRequest,
+  InteractionUsage,
+  ProviderIdentity,
+} from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
-import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
+import type {
+  ProviderAttemptReport,
+  ReportableProviderOutcome,
+} from "../runtime/runtime_reporter";
 import {
   selectorTraceFromError,
   type SelectorRun,
@@ -45,22 +53,27 @@ import {
 import { scrubSecrets } from "./scrub";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
-type ReportableProviderOutcome =
-  | (Extract<ProviderStreamOutcome, { status: "completed" }> & {
+type ReportOutcome = {
+  errorCode?: string;
+  errorMessage?: string;
+  providerLatencyMs?: number;
+} & (
+  | {
+      status: "completed";
+      interactionOutput: InteractionOutput;
       responseBody: Record<string, unknown>;
-      providerLatencyMs: number;
-    })
-  | (Exclude<ProviderStreamOutcome, { status: "completed" }> & {
-      providerLatencyMs: number;
-    });
-
-export type ProviderAttemptReport = {
-  model: string;
-  reasoning_effort: string;
-  role: "primary" | "fallback";
-  attempt: number;
-  outcome: "completed" | "error" | "terminal_error";
-};
+    }
+  | {
+      status: "provider_error";
+      providerMessage?: Record<string, unknown>;
+    }
+  | {
+      status: "selector_error";
+    }
+  | {
+      status: "aborted";
+    }
+);
 
 // Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer
 // stdout lines into fragments; one guard keeps pathological provider errors
@@ -266,7 +279,6 @@ export class RequestReporter {
     }
     this.send({
       status: "completed",
-      providerMessage: args.message,
       interactionOutput: args.output,
       responseBody: args.responseBody,
       providerLatencyMs: args.providerLatencyMs,
@@ -281,15 +293,7 @@ export class RequestReporter {
     }
   }
 
-  private send(outcome: {
-    status: "completed" | "provider_error" | "selector_error" | "aborted";
-    errorCode?: string;
-    errorMessage?: string;
-    providerMessage?: Record<string, unknown>;
-    interactionOutput?: InteractionOutput;
-    responseBody?: Record<string, unknown>;
-    providerLatencyMs?: number;
-  }): void {
+  private send(outcome: ReportOutcome): void {
     if (this.reported) return;
     this.reported = true;
     try {
@@ -334,7 +338,23 @@ export class RequestReporter {
           item.model === selectedModel &&
           item.reasoning_effort === reasoningBucket,
       );
-      const usage = isRecord(outcome.providerMessage?.usage) ? outcome.providerMessage.usage : null;
+      const completedOutput = outcome.status === "completed"
+        ? outcome.interactionOutput
+        : null;
+      const responseBody = outcome.status === "completed"
+        ? outcome.responseBody
+        : null;
+      const providerMessage = outcome.status === "provider_error"
+        ? outcome.providerMessage
+        : undefined;
+      const usage = completedOutput?.usage ?? (
+        isRecord(providerMessage?.usage) ? providerMessage.usage : null
+      );
+      const stopReason = completedOutput?.stopReason ?? (
+        typeof providerMessage?.stopReason === "string"
+          ? providerMessage.stopReason
+          : null
+      );
       const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
       const observability = extractInteractionObservability(a.interaction);
       const inputTokens = tokenCount(usage?.input) ?? 0;
@@ -361,13 +381,13 @@ export class RequestReporter {
         : undefined;
       const completedPrefix =
         outcome.status === "completed" &&
-        outcome.interactionOutput &&
+        completedOutput &&
         selectedModel &&
         selectedChain &&
         selectedTarget
           ? buildCompletedPrefixHit({
               request: a.interaction,
-              output: outcome.interactionOutput,
+              output: completedOutput,
               model: selectedModel,
               nextModel,
               nextReasoningEffort,
@@ -390,7 +410,7 @@ export class RequestReporter {
               providerBlockDepth:
                 a.providerBlockDepthFor(selectedModel),
               fingerprints: a.fingerprints,
-              usage,
+              usage: completedOutput.usage,
               benchmarkReplayDepth: benchmarkReplay.depth,
             })
           : null;
@@ -471,7 +491,7 @@ export class RequestReporter {
         total_latency_ms: Date.now() - a.startedMs,
         client_request_json: retainedClientRequest,
         client_response_json:
-          outcome.responseBody ? JSON.stringify(outcome.responseBody) : null,
+          responseBody ? JSON.stringify(responseBody) : null,
         selector: selectorTrace
           ? selectorIngest({
               trace: selectorTrace,
@@ -512,12 +532,9 @@ export class RequestReporter {
         // Model/provider/key source and latency live at the top level (they
         // apply to failures with no provider call too).
         provider_call:
-          selectedModel && selectedProvider && outcome.providerMessage
+          selectedModel && selectedProvider && (completedOutput || providerMessage)
             ? {
-                stop_reason:
-                  typeof outcome.providerMessage.stopReason === "string"
-                    ? outcome.providerMessage.stopReason
-                    : null,
+                stop_reason: stopReason,
                 usage: usageIngest(usage, pricingKnown === true),
               }
             : null,
@@ -526,7 +543,7 @@ export class RequestReporter {
         tool_skill_events: toolSkillEvents({
           routerId: a.routerId,
           request: a.interaction,
-          output: outcome.interactionOutput,
+          output: completedOutput ?? undefined,
           zdr: a.zdr,
         }),
         tool_result_observations: toolResultObservations({
@@ -715,11 +732,11 @@ function reportConversationTitle(requestRecordId: string, title: string): Promis
     });
 }
 
-// pi-ai usage -> RoutingUsageIngest. Costs ride along as strings so the
+// Normalized usage -> RoutingUsageIngest. Costs ride along as strings so the
 // backend's Decimal columns parse them exactly; pricing_known=false marks
-// catalog-missing models whose pi-ai cost would otherwise read as $0.
+// catalog-missing models whose normalized cost would otherwise read as $0.
 function usageIngest(
-  usage: Record<string, unknown> | null,
+  usage: InteractionUsage | Record<string, unknown> | null,
   pricingKnown: boolean
 ): Record<string, unknown> | null {
   if (!usage) return null;
