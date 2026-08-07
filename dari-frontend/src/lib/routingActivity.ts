@@ -117,15 +117,15 @@ export type RoutingActivityQueryFilters = {
   status?: RoutingActivityStatus;
 };
 
-export type RoutingActivitySeriesFilters = RoutingActivityQueryFilters & {
-  bucketSeconds: number;
-};
-
-export type RoutingActivityProtocolSeriesFilters = RoutingActivitySeriesFilters & {
+export type RoutingActivityProtocolQueryFilters = RoutingActivityQueryFilters & {
   sourceProtocols: RoutingActivitySourceProtocol[];
 };
 
-export type RoutingActivityOverviewFilters = RoutingActivityProtocolSeriesFilters;
+export type RoutingActivitySeriesFilters = RoutingActivityProtocolQueryFilters & {
+  bucketSeconds: number;
+};
+
+export type RoutingActivityOverviewFilters = RoutingActivitySeriesFilters;
 
 export type RoutingActivityModel = {
   model: string;
@@ -191,7 +191,7 @@ export function getRoutingActivityFilterOptions(
 
 export function getRoutingActivitySeries(
   organizationId: string,
-  filters: RoutingActivityProtocolSeriesFilters,
+  filters: RoutingActivitySeriesFilters,
   signal?: AbortSignal,
 ): Promise<RoutingActivitySeries> {
   const params = routingActivityParams(filters);
@@ -220,10 +220,11 @@ export function getRoutingActivityOverview(
 
 export function getRoutingActivityModels(
   organizationId: string,
-  filters: RoutingActivityQueryFilters,
+  filters: RoutingActivityProtocolQueryFilters,
   signal?: AbortSignal,
 ): Promise<RoutingActivityModels> {
   const params = routingActivityParams(filters);
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return apiFetch<RoutingActivityModels>(
     `/v1/organizations/${organizationId}/routing/activity/models?${params}`,
     { signal },

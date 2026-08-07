@@ -19,6 +19,7 @@ test("serializes bounded People & Keys query controls", () => {
     models: ["openai/gpt-5.5"],
     provider: "openai",
     status: "completed",
+    sourceProtocols: ["openai_responses", "anthropic_messages"],
     search: "Ada",
     identityScope: "people",
     sortBy: "messages",
@@ -37,6 +38,9 @@ test("serializes bounded People & Keys query controls", () => {
   expect(params.has("comparison_user_id")).toBeFalse();
   expect(params.getAll("api_key_id")).toEqual(["oak_1"]);
   expect(params.getAll("user_id")).toEqual(["usr_1"]);
+  expect(params.get("source_scope")).toBe(
+    "openai_responses,anthropic_messages",
+  );
 });
 
 test("omits optional People & Keys defaults from the request", () => {
@@ -46,6 +50,7 @@ test("omits optional People & Keys defaults from the request", () => {
     identityScope: "all",
     sortBy: "last_active",
     sortDirection: "desc",
+    sourceProtocols: ["openai_chat", "openai_responses", "anthropic_messages"],
   });
 
   expect(params.has("identity_scope")).toBeFalse();
@@ -60,11 +65,13 @@ test("serializes People comparison independently from identity pagination", () =
     bucketSeconds: 1800,
     models: ["openai/gpt-5.5"],
     comparisonUserIds: ["usr_1", "usr_2"],
+    sourceProtocols: ["anthropic_messages"],
   });
 
   expect(params.get("bucket_seconds")).toBe("1800");
   expect(params.getAll("comparison_user_id")).toEqual(["usr_1", "usr_2"]);
   expect(params.getAll("model")).toEqual(["openai/gpt-5.5"]);
+  expect(params.get("source_scope")).toBe("anthropic_messages");
   expect(params.has("search")).toBeFalse();
   expect(params.has("offset")).toBeFalse();
 });

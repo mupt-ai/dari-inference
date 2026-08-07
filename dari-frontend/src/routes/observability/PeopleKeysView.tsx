@@ -10,9 +10,6 @@ import {
   type RoutingActivityPeopleKeys,
   type RoutingActivityPeopleSeries,
 } from "@/lib/routingPeopleActivity";
-import type {
-  RoutingActivitySourceProtocol,
-} from "@/lib/routingActivitySources";
 import {
   ActivityErrorBanner,
   Panel,
@@ -59,7 +56,6 @@ export function PeopleKeysView({
   timeRange,
   refreshVersion,
   trackActivityRequest,
-  sourceProtocols,
 }: {
   organizationId: string;
   filters: DashboardFilters;
@@ -67,8 +63,8 @@ export function PeopleKeysView({
   timeRange: TimeRange;
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
-  sourceProtocols: RoutingActivitySourceProtocol[];
 }) {
+  const sourceProtocols = filters.sourceProtocols;
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const focusedApiKeyId = searchParams.get("focus_key");
@@ -133,6 +129,7 @@ export function PeopleKeysView({
           sortDirection: sort.direction,
           limit: PEOPLE_KEYS_PAGE_SIZE,
           offset: (requestedPage - 1) * PEOPLE_KEYS_PAGE_SIZE,
+          sourceProtocols,
         },
         controller.signal,
       ),
@@ -165,6 +162,7 @@ export function PeopleKeysView({
           ...routingQueryFilters(filters, timeRange),
           bucketSeconds: activityBucketSeconds(timeRange),
           comparisonUserIds: comparisonPersonIds ?? [],
+          sourceProtocols,
         },
         controller.signal,
       ),

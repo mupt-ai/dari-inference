@@ -6,15 +6,11 @@ import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
 } from "../src/routes/observability/activityFilterParams";
-import { CHAT_ACTIVITY_SOURCE_PROTOCOLS } from "../src/lib/routingActivitySources";
 
 mock.module("@/lib/utils", () => ({
   cn: (...values: Array<string | false | null | undefined>) =>
     values.filter(Boolean).join(" "),
   errorMessage: (error: unknown) => String(error),
-}));
-mock.module("@/lib/routingActivitySources", () => ({
-  CHAT_ACTIVITY_SOURCE_PROTOCOLS,
 }));
 mock.module("@/routes/observability/activityFilterState", () => ({
   activityFilterSearchParams,
@@ -30,9 +26,9 @@ mock.module("@/routes/observability/activityViews", () => activityViews);
 const { ActivityTabs } = await import(
   "../src/routes/observability/ActivityTabs"
 );
-const { activitySourceProtocolsForView, activityViewForPath } = activityViews;
+const { activityViewForPath } = activityViews;
 
-test("preserves supported source selection and narrows only remaining Chat-only tabs", () => {
+test("preserves source selection across every Activity tab", () => {
   const markup = renderToStaticMarkup(
     <StaticRouter
       location={
@@ -49,9 +45,15 @@ test("preserves supported source selection and narrows only remaining Chat-only 
   expect(markup).toContain(
     'href="/activity/conversations?router=rtr_123&amp;source_scope=openai_responses&amp;source_scope=anthropic_messages"',
   );
+  expect(markup).toContain(
+    'href="/activity/people?router=rtr_123&amp;source_scope=openai_responses&amp;source_scope=anthropic_messages"',
+  );
+  expect(markup).toContain(
+    'href="/activity/routing?router=rtr_123&amp;source_scope=openai_responses&amp;source_scope=anthropic_messages"',
+  );
 });
 
-test("resolves Activity paths and source capabilities from one view definition", () => {
+test("resolves Activity paths from one view definition", () => {
   expect(activityViewForPath("/activity/").id).toBe("overview");
   expect(activityViewForPath("/activity/conversations").id).toBe(
     "conversations",
@@ -59,22 +61,4 @@ test("resolves Activity paths and source capabilities from one view definition",
   expect(
     activityViewForPath("/activity/conversations/conversation-ref").id,
   ).toBe("conversations");
-  expect(
-    activitySourceProtocolsForView("people", [
-      "openai_responses",
-      "anthropic_messages",
-    ]),
-  ).toEqual(["openai_chat"]);
-  expect(
-    activitySourceProtocolsForView("conversations", [
-      "openai_responses",
-      "anthropic_messages",
-    ]),
-  ).toEqual(["openai_responses", "anthropic_messages"]);
-  expect(
-    activitySourceProtocolsForView("tools", [
-      "openai_responses",
-      "anthropic_messages",
-    ]),
-  ).toEqual(["openai_responses", "anthropic_messages"]);
 });

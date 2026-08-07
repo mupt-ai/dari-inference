@@ -11,7 +11,6 @@ import {
   type RoutingToolSkillInventoryPage,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
-import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import { errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
@@ -59,7 +58,6 @@ export function ToolsView({
   filters,
   timeRange,
   mode,
-  sourceProtocols,
   refreshVersion,
   trackActivityRequest,
 }: {
@@ -67,10 +65,10 @@ export function ToolsView({
   filters: DashboardFilters;
   timeRange: TimeRange;
   mode: RoutingToolSkillMode;
-  sourceProtocols: RoutingActivitySourceProtocol[];
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
+  const sourceProtocols = filters.sourceProtocols;
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery.trim());
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
@@ -88,7 +86,6 @@ export function ToolsView({
   const inventoryScopeKey = JSON.stringify([
     filterScopeKey,
     mode,
-    sourceProtocols,
     deferredSearchQuery,
     sort,
     requestedPage,

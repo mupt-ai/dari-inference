@@ -114,8 +114,7 @@ from .routing_logs import (
     RoutingRequestLogService,
 )
 from .routing_activity import (
-    CHAT_ACTIVITY_SOURCE_PROTOCOL,
-    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+    CHAT_COMPLETIONS_SOURCE_PROTOCOL,
     CONVERSATION_DETAIL_DEFAULT_LIMIT,
     CONVERSATION_DETAIL_MAX_LIMIT,
     CONVERSATIONS_DEFAULT_LIMIT,
@@ -278,8 +277,7 @@ __all__ = [
     "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
-    "CHAT_ACTIVITY_SOURCE_PROTOCOL",
-    "CHAT_ACTIVITY_SOURCE_PROTOCOLS",
+    "CHAT_COMPLETIONS_SOURCE_PROTOCOL",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",
     "RoutingActivityApiKeyOption",

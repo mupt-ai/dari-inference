@@ -25,7 +25,6 @@ export default function ActivityOverviewPage() {
     timeRange,
     refreshVersion,
     trackActivityRequest,
-    sourceProtocols,
   } = useActivityOutletContext();
   const overviewScopeKey = activityFilterScopeKey(organizationId, filters);
   const overview = useScopedActivityResource<RoutingActivityOverview>(
@@ -44,7 +43,7 @@ export default function ActivityOverviewPage() {
         {
           ...routingQueryFilters(filters, timeRange),
           bucketSeconds: activityBucketSeconds(timeRange),
-          sourceProtocols,
+          sourceProtocols: filters.sourceProtocols,
         },
         controller.signal,
       ),
@@ -60,7 +59,7 @@ export default function ActivityOverviewPage() {
     overview.begin,
     organizationId,
     refreshVersion,
-    sourceProtocols,
+    filters.sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
     trackActivityRequest,

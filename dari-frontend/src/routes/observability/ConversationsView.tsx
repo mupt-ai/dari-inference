@@ -20,10 +20,7 @@ import {
   type RoutingConversationSummary,
   type RoutingConversationsPage,
 } from "@/lib/routingConversations";
-import {
-  activitySourceProtocolLabel,
-  type RoutingActivitySourceProtocol,
-} from "@/lib/routingActivitySources";
+import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
@@ -72,17 +69,16 @@ export function ConversationsView({
   organizationId,
   filters,
   timeRange,
-  sourceProtocols,
   refreshVersion,
   trackActivityRequest,
 }: {
   organizationId: string;
   filters: DashboardFilters;
   timeRange: TimeRange;
-  sourceProtocols: RoutingActivitySourceProtocol[];
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
+  const sourceProtocols = filters.sourceProtocols;
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -96,15 +92,9 @@ export function ConversationsView({
   const sort = readSort(searchParams);
   const requestedPage = readPage(searchParams.get("page"));
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
-  const protocolScopeKey = JSON.stringify(sourceProtocols);
-  const activityScopeKey = JSON.stringify([
-    filterScopeKey,
-    protocolScopeKey,
-    "series",
-  ]);
+  const activityScopeKey = JSON.stringify([filterScopeKey, "series"]);
   const pageScopeKey = JSON.stringify([
     filterScopeKey,
-    protocolScopeKey,
     "conversations",
     settledConversationQuery,
     sort.column,

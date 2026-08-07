@@ -18,7 +18,6 @@ import {
   formatUsd,
 } from "@/routes/observability/activityMetrics";
 import { activityFilterSearchParams } from "@/routes/observability/activityFilterState";
-import { activitySourceProtocolsForView } from "@/routes/observability/activityViews";
 import {
   SortableTableHeader,
   type TableSort,
@@ -296,10 +295,6 @@ function peopleKeyHref(apiKeyId: string, filters: DashboardFilters): string {
   const params = activityFilterSearchParams({
     ...filters,
     peopleOrKeys: [`key:${apiKeyId}`],
-    sourceProtocols: activitySourceProtocolsForView(
-      "people",
-      filters.sourceProtocols,
-    ),
   });
   params.set("focus_key", apiKeyId);
   return `/activity/people?${params}`;
