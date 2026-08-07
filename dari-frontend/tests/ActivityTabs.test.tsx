@@ -32,7 +32,7 @@ const { ActivityTabs } = await import(
 );
 const { activitySourceProtocolsForView, activityViewForPath } = activityViews;
 
-test("preserves supported source selection and narrows Chat-only tabs", () => {
+test("preserves supported source selection and narrows only remaining Chat-only tabs", () => {
   const markup = renderToStaticMarkup(
     <StaticRouter
       location={
@@ -47,7 +47,7 @@ test("preserves supported source selection and narrows Chat-only tabs", () => {
     'href="/activity/tools?router=rtr_123&amp;source_scope=openai_responses&amp;source_scope=anthropic_messages"',
   );
   expect(markup).toContain(
-    'href="/activity/conversations?router=rtr_123&amp;source_scope=openai_chat"',
+    'href="/activity/conversations?router=rtr_123&amp;source_scope=openai_responses&amp;source_scope=anthropic_messages"',
   );
 });
 
@@ -65,6 +65,12 @@ test("resolves Activity paths and source capabilities from one view definition",
       "anthropic_messages",
     ]),
   ).toEqual(["openai_chat"]);
+  expect(
+    activitySourceProtocolsForView("conversations", [
+      "openai_responses",
+      "anthropic_messages",
+    ]),
+  ).toEqual(["openai_responses", "anthropic_messages"]);
   expect(
     activitySourceProtocolsForView("tools", [
       "openai_responses",

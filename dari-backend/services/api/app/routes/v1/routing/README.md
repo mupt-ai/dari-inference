@@ -1,12 +1,12 @@
 # Routing Activity Data
 
 This directory exposes organization-scoped read APIs over routing telemetry.
-Overview reads can aggregate any selected combination of the supported source
-protocols. Series, models, people, and conversation reads remain intentionally
-limited to OpenAI Chat Completions traffic (`source_protocol = openai_chat`).
-Tool and skill reads can aggregate structured child events across any selected
-combination of supported protocols. Aggregate endpoints read durable metadata
-and never read request or response blobs.
+Overview, shared series, and conversation reads can aggregate any selected
+combination of the supported source protocols. Models and People & Keys remain
+intentionally limited to OpenAI Chat Completions traffic
+(`source_protocol = openai_chat`). Tool and skill reads can aggregate structured
+child events across any selected combination of supported protocols. Aggregate
+endpoints read durable metadata and never read request or response blobs.
 
 The read endpoints are:
 
@@ -177,17 +177,57 @@ and status filters are applied in SQL before aggregation.
 The API uses `[from, to)` boundaries. Filter options are derived from the same
 organization and time window, but not from the current dimension filters, so a
 selected subset does not erase the other available choices. The filter-options
-endpoint defaults to Chat Completions. Overview, Tools, and Skills default to
-all supported protocols and their frontend views always send an explicit
-`source_scope`.
+endpoint defaults to Chat Completions. Overview, shared series, Conversations,
+Tools, and Skills default to all supported protocols; their multi-protocol
+frontend views always send an explicit `source_scope`.
 
 `source_scope` accepts `all`, one protocol, or a comma-separated subset of
 `openai_chat`, `openai_responses`, and `anthropic_messages`. `all` means exactly
 that supported set; it never removes the source-protocol predicate and therefore
-does not include legacy null or unknown values. People & Keys, Conversations,
-Models & Routing, and the shared series endpoint remain Chat-only until their
-protocol-specific semantics are implemented. The frontend hides the source
-selector on those views and does not send mixed-protocol scope to their APIs.
+does not include legacy null or unknown values. People & Keys and Models &
+Routing remain Chat-only until their protocol-specific semantics are
+implemented. The frontend hides the source selector on those views and does not
+send mixed-protocol scope to their APIs.
+
+## Conversations
+
+Conversation list and shared-series queries apply the same `source_scope` and
+dimension filters. Conversation grouping uses the exact composite identity:
+
+```text
+(source_protocol, conversation_marker, router_id, api_key_id, attributed_user_id)
+```
+
+`conversation_marker` is the nonempty persisted `conversation_id` when one is
+available and otherwise the routing-request row ID. The fallback leaves an
+ungrouped request visible as its own conversation; it does not infer a fuzzy
+relationship. Including `source_protocol` prevents identical provider- or
+client-generated identifiers from merging Chat Completions, OpenAI Responses,
+and Anthropic Messages traffic. Router, API-key, and attributed-user boundaries
+remain part of the identity for the same reason.
+
+The detail URL uses any routing-request ID from the group as its stable
+`conversation_ref`. The backend derives that row's exact protocol-scoped group
+and returns only its persisted model steps, ordered by `(received_at, id)`.
+Imported history is not expanded into synthetic steps: one routed inference is
+one timeline row. `message_count` on a step is the canonical interaction-message
+count submitted on that request, not an OpenAI Responses item count or an
+Anthropic content-block count.
+
+Conversation titles remain enabled only for Chat Completions until title
+eligibility is independently validated for Responses and Messages. The latter
+protocols use their conversation identifier as the display fallback and do not
+reuse a Chat title with a colliding identity.
+
+For retained traffic, the request payload is explicitly labeled as the
+`chat_projection_v1` normalized request representation. It is not presented as
+the original protocol-native request. Retained responses are decoded according
+to their actual source protocol so supported user-visible Responses output items
+and Anthropic content blocks render faithfully. Reasoning and thinking blocks
+are not shown.
+Steps written under ZDR expose metadata only. Mixed-retention groups may render
+payloads for retained steps, while unavailable request, response, and selector
+blobs never receive content URLs.
 
 ## Models And Routing Metrics
 

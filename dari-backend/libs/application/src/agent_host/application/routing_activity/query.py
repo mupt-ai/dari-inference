@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 from sqlalchemy import (
     ColumnElement,
@@ -187,8 +187,6 @@ def validated_activity_source_protocols(
     source_protocols: Sequence[str],
 ) -> RoutingActivitySourceProtocols:
     requested = set(source_protocols)
-    if not requested:
-        raise ValueError("Select at least one Activity source protocol.")
     unsupported = requested.difference(SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS)
     if unsupported:
         names = ", ".join(sorted(unsupported))
@@ -198,6 +196,13 @@ def validated_activity_source_protocols(
         for protocol in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
         if protocol in requested
     )
+
+
+def activity_source_protocol(value: str | None) -> RoutingSourceProtocol:
+    """Return a typed protocol after validating a persisted database value."""
+    if value not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS:
+        raise ValueError("Routing request has an unsupported Activity source protocol.")
+    return cast(RoutingSourceProtocol, value)
 
 
 def organization_time_criteria(

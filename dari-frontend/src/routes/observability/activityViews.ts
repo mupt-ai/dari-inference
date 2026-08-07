@@ -25,7 +25,7 @@ export const ACTIVITY_VIEWS = [
     label: "Conversations",
     to: "/activity/conversations",
     end: false,
-    sourceSelection: "chat_only",
+    sourceSelection: "selectable",
   },
   {
     id: "routing",

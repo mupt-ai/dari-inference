@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
-
 from sqlalchemy import ColumnElement, and_, case, func, literal, or_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
@@ -15,9 +14,9 @@ from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from .query import (
     CHAT_ACTIVITY_SOURCE_PROTOCOL,
-    CHAT_ACTIVITY_SOURCE_PROTOCOLS,
     ActivityCriterion,
     RoutingActivityModelsFilters,
+    activity_source_protocol,
     base_criteria,
     dimension_criteria,
     validated_models_filters,
@@ -79,7 +78,7 @@ def validated_conversation_filters(
         RoutingActivityModelsFilters(
             start=filters.start,
             end=filters.end,
-            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            source_protocols=filters.source_protocols,
             router_id=filters.router_id,
             api_key_ids=tuple(api_key_values),
             user_ids=tuple(user_values),
@@ -92,6 +91,7 @@ def validated_conversation_filters(
     return RoutingConversationFilters(
         start=common.start,
         end=common.end,
+        source_protocols=common.source_protocols,
         router_id=common.router_id,
         api_key_ids=common.api_key_ids,
         user_ids=common.user_ids,
@@ -137,6 +137,7 @@ async def load_conversation_group_page(
         .order_by(
             ordered_sort,
             conversation_rows.c.last_at.desc(),
+            conversation_rows.c.source_protocol,
             conversation_rows.c.conversation_key,
         )
         .offset(filters.offset)
@@ -189,6 +190,7 @@ async def load_conversation_group_page(
             .order_by(
                 ordered_page_sort,
                 page_rows.c.last_at.desc(),
+                page_rows.c.source_protocol,
                 page_rows.c.conversation_key,
             )
         )
@@ -196,6 +198,7 @@ async def load_conversation_group_page(
     totals_row = result_rows[0]
     groups = tuple(
         ConversationGroupKey(
+            source_protocol=activity_source_protocol(row.source_protocol),
             conversation_key=str(row.conversation_key),
             router_id=row.router_id,
             api_key_id=row.api_key_id,
@@ -254,6 +257,7 @@ def _searchable_conversation_rows(
     criteria = conversation_criteria(organization_id, filters)
     grouped = (
         select(
+            RoutingRequest.source_protocol.label("source_protocol"),
             conversation_key.label("conversation_key"),
             RoutingRequest.router_id.label("router_id"),
             RoutingRequest.api_key_id.label("api_key_id"),
@@ -268,6 +272,7 @@ def _searchable_conversation_rows(
         )
         .where(*criteria)
         .group_by(
+            RoutingRequest.source_protocol,
             conversation_key,
             RoutingRequest.router_id,
             RoutingRequest.api_key_id,
@@ -280,6 +285,7 @@ def _searchable_conversation_rows(
     relation = grouped.outerjoin(
         switches,
         and_(
+            grouped.c.source_protocol == switches.c.source_protocol,
             grouped.c.conversation_key == switches.c.conversation_key,
             nullable_columns_equal(grouped.c.router_id, switches.c.router_id),
             nullable_columns_equal(grouped.c.api_key_id, switches.c.api_key_id),
@@ -308,6 +314,7 @@ def _searchable_conversation_rows(
             .outerjoin(User, User.id == grouped.c.attributed_user_id)
         )
     statement = select(
+        grouped.c.source_protocol,
         grouped.c.conversation_key,
         grouped.c.router_id,
         grouped.c.api_key_id,
@@ -323,13 +330,19 @@ def _searchable_conversation_rows(
     ).select_from(relation)
     if filters.search:
         statement = statement.where(
-            _conversation_search_criterion(grouped, filters.search)
+            _conversation_search_criterion(
+                grouped,
+                organization_id=organization_id,
+                query=filters.search,
+            )
         )
     return statement.subquery()
 
 
 def _conversation_search_criterion(
     grouped: Subquery,
+    *,
+    organization_id: str,
     query: str,
 ) -> ActivityCriterion:
     return or_(
@@ -343,6 +356,29 @@ def _conversation_search_criterion(
         grouped.c.attributed_user_id.icontains(query, autoescape=True),
         User.display_name.icontains(query, autoescape=True),
         User.email.icontains(query, autoescape=True),
+        and_(
+            grouped.c.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
+            select(literal(1))
+            .where(
+                RoutingRequest.organization_id == organization_id,
+                RoutingRequest.source_protocol == grouped.c.source_protocol,
+                activity_conversation_key() == grouped.c.conversation_key,
+                nullable_columns_equal(
+                    RoutingRequest.router_id,
+                    grouped.c.router_id,
+                ),
+                nullable_columns_equal(
+                    RoutingRequest.api_key_id,
+                    grouped.c.api_key_id,
+                ),
+                nullable_columns_equal(
+                    RoutingRequest.attributed_user_id,
+                    grouped.c.attributed_user_id,
+                ),
+                RoutingRequest.conversation_title.icontains(query, autoescape=True),
+            )
+            .exists(),
+        ),
     )
 
 
@@ -360,6 +396,7 @@ async def load_conversation_group_records(
         .options(
             load_only(
                 RoutingRequest.id,
+                RoutingRequest.source_protocol,
                 RoutingRequest.router_id,
                 RoutingRequest.api_key_id,
                 RoutingRequest.attributed_user_id,
@@ -393,13 +430,17 @@ async def load_conversation_titles(
     keys: tuple[ConversationGroupKey, ...],
 ) -> dict[ConversationGroupKey, str]:
     """Load stable titles even when their first request predates the page window."""
-    if not keys:
+    chat_keys = tuple(
+        key for key in keys if key.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL
+    )
+    if not chat_keys:
         return {}
     result = await session.execute(
         select(RoutingRequest)
         .options(
             load_only(
                 RoutingRequest.id,
+                RoutingRequest.source_protocol,
                 RoutingRequest.router_id,
                 RoutingRequest.api_key_id,
                 RoutingRequest.attributed_user_id,
@@ -413,7 +454,7 @@ async def load_conversation_titles(
             RoutingRequest.organization_id == organization_id,
             RoutingRequest.source_protocol == CHAT_ACTIVITY_SOURCE_PROTOCOL,
             RoutingRequest.conversation_title.is_not(None),
-            or_(*(group_condition(key) for key in keys)),
+            or_(*(group_condition(key) for key in chat_keys)),
         )
         .order_by(RoutingRequest.received_at, RoutingRequest.id)
     )
@@ -435,7 +476,7 @@ def conversation_criteria(
     common = RoutingActivityModelsFilters(
         start=filters.start,
         end=filters.end,
-        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+        source_protocols=filters.source_protocols,
         router_id=filters.router_id,
         api_key_ids=filters.api_key_ids,
         user_ids=filters.user_ids,
@@ -453,6 +494,7 @@ def conversation_criteria(
 def group_condition(key: ConversationGroupKey) -> ActivityCriterion:
     conversation_key = activity_conversation_key()
     return and_(
+        RoutingRequest.source_protocol == key.source_protocol,
         conversation_key == key.conversation_key,
         _nullable_equal(RoutingRequest.router_id, key.router_id),
         _nullable_equal(RoutingRequest.api_key_id, key.api_key_id),
@@ -462,6 +504,7 @@ def group_condition(key: ConversationGroupKey) -> ActivityCriterion:
 
 def record_group_key(record: RoutingRequest) -> ConversationGroupKey:
     return ConversationGroupKey(
+        source_protocol=activity_source_protocol(record.source_protocol),
         conversation_key=record.conversation_id or record.id,
         router_id=record.router_id,
         api_key_id=record.api_key_id,
@@ -483,6 +526,7 @@ def _switches_by_conversation(
 ) -> Subquery:
     conversation_key = activity_conversation_key()
     partition = (
+        RoutingRequest.source_protocol,
         conversation_key,
         RoutingRequest.router_id,
         RoutingRequest.api_key_id,
@@ -490,6 +534,7 @@ def _switches_by_conversation(
     )
     model_history = (
         select(
+            RoutingRequest.source_protocol.label("source_protocol"),
             conversation_key.label("conversation_key"),
             RoutingRequest.router_id.label("router_id"),
             RoutingRequest.api_key_id.label("api_key_id"),
@@ -519,6 +564,7 @@ def _switches_by_conversation(
     )
     return (
         select(
+            model_history.c.source_protocol,
             model_history.c.conversation_key,
             model_history.c.router_id,
             model_history.c.api_key_id,
@@ -526,6 +572,7 @@ def _switches_by_conversation(
             switch_count.label("model_switches"),
         )
         .group_by(
+            model_history.c.source_protocol,
             model_history.c.conversation_key,
             model_history.c.router_id,
             model_history.c.api_key_id,

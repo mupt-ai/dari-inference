@@ -30,9 +30,9 @@ export default function ActivitySectionPage({
           filters={filters}
           peopleOptions={filterOptions.people}
           timeRange={timeRange}
+          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
-          sourceProtocols={sourceProtocols}
         />
       );
     case "conversations":
@@ -41,6 +41,7 @@ export default function ActivitySectionPage({
           organizationId={organizationId}
           filters={filters}
           timeRange={timeRange}
+          sourceProtocols={sourceProtocols}
           refreshVersion={refreshVersion}
           trackActivityRequest={trackActivityRequest}
         />

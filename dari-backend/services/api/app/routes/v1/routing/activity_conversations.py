@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from agent_host.application import (
     CONVERSATION_DETAIL_MAX_LIMIT,
     CONVERSATIONS_DEFAULT_LIMIT,
     CONVERSATIONS_MAX_LIMIT,
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingConversationService,
 )
 from agent_host.contracts import (
@@ -28,6 +29,7 @@ from app.dependencies import (
 from app.routes.v1.routing.activity_common import (
     ActivityQuery,
     activity_error_boundary,
+    activity_source_protocols,
     get_activity_query,
 )
 from app.routes.v1.routing.activity_conversation_responses import (
@@ -40,6 +42,7 @@ router = APIRouter()
 
 @router.get("/conversations", response_model=RoutingConversationsResponseBody)
 async def list_routing_conversations(
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
     search: str = Query(default="", max_length=200),
     sort_by: Literal[
         "last_active",
@@ -62,11 +65,16 @@ async def list_routing_conversations(
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> RoutingConversationsResponseBody:
     with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
         page = await service.list_conversations(
             session,
             org.organization_id,
             user_id=org.user_id,
             filters=query.conversation_filters(
+                source_protocols=selected_protocols,
                 search=search,
                 sort_by=sort_by,
                 sort_direction=sort_direction,

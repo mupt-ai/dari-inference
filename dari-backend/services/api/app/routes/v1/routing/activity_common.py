@@ -77,6 +77,7 @@ class ActivityQuery:
     def conversation_filters(
         self,
         *,
+        source_protocols: RoutingActivitySourceProtocols,
         search: str = "",
         sort_by: Literal[
             "last_active",
@@ -93,6 +94,7 @@ class ActivityQuery:
         return RoutingConversationFilters(
             start=self.start,
             end=self.end,
+            source_protocols=source_protocols,
             router_id=self.router_id,
             api_key_ids=self.api_key_ids,
             user_ids=self.user_ids,
@@ -154,6 +156,12 @@ def activity_source_protocols(
                 "Activity source scope 'all' cannot be combined with protocols."
             )
         return SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
+    if "none" in values:
+        if len(values) != 1:
+            raise ValueError(
+                "Activity source scope 'none' cannot be combined with protocols."
+            )
+        return ()
     return validated_activity_source_protocols(values)
 
 

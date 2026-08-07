@@ -121,9 +121,11 @@ export type RoutingActivitySeriesFilters = RoutingActivityQueryFilters & {
   bucketSeconds: number;
 };
 
-export type RoutingActivityOverviewFilters = RoutingActivitySeriesFilters & {
+export type RoutingActivityProtocolSeriesFilters = RoutingActivitySeriesFilters & {
   sourceProtocols: RoutingActivitySourceProtocol[];
 };
+
+export type RoutingActivityOverviewFilters = RoutingActivityProtocolSeriesFilters;
 
 export type RoutingActivityModel = {
   model: string;
@@ -189,11 +191,12 @@ export function getRoutingActivityFilterOptions(
 
 export function getRoutingActivitySeries(
   organizationId: string,
-  filters: RoutingActivitySeriesFilters,
+  filters: RoutingActivityProtocolSeriesFilters,
   signal?: AbortSignal,
 ): Promise<RoutingActivitySeries> {
   const params = routingActivityParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return apiFetch<RoutingActivitySeries>(
     `/v1/organizations/${organizationId}/routing/activity/series?${params}`,
     { signal },

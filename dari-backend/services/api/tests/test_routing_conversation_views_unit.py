@@ -80,6 +80,7 @@ def _summary() -> RoutingConversationSummary:
     return RoutingConversationSummary(
         conversation_ref="rreq_1",
         conversation_id="conversation_1",
+        source_protocol="openai_chat",
         title="Review Routing Activity",
         router_id="rtr_1",
         router_name="Primary Router",
@@ -110,6 +111,7 @@ def _summary() -> RoutingConversationSummary:
 def _step() -> RoutingConversationStep:
     return RoutingConversationStep(
         id="rreq_1",
+        source_protocol="openai_chat",
         request_kind="user_message",
         status="completed",
         error_code=None,
@@ -136,6 +138,8 @@ def _step() -> RoutingConversationStep:
         client_request_available=True,
         client_response_available=True,
         selector_output_available=True,
+        client_request_format="chat_projection_v1",
+        client_response_format="openai_chat",
     )
 
 
@@ -153,6 +157,7 @@ async def test_conversation_list_maps_filters_and_search() -> None:
         )
     )
     response = await activity_views.list_routing_conversations(
+        source_scope="openai_responses,anthropic_messages",
         search="Ada",
         query=_activity_query(),
         sort_by="model_switches",
@@ -166,6 +171,10 @@ async def test_conversation_list_maps_filters_and_search() -> None:
 
     filters = service.calls[0]["filters"]
     assert filters.router_id == "rtr_123"
+    assert filters.source_protocols == (
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert filters.user_ids == ("usr_123",)
     assert filters.api_key_ids == ("oak_123",)
     assert filters.models == ("openai/gpt-4.1-mini",)
@@ -175,6 +184,40 @@ async def test_conversation_list_maps_filters_and_search() -> None:
     assert filters.sort_by == "model_switches"
     assert response.conversations[0].model_switches == 1
     assert response.model_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_defaults_to_all_supported_protocols() -> None:
+    service = FakeConversationService(
+        result=RoutingConversationPage(
+            conversations=(),
+            conversation_count=0,
+            model_switches=0,
+            conversations_with_model_switches=0,
+            limit=20,
+            offset=0,
+            next_offset=None,
+        )
+    )
+
+    await activity_views.list_routing_conversations(
+        source_scope=None,
+        search="",
+        query=_activity_query(filtered=False),
+        sort_by="last_active",
+        sort_direction="desc",
+        limit=20,
+        offset=0,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["filters"].source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
 
 
 @pytest.mark.asyncio
@@ -194,6 +237,9 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].decision_source == "selector"
     assert response.steps[0].client_response_url.endswith("/client-response")
     assert response.steps[0].has_declared_tools is True
+    assert response.steps[0].source_protocol == "openai_chat"
+    assert response.steps[0].client_request_format == "chat_projection_v1"
+    assert response.steps[0].client_response_format == "openai_chat"
     assert response.has_more is False
     assert response.next_offset is None
     assert response.limit == 25
@@ -231,6 +277,7 @@ async def test_conversation_detail_maps_pagination_params() -> None:
 async def test_conversation_views_translate_permission_errors() -> None:
     with pytest.raises(Exception) as exc_info:
         await activity_views.list_routing_conversations(
+            source_scope=None,
             search="",
             query=_activity_query(filtered=False),
             sort_by="last_active",

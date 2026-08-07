@@ -240,5 +240,14 @@ test("normalizes source protocols and omits the all-protocol default", () => {
       new URLSearchParams({ source_scope: "all" }),
     ).sourceProtocols,
   ).toEqual(ROUTING_ACTIVITY_SOURCE_PROTOCOLS);
+
+  const none = activityFiltersFromSearchParams(
+    new URLSearchParams({ source_scope: "none" }),
+  );
+  expect(none.sourceProtocols).toEqual([]);
+  expect(activityFilterSearchParams(none).getAll("source_scope")).toEqual([
+    "none",
+  ]);
+  expect(activitySourceScopeParam(none.sourceProtocols)).toBe("none");
   expect(CHAT_ACTIVITY_SOURCE_PROTOCOLS).toEqual(["openai_chat"]);
 });

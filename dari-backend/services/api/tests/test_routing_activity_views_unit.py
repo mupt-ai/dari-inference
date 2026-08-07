@@ -505,9 +505,12 @@ def test_activity_source_scope_supports_subsets_and_all_alias() -> None:
         "anthropic_messages, openai_chat,anthropic_messages",
         default=default,
     ) == ("openai_chat", "anthropic_messages")
+    assert activity_source_protocols("none", default=default) == ()
 
     with pytest.raises(ValueError, match="cannot be combined"):
         activity_source_protocols("all,openai_chat", default=default)
+    with pytest.raises(ValueError, match="cannot be combined"):
+        activity_source_protocols("none,openai_chat", default=default)
     with pytest.raises(ValueError, match="legacy_unknown"):
         activity_source_protocols("legacy_unknown", default=default)
 
@@ -552,9 +555,32 @@ async def test_activity_series_maps_filters_without_overview_only_data() -> None
         service=service,
     )
 
+    assert service.calls[0]["filters"].source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
     assert service.calls[0]["filters"].models == ("openai/gpt-4.1-mini",)
     assert response.summary.messages_sent == 2
     assert response.series[0].provider_cache_write_tokens == 50
+
+
+@pytest.mark.asyncio
+async def test_activity_series_maps_selected_source_protocols() -> None:
+    service = FakeActivityService(result=_series())
+    await activity_views.get_routing_activity_series(
+        bucket_seconds=900,
+        source_scope="openai_responses,anthropic_messages",
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["filters"].source_protocols == (
+        "openai_responses",
+        "anthropic_messages",
+    )
 
 
 @pytest.mark.asyncio

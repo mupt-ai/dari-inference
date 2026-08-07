@@ -173,8 +173,7 @@ def test_activity_source_protocols_are_validated_and_canonicalized() -> None:
         ("anthropic_messages", "openai_chat", "anthropic_messages")
     ) == ("openai_chat", "anthropic_messages")
 
-    with pytest.raises(ValueError, match="Select at least one"):
-        validated_activity_source_protocols(())
+    assert validated_activity_source_protocols(()) == ()
     with pytest.raises(ValueError, match="legacy_unknown"):
         validated_activity_source_protocols(("legacy_unknown",))
 

@@ -9,6 +9,7 @@ import {
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
 import {
@@ -64,7 +65,9 @@ export function ConversationTimeline({
       {focusStepId && !focusFound ? (
         <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
           The linked request is outside the steps loaded so far.
-          {hasMore ? " Loading older steps to reach it." : ""}
+          {hasMore && !loadMoreError
+            ? " Loading older steps to reach it."
+            : ""}
         </p>
       ) : null}
       {newestFirst.length === 0 ? (
@@ -147,6 +150,7 @@ function ConversationStepRow({
     void loadConversationStepPayloads({
       requestUrl: step.client_request_url,
       responseUrl: step.client_response_url,
+      responseFormat: step.client_response_format,
       signal: controller.signal,
       loadPayload: getRoutingConversationPayload,
     })
@@ -175,6 +179,7 @@ function ConversationStepRow({
     expanded,
     loaded,
     step.client_request_url,
+    step.client_response_format,
     step.client_response_url,
   ]);
 
@@ -230,7 +235,7 @@ function ConversationStepRow({
       {expanded ? (
         <div
           id={contentId}
-          className="border-t border-border bg-background/30 px-4 py-4 sm:px-10"
+          className="border-t border-border bg-background/30 px-4 py-4 sm:px-5"
         >
           {loading ? (
             <div className="space-y-3">
@@ -249,7 +254,7 @@ function ConversationStepRow({
               ) : payloads?.request.value ? (
                 <TranscriptSurface
                   role="input"
-                  label={inputLabel(payloads.request.value.role)}
+                  label="Request Input"
                   text={
                     formatInputText(payloads.request.value) ||
                     "No text content was stored for this input."
@@ -550,6 +555,7 @@ function StepMetadata({ step }: { step: RoutingConversationStep }) {
     ["Selector Latency", milliseconds(step.selector_latency_ms)],
     ["Provider Latency", milliseconds(step.provider_latency_ms)],
     ["Total Latency", milliseconds(step.total_latency_ms)],
+    ["Source Protocol", activitySourceProtocolLabel(step.source_protocol)],
     ["Request ID", step.id],
   ];
 
@@ -606,12 +612,6 @@ function requestKindLabel(kind: string | null): string {
   if (kind === "user_message") return "User Message And Response";
   if (kind === "tool_continuation") return "Tool Result And Response";
   return "Continuation And Response";
-}
-
-function inputLabel(role: string): string {
-  if (role === "user") return "User Message";
-  if (role === "tool") return "Tool Result";
-  return "Request Input";
 }
 
 function stepStatusLabel(
