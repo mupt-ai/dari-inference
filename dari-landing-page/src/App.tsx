@@ -99,6 +99,33 @@ function QualityMap() {
           <span className="axis-start">Lower Capability / Cost</span>
           <span className="axis-end">Higher Capability / Cost</span>
         </div>
+        <div className="quality-mobile-axis" aria-label={`Required quality is ${task.bar} out of 100. ${selected.name} is selected.`}>
+          <div className="quality-mobile-threshold">
+            <span>Required Quality</span>
+            <strong>Q{task.bar}</strong>
+          </div>
+          <div className="quality-mobile-models">
+            {models.map((model) => {
+              const isSelected = model.name === selected.name;
+              return (
+                <div key={model.name} className={`quality-mobile-model ${isSelected ? "selected" : ""}`}>
+                  <div className="quality-mobile-model-heading">
+                    <strong>{model.name}</strong>
+                    <span>{model.cost} · Q{model.quality}</span>
+                  </div>
+                  <div className="quality-mobile-track" aria-hidden="true">
+                    <span style={{ width: `${model.quality}%` }} />
+                  </div>
+                  {isSelected ? <em>dari.dev Selects</em> : null}
+                </div>
+              );
+            })}
+          </div>
+          <div className="quality-mobile-axis-labels" aria-hidden="true">
+            <span>Lower</span>
+            <span>Higher Capability / Cost</span>
+          </div>
+        </div>
         <figcaption id="quality-caption">
           dari.dev selects <strong>{selected.name}</strong>: the lowest-cost allowed model estimated to clear this task’s quality bar. <span>Illustrative estimates—not a performance or savings guarantee.</span>
         </figcaption>
@@ -310,7 +337,7 @@ function AgentInstallations() {
   return (
     <section className="section agent-install-section" id="agents">
       <div className="page-shell agent-install-grid">
-        <Reveal delay={60}>
+        <Reveal delay={60} className="agent-install-demo">
           <div className="agent-install-card">
             <div className="agent-tabs" role="tablist" aria-label="Choose your agent">
               {agentNames.map((name) => (
@@ -342,7 +369,7 @@ function AgentInstallations() {
             </div>
           </div>
         </Reveal>
-        <Reveal>
+        <Reveal className="agent-install-copy">
           <div>
             <p className="eyebrow">Works Out Of The Box</p>
             <h2>Your Agent. Already Supported.</h2>
