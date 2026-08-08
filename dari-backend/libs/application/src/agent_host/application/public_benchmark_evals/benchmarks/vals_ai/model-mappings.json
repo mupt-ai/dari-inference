@@ -3,9 +3,6 @@
     "openai/gpt-4.1-mini": {
       "off": "openai/gpt-4.1-mini-2025-04-14"
     },
-    "fireworks/moonshotai/Kimi-K3": {
-      "max": "kimi/kimi-k3"
-    },
     "fireworks/zai-org/GLM-5.2": {
       "max": "zai/glm-5.2"
     },

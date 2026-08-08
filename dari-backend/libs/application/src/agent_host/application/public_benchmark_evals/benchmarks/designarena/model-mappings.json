@@ -1,8 +1,5 @@
 {
   "source_wide": {
-    "fireworks/moonshotai/Kimi-K3": {
-      "max": "kimi-k3"
-    },
     "anthropic/claude-opus-5": {
       "high": "claude-opus-5"
     },

@@ -26,32 +26,9 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
         "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
         "fireworks/zai-org/GLM-5.2": 1_048_575,
-        "fireworks/moonshotai/Kimi-K3": 1_048_576,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
-    kimi_k3 = next(
-        entry for entry in entries if entry.id == "fireworks/moonshotai/Kimi-K3"
-    )
-    assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
-    assert kimi_k3.max_output_tokens == 131_072
-    assert kimi_k3.supported_thinking_levels == ("low", "high", "max")
-    assert kimi_k3.default_thinking_level == "max"
-    assert kimi_k3.thinking_level_aliases == {
-        "off": "low",
-        "minimal": "low",
-        "medium": "high",
-        "xhigh": "max",
-    }
-    assert kimi_k3.average_output_tokens == {
-        "low": 117,
-        "high": 186,
-        "max": 248,
-    }
-    assert kimi_k3.cost is not None
-    assert kimi_k3.cost.input == 3.0
-    assert kimi_k3.cost.output == 15.0
-    assert kimi_k3.cost.cached_input == 0.3
-    assert kimi_k3.cost.cache_write == 0.0
+    assert "fireworks/moonshotai/Kimi-K3" not in {entry.id for entry in entries}
 
 
 def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> None:
@@ -71,15 +48,11 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "evl_public_aa_long_context_reasoning",
     )
     assert config.enabled_models == (
-        "fireworks/moonshotai/Kimi-K3",
         "openai/gpt-5.6-sol",
         "fireworks/zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
     )
     assert config.model_thinking_levels == {
-        # Kimi K3 exposes low/high/max natively; its catalog alias maps the
-        # user-facing medium effort to high.
-        "fireworks/moonshotai/Kimi-K3": ("high", "max"),
         "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
         "fireworks/zai-org/GLM-5.2": ("high",),
         "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),

@@ -623,16 +623,6 @@ AA_SOURCE_TEXT = _aa_source_text(
 )
 DESIGNARENA_ENTRIES = [
     {
-        "modelId": "kimi-k3",
-        "wins": 157,
-        "losses": 77,
-        "battles": 234,
-        "winRate": 67.1,
-        "elo": 1408,
-        "btStdErr": None,
-        "avgGenerationTimeMs": 558327,
-    },
-    {
         "modelId": "claude-opus-5",
         "wins": 297,
         "losses": 150,
@@ -701,7 +691,6 @@ DESIGNARENA_SOURCE_TEXT = _designarena_source_text(DESIGNARENA_ENTRIES)
 
 DESIGNARENA_TEST_ALIASES = _alias_mapping(
     {
-        "fireworks/moonshotai/Kimi-K3": (("kimi-k3", "max"),),
         "anthropic/claude-opus-5": (("claude-opus-5", "high"),),
         "openai/gpt-5.6-sol": (("gpt-5.6-sol", "medium"),),
         "anthropic/claude-fable-5": (("claude-fable-5", "high"),),
@@ -1061,7 +1050,6 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
                 "accuracy": 43.82,
                 "reasoning": True,
             },
-            "kimi/kimi-k3": {"accuracy": 80.899},
             "deepseek/deepseek-v4-flash-0731": {
                 "accuracy": 67.041,
                 "reasoning": False,
@@ -1079,7 +1067,6 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
     assert terminal_by_key[("anthropic/claude-fable-5", "max")].score == 80.524
     assert terminal_by_key[("anthropic/claude-opus-4-8", "max")].score == 71.91
     assert terminal_by_key[("anthropic/claude-opus-4-8", "high")].score == 69.663
-    assert terminal_by_key[("fireworks/moonshotai/Kimi-K3", "max")].score == 80.899
     assert (
         terminal_by_key[("fireworks/deepseek-ai/DeepSeek-V4-Flash-0731", "off")].score
         == 67.041
@@ -1300,9 +1287,6 @@ def test_designarena_extractor_maps_reviewed_aliases() -> None:
     ).results
 
     by_model = {result.model_id: result for result in results}
-    assert by_model["fireworks/moonshotai/Kimi-K3"].score == 1408
-    assert by_model["fireworks/moonshotai/Kimi-K3"].thinking_level == "max"
-    assert by_model["fireworks/moonshotai/Kimi-K3"].row_name == "kimi-k3"
     assert by_model["anthropic/claude-opus-5"].score == 1401
     assert by_model["anthropic/claude-opus-5"].thinking_level == "high"
     assert by_model["openai/gpt-5.6-sol"].score == 1368
@@ -1317,7 +1301,6 @@ def test_designarena_extractor_reports_unmapped_labels() -> None:
         DESIGNARENA_SOURCE_TEXT, DESIGNARENA_TEST_ALIASES
     )
     assert "yoda" in extraction.unmapped_labels
-    assert "kimi-k3" not in extraction.unmapped_labels
 
 
 def test_designarena_extractor_rejects_malformed_json() -> None:
@@ -1742,7 +1725,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     for eval_id in VALS_EVAL_IDS:
         assert by_result[eval_id].score_count == 2
     for eval_id in DESIGNARENA_EVAL_IDS:
-        assert by_result[eval_id].score_count == 5
+        assert by_result[eval_id].score_count == 4
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,

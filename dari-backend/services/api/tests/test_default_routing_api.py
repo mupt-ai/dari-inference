@@ -144,13 +144,11 @@ def test_default_router_resolves_and_can_be_switched() -> None:
         last_used_at = asyncio.run(load_last_used_at())
 
     expected_models = [
-        "fireworks/moonshotai/Kimi-K3",
         "openai/gpt-5.6-sol",
         "fireworks/zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
     ]
     expected_levels = {
-        "fireworks/moonshotai/Kimi-K3": ["high", "max"],
         "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
         "fireworks/zai-org/GLM-5.2": ["high"],
         "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ["off", "high", "max"],

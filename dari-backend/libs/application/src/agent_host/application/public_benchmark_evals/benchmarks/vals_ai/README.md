@@ -90,9 +90,5 @@ Caveats:
   coverage because they list older or adjacent model variants. Keep those rows
   unmapped unless the upstream slug clearly identifies the same exposed router
   model.
-- Kimi K3 is registered as a source-reported alias so the extractor
-  recognizes it, but all current Vals rows omit `reasoning_effort`/
-  `compute_effort` for K3. The extractor skips those rows; no K3 scores
-  are emitted until Vals publishes an exact effort.
 - Adding a router model to a benchmark means updating `model-mappings.json`
   through code review and running a sync.

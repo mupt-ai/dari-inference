@@ -13,13 +13,11 @@ import {
 test("standard /v1 uses the org-scoped default GRPO policy router", async () => {
   const canonicalRouterId = "rtr_default_org_1";
   const defaultModels = [
-    "fireworks/moonshotai/Kimi-K3",
     "openai/gpt-5.6-sol",
     "fireworks/zai-org/GLM-5.2",
     "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   ];
   const defaultThinkingLevels = {
-    "fireworks/moonshotai/Kimi-K3": ["high", "max"],
     "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
     "fireworks/zai-org/GLM-5.2": ["high"],
     "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["high"],

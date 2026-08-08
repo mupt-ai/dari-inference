@@ -43,7 +43,7 @@ The response is:
   "category": "uicomponent",
   "metadata": {"lastUpdateTime": "...", "totalVotes": 74127},
   "data": [
-    {"modelId": "kimi-k3", "wins": 157, "losses": 77, "battles": 234,
+    {"modelId": "gpt-5.6-sol", "wins": 157, "losses": 77, "battles": 234,
      "winRate": 67.1, "elo": 1408, "btStdErr": null, "avgGenerationTimeMs": 558327}
   ]
 }

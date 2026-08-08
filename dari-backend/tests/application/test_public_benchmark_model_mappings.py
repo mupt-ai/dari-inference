@@ -58,10 +58,6 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "claude-opus-5-xhigh",
         "max": "claude-opus-5",
     }
-    assert index.source_wide["artificial_analysis"]["fireworks/moonshotai/Kimi-K3"] == {
-        "low": "kimi-k3-low",
-        "max": "kimi-k3",
-    }
     assert index.source_wide["artificial_analysis"]["meta/muse-spark-1.1"] == {
         "xhigh": "muse-spark-1-1"
     }
@@ -70,9 +66,6 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     )
     assert index.source_wide["vals_ai"]["anthropic/claude-opus-5"] == {
         "high": "anthropic/claude-opus-5"
-    }
-    assert index.source_wide["vals_ai"]["fireworks/moonshotai/Kimi-K3"] == {
-        "max": "kimi/kimi-k3"
     }
     assert index.source_wide["vals_ai"]["fireworks/zai-org/GLM-5.2"] == {
         "max": "zai/glm-5.2"
@@ -118,9 +111,6 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)][
         "anthropic/claude-fable-5"
     ] == {"high": "Claude Fable 5"}
-    assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)][
-        "fireworks/moonshotai/Kimi-K3"
-    ] == {"max": "kimi-k3 (max)"}
     assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
         "anthropic/claude-sonnet-4-6"
     ] == {"high": "Sonnet 4.6 (Claude Code)"}
