@@ -13,7 +13,6 @@ from sqlalchemy.sql.selectable import Subquery
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from .query import (
-    CHAT_COMPLETIONS_SOURCE_PROTOCOL,
     ActivityCriterion,
     RoutingActivityModelsFilters,
     activity_source_protocol,
@@ -345,6 +344,30 @@ def _conversation_search_criterion(
     organization_id: str,
     query: str,
 ) -> ActivityCriterion:
+    latest_title = (
+        select(RoutingRequest.conversation_title)
+        .where(
+            RoutingRequest.organization_id == organization_id,
+            RoutingRequest.source_protocol == grouped.c.source_protocol,
+            activity_conversation_key() == grouped.c.conversation_key,
+            nullable_columns_equal(
+                RoutingRequest.router_id,
+                grouped.c.router_id,
+            ),
+            nullable_columns_equal(
+                RoutingRequest.api_key_id,
+                grouped.c.api_key_id,
+            ),
+            nullable_columns_equal(
+                RoutingRequest.attributed_user_id,
+                grouped.c.attributed_user_id,
+            ),
+            RoutingRequest.conversation_title.is_not(None),
+        )
+        .order_by(RoutingRequest.received_at.desc(), RoutingRequest.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
     return or_(
         grouped.c.correlation_match == 1,
         grouped.c.conversation_key.icontains(query, autoescape=True),
@@ -356,29 +379,7 @@ def _conversation_search_criterion(
         grouped.c.attributed_user_id.icontains(query, autoescape=True),
         User.display_name.icontains(query, autoescape=True),
         User.email.icontains(query, autoescape=True),
-        and_(
-            grouped.c.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL,
-            select(literal(1))
-            .where(
-                RoutingRequest.organization_id == organization_id,
-                RoutingRequest.source_protocol == grouped.c.source_protocol,
-                activity_conversation_key() == grouped.c.conversation_key,
-                nullable_columns_equal(
-                    RoutingRequest.router_id,
-                    grouped.c.router_id,
-                ),
-                nullable_columns_equal(
-                    RoutingRequest.api_key_id,
-                    grouped.c.api_key_id,
-                ),
-                nullable_columns_equal(
-                    RoutingRequest.attributed_user_id,
-                    grouped.c.attributed_user_id,
-                ),
-                RoutingRequest.conversation_title.icontains(query, autoescape=True),
-            )
-            .exists(),
-        ),
+        latest_title.icontains(query, autoescape=True),
     )
 
 
@@ -430,10 +431,7 @@ async def load_conversation_titles(
     keys: tuple[ConversationGroupKey, ...],
 ) -> dict[ConversationGroupKey, str]:
     """Load stable titles even when their first request predates the page window."""
-    chat_keys = tuple(
-        key for key in keys if key.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL
-    )
-    if not chat_keys:
+    if not keys:
         return {}
     result = await session.execute(
         select(RoutingRequest)
@@ -452,9 +450,8 @@ async def load_conversation_titles(
         )
         .where(
             RoutingRequest.organization_id == organization_id,
-            RoutingRequest.source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL,
             RoutingRequest.conversation_title.is_not(None),
-            or_(*(group_condition(key) for key in chat_keys)),
+            or_(*(group_condition(key) for key in keys)),
         )
         .order_by(RoutingRequest.received_at, RoutingRequest.id)
     )

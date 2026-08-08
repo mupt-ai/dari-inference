@@ -2,10 +2,16 @@ import { createHash } from "node:crypto";
 
 import type { SourceProtocol } from "../interaction/types";
 
-export type HarnessConversationIdentity = {
-  kind: "claude_code_session" | "codex_thread" | "openai_chat_session";
-  value: string;
-};
+export type HarnessConversationIdentity =
+  | {
+      kind: "codex_thread";
+      value: string;
+      userTurnId?: string;
+    }
+  | {
+      kind: "claude_code_session" | "openai_chat_session";
+      value: string;
+    };
 
 export type HarnessConversationScope = {
   organizationId: string;

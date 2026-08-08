@@ -1,28 +1,35 @@
 import { isRecord } from "@mupt-ai/dari-router";
 
-import type {
-  InteractionContent,
-  InteractionItem,
-  InteractionRequest,
-} from "../interaction/types";
+import type { InteractionRequest } from "../interaction/types";
 import { completeInteractionModel } from "../providers/pi";
+import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import type { ConversationTitleResult } from "../runtime/runtime_reporter";
+import {
+  claimConversationTitle,
+  logConversationTitleFailure,
+  releaseConversationTitleClaim,
+  safelyReleaseTitleClaim,
+} from "./conversation_title_claims";
+import {
+  conversationTitleContext,
+  conversationTitleEvidence,
+  sanitizeConversationTitle,
+  TITLE_MAX_GRAPHEMES,
+  type ConversationTitleContext,
+} from "./conversation_title_context";
 
-const EXCERPT_EDGE_CHARACTERS = 512;
-const TITLE_MAX_GRAPHEMES = 80;
-const CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
-/** Re-run the title classifier on this user turn so the name stays informative
- * as the conversation evolves. The first-run title fires on isNewConversation. */
-const TITLE_RERUN_USER_TURN = 10;
-const BIDI_CONTROL_CHARACTERS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
+const DEFAULT_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
 const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
   "openai_chat",
+  "openai_responses",
+  "anthropic_messages",
 ]);
 
-type ConversationTitleFailure =
-  | "missing_api_key"
-  | "provider_error"
-  | "invalid_structured_output";
+type ConversationTitleDependencies = {
+  completeModel: typeof completeInteractionModel;
+  claim: typeof claimConversationTitle;
+  release: typeof releaseConversationTitleClaim;
+};
 
 const TITLE_SCHEMA = {
   type: "object",
@@ -39,7 +46,13 @@ export async function generateConversationTitle(
 ): Promise<string | null> {
   const context = conversationTitleContext(interaction);
   if (context === null) return null;
+  return generateConversationTitleFromContext(context, completeModel);
+}
 
+async function generateConversationTitleFromContext(
+  context: ConversationTitleContext,
+  completeModel: typeof completeInteractionModel,
+): Promise<string | null> {
   const apiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!apiKey) {
     logConversationTitleFailure("missing_api_key");
@@ -49,7 +62,7 @@ export async function generateConversationTitle(
   let completion;
   try {
     completion = await completeModel({
-      model: CONVERSATION_TITLE_MODEL,
+      model: conversationTitleModel(),
       request: titleRequest(context),
       apiKey,
       selectedReasoningEffort: "off",
@@ -77,90 +90,76 @@ export function conversationTitleForRequest(
     interaction: InteractionRequest;
     isNewConversation: boolean;
     zdr: boolean;
+    organizationId: string;
+    routerId: string;
+    apiKeyId: string | null;
+    attributedUserId: string | null;
+    conversationId: string;
+    requestId: string;
+    harnessConversationIdentity?: HarnessConversationIdentity;
   },
-  completeModel = completeInteractionModel,
-): Promise<string | null> | null {
+  dependencies: Partial<ConversationTitleDependencies> = {},
+): Promise<ConversationTitleResult | null> | null {
   if (
     args.zdr ||
-    !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol)
+    !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol) ||
+    args.interaction.requestPurpose === "conversation_title"
   ) {
     return null;
   }
-  // Generate a title on the first turn of a conversation, and re-run the
-  // classifier once the conversation has enough signal to produce a more
-  // informative name than the first-message excerpt.
-  const userTurn = countUserTextTurns(args.interaction);
-  const isFirstTurn = args.isNewConversation;
-  // Only fire the rerun on a genuine new user turn (not a tool-continuation
-  // round that carries the same 10 user messages).
-  const isGenuineUserTurn = lastItemIsUserMessage(args.interaction);
-  const isRerunTurn =
-    !isFirstTurn && userTurn === TITLE_RERUN_USER_TURN && isGenuineUserTurn;
-  if (!isFirstTurn && !isRerunTurn) return null;
-  return generateConversationTitle(args.interaction, completeModel);
-}
-
-function countUserTextTurns(interaction: InteractionRequest): number {
-  let count = 0;
-  for (const item of interaction.items) {
-    if (item.type !== "message" || item.role !== "user") continue;
-    if (contentText(item.content) !== null) count += 1;
-  }
-  return count;
-}
-
-function lastItemIsUserMessage(interaction: InteractionRequest): boolean {
-  const last = interaction.items[interaction.items.length - 1];
-  return last !== undefined && last.type === "message" && last.role === "user";
-}
-
-export function conversationTitleContext(
-  interaction: InteractionRequest,
-): Array<{ source: string; excerpt: string }> | null {
-  const userMessages = interaction.items.flatMap((item) => {
-    if (item.type !== "message" || item.role !== "user") return [];
-    const text = contentText(item.content);
-    return text ? [text] : [];
+  const evidence = conversationTitleEvidence({
+    interaction: args.interaction,
+    isNewConversation: args.isNewConversation,
+    routerId: args.routerId,
+    harnessConversationIdentity: args.harnessConversationIdentity,
   });
+  if (evidence === null) return null;
 
-  if (userMessages.length === 1) {
-    return [{ source: "user_message", excerpt: excerpt(userMessages[0]) }];
-  }
-  if (userMessages.length >= 2) {
-    return [
-      { source: "first_user_message", excerpt: excerpt(userMessages[0]) },
-      {
-        source: "latest_user_message",
-        excerpt: excerpt(userMessages[userMessages.length - 1]),
-      },
-    ];
-  }
-
-  for (let index = interaction.items.length - 1; index >= 0; index -= 1) {
-    const text = fallbackItemText(interaction.items[index]);
-    if (text) {
-      return [{ source: "latest_text_item", excerpt: excerpt(text) }];
+  const claim = dependencies.claim ?? claimConversationTitle;
+  const release = dependencies.release ?? releaseConversationTitleClaim;
+  const completeModel = dependencies.completeModel ?? completeInteractionModel;
+  return claim({
+    organization_id: args.organizationId,
+    router_id: args.routerId,
+    api_key_id: args.apiKeyId,
+    attributed_user_id: args.attributedUserId,
+    source_protocol: args.interaction.sourceProtocol,
+    conversation_id: args.conversationId,
+    request_id: args.requestId,
+    zdr: args.zdr,
+    trigger: evidence.candidate.trigger,
+    observed_user_turn_count: evidence.candidate.observedUserTurnCount,
+    user_turn_key: evidence.candidate.userTurnKey,
+  }).then(async (titleClaim) => {
+    if (titleClaim === null) return null;
+    let shouldRelease = true;
+    try {
+      const title = await generateConversationTitleFromContext(
+        evidence.context,
+        completeModel,
+      );
+      if (title === null) return null;
+      shouldRelease = false;
+      return { claimToken: titleClaim.claimToken, title };
+    } catch {
+      logConversationTitleFailure("provider_error");
+      return null;
+    } finally {
+      if (shouldRelease) {
+        await safelyReleaseTitleClaim(titleClaim.claimToken, release);
+      }
     }
-  }
-  return null;
+  });
 }
 
-export function sanitizeConversationTitle(value: string): string | null {
-  const displayText = normalizeDisplayText(value);
-  if (displayText === null) return null;
-
-  const normalized = removeWrappingQuotes(displayText);
-  if (!normalized) return null;
-
-  const graphemes = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(normalized)]
-    .map((part) => part.segment);
-  if (graphemes.length <= TITLE_MAX_GRAPHEMES) return normalized;
-  return `${graphemes.slice(0, TITLE_MAX_GRAPHEMES - 1).join("")}…`;
+function conversationTitleModel(): string {
+  return (
+    process.env.DARI_CONVERSATION_TITLE_MODEL?.trim() ||
+    DEFAULT_CONVERSATION_TITLE_MODEL
+  );
 }
 
-function titleRequest(
-  context: Array<{ source: string; excerpt: string }>,
-): InteractionRequest {
+function titleRequest(context: ConversationTitleContext): InteractionRequest {
   return {
     sourceProtocol: "openai_chat",
     instructions: [
@@ -221,59 +220,4 @@ function assistantText(message: Record<string, unknown>): string {
         : [],
     )
     .join("");
-}
-
-function fallbackItemText(item: InteractionItem): string | null {
-  if (item.type === "message") return contentText(item.content);
-  if (item.type !== "tool_result") return null;
-  if (typeof item.output === "string") return normalizeDisplayText(item.output);
-  return Array.isArray(item.output) ? contentText(item.output) : null;
-}
-
-function contentText(content: InteractionContent[]): string | null {
-  return normalizeDisplayText(
-    content
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("\n"),
-  );
-}
-
-function normalizeDisplayText(value: string): string | null {
-  const normalized = value
-    .normalize("NFC")
-    .replace(CONTROL_CHARACTERS, " ")
-    .replace(BIDI_CONTROL_CHARACTERS, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  return normalized || null;
-}
-
-function excerpt(value: string): string {
-  const characters = Array.from(value);
-  const fullExcerptLength = EXCERPT_EDGE_CHARACTERS * 2;
-  if (characters.length <= fullExcerptLength) return value;
-  const omitted = characters.length - fullExcerptLength;
-  return `${characters.slice(0, EXCERPT_EDGE_CHARACTERS).join("")} …[${omitted} characters omitted]… ${characters
-    .slice(-EXCERPT_EDGE_CHARACTERS)
-    .join("")}`;
-}
-
-function removeWrappingQuotes(value: string): string {
-  const quotePairs: Array<[string, string]> = [
-    ['"', '"'],
-    ["'", "'"],
-    ["“", "”"],
-    ["‘", "’"],
-    ["`", "`"],
-  ];
-  for (const [opening, closing] of quotePairs) {
-    if (value.length >= 2 && value.startsWith(opening) && value.endsWith(closing)) {
-      return value.slice(opening.length, -closing.length).trim();
-    }
-  }
-  return value;
-}
-
-function logConversationTitleFailure(category: ConversationTitleFailure): void {
-  console.error(`conversation title generation failed: ${category}`);
 }

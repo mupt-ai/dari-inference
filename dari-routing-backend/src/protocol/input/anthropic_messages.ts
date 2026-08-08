@@ -29,7 +29,10 @@ const SUPPORTED_SERVER_TOOL_TYPES: readonly ServerToolKind[] = [
 const isServerToolType = (type: string): type is ServerToolKind =>
   SUPPORTED_SERVER_TOOL_TYPES.includes(type as ServerToolKind);
 
-export function anthropicMessagesToInteraction(payload: Record<string, unknown>): InteractionRequest {
+export function anthropicMessagesToInteraction(
+  payload: Record<string, unknown>,
+  options: Pick<InteractionRequest, "requestPurpose"> = {},
+): InteractionRequest {
   const model = requiredString(payload.model, "model");
   if (model !== "dari/routing") {
     throw invalidRequest("Only model 'dari/routing' is supported.", "model");
@@ -44,6 +47,7 @@ export function anthropicMessagesToInteraction(payload: Record<string, unknown>)
 
   return {
     sourceProtocol: "anthropic_messages",
+    ...options,
     model,
     instructions: anthropicSystem(payload.system),
     items: anthropicItems(payload.messages),

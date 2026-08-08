@@ -276,6 +276,24 @@ describe.each([
   });
 });
 
+test("classifies canonical auxiliary title requests as other", () => {
+  const request: InteractionRequest = {
+    sourceProtocol: "anthropic_messages",
+    requestPurpose: "conversation_title",
+    items: [{
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "title source text" }],
+      contentShape: "string",
+    }],
+    tools: [],
+    generation: {},
+    stream: true,
+  };
+
+  expect(extractInteractionObservability(request).requestKind).toBe("other");
+});
+
 test("extracts Chat Completions facts after ingress", () => {
   const request = chatCompletionsToInteraction({
     model: "dari/routing",

@@ -24,6 +24,7 @@ import type {
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
 import type {
+  ConversationTitleResult,
   ProviderAttemptReport,
   ReportableProviderOutcome,
 } from "../runtime/runtime_reporter";
@@ -52,6 +53,7 @@ import {
 import { scrubSecrets } from "./scrub";
 import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
+import { releaseConversationTitleClaim } from "./conversation_title_claims";
 
 type ReportOutcome = {
   errorCode?: string;
@@ -115,7 +117,7 @@ export class RequestReporter {
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
   private prefixStatePromise: Promise<unknown> | null = null;
-  private conversationTitlePromise: Promise<string | null> | null = null;
+  private conversationTitlePromise: Promise<ConversationTitleResult | null> | null = null;
 
   constructor(
     private readonly args: {
@@ -183,7 +185,7 @@ export class RequestReporter {
     this.decision = decision;
   }
 
-  attachConversationTitle(title: Promise<string | null>): void {
+  attachConversationTitle(title: Promise<ConversationTitleResult | null>): void {
     this.conversationTitlePromise ??= title;
   }
 
@@ -605,11 +607,14 @@ export class RequestReporter {
       if (this.conversationTitlePromise) {
         trackBackgroundTelemetry(
           Promise.all([requestReport, this.conversationTitlePromise])
-            .then(([requestRecordId, title]) =>
-              requestRecordId && title
-                ? reportConversationTitle(requestRecordId, title)
-                : undefined,
-            )
+            .then(async ([requestRecordId, result]) => {
+              if (!result) return;
+              if (!requestRecordId) {
+                await releaseConversationTitleClaim(result.claimToken);
+                return;
+              }
+              await reportConversationTitle(requestRecordId, result);
+            })
             .catch(() => {
               console.error("conversation title report failed");
             }),
@@ -719,19 +724,21 @@ function reportRoutingRequest(payload: Record<string, unknown>): Promise<string 
 }
 
 
-function reportConversationTitle(requestRecordId: string, title: string): Promise<void> {
-  return internalBackendFetch(
-    `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
-    { title },
-  )
-    .then((response) => {
-      if (!response.ok) {
-        console.error(`conversation title ingest failed with status ${response.status}`);
-      }
-    })
-    .catch(() => {
-      console.error("conversation title ingest failed");
-    });
+async function reportConversationTitle(
+  requestRecordId: string,
+  result: ConversationTitleResult,
+): Promise<void> {
+  try {
+    const response = await internalBackendFetch(
+      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
+      { claim_token: result.claimToken, title: result.title },
+    );
+    if (response.ok) return;
+    console.error(`conversation title ingest failed with status ${response.status}`);
+  } catch {
+    console.error("conversation title ingest failed");
+  }
+  await releaseConversationTitleClaim(result.claimToken);
 }
 
 // Normalized usage -> RoutingUsageIngest. Costs ride along as strings so the

@@ -14,6 +14,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     RoutingRequestLogService,
+    RoutingConversationTitleService,
 )
 from agent_host.contracts import (
     RecordRoutingUsagePayload,
@@ -23,6 +24,10 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RoutingConversationTitleIngestPayload,
     RoutingConversationTitleIngestResponseBody,
+    RoutingConversationTitleClaimPayload,
+    RoutingConversationTitleClaimReleasePayload,
+    RoutingConversationTitleClaimReleaseResponseBody,
+    RoutingConversationTitleClaimResponseBody,
     RoutingPendingLeaseIngestPayload,
     RoutingPendingLeaseIngestResponseBody,
     RoutingPrefixStateIngestPayload,
@@ -38,6 +43,7 @@ from app.dependencies import (
     get_eval_service,
     get_model_router_service,
     get_routing_request_log_service,
+    get_routing_conversation_title_service,
     get_routing_usage_recorder,
 )
 from app.settings import Settings
@@ -375,6 +381,55 @@ async def ingest_routing_pending_lease(
 
 
 @router.post(
+    "/conversation-title-claims",
+    response_model=RoutingConversationTitleClaimResponseBody,
+)
+async def claim_routing_conversation_title(
+    payload: RoutingConversationTitleClaimPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingConversationTitleService | None = Depends(
+        get_routing_conversation_title_service
+    ),
+) -> RoutingConversationTitleClaimResponseBody:
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    claim = await service.claim(session, payload)
+    return RoutingConversationTitleClaimResponseBody(
+        claim_token=None if claim is None else claim.token,
+    )
+
+
+@router.post(
+    "/conversation-title-claims/release",
+    response_model=RoutingConversationTitleClaimReleaseResponseBody,
+)
+async def release_routing_conversation_title_claim(
+    payload: RoutingConversationTitleClaimReleasePayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingConversationTitleService | None = Depends(
+        get_routing_conversation_title_service
+    ),
+) -> RoutingConversationTitleClaimReleaseResponseBody:
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    return RoutingConversationTitleClaimReleaseResponseBody(
+        released=await service.release(session, payload.claim_token)
+    )
+
+
+@router.post(
     "/requests/{request_id}/conversation-title",
     response_model=RoutingConversationTitleIngestResponseBody,
 )
@@ -384,7 +439,9 @@ async def ingest_routing_conversation_title(
     internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
     settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_db_session),
-    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+    service: RoutingConversationTitleService | None = Depends(
+        get_routing_conversation_title_service
+    ),
 ) -> RoutingConversationTitleIngestResponseBody:
     _require_internal_token(settings, internal_token)
     if service is None:
@@ -392,11 +449,19 @@ async def ingest_routing_conversation_title(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Routing log storage is not configured.",
         )
-    updated = await service.record_conversation_title(
-        session,
-        request_id,
-        payload.title,
-    )
+    if payload.claim_token is None:
+        updated = await service.complete_legacy(
+            session,
+            request_id=request_id,
+            title=payload.title,
+        )
+    else:
+        updated = await service.complete(
+            session,
+            request_id=request_id,
+            claim_token=payload.claim_token,
+            title=payload.title,
+        )
     return RoutingConversationTitleIngestResponseBody(updated=updated)
 
 

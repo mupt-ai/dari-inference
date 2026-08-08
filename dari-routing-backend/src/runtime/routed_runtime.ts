@@ -146,6 +146,7 @@ export async function runPreparedRoutedCompletion(args: {
   prepared: PreparedRoutedCompletion;
   selectorBackends: SelectorBackends;
 }): Promise<Response> {
+  attachConversationTitle(args.prepared);
   const plan = await prepareRuntimeExecution({
     prepared: args.prepared,
     selectorBackend: selectorBackendForPrepared(args.prepared, args.selectorBackends),
@@ -321,6 +322,7 @@ async function prepareExplicitRoutedCompletion(
     protocol: inProcessProtocol,
     credentials: args.credentials,
     billable: args.billable ?? false,
+    harnessConversationIdentity: undefined,
     routing,
     reporter: args.reporter ?? createExperimentRoutedRuntimeReporter(),
   };
@@ -332,17 +334,6 @@ async function prepareRuntimeExecution(args: {
   requireSelectorDecision?: boolean;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
-
-  // Generate a conversation title on every request path (including
-  // lease-held and SLM turns) so the turn-10 rerun always fires.
-  const conversationTitle = conversationTitleForRequest({
-    interaction: prepared.interaction,
-    isNewConversation: prepared.routing.isNewConversation,
-    zdr: prepared.routing.zdr,
-  });
-  if (conversationTitle !== null) {
-    prepared.reporter.attachConversationTitle(conversationTitle);
-  }
 
   // Persisted policy leases (negotiated {action, turns}) take precedence.
   // Explicit in-process runs are selector experiments: they must observe the
@@ -455,6 +446,23 @@ async function prepareRuntimeExecution(args: {
   };
 }
 
+function attachConversationTitle(prepared: PreparedRoutedCompletion): void {
+  const conversationTitle = conversationTitleForRequest({
+    interaction: prepared.interaction,
+    isNewConversation: prepared.routing.isNewConversation,
+    zdr: prepared.routing.zdr,
+    organizationId: prepared.credentials.organization_id,
+    routerId: prepared.routerId,
+    apiKeyId: prepared.credentials.api_key_id,
+    attributedUserId: prepared.credentials.attributed_user_id,
+    conversationId: prepared.routing.conversationId,
+    requestId: prepared.requestId,
+    harnessConversationIdentity: prepared.harnessConversationIdentity,
+  });
+  if (conversationTitle !== null) {
+    prepared.reporter.attachConversationTitle(conversationTitle);
+  }
+}
 
 function selectedExecutionPlan(
   prepared: PreparedRoutedCompletion,
@@ -547,8 +555,6 @@ async function selectDecision(
       selectorBackend,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
-    // Title generation moved to prepareRuntimeExecution so it fires on
-    // lease-held and SLM paths as well as the direct-selector path.
     if (servingDecision) {
       if (!routed.run) {
         throw new Error("Speculative routing completed without a selector run.");

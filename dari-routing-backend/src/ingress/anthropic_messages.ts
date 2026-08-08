@@ -6,7 +6,10 @@ import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { claudeCodeConversationIdentity } from "./harness_conversation_identity";
+import { claudeCodeRequestPurpose } from "./claude_code_request";
+import {
+  claudeCodeConversationIdentity,
+} from "./harness_conversation_identity";
 import { parseJsonRequest } from "./json";
 
 type AnthropicErrorType =
@@ -25,8 +28,12 @@ export async function handleAnthropicMessages(
   try {
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
-    const payload = anthropicMessagesToInteraction(rawPayload);
     const isClaudeCode = isClaudeCodeRequest(request.headers);
+    const payload = anthropicMessagesToInteraction(rawPayload, {
+      requestPurpose: isClaudeCode
+        ? claudeCodeRequestPurpose(rawPayload)
+        : undefined,
+    });
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -73,10 +80,11 @@ function isClaudeCodeRequest(headers: Headers): boolean {
 
 export function anthropicErrorResponse(error: unknown): Response {
   const status = error instanceof HttpError ? error.status : 500;
-  const message = error instanceof Error ? error.message : "Internal server error";
+  const message =
+    error instanceof Error ? error.message : "Internal server error";
   return Response.json(
     { type: "error", error: { type: anthropicErrorType(status), message } },
-    { status }
+    { status },
   );
 }
 

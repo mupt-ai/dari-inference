@@ -27,6 +27,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
         id: "msg_1",
         role: "assistant",
         phase: "commentary",
+        internal_chat_message_metadata_passthrough: { turn_id: "turn_1" },
         content: [{ type: "output_text", text: "I will inspect the files." }],
       },
       {
@@ -109,6 +110,7 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   });
   expect(request.items[1]).toMatchObject({
     type: "message",
+    clientTurnId: "turn_1",
     content: [{ type: "text", text: "I will inspect the files." }],
     contentShape: "parts",
   });
@@ -148,6 +150,24 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(providerBridge.messages?.[1]?.reasoning_details?.[0]?.data).toBe(
     encodeProviderContinuationState(continuation)
   );
+});
+
+test("Responses ingress ignores malformed client turn metadata", () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: "hello",
+        internal_chat_message_metadata_passthrough: {
+          turn_id: "x".repeat(201),
+        },
+      },
+    ],
+  });
+
+  expect(request.items[0]).not.toHaveProperty("clientTurnId");
 });
 
 test("Responses ingress maps the OpenAI none reasoning effort to Dari off", () => {

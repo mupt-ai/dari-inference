@@ -23,6 +23,7 @@ export type PreparedRoutedCompletion = {
   protocol: RoutedProtocol;
   credentials: ResolvedRouter;
   billable: boolean;
+  harnessConversationIdentity?: HarnessConversationIdentity;
   routing: RoutingContext;
   reporter: RoutedRuntimeReporter;
 };
@@ -107,6 +108,7 @@ export async function prepareRoutedCompletion(args: {
     protocol: args.protocol,
     credentials,
     billable,
+    harnessConversationIdentity: args.harnessConversationIdentity,
     routing,
     reporter,
   };

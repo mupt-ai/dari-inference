@@ -19,7 +19,7 @@ from .conversation_types import (
     RoutingConversationStep,
     RoutingConversationSummary,
 )
-from .query import CHAT_COMPLETIONS_SOURCE_PROTOCOL, activity_source_protocol
+from .query import activity_source_protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,11 +103,7 @@ def conversation_summary(
     current_router_zdr = bool(router and router.zdr)
     retention = _retention(records, current_router_zdr=current_router_zdr)
     source_protocol = activity_source_protocol(first.source_protocol)
-    resolved_title = (
-        (title if title is not None else _latest_conversation_title(records))
-        if source_protocol == CHAT_COMPLETIONS_SOURCE_PROTOCOL
-        else None
-    )
+    resolved_title = title if title is not None else _latest_conversation_title(records)
     model_path = _consecutive_path(record.selected_model for record in records)
     provider_path = _consecutive_path(record.selected_provider for record in records)
     spend_values = [

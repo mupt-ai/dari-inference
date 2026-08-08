@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
   postChat,
   postResponses,
@@ -36,6 +37,7 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
 
   expect(first.status).toBe(200);
   expect(second.status).toBe(200);
+  await drainBackgroundTelemetry();
   const firstBody = await first.json();
   const secondBody = await second.json();
   expect(firstBody.dari_routing.conversation_id).toBe(
@@ -48,6 +50,53 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
     CODEX_HEADERS["thread-id"],
   );
   expect(testState.providerCalls.at(-1)?.sessionId).toBe("codex-cache-key");
+  expect(testState.titleClaims).toHaveLength(2);
+  expect(testState.titleClaims.every(
+    (claim) => typeof claim.user_turn_key === "string",
+  )).toBeTrue();
+});
+
+test("Codex title context uses the final user item from each client turn", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "user",
+        content: "Injected repository instructions",
+        internal_chat_message_metadata_passthrough: { turn_id: "turn_1" },
+      },
+      {
+        type: "message",
+        role: "user",
+        content: "Implement the first genuine task",
+        internal_chat_message_metadata_passthrough: { turn_id: "turn_1" },
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: "First reply",
+        internal_chat_message_metadata_passthrough: { turn_id: "turn_1" },
+      },
+      {
+        type: "message",
+        role: "user",
+        content: "Implement the latest genuine task",
+        internal_chat_message_metadata_passthrough: { turn_id: "turn_2" },
+      },
+    ],
+  }, CODEX_HEADERS);
+  expect(response.status).toBe(200);
+  await drainBackgroundTelemetry();
+
+  const titlePrompt = JSON.stringify(testState.titleRequests[0]?.messages ?? null);
+  expect(titlePrompt).toContain("Implement the first genuine task");
+  expect(titlePrompt).toContain("Implement the latest genuine task");
+  expect(titlePrompt).not.toContain("Injected repository instructions");
+  expect(testState.titleClaims[0]).toMatchObject({
+    observed_user_turn_count: 2,
+    user_turn_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
 });
 
 test("Codex turns without a cache key send a provider session id OpenAI accepts", async () => {

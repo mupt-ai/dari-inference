@@ -185,6 +185,8 @@ function interactionObservabilityMetadata(
 function interactionRequestKind(
   request: InteractionRequest,
 ): InteractionRequestKind {
+  if (request.requestPurpose === "conversation_title") return "other";
+
   let hasTrailingToolResult = false;
   for (let index = request.items.length - 1; index >= 0; index -= 1) {
     const item = request.items[index];

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
+import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
   handleRequest,
   postAnthropic,
@@ -17,7 +18,7 @@ const CLAUDE = {
 };
 
 const CLAUDE_CODE_HEADERS = {
-  "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
+  "user-agent": "claude-cli/2.1.225 (external, cli)",
   "x-app": "cli",
   "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
 };
@@ -205,32 +206,49 @@ test("Anthropic Messages endpoint scopes subscription resolution to Claude Code 
   expect(response.status).toBe(200);
 });
 
-test("Claude Code session identity groups internal and coding requests", async () => {
+test("Claude Code title and coding requests share identity without duplicate Dari titles", async () => {
   routeToClaude();
-  const first = await postAnthropic(
-    {
-      model: "dari/routing",
-      max_tokens: 100,
-      metadata: claudeCodeMetadata("11111111-2222-4333-8444-555555555555"),
-      messages: [{ role: "user", content: "generate a session title" }],
-    },
-    {
-      ...CLAUDE_CODE_HEADERS,
-      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
-    },
-  );
-  const second = await postAnthropic(
-    {
-      model: "dari/routing",
-      max_tokens: 100,
-      metadata: claudeCodeMetadata("11111111-2222-4333-8444-555555555555"),
-      messages: [{ role: "user", content: "actual coding request" }],
-    },
-    {
-      ...CLAUDE_CODE_HEADERS,
-      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
-    },
-  );
+  const sessionId = "11111111-2222-4333-8444-555555555555";
+  const [first, second] = await Promise.all([
+    postAnthropic(
+      {
+        model: "dari/routing",
+        max_tokens: 32_000,
+        metadata: claudeCodeMetadata(sessionId),
+        messages: [{ role: "user", content: "<session>\nFix the parser test\n</session>" }],
+        tools: [],
+        output_config: {
+          format: {
+            type: "json_schema",
+            schema: {
+              type: "object",
+              properties: { title: { type: "string" } },
+              required: ["title"],
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+      {
+        ...CLAUDE_CODE_HEADERS,
+        "x-claude-code-session-id": sessionId,
+      },
+    ),
+    postAnthropic(
+      {
+        model: "dari/routing",
+        max_tokens: 100,
+        metadata: claudeCodeMetadata(sessionId),
+        messages: [{ role: "user", content: "actual coding request" }],
+        tools: [{ name: "Read", input_schema: { type: "object" } }],
+      },
+      {
+        ...CLAUDE_CODE_HEADERS,
+        "x-claude-code-session-id": sessionId,
+      },
+    ),
+  ]);
+  await drainBackgroundTelemetry();
 
   const firstBody = await first.json();
   const secondBody = await second.json();
@@ -241,8 +259,64 @@ test("Claude Code session identity groups internal and coding requests", async (
     /^hconv_[0-9a-f]{58}$/,
   );
   expect(firstBody.dari_routing.conversation_id).not.toContain(
-    "11111111-2222-4333-8444-555555555555",
+    sessionId,
   );
+  expect(testState.titleClaims).toHaveLength(1);
+  expect(testState.titleClaims[0]?.user_turn_key).toMatch(/^[0-9a-f]{64}$/);
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toHaveLength(1);
+  const titleRequest = testState.ingestPayloads.find(
+    (payload) => payload.has_tools === false,
+  );
+  const codingRequest = testState.ingestPayloads.find(
+    (payload) => payload.has_tools === true,
+  );
+  expect(testState.titleClaims[0]?.request_id).toBe(codingRequest?.request_id);
+  expect(titleRequest?.request_kind).toBe("other");
+  expect(codingRequest?.request_kind).toBe("user_message");
+});
+
+test("Claude Code user structured output remains a genuine user request", async () => {
+  routeToClaude();
+  const sessionId = "22222222-3333-4444-8555-666666666666";
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 64_000,
+      metadata: claudeCodeMetadata(sessionId),
+      messages: [{
+        role: "user",
+        content: "Return a title field describing this request.",
+      }],
+      thinking: { type: "adaptive" },
+      context_management: {
+        edits: [{ type: "clear_thinking_20251015", keep: "all" }],
+      },
+      tools: [],
+      output_config: {
+        effort: "high",
+        format: {
+          type: "json_schema",
+          schema: {
+          type: "object",
+          properties: { title: { type: "string" } },
+          required: ["title"],
+          additionalProperties: false,
+        },
+        },
+      },
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": sessionId,
+    },
+  );
+  expect(response.status).toBe(200);
+  await drainBackgroundTelemetry();
+
+  expect(testState.ingestPayloads.at(-1)?.request_kind).toBe("user_message");
+  expect(testState.titleClaims).toHaveLength(1);
+  expect(testState.titleClaims[0]?.user_turn_key).toMatch(/^[0-9a-f]{64}$/);
 });
 
 test("Claude Code rejects conflicting header and metadata session identities", async () => {

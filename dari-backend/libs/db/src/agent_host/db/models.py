@@ -1332,6 +1332,98 @@ class RoutingPrefixEntry(Base):
     )
 
 
+class RoutingConversationTitleState(Base):
+    """Content-free generation state for one protocol-safe conversation."""
+
+    __tablename__ = "routing_conversation_title_states"
+    __table_args__ = (
+        CheckConstraint(
+            "claim_kind is null or claim_kind in ('initial', 'refresh')",
+            name="ck_routing_conversation_title_states_claim_kind",
+        ),
+        CheckConstraint(
+            "max_observed_user_turn_count >= 0",
+            name="ck_routing_conversation_title_states_user_turn_count",
+        ),
+        CheckConstraint(
+            "refreshed_at is null or initial_generated_at is not null",
+            name="ck_routing_conversation_title_states_refresh_after_initial",
+        ),
+        CheckConstraint(
+            "(claim_token is null and claim_kind is null and "
+            "claim_expires_at is null and "
+            "claim_observed_user_turn_count is null) or "
+            "(claim_token is not null and claim_kind is not null and "
+            "claim_expires_at is not null and "
+            "claim_observed_user_turn_count is not null)",
+            name="ck_routing_conversation_title_states_claim_complete",
+        ),
+        CheckConstraint(
+            "claim_observed_user_turn_count is null or "
+            "claim_observed_user_turn_count >= 0",
+            name="ck_routing_conversation_title_states_claim_user_turn_count",
+        ),
+        Index(
+            "ix_routing_conversation_title_states_organization_id",
+            "organization_id",
+        ),
+        Index(
+            "ix_routing_conversation_title_states_claim_token",
+            "claim_token",
+            unique=True,
+        ),
+    )
+
+    # SHA-256 over the exact Activity grouping tuple. The tuple is retained in
+    # separate columns so a digest collision or malformed internal request can
+    # be detected rather than silently combining conversations.
+    scope_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(Text, nullable=False)
+    router_id: Mapped[str] = mapped_column(Text, nullable=False)
+    api_key_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attributed_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_protocol: Mapped[str] = mapped_column(Text, nullable=False)
+    conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    max_observed_user_turn_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+    seen_user_turn_keys: Mapped[list[str]] = mapped_column(
+        JSON_TYPE,
+        nullable=False,
+        default=list,
+    )
+    initial_generated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    refreshed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    claim_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    claim_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    claim_observed_user_turn_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class RoutingRequest(Base):
     """One inference request served by the routing runtime.
 

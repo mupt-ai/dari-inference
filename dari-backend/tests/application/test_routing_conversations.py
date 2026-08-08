@@ -368,7 +368,7 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
             conversation_id="same-logical-id",
             api_key_id=conversation_env.primary_key_id,
             source_protocol="openai_responses",
-            title="Must Not Leak Into Responses",
+            title="Responses Conversation Title",
             request_blob=True,
             response_blob=True,
             message_count=7,
@@ -394,9 +394,8 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
             conversation_id="same-logical-id",
             api_key_id=conversation_env.primary_key_id,
             source_protocol="anthropic_messages",
-            title="Must Not Leak Into Anthropic",
+            title="Anthropic Conversation Title",
             message_count=4,
-            zdr=True,
         ),
     ]
     conversation_env.session.add_all(records)
@@ -449,11 +448,11 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
     ]
     chat, responses, anthropic = page.conversations
     assert chat.title == "Chat Title"
-    assert responses.title is None
+    assert responses.title == "Responses Conversation Title"
     assert responses.messages_sent == 1
     assert responses.model_steps == 2
     assert responses.model_switches == 1
-    assert anthropic.title is None
+    assert anthropic.title == "Anthropic Conversation Title"
     assert page.model_switches == 1
 
     detail = await conversation_env.service.get_conversation(
@@ -463,7 +462,7 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
         user_id=conversation_env.user_id,
     )
     assert detail.conversation.source_protocol == "openai_responses"
-    assert detail.conversation.title is None
+    assert detail.conversation.title == "Responses Conversation Title"
     assert [step.id for step in detail.steps] == [
         "rreq_protocol-responses-first",
         "rreq_protocol-responses-tool",
@@ -536,8 +535,8 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
         "rreq_protocol-anthropic",
         user_id=conversation_env.user_id,
     )
-    assert anthropic_detail.conversation.retention == "zdr"
-    assert anthropic_detail.conversation.title is None
+    assert anthropic_detail.conversation.retention == "retained"
+    assert anthropic_detail.conversation.title == "Anthropic Conversation Title"
     assert [step.id for step in anthropic_detail.steps] == ["rreq_protocol-anthropic"]
     assert anthropic_detail.steps[0].source_protocol == "anthropic_messages"
     assert anthropic_detail.steps[0].client_response_format == "anthropic_messages"
@@ -686,25 +685,33 @@ async def test_conversation_search_filters_complete_result_set_before_pagination
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source_protocol",
+    ["openai_chat", "openai_responses", "anthropic_messages"],
+)
 async def test_conversation_search_matches_latest_title_outside_date_window(
     conversation_env: ConversationEnv,
+    source_protocol: str,
 ) -> None:
+    suffix = source_protocol.replace("_", "-")
     conversation_env.session.add_all(
         [
             _request(
                 conversation_env,
-                suffix="title-before-window",
+                suffix=f"{suffix}-title-before-window",
                 at=START - timedelta(days=1),
                 conversation_id="titled-conversation",
                 api_key_id=conversation_env.primary_key_id,
+                source_protocol=source_protocol,
                 title="Review Authentication Edge Cases",
             ),
             _request(
                 conversation_env,
-                suffix="title-inside-window",
+                suffix=f"{suffix}-title-inside-window",
                 at=START,
                 conversation_id="titled-conversation",
                 api_key_id=conversation_env.primary_key_id,
+                source_protocol=source_protocol,
             ),
         ]
     )
@@ -717,6 +724,7 @@ async def test_conversation_search_matches_latest_title_outside_date_window(
         filters=RoutingConversationFilters(
             start=START - timedelta(minutes=1),
             end=START + timedelta(minutes=1),
+            source_protocols=(source_protocol,),
             search="authentication edge",
         ),
     )
@@ -728,18 +736,28 @@ async def test_conversation_search_matches_latest_title_outside_date_window(
 
 
 @pytest.mark.asyncio
-async def test_conversation_search_ignores_hidden_non_chat_titles(
+@pytest.mark.parametrize(
+    ("source_protocol", "title"),
+    [
+        ("openai_responses", "Responses Activity Title"),
+        ("anthropic_messages", "Anthropic Activity Title"),
+    ],
+)
+async def test_conversation_search_matches_non_chat_titles(
     conversation_env: ConversationEnv,
+    source_protocol: str,
+    title: str,
 ) -> None:
+    suffix = source_protocol.replace("_", "-")
     conversation_env.session.add(
         _request(
             conversation_env,
-            suffix="responses-hidden-title",
+            suffix=f"{suffix}-title",
             at=START,
-            conversation_id="responses-hidden-title",
+            conversation_id=f"{source_protocol}-title",
             api_key_id=conversation_env.primary_key_id,
-            source_protocol="openai_responses",
-            title="Hidden Responses Title",
+            source_protocol=source_protocol,
+            title=title,
         )
     )
     await conversation_env.session.commit()
@@ -751,13 +769,13 @@ async def test_conversation_search_ignores_hidden_non_chat_titles(
         filters=RoutingConversationFilters(
             start=START - timedelta(minutes=1),
             end=START + timedelta(minutes=1),
-            source_protocols=("openai_responses",),
-            search="hidden responses",
+            source_protocols=(source_protocol,),
+            search="activity title",
         ),
     )
 
-    assert page.conversation_count == 0
-    assert page.conversations == ()
+    assert page.conversation_count == 1
+    assert [item.title for item in page.conversations] == [title]
 
 
 @pytest.mark.asyncio
@@ -1009,8 +1027,13 @@ async def test_conversation_list_metrics_match_the_selected_date_range(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source_protocol",
+    ["openai_chat", "openai_responses", "anthropic_messages"],
+)
 async def test_regenerated_conversation_title_overrides_the_first_turn_title(
     conversation_env: ConversationEnv,
+    source_protocol: str,
 ) -> None:
     """A later re-run of the title classifier wins over the first-turn title.
 
@@ -1018,22 +1041,25 @@ async def test_regenerated_conversation_title_overrides_the_first_turn_title(
     ingests it on that turn's request row. The activity view must surface the
     latest generated title for the conversation, not the stale first-turn one.
     """
+    suffix = source_protocol.replace("_", "-")
     conversation_env.session.add_all(
         [
             _request(
                 conversation_env,
-                suffix="turn-1",
+                suffix=f"{suffix}-turn-1",
                 at=START,
                 conversation_id="regenerated-title",
                 api_key_id=conversation_env.primary_key_id,
+                source_protocol=source_protocol,
                 title="Initial Vague Title",
             ),
             _request(
                 conversation_env,
-                suffix="turn-10",
+                suffix=f"{suffix}-turn-10",
                 at=START + timedelta(minutes=10),
                 conversation_id="regenerated-title",
                 api_key_id=conversation_env.primary_key_id,
+                source_protocol=source_protocol,
                 title="Review Authentication Edge Cases",
             ),
         ]
@@ -1047,6 +1073,7 @@ async def test_regenerated_conversation_title_overrides_the_first_turn_title(
         filters=RoutingConversationFilters(
             start=START - timedelta(minutes=1),
             end=START + timedelta(hours=1),
+            source_protocols=(source_protocol,),
         ),
     )
 
@@ -1060,6 +1087,31 @@ async def test_regenerated_conversation_title_overrides_the_first_turn_title(
         user_id=conversation_env.user_id,
     )
     assert detail.conversation.title == "Review Authentication Edge Cases"
+
+    stale_search = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            source_protocols=(source_protocol,),
+            search="initial vague",
+        ),
+    )
+    current_search = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(hours=1),
+            source_protocols=(source_protocol,),
+            search="authentication edge",
+        ),
+    )
+    assert stale_search.conversation_count == 0
+    assert current_search.conversation_count == 1
 
 
 @pytest.mark.asyncio

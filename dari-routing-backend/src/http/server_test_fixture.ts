@@ -42,6 +42,11 @@ export const testState: {
   prefixStateDelayMs: number;
   grpoPolicyBackend: SelectorBackend | null;
   titleUpdates: Array<{ requestId: string; title: string }>;
+  titleClaims: Array<Record<string, unknown>>;
+  titleClaimResponse: { claim_token: string } | null;
+  titleUpdateStatus: number;
+  releasedTitleClaims: string[];
+  completedTitleClaims: string[];
 } = {
   providerCalls: [],
   selectorRequests: [],
@@ -64,6 +69,11 @@ export const testState: {
   prefixStateDelayMs: 0,
   grpoPolicyBackend: null,
   titleUpdates: [],
+  titleClaims: [],
+  titleClaimResponse: { claim_token: "rctc_test" },
+  titleUpdateStatus: 200,
+  releasedTitleClaims: [],
+  completedTitleClaims: [],
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -272,6 +282,17 @@ export function routerFetchMock(args: {
       testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ applied: true }, { status: 202 });
     }
+    if (url.endsWith("/internal/routing/conversation-title-claims/release")) {
+      const body = JSON.parse(String(init?.body));
+      testState.releasedTitleClaims.push(String(body.claim_token));
+      return Response.json({ released: true });
+    }
+    if (url.endsWith("/internal/routing/conversation-title-claims")) {
+      testState.titleClaims.push(JSON.parse(String(init?.body)));
+      return Response.json(testState.titleClaimResponse ?? {
+        claim_token: null,
+      });
+    }
     const titleMatch = url.match(/\/internal\/routing\/requests\/([^/]+)\/conversation-title$/);
     if (titleMatch) {
       const body = JSON.parse(String(init?.body));
@@ -279,6 +300,13 @@ export function routerFetchMock(args: {
         requestId: decodeURIComponent(titleMatch[1]),
         title: String(body.title),
       });
+      if (testState.titleUpdateStatus !== 200) {
+        return Response.json(
+          { detail: "title update unavailable" },
+          { status: testState.titleUpdateStatus },
+        );
+      }
+      testState.completedTitleClaims.push(String(body.claim_token));
       return Response.json({ updated: true });
     }
     if (url.endsWith("/internal/routing/usage")) {
@@ -496,6 +524,11 @@ beforeEach(() => {
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
   testState.titleUpdates = [];
+  testState.titleClaims = [];
+  testState.titleClaimResponse = { claim_token: "rctc_test" };
+  testState.titleUpdateStatus = 200;
+  testState.releasedTitleClaims = [];
+  testState.completedTitleClaims = [];
   testState.usageCalls = [];
   testState.streamEvents = null;
   testState.completionResponseOverride = null;
@@ -535,6 +568,7 @@ beforeEach(() => {
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  delete process.env.DARI_CONVERSATION_TITLE_MODEL;
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {

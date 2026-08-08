@@ -18,6 +18,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "organizations",
         "model_routers",
         "routing_model_catalog_entries",
+        "routing_conversation_title_states",
         "routing_prefix_entries",
         "routing_requests",
         "router_templates",

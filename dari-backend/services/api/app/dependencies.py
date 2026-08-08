@@ -24,6 +24,7 @@ from agent_host.application import (
     ModelRouterService,
     RoutingActivityService,
     RoutingConversationService,
+    RoutingConversationTitleService,
     RoutingRequestLogService,
     RouterTemplateService,
 )
@@ -178,6 +179,13 @@ def get_routing_conversation_service(request: Request) -> RoutingConversationSer
     if service is None:
         raise RuntimeError("Routing conversation service is not configured.")
     return service
+
+
+def get_routing_conversation_title_service(
+    request: Request,
+) -> RoutingConversationTitleService | None:
+    """Return title state coordination when routing telemetry is configured."""
+    return getattr(request.app.state, "routing_conversation_title_service", None)
 
 
 def get_routing_request_log_service(

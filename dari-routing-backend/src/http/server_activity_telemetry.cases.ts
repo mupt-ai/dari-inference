@@ -99,6 +99,7 @@ test("generates a title only on the first turn of a harness conversation", async
       }],
     },
   });
+  testState.titleClaimResponse = null;
   const second = await postChat(
     {
       model: "dari/routing",
@@ -120,7 +121,7 @@ test("generates a title only on the first turn of a harness conversation", async
   expect(testState.titleUpdates).toHaveLength(1);
 });
 
-test("does not generate a title for a recovered conversation or ZDR request", async () => {
+test("retries a missing title for a recovered conversation but never under ZDR", async () => {
   const recovered = {
     model: "dari/routing",
     messages: [
@@ -156,7 +157,8 @@ test("does not generate a title for a recovered conversation or ZDR request", as
   });
   expect((await postChat(recovered)).status).toBe(200);
   await drainBackgroundTelemetry();
-  expect(testState.titleRequests).toHaveLength(0);
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toHaveLength(1);
 
   globalThis.fetch = routerFetchMock({
     resolveResponse: { ...routerBase, zdr: true, prefix_hits: [] },
@@ -170,8 +172,22 @@ test("does not generate a title for a recovered conversation or ZDR request", as
     ).status,
   ).toBe(200);
   await drainBackgroundTelemetry();
-  expect(testState.titleRequests).toHaveLength(0);
-  expect(testState.titleUpdates).toHaveLength(0);
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toHaveLength(1);
+});
+
+test("releases the title claim when title persistence fails", async () => {
+  testState.titleUpdateStatus = 503;
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Retry this title on a later request." }],
+  });
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.completedTitleClaims).toHaveLength(0);
+  expect(testState.releasedTitleClaims).toEqual(["rctc_test"]);
 });
 
 test("classifies a new user message after a completed tool loop as user-initiated", async () => {

@@ -39,6 +39,7 @@ const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
   "compaction_trigger",
   "context_compaction",
 ]);
+const CLIENT_TURN_ID_MAX_LENGTH = 200;
 
 export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
   const model = optionalString(payload.model, "model");
@@ -283,11 +284,23 @@ function messageItem(value: Record<string, unknown>): InteractionMessage {
   return {
     type: "message",
     id: optionalString(value.id, "input.message.id"),
+    ...clientTurnId(value),
     role,
     content: responseContent(value.content, "input.message.content"),
     contentShape: responseContentShape(value.content),
     phase,
   };
+}
+
+function clientTurnId(
+  value: Record<string, unknown>,
+): Pick<InteractionMessage, "clientTurnId"> {
+  const metadata = value.internal_chat_message_metadata_passthrough;
+  if (!isRecord(metadata) || typeof metadata.turn_id !== "string") return {};
+  const normalized = metadata.turn_id.trim();
+  return normalized && normalized.length <= CLIENT_TURN_ID_MAX_LENGTH
+    ? { clientTurnId: normalized }
+    : {};
 }
 
 function reasoningItem(value: Record<string, unknown>): InteractionItem {
