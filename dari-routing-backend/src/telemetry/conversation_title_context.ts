@@ -7,7 +7,10 @@ import type {
   InteractionRequest,
 } from "../interaction/types";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import { extractInteractionObservability } from "./interaction_observability";
+import {
+  extractInteractionObservability,
+  hasMeaningfulUserContent,
+} from "./interaction_observability";
 
 const EXCERPT_EDGE_CHARACTERS = 512;
 export const TITLE_MAX_GRAPHEMES = 80;
@@ -28,14 +31,19 @@ export type ConversationTitleContext = Array<{
 
 type UserTurnGrouping = "anthropic_message" | "messages" | "client_turn_id";
 
-type UserTextTurn = {
-  text: string;
+type UserTurn = {
+  text: string | null;
   key?: string;
 };
 
 type UserTurnAnalysis = {
-  turns: UserTextTurn[];
+  turns: UserTurn[];
   latestGroupIsUserTurn: boolean;
+};
+
+type UserTurnsResult = {
+  turns: UserTurn[];
+  currentTurnObserved: boolean;
 };
 
 export function conversationTitleEvidence(args: {
@@ -118,68 +126,80 @@ function analyzeUserTurns(
   grouping: UserTurnGrouping,
   currentUserTurnId?: string,
 ): UserTurnAnalysis {
+  const latestRequestIsUserTurn =
+    extractInteractionObservability(interaction).requestKind ===
+    "user_message";
   if (grouping === "anthropic_message") {
     const groups = anthropicUserGroups(interaction.items);
     const latestGroup = groups.at(-1);
     return {
       turns: groups.flatMap((group) =>
-        group.hasToolResult || group.text === null
-          ? []
-          : [{ text: group.text }],
+        group.hasToolResult ? [] : [{ text: group.text }],
       ),
       latestGroupIsUserTurn:
+        latestRequestIsUserTurn &&
         latestGroup !== undefined &&
-        !latestGroup.hasToolResult &&
-        latestGroup.text !== null,
+        !latestGroup.hasToolResult,
     };
   }
+  const result = userTurns(interaction, grouping, currentUserTurnId);
   return {
-    turns: userTextTurns(interaction, grouping, currentUserTurnId),
+    turns: result.turns,
     latestGroupIsUserTurn:
-      extractInteractionObservability(interaction).requestKind ===
-      "user_message",
+      latestRequestIsUserTurn && result.currentTurnObserved,
   };
 }
 
-function userTextTurns(
+function userTurns(
   interaction: InteractionRequest,
   grouping: UserTurnGrouping,
   currentUserTurnId?: string,
-): UserTextTurn[] {
-  const turns: UserTextTurn[] = [];
+): UserTurnsResult {
+  const turnSlots: Array<UserTurn | null> = [];
   const indexByClientTurnId = new Map<string, number>();
-  const unkeyedUserTexts: string[] = [];
+  let latestUnkeyedUserTurn: UserTurn | null = null;
+  let currentTurnObserved = currentUserTurnId === undefined;
+  let currentTurnItemSeen = false;
   for (const item of interaction.items) {
     if (item.type !== "message" || item.role !== "user") continue;
+    const meaningful = hasMeaningfulUserContent(item.content);
     const text = contentText(item.content);
-    if (text === null) continue;
     if (grouping === "client_turn_id" && item.clientTurnId) {
+      if (item.clientTurnId === currentUserTurnId) {
+        currentTurnItemSeen = true;
+        currentTurnObserved = meaningful;
+      }
       const existingIndex = indexByClientTurnId.get(item.clientTurnId);
       if (existingIndex !== undefined) {
-        turns[existingIndex] = { text, key: item.clientTurnId };
+        turnSlots[existingIndex] = meaningful
+          ? { text, key: item.clientTurnId }
+          : null;
         continue;
       }
-      indexByClientTurnId.set(item.clientTurnId, turns.length);
-      turns.push({ text, key: item.clientTurnId });
+      indexByClientTurnId.set(item.clientTurnId, turnSlots.length);
+      turnSlots.push(meaningful ? { text, key: item.clientTurnId } : null);
       continue;
     }
     if (grouping === "client_turn_id" && currentUserTurnId) {
-      unkeyedUserTexts.push(text);
-    } else {
-      turns.push({ text });
+      latestUnkeyedUserTurn = meaningful ? { text } : null;
+    } else if (meaningful) {
+      turnSlots.push({ text });
     }
   }
   if (
     grouping === "client_turn_id" &&
     currentUserTurnId &&
-    !indexByClientTurnId.has(currentUserTurnId)
+    !currentTurnItemSeen
   ) {
-    const currentText = unkeyedUserTexts.at(-1);
-    if (currentText !== undefined) {
-      turns.push({ text: currentText, key: currentUserTurnId });
+    if (latestUnkeyedUserTurn) {
+      turnSlots.push({ ...latestUnkeyedUserTurn, key: currentUserTurnId });
+      currentTurnObserved = true;
     }
   }
-  return turns;
+  return {
+    turns: turnSlots.filter((turn): turn is UserTurn => turn !== null),
+    currentTurnObserved,
+  };
 }
 
 function anthropicUserGroups(
@@ -202,6 +222,7 @@ function anthropicUserGroups(
 
   for (const item of items) {
     if (item.type === "message" && item.role === "user") {
+      if (!hasMeaningfulUserContent(item.content)) continue;
       hasUserItem = true;
       const text = contentText(item.content);
       if (text !== null) texts.push(text);
@@ -227,7 +248,7 @@ function anthropicUserGroups(
 function semanticUserTurnKey(
   interaction: InteractionRequest,
   routerId: string,
-  latestUserTurn: UserTextTurn | undefined,
+  latestUserTurn: UserTurn | undefined,
 ): string | null {
   const evidence =
     latestUserTurn?.key === undefined
@@ -252,9 +273,11 @@ export function conversationTitleContext(
 
 function conversationTitleContextFromTurns(
   interaction: InteractionRequest,
-  userTurns: UserTextTurn[],
+  userTurns: UserTurn[],
 ): ConversationTitleContext | null {
-  const userMessages = userTurns.map((turn) => turn.text);
+  const userMessages = userTurns.flatMap((turn) =>
+    turn.text === null ? [] : [turn.text],
+  );
 
   if (userMessages.length === 1) {
     return [{ source: "user_message", excerpt: excerpt(userMessages[0]) }];

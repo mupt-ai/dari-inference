@@ -6,6 +6,7 @@ import {
   generateConversationTitle,
 } from "./conversation_title";
 import {
+  conversationTitleEvidence,
   conversationTitleContext,
   sanitizeConversationTitle,
 } from "./conversation_title_context";
@@ -526,6 +527,207 @@ test("Codex header turn identity excludes unannotated harness context", async ()
       ? titleInput.content[0].text
       : null,
   ).not.toContain("Injected AGENTS");
+});
+
+test("Codex counts an image-only current turn without using injected text", () => {
+  const completedItems: InteractionRequest["items"] = [];
+  for (let turn = 1; turn <= 9; turn += 1) {
+    completedItems.push(
+      message("user", `Task ${turn}`, { clientTurnId: `turn_${turn}` }),
+    );
+    if (turn < 9) {
+      completedItems.push(message("assistant", `Reply ${turn}`));
+    }
+  }
+  const previous = conversationTitleEvidence({
+    interaction: interaction(completedItems, "openai_responses"),
+    isNewConversation: false,
+    routerId: "rtr_1",
+    harnessConversationIdentity: {
+      kind: "codex_thread",
+      value: "thread_1",
+      userTurnId: "turn_9",
+    },
+  });
+
+  const currentItems: InteractionRequest["items"] = [
+    ...completedItems,
+    message("assistant", "Reply 9"),
+    message("user", "Injected AGENTS and environment context"),
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "image", url: "data:image/png;base64,AA==" }],
+      contentShape: "parts",
+    },
+  ];
+  const current = conversationTitleEvidence({
+    interaction: interaction(currentItems, "openai_responses"),
+    isNewConversation: false,
+    routerId: "rtr_1",
+    harnessConversationIdentity: {
+      kind: "codex_thread",
+      value: "thread_1",
+      userTurnId: "turn_10",
+    },
+  });
+
+  expect(previous?.candidate).toMatchObject({
+    trigger: "user_turn",
+    observedUserTurnCount: 9,
+  });
+  expect(current?.candidate).toMatchObject({
+    trigger: "user_turn",
+    observedUserTurnCount: 10,
+  });
+  expect(current?.candidate.userTurnKey).not.toBe(
+    previous?.candidate.userTurnKey,
+  );
+  expect(current?.context).toEqual([
+    { source: "first_user_message", excerpt: "Task 1" },
+    { source: "latest_user_message", excerpt: "Task 9" },
+  ]);
+});
+
+test("Codex does not promote injected text when the current turn is empty", () => {
+  const history: InteractionRequest["items"] = [];
+  for (let turn = 1; turn <= 9; turn += 1) {
+    history.push(
+      message("user", `Task ${turn}`, { clientTurnId: `turn_${turn}` }),
+      message("assistant", `Reply ${turn}`),
+    );
+  }
+  const emptyTurnSequences: Array<InteractionRequest["items"]> = [
+    [
+      message("user", "Injected AGENTS and environment context"),
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: " \n " }],
+        contentShape: "string",
+      },
+    ],
+    [
+      message("user", "Injected AGENTS and environment context", {
+        clientTurnId: "turn_10",
+      }),
+      message("user", " \n ", { clientTurnId: "turn_10" }),
+    ],
+  ];
+
+  for (const emptyTurnSequence of emptyTurnSequences) {
+    const evidence = conversationTitleEvidence({
+      interaction: interaction(
+        [...history, ...emptyTurnSequence],
+        "openai_responses",
+      ),
+      isNewConversation: false,
+      routerId: "rtr_1",
+      harnessConversationIdentity: {
+        kind: "codex_thread",
+        value: "thread_1",
+        userTurnId: "turn_10",
+      },
+    });
+
+    expect(evidence).toBeNull();
+  }
+});
+
+test("Chat and Anthropic count image-only user turns without title text", () => {
+  for (const sourceProtocol of [
+    "openai_chat",
+    "anthropic_messages",
+  ] satisfies SourceProtocol[]) {
+    const items: InteractionRequest["items"] = [];
+    for (let turn = 1; turn <= 9; turn += 1) {
+      items.push(message("user", `Task ${turn}`));
+      items.push(message("assistant", `Reply ${turn}`));
+    }
+    items.push({
+      type: "message",
+      role: "user",
+      content: [{ type: "image", url: "data:image/png;base64,AA==" }],
+      contentShape: "parts",
+    });
+
+    const evidence = conversationTitleEvidence({
+      interaction: interaction(items, sourceProtocol),
+      isNewConversation: false,
+      routerId: "rtr_1",
+    });
+
+    expect(evidence?.candidate).toMatchObject({
+      trigger: "user_turn",
+      observedUserTurnCount: 10,
+      userTurnKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(evidence?.context).toEqual([
+      { source: "first_user_message", excerpt: "Task 1" },
+      { source: "latest_user_message", excerpt: "Task 9" },
+    ]);
+  }
+});
+
+test("empty user messages do not inflate turn counts", () => {
+  for (const sourceProtocol of [
+    "openai_chat",
+    "openai_responses",
+    "anthropic_messages",
+  ] satisfies SourceProtocol[]) {
+    const items: InteractionRequest["items"] = [];
+    for (let turn = 1; turn <= 9; turn += 1) {
+      items.push(
+        message("user", `Task ${turn}`, {
+          ...(sourceProtocol === "openai_responses"
+            ? { clientTurnId: `turn_${turn}` }
+            : {}),
+        }),
+      );
+      items.push(message("assistant", `Reply ${turn}`));
+    }
+    items.push({
+      type: "message",
+      ...(sourceProtocol === "openai_responses"
+        ? { clientTurnId: "turn_empty" }
+        : {}),
+      role: "user",
+      content: [{ type: "text", text: " \n " }],
+      contentShape: "string",
+    });
+    items.push(message("assistant", "No-op reply"));
+    items.push(
+      message("user", "Task 10", {
+        ...(sourceProtocol === "openai_responses"
+          ? { clientTurnId: "turn_10" }
+          : {}),
+      }),
+    );
+
+    const evidence = conversationTitleEvidence({
+      interaction: interaction(items, sourceProtocol),
+      isNewConversation: false,
+      routerId: "rtr_1",
+      ...(sourceProtocol === "openai_responses"
+        ? {
+            harnessConversationIdentity: {
+              kind: "codex_thread" as const,
+              value: "thread_1",
+              userTurnId: "turn_10",
+            },
+          }
+        : {}),
+    });
+
+    expect(evidence?.candidate).toMatchObject({
+      trigger: "user_turn",
+      observedUserTurnCount: 10,
+    });
+    expect(evidence?.context).toEqual([
+      { source: "first_user_message", excerpt: "Task 1" },
+      { source: "latest_user_message", excerpt: "Task 10" },
+    ]);
+  }
 });
 
 test("semantic user-turn keys are retry-stable and history-sensitive", async () => {

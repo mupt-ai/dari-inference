@@ -212,7 +212,7 @@ function interactionRequestKind(
   return hasTrailingToolResult ? "tool_continuation" : "other";
 }
 
-function hasMeaningfulUserContent(
+export function hasMeaningfulUserContent(
   content: InteractionContent[] | string | null,
 ): boolean {
   if (typeof content === "string") return content.trim().length > 0;
