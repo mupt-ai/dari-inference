@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { LinkButton, Reveal } from "./components/LandingPrimitives";
 
@@ -13,13 +13,26 @@ const tasks = [
   { id: "migration", label: "Plan a Migration", bar: 86, note: "High-stakes, multi-step planning" },
 ] as const;
 
+const costTiers = [1, 2, 3, 4, 5] as const;
+
 const models = [
-  { name: "Model S", quality: 32, cost: "$" },
-  { name: "Model M", quality: 52, cost: "$$" },
-  { name: "Model L", quality: 69, cost: "$$$" },
-  { name: "Model XL", quality: 81, cost: "$$$$" },
-  { name: "Model Reasoning", quality: 93, cost: "$$$$$" },
+  { name: "Model S", quality: 32, tier: 1 },
+  { name: "Model M", quality: 52, tier: 2 },
+  { name: "Model L", quality: 69, tier: 3 },
+  { name: "Model XL", quality: 81, tier: 4 },
+  { name: "Model Reasoning", quality: 93, tier: 5 },
 ] as const;
+
+const costLabel = (tier: number) => "$".repeat(tier);
+// Inset the tier band so the top row's label has headroom inside the plot.
+const tierOffset = (tier: number) =>
+  `${5 + ((tier - 1) / (costTiers.length - 1)) * 72}%`;
+
+function cheapestModelClearing(bar: number) {
+  const clearing = models.filter((model) => model.quality >= bar);
+  const candidates = clearing.length > 0 ? clearing : models;
+  return candidates.reduce((best, model) => (model.tier < best.tier ? model : best));
+}
 
 function Logo({ footer = false }: { footer?: boolean }) {
   return (
@@ -31,13 +44,15 @@ function Logo({ footer = false }: { footer?: boolean }) {
 }
 
 export function Nav() {
+  const onPricing = window.location.pathname.replace(/\/+$/, "") === "/pricing";
+
   return (
     <header className="site-nav">
       <nav className="page-shell nav-inner" aria-label="Main Navigation">
         <Logo />
         <div className="nav-links">
           <a href={docsHref} target="_blank" rel="noreferrer">Docs</a>
-          <a href="/pricing">Pricing</a>
+          <a href="/pricing" aria-current={onPricing ? "page" : undefined}>Pricing</a>
           <a className="nav-cta" href={appHref}>Get Started</a>
         </div>
       </nav>
@@ -48,7 +63,8 @@ export function Nav() {
 function QualityMap() {
   const [taskId, setTaskId] = useState<(typeof tasks)[number]["id"]>("review");
   const task = tasks.find((item) => item.id === taskId) ?? tasks[0];
-  const selected = models.find((model) => model.quality >= task.bar) ?? models[models.length - 1];
+  const selected = cheapestModelClearing(task.bar);
+  const plotSummary = `Cost rises up the chart and quality rises to the right. ${selected.name} is the cheapest model good enough for this task.`;
 
   return (
     <div className="quality-demo">
@@ -77,32 +93,44 @@ function QualityMap() {
           </div>
           <span className="estimate-label">Illustrative Estimates</span>
         </div>
-        <div className="quality-axis" aria-label={`Required quality is ${task.bar} out of 100. ${selected.name} is selected.`}>
-          <div className="threshold" style={{ left: `${task.bar}%` }}>
-            <span>Required Quality</span>
+        <div className="quality-plot" aria-label={plotSummary}>
+          <span className="plot-cost-label">Cost</span>
+          <div className="plot-cost-axis" aria-hidden="true">
+            {costTiers.map((tier) => (
+              <span key={tier} style={{ bottom: tierOffset(tier) }}>{costLabel(tier)}</span>
+            ))}
           </div>
-          {models.map((model, index) => {
-            const isSelected = model.name === selected.name;
-            return (
-              <div
-                key={model.name}
-                className={`model-point ${isSelected ? "selected" : ""}`}
-                style={{ left: `${model.quality}%`, top: index % 2 === 0 ? "5.8rem" : "9.4rem" }}
-              >
-                <span className="point-dot" />
-                <strong>{model.name}</strong>
-                <small>{model.cost} · Q{model.quality}</small>
-                {isSelected ? <em>dari.dev Selects</em> : null}
-              </div>
-            );
-          })}
-          <span className="axis-start">Lower Capability / Cost</span>
-          <span className="axis-end">Higher Capability / Cost</span>
+          <div className="plot-area">
+            {costTiers.map((tier) => (
+              <span key={tier} className="plot-gridline" style={{ bottom: tierOffset(tier) }} aria-hidden="true" />
+            ))}
+            <div className="plot-cleared" style={{ left: `${task.bar}%` }} aria-hidden="true" />
+            <div className="threshold" style={{ left: `${task.bar}%` }}>
+              <span>Quality This Task Needs</span>
+            </div>
+            {models.map((model) => {
+              const isSelected = model.name === selected.name;
+              return (
+                <div
+                  key={model.name}
+                  className={`model-point ${isSelected ? "selected" : ""}`}
+                  style={{ left: `${model.quality}%`, bottom: tierOffset(model.tier) }}
+                >
+                  <span className="point-label">
+                    <strong>{model.name}</strong>
+                  </span>
+                  <span className="point-dot" />
+                </div>
+              );
+            })}
+          </div>
+          <span className="plot-x-start">Lower Quality</span>
+          <span className="plot-x-end">Higher Quality</span>
         </div>
-        <div className="quality-mobile-axis" aria-label={`Required quality is ${task.bar} out of 100. ${selected.name} is selected.`}>
+        <div className="quality-mobile-axis" aria-label={plotSummary}>
           <div className="quality-mobile-threshold">
-            <span>Required Quality</span>
-            <strong>Q{task.bar}</strong>
+            <span>Quality This Task Needs</span>
+            <i aria-hidden="true" />
           </div>
           <div className="quality-mobile-models">
             {models.map((model) => {
@@ -111,10 +139,11 @@ function QualityMap() {
                 <div key={model.name} className={`quality-mobile-model ${isSelected ? "selected" : ""}`}>
                   <div className="quality-mobile-model-heading">
                     <strong>{model.name}</strong>
-                    <span>{model.cost} · Q{model.quality}</span>
+                    <span>{costLabel(model.tier)}</span>
                   </div>
                   <div className="quality-mobile-track" aria-hidden="true">
                     <span style={{ width: `${model.quality}%` }} />
+                    <i style={{ left: `${task.bar}%` }} />
                   </div>
                   {isSelected ? <em>dari.dev Selects</em> : null}
                 </div>
@@ -122,12 +151,12 @@ function QualityMap() {
             })}
           </div>
           <div className="quality-mobile-axis-labels" aria-hidden="true">
-            <span>Lower</span>
-            <span>Higher Capability / Cost</span>
+            <span>Lower Quality</span>
+            <span>Higher Quality</span>
           </div>
         </div>
         <figcaption id="quality-caption">
-          dari.dev selects <strong>{selected.name}</strong>: the lowest-cost allowed model estimated to clear this task’s quality bar. <span>Illustrative estimates—not a performance or savings guarantee.</span>
+          dari.dev selects <strong>{selected.name}</strong>: of the models good enough for this task, it sits lowest on the cost axis. <span>Illustrative estimates—not a performance or savings guarantee.</span>
         </figcaption>
       </figure>
     </div>
@@ -424,9 +453,194 @@ export default function Landing() {
   return <main><Nav /><Hero /><Evidence /><AgentInstallations /><Integration /><CTA /><Footer /></main>;
 }
 
-export function PricingPage() {
+const plans = [
+  {
+    id: "free",
+    name: "Free",
+    price: "$0",
+    per: "/mo",
+    summary: "Trial credits and one-off top-ups.",
+    features: ["All Router Types", "Trial Credits", "One-Off Top-Ups", "Bring Your Own Keys"],
+    cta: { label: "Get Started", href: appHref, external: false },
+    featured: false,
+  },
+  {
+    id: "pro",
+    name: "Pro",
+    price: "$200",
+    per: "/mo",
+    summary: "$200 in credits every month.",
+    features: ["Everything In Free", "$200 Monthly Credits", "Usage Controls"],
+    cta: { label: "Start Pro", href: appHref, external: false },
+    featured: true,
+  },
+  {
+    id: "enterprise",
+    name: "Enterprise",
+    price: "Custom",
+    per: null,
+    summary: "Custom terms, limits, and support.",
+    features: ["Custom Credit Terms", "Custom Concurrency", "Private Router SLM", "Procurement Support"],
+    cta: { label: "Book a Call", href: demoHref, external: true },
+    featured: false,
+  },
+] as const;
+
+const billingModes = [
+  { label: "Auto Router", detail: "$0.001 per selection call. Lease-served turns are free." },
+  { label: "Your Own Key", detail: "Billed by your provider. Never touches your credits." },
+  { label: "Your Subscription", detail: "Personal Codex or Claude Code plan. Not billed per token." },
+] as const;
+
+const faqs = [
+  {
+    q: "Do you mark up model tokens?",
+    a: "No. Credits debit at the provider’s list price for whichever model ran.",
+  },
+  {
+    q: "Can I use my own provider keys?",
+    a: "Yes, per provider. That traffic bills to your provider and never touches your credits.",
+  },
+  {
+    q: "What happens when credits run out?",
+    a: "Managed requests return a 402 credit_exhausted. Top up, start Pro, or switch to your own key.",
+  },
+  {
+    q: "Is the Auto Router billed separately?",
+    a: "Yes — $0.001 per selection call, however many candidates it weighs. Lease-served turns are free.",
+  },
+  {
+    q: "Can I cancel Pro?",
+    a: "Yes, from the Usage page in the app.",
+  },
+] as const;
+
+function PlanCard({ plan }: { plan: (typeof plans)[number] }) {
   return (
-    <main><Nav /><section className="pricing-page page-shell"><p className="eyebrow">Pricing</p><h1>Start With Your Quality Bar.</h1><p>Use dari.dev with your own provider keys or talk to us about managed routing at scale.</p><div className="hero-actions"><LinkButton href={appHref} variant="primary">Get Started</LinkButton><LinkButton href={demoHref} target="_blank" rel="noreferrer">Talk To Us</LinkButton></div></section><Footer /></main>
+    <article className={`plan-card ${plan.featured ? "featured" : ""}`} aria-labelledby={`plan-${plan.id}`}>
+      <h3 id={`plan-${plan.id}`} className="plan-name">{plan.name}</h3>
+      <p className="plan-price">
+        <strong>{plan.price}</strong>
+        {plan.per ? <span>{plan.per}</span> : null}
+      </p>
+      <p className="plan-summary">{plan.summary}</p>
+      <ul className="plan-features">
+        {plan.features.map((feature) => (
+          <li key={feature}>{feature}</li>
+        ))}
+      </ul>
+      <div className="plan-cta">
+        <LinkButton
+          href={plan.cta.href}
+          variant={plan.featured ? "primary" : "outline"}
+          fullWidth
+          {...(plan.cta.external ? { target: "_blank", rel: "noreferrer" } : {})}
+        >
+          {plan.cta.label}
+        </LinkButton>
+      </div>
+    </article>
+  );
+}
+
+export function PricingPage() {
+  useEffect(() => {
+    document.title = "Pricing — dari.dev";
+  }, []);
+
+  return (
+    <main>
+      <Nav />
+      <section className="pricing-hero page-shell">
+        <Reveal>
+          <p className="eyebrow">Pricing</p>
+          <h1>Pay List Price For Tokens. Save By Routing.</h1>
+          <p className="hero-copy">
+            Every request goes to the cheapest model that clears your quality bar. What that model costs is what you pay.
+          </p>
+        </Reveal>
+      </section>
+
+      <section className="section pricing-plans-section" aria-labelledby="plans-heading">
+        <div className="page-shell">
+          <Reveal>
+            <h2 id="plans-heading" className="visually-hidden">Plans</h2>
+            <div className="plan-grid">
+              {plans.map((plan) => (
+                <PlanCard key={plan.id} plan={plan} />
+              ))}
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="section section-soft" aria-labelledby="billing-heading">
+        <div className="page-shell">
+          <Reveal>
+            <div className="billing-statement">
+              <p className="eyebrow">Using the Router</p>
+              <p className="billing-figure">$0</p>
+              <h2 id="billing-heading">Added To Every Token You Route.</h2>
+              <p className="section-lead">Point your base URL at dari.dev and call dari/routing. Credits debit at the provider’s list price, and the routing decision itself is free.</p>
+            </div>
+          </Reveal>
+          <div className="billing-modes">
+            {billingModes.map((mode, index) => (
+              <Reveal key={mode.label} delay={70 + index * 55}>
+                <div className="billing-mode">
+                  <h3>{mode.label}</h3>
+                  <p>{mode.detail}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="section" aria-labelledby="enterprise-heading">
+        <div className="page-shell enterprise-grid">
+          <Reveal>
+            <div>
+              <p className="eyebrow">Enterprise</p>
+              <h2 id="enterprise-heading">Train a Router on Your Workload.</h2>
+              <p className="section-lead">Our SLM router is trained on coding-agent traces. If your traffic looks different, enterprise teams can train a private one on their own workload and evals.</p>
+              <div className="hero-actions">
+                <LinkButton href={demoHref} target="_blank" rel="noreferrer">Talk To Us</LinkButton>
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      <section className="section faq-section" aria-labelledby="faq-heading">
+        <div className="page-shell faq-grid">
+          <Reveal>
+            <div>
+              <p className="eyebrow">Questions</p>
+              <h2 id="faq-heading">Before You Route.</h2>
+              <p className="section-lead">What gets billed, what does not, and how provider keys change the answer.</p>
+              <a className="text-link" href={docsHref} target="_blank" rel="noreferrer">Read the Docs <span aria-hidden="true">→</span></a>
+            </div>
+          </Reveal>
+          <Reveal delay={70}>
+            <div className="faq-list">
+              {faqs.map((faq) => (
+                <details key={faq.q}>
+                  <summary>
+                    <span>{faq.q}</span>
+                    <i aria-hidden="true" />
+                  </summary>
+                  <p>{faq.a}</p>
+                </details>
+              ))}
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      <CTA />
+      <Footer />
+    </main>
   );
 }
 
