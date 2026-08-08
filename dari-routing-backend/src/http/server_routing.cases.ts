@@ -226,6 +226,78 @@ test("retries a stream that fails before producing output", async () => {
   });
 });
 
+test("retries a stream when its provider WebSocket closes after the start event", async () => {
+  let streamAttempt = 0;
+  let failedStreamClosed = false;
+  testState.streamEvents = () => ({
+    async *[Symbol.asyncIterator]() {
+      streamAttempt += 1;
+      if (streamAttempt === 1) {
+        try {
+          yield { type: "start", partial: { stopReason: "stop", content: [] } };
+          throw new Error("WebSocket closed 1006 Connection ended");
+        } finally {
+          failedStreamClosed = true;
+        }
+      }
+      yield { type: "start", partial: { stopReason: "stop", content: [] } };
+      yield { type: "text_delta", contentIndex: 0, delta: "hello" };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "stop",
+          content: [{ type: "text", text: "hello" }],
+          usage: { input: 4, output: 2, totalTokens: 6 },
+        },
+      };
+    },
+  });
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "debug this" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "openai/gpt-4.1-mini",
+  );
+  expect(body).toContain('"delta":{"content":"hello"}');
+  expect(body).not.toContain("Provider request failed");
+  expect(failedStreamClosed).toBe(true);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4.1-mini",
+  ]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    selected_model: "openai/gpt-4.1-mini",
+    decision_details: {
+      provider_attempts: [
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 1,
+          outcome: "error",
+        },
+        {
+          model: "openai/gpt-4.1-mini",
+          role: "primary",
+          attempt: 2,
+          outcome: "completed",
+        },
+      ],
+    },
+  });
+});
+
 test("omitted fallback setting keeps fallback enabled", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   selectOpenAI();

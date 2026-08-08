@@ -174,38 +174,44 @@ async function primeProviderStream(
   events: AsyncIterable<Record<string, unknown>>,
 ): Promise<PrimedStream> {
   const iterator = events[Symbol.asyncIterator]();
-  let first: IteratorResult<Record<string, unknown>>;
+  const prefix: Record<string, unknown>[] = [];
   try {
-    first = await iterator.next();
+    let result = await iterator.next();
+    while (!result.done) {
+      const event = result.value;
+      const errorPayload =
+        event.type === "error" && isRecord(event.error) ? event.error : null;
+      const errorMessage = errorPayload?.errorMessage;
+      if (
+        errorPayload?.stopReason === "error" &&
+        typeof errorMessage === "string" &&
+        errorMessage.trim()
+      ) {
+        await closeAsyncIterator(iterator);
+        return { outcome: "error", error: new Error(errorMessage) };
+      }
+      prefix.push(event);
+      // Pi emits `start` before opening some provider transports. It carries
+      // no user-visible output, so keep priming until the first meaningful
+      // event and retry connection failures such as WebSocket close 1006.
+      if (event.type !== "start") {
+        return continueWithPrefix(prefix, iterator);
+      }
+      result = await iterator.next();
+    }
   } catch (error) {
     await closeAsyncIterator(iterator);
     throw error;
   }
-  if (first.done) {
-    return {
-      outcome: "error",
-      error: new Error("Provider stream ended without a terminal event."),
-    };
-  }
-  const firstEvent = first.value;
-  const errorPayload =
-    firstEvent.type === "error" && isRecord(firstEvent.error)
-      ? firstEvent.error
-      : null;
-  const errorMessage = errorPayload?.errorMessage;
-  if (
-    errorPayload?.stopReason === "error" &&
-    typeof errorMessage === "string" &&
-    errorMessage.trim()
-  ) {
-    await closeAsyncIterator(iterator);
-    return { outcome: "error", error: new Error(errorMessage) };
-  }
-  return continueWithFirst(firstEvent, iterator);
+  await closeAsyncIterator(iterator);
+  return {
+    outcome: "error",
+    error: new Error("Provider stream ended without a terminal event."),
+  };
 }
 
-function continueWithFirst(
-  firstEvent: Record<string, unknown>,
+function continueWithPrefix(
+  prefix: Record<string, unknown>[],
   iterator: AsyncIterator<Record<string, unknown>>,
 ): PrimedStream {
   return {
@@ -214,7 +220,7 @@ function continueWithFirst(
       async *[Symbol.asyncIterator]() {
         let exhausted = false;
         try {
-          yield firstEvent;
+          yield* prefix;
           let result = await iterator.next();
           while (!result.done) {
             yield result.value;
