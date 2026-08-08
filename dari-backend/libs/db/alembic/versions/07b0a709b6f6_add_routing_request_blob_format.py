@@ -13,7 +13,12 @@ def upgrade() -> None:
     """Apply the migration."""
     op.add_column(
         "routing_requests",
-        sa.Column("request_blob_format", sa.Text(), nullable=True),
+        sa.Column(
+            "request_blob_format",
+            sa.Text(),
+            nullable=True,
+            server_default=sa.text("'chat_projection_v1'"),
+        ),
     )
     op.execute(
         "UPDATE routing_requests "
