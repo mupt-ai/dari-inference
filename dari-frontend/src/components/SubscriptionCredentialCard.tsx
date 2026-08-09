@@ -18,6 +18,7 @@ export type SubscriptionProviderConfig = {
   description: string;
   approvalLabel: string;
   connectedMessage: string;
+  callbackUrl: string;
 };
 
 type SubscriptionCredentialCardProps = {
@@ -39,21 +40,40 @@ export function SubscriptionCredentialCard({
   onRequestRemove,
   onInfo,
 }: SubscriptionCredentialCardProps) {
-  const [activeFlow, setActiveFlow] = useState<SubscriptionOAuthStart | null>(null);
+  const [showConnectionIntro, setShowConnectionIntro] = useState(false);
+  const [activeFlow, setActiveFlow] = useState<SubscriptionOAuthStart | null>(
+    null,
+  );
   const [authorizationResponse, setAuthorizationResponse] = useState("");
   const [starting, setStarting] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function start() {
+  function beginConnection() {
+    setShowConnectionIntro(true);
+    setError(null);
+  }
+
+  async function openProvider() {
+    const providerWindow = window.open("about:blank", "_blank");
+    if (!providerWindow) {
+      setError("Please allow pop-ups for Dari, then try again.");
+      return;
+    }
+
     setStarting(true);
     setError(null);
     setAuthorizationResponse("");
     try {
-      const flow = await startSubscriptionOAuth(organizationId, config.provider);
+      const flow = await startSubscriptionOAuth(
+        organizationId,
+        config.provider,
+      );
       setActiveFlow(flow);
-      window.open(flow.authorization_url, "_blank", "noopener,noreferrer");
+      setShowConnectionIntro(false);
+      providerWindow.location.href = flow.authorization_url;
     } catch (startError) {
+      providerWindow.close();
       setError(errorMessage(startError));
     } finally {
       setStarting(false);
@@ -71,7 +91,7 @@ export function SubscriptionCredentialCard({
       const saved = await completeSubscriptionOAuth(
         organizationId,
         activeFlow.session_token,
-        response
+        response,
       );
       onSaved(saved);
       onInfo(config.connectedMessage);
@@ -84,25 +104,26 @@ export function SubscriptionCredentialCard({
   }
 
   function cancelAuthorization() {
+    setShowConnectionIntro(false);
     setActiveFlow(null);
     setAuthorizationResponse("");
     setError(null);
   }
 
-  const authorizing = activeFlow !== null;
+  const authorizing = showConnectionIntro || activeFlow !== null;
   const busy = starting || completing;
   const statusLabel = authorizing
     ? "Awaiting Authorization"
     : credential
-    ? "Connected"
-    : "Not Connected";
+      ? "Connected"
+      : "Not Connected";
   const statusTextClass =
     authorizing || credential ? "text-brand" : "text-muted-foreground";
   const statusMarkerClass = authorizing
     ? "border border-brand"
     : credential
-    ? "bg-brand"
-    : "border border-muted-foreground/50";
+      ? "bg-brand"
+      : "border border-muted-foreground/50";
 
   return (
     <div className="border border-border bg-card">
@@ -129,7 +150,7 @@ export function SubscriptionCredentialCard({
             type="button"
             size="sm"
             disabled={disabled || busy}
-            onClick={start}
+            onClick={beginConnection}
             className="shrink-0 self-start"
           >
             {starting ? (
@@ -164,7 +185,7 @@ export function SubscriptionCredentialCard({
               variant="outline"
               size="sm"
               disabled={disabled || busy || authorizing}
-              onClick={start}
+              onClick={beginConnection}
             >
               {starting ? (
                 <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -185,10 +206,89 @@ export function SubscriptionCredentialCard({
         </div>
       ) : null}
 
+      {showConnectionIntro ? (
+        <div className="border-t border-border bg-background">
+          <div className="flex items-start justify-between gap-3 px-4 py-4">
+            <div className="max-w-2xl">
+              <p className="text-sm font-medium">
+                One More Step After Approval
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Copy the localhost URL from your address bar and paste it back
+                here. A connection error there is expected.
+              </p>
+              <p className="mt-2 break-all font-mono text-[10px] text-muted-foreground">
+                {config.callbackUrl}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={starting}
+              onClick={cancelAuthorization}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              Cancel
+            </Button>
+          </div>
+          <div className="flex justify-end border-t border-border bg-muted/20 px-4 py-3">
+            <Button
+              type="button"
+              size="sm"
+              disabled={starting}
+              onClick={openProvider}
+            >
+              {starting ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              {starting ? "Opening…" : "Continue To Provider"}
+              {!starting ? <ExternalLink className="ml-2 h-3.5 w-3.5" /> : null}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {activeFlow ? (
-        <div className="border-t border-border bg-muted/20 px-4 py-4">
-          <div className="flex items-start justify-between gap-3">
-            <p className="text-sm font-medium">Finish Connecting</p>
+        <div className="border-t border-border bg-background">
+          <div className="flex items-start justify-between gap-3 px-4 py-4">
+            <form onSubmit={finishAuthorization} className="min-w-0 flex-1">
+              <label
+                htmlFor={`subscription-authorization-response-${config.provider}`}
+                className="block text-sm font-medium"
+              >
+                Paste The Localhost URL
+              </label>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Copy the full URL from the localhost page&apos;s address bar and
+                paste it below.
+              </p>
+              <div className="mt-3 flex flex-col gap-2 md:flex-row">
+                <Input
+                  id={`subscription-authorization-response-${config.provider}`}
+                  value={authorizationResponse}
+                  onChange={(event) =>
+                    setAuthorizationResponse(event.target.value)
+                  }
+                  placeholder="Paste The Full Localhost URL"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  disabled={completing}
+                  className="font-mono"
+                  autoFocus
+                />
+                <Button
+                  type="submit"
+                  disabled={completing || !authorizationResponse.trim()}
+                  className="shrink-0"
+                >
+                  {completing ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  {completing ? "Connecting…" : "Finish Connecting"}
+                </Button>
+              </div>
+            </form>
             <Button
               type="button"
               variant="ghost"
@@ -200,62 +300,6 @@ export function SubscriptionCredentialCard({
               Cancel
             </Button>
           </div>
-
-          <ol className="mt-4 space-y-4">
-            <li className="flex gap-3">
-              <StepNumber>1</StepNumber>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground">
-                  Approve access in the provider window.
-                </p>
-                <Button variant="outline" size="sm" asChild className="mt-2">
-                  <a
-                    href={activeFlow.authorization_url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {config.approvalLabel}
-                    <ExternalLink className="ml-2 h-3.5 w-3.5" />
-                  </a>
-                </Button>
-              </div>
-            </li>
-            <li className="flex gap-3">
-              <StepNumber>2</StepNumber>
-              <form onSubmit={finishAuthorization} className="min-w-0 flex-1">
-                <label
-                  htmlFor={`subscription-authorization-response-${config.provider}`}
-                  className="block text-xs text-muted-foreground"
-                >
-                  Paste the redirect URL from your browser&apos;s address bar.
-                </label>
-                <div className="mt-2 flex flex-col gap-2 md:flex-row">
-                  <Input
-                    id={`subscription-authorization-response-${config.provider}`}
-                    value={authorizationResponse}
-                    onChange={(event) =>
-                      setAuthorizationResponse(event.target.value)
-                    }
-                    placeholder="Paste Redirect URL Or Authorization Code"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    disabled={completing}
-                    className="font-mono"
-                  />
-                  <Button
-                    type="submit"
-                    disabled={completing || !authorizationResponse.trim()}
-                    className="shrink-0"
-                  >
-                    {completing ? (
-                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                    ) : null}
-                    {completing ? "Connecting…" : "Finish Connecting"}
-                  </Button>
-                </div>
-              </form>
-            </li>
-          </ol>
         </div>
       ) : null}
 
@@ -268,16 +312,5 @@ export function SubscriptionCredentialCard({
         </div>
       ) : null}
     </div>
-  );
-}
-
-function StepNumber({ children }: { children: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center border border-border bg-background text-[10px] text-muted-foreground"
-    >
-      {children}
-    </span>
   );
 }

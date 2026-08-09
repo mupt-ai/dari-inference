@@ -16,23 +16,27 @@ type SubscriptionCredentialsProps = {
   onInfo: (message: string) => void;
 };
 
-const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> = {
-  openai_codex: {
-    provider: "openai_codex",
-    title: "OpenAI Subscription",
-    description: "Used for OpenAI requests attributed to you, in any organization.",
-    approvalLabel: "Open OpenAI",
-    connectedMessage: "Connected OpenAI Subscription.",
-  },
-  anthropic_claude_code: {
-    provider: "anthropic_claude_code",
-    title: "Claude Code Subscription",
-    description:
-      "Used only when an attributed request comes from the Claude Code harness.",
-    approvalLabel: "Open Anthropic",
-    connectedMessage: "Connected Claude Code Subscription.",
-  },
-};
+const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
+  {
+    openai_codex: {
+      provider: "openai_codex",
+      title: "OpenAI Subscription",
+      description:
+        "Used for OpenAI requests attributed to you, in any organization.",
+      approvalLabel: "Open OpenAI",
+      connectedMessage: "Connected OpenAI Subscription.",
+      callbackUrl: "http://localhost:1455/auth/callback",
+    },
+    anthropic_claude_code: {
+      provider: "anthropic_claude_code",
+      title: "Claude Code Subscription",
+      description:
+        "Used only when an attributed request comes from the Claude Code harness.",
+      approvalLabel: "Open Anthropic",
+      connectedMessage: "Connected Claude Code Subscription.",
+      callbackUrl: "http://localhost:53692/callback",
+    },
+  };
 
 export function SubscriptionCredentials({
   organizationId,
@@ -52,7 +56,7 @@ export function SubscriptionCredentials({
           credential={credentials.find(
             (credential) =>
               credential.credential_scope === "user" &&
-              credential.oauth_provider === config.provider
+              credential.oauth_provider === config.provider,
           )}
           disabled={disabled}
           onSaved={onSaved}
