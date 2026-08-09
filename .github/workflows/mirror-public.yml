@@ -50,6 +50,8 @@ jobs:
             repo_name: dari-dev-examples
           - prefix: dari-skill
             repo_name: dari-skill
+          - prefix: dari-router-core
+            repo_name: dari-router-core
     steps:
       - uses: actions/checkout@v4
         with:

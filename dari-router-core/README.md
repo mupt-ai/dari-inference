@@ -20,10 +20,19 @@ OpenAI or Anthropic request
 
 Pi AI is the bundled provider-client runtime. Custom executors replace it per-model when you need another SDK or transport. `createRouter` also ships pluggable lease storage, lifecycle hooks (`onSelection`, `onCompletion`, `onStreamClose`, `onError`), and opt-in cross-model fallback. [Dari's managed platform](https://docs.dari.dev/router/overview) provides a hosted endpoint with credentials, telemetry, billing, retries, and speculative routing.
 
-> [!NOTE]
-> Not yet published to a registry. Commands below assume a Dari monorepo checkout with `dari-router-core/`. Requires Node.js 22.19+ or Bun.
+## Install
+
+```bash
+bun add @dari/router-core
+# or
+npm install @dari/router-core
+```
+
+Requires Node.js 22.19+ or Bun. Source lives at [mupt-ai/dari-router-core](https://github.com/mupt-ai/dari-router-core), mirrored from the Dari monorepo.
 
 ## Quick Start
+
+From a checkout of this repository:
 
 ```bash
 bun install --frozen-lockfile

@@ -3,6 +3,27 @@
   "version": "0.1.0",
   "description": "End-to-end TypeScript framework for routing across LLMs with built-in Pi AI execution and pluggable policies and executors.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mupt-ai/dari-router-core.git"
+  },
+  "homepage": "https://docs.dari.dev/framework/overview",
+  "bugs": {
+    "url": "https://github.com/mupt-ai/dari-router-core/issues"
+  },
+  "keywords": [
+    "llm",
+    "router",
+    "llm-router",
+    "model-routing",
+    "openai",
+    "anthropic",
+    "chat-completions",
+    "dari"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
@@ -23,6 +44,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "bun run typecheck && bun test && bun run build",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "example": "bun run examples/create_router.ts",
