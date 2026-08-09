@@ -6,17 +6,17 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
-- `dari-backend/` — private control plane and hosted-agent runtime backend. Contains the FastAPI API, TypeScript Flue worker, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
+- `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
 - `dari-router-core/` — public Apache-2.0 TypeScript package (`@dari/router-core`) holding the create-your-router framework and deterministic routing policy. Mirrored to `mupt-ai/dari-router-core` on GitHub release publish and published to npm as `@dari/router-core`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `llm-router-lab`, so build it (`bun run build`) before their checks.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Executes `@dari/router-core` for routing decisions and owns everything hosted around it (auth, resolution, provider execution, billing, telemetry). Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `llm-router-lab/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on the lab. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `llm-router-lab/AGENTS.md` before touching anything under this path.
 - `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
-- `dari-dev-examples/` — public runnable agent bundles. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
-- `dari-skill/` — public AI-coding-tool skill for deploying Dari agents. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
+- `dari-dev-examples/` — public managed-router YAML examples. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
+- `dari-skill/` — public AI-coding-tool skill for configuring Dari routers. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
 - `dari-docs/` — Mintlify public router/platform docs at `https://docs.dari.dev`. Entry point is `dari-docs/docs.json`.
-- `compose.yml` — root local-development stack: postgres, db-migrate, API, routing backend, optional Flue worker, web, and landing page.
+- `compose.yml` — root local-development stack for the control plane, routing backend, web, and landing page.
 
 The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
 
@@ -32,7 +32,7 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 
 ## Public benchmark evals
 
-- Model-label-to-Dari-slug mappings are deploy-versioned JSON in each source's `model-mappings.json` file (see `dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/README.md`). Update mappings through code review, not database or admin UI state.
+- Model-label-to-Dari-slug mappings are versioned JSON in each benchmark source's `model-mappings.json` file. Update mappings through code review, not database or admin UI state.
 - Map upstream model names to Dari/Pi slugs with specificity. Treat similarly named models as distinct unless the source clearly identifies them as the same model; for example, `gpt-5.4`, `gpt-5.4-mini`, and `gpt-5.4-nano` are different models. If an upstream label is ambiguous but could reasonably map to more than one exposed model, verify with source docs or web search before adding the alias.
 - Treat benchmark rows that differ only by inference setting as the same model family, and map each upstream label to its exact reasoning effort. For example, if the router model is `opus-4.6` and the source lists `opus-4.6 (max)` and `opus-4.6 (high)`, both aliases use the same Dari model slug but produce distinct reasoning-level score rows. Within one benchmark scope, map at most one upstream label to each Dari model slug and reasoning level. This is different from model variants like `gpt-5.4-mini` and `gpt-5.4-nano`, which must stay distinct.
 - When the source lists dated rows for the same model family, choose the latest release. If the source lists both dated rows and a dateless official-release row for the same model, prefer the dateless official-release row.
@@ -93,44 +93,31 @@ docker compose port web 5173
 docker compose port routing 8080
 ```
 
-## Local example deploy/run validation
+## Local managed-router example validation
 
-To validate that an example in `dari-dev-examples/` deploys and runs against the local stack, use the public CLI in `dari-cli/`. This should be an end-to-end exercise only: do not write or modify code to make the example run. If it cannot be completed with documented CLI/API flows, stop and report the gap.
+Validate examples in `dari-dev-examples/` as managed-router manifests using the public CLI. Do not add runtime code or framework examples here; the framework examples live in `dari-router-core/examples/`.
 
-1. Start Compose from the monorepo root. Include the workers when you will run a session, not just publish:
+1. Start the local control plane and routing service from the monorepo root:
 
    ```bash
-   docker compose up -d --build postgres db-migrate api routing flue-worker
+   docker compose up -d --build postgres db-migrate api routing
    ```
 
-   The Flue worker owns hosted-agent session execution. Keep this service separate from `routing`, which handles router chat-completions traffic.
-
-2. Get the local API URL/port and point the CLI at it:
+2. Get the local API URL and authenticate the CLI:
 
    ```bash
    export DARI_API_URL="http://localhost:$(docker compose port api 8080 | awk -F: '{print $2}')"
-   ```
-
-3. Log in with the CLI from `dari-cli/`. When a user asks you to deploy/create a local mock agent and Compose is already running, run this command yourself and have the user complete the browser sign-in instead of telling them to run it:
-
-   ```bash
    (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
    ```
 
-4. Store required runtime credentials for the current org. The Flue example needs OpenRouter:
+3. Inspect the model catalog and create a manifest example:
 
    ```bash
-   (cd dari-cli && go run ./cmd/dari credentials add OPENROUTER_API_KEY --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari router models --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari router create ../dari-dev-examples/slm-router/router.yml --api-url "$DARI_API_URL")
    ```
 
-5. Deploy an example and then run it via sessions:
-
-   ```bash
-   (cd dari-cli && go run ./cmd/dari deploy ../dari-dev-examples/flue-project --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari session create --agent <agent_id> --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari session send <session_id> 'hello from local e2e' --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari session events <session_id> --api-url "$DARI_API_URL" --limit 50)
-   ```
+The CLI strictly parses and validates the YAML before sending the create request. Router creation has no dry-run flag; use a test organization/router when validating changes. Send traffic only after configuring the local routing backend's required selector and provider credentials.
 
 ## Pre-commit and CI
 

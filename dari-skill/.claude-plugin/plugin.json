@@ -1,7 +1,7 @@
 {
   "name": "dari",
-  "version": "0.3.1",
-  "description": "Build and deploy agents with Dari — hosted agent APIs with sandboxed execution, durable sessions, and replayable history.",
+  "version": "0.4.0",
+  "description": "Create and configure managed routers with Dari — YAML manifests, provider keys, evals, and routed requests."
   "author": {
     "name": "Dari",
     "url": "https://dari.dev"

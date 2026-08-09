@@ -1,10 +1,10 @@
 # dari-skill
 
-A skill that teaches AI coding tools (Claude Code, Codex) how to use [Dari](https://dari.dev) — install the CLI, authenticate, store credentials, write `dari.yml`, and deploy.
+A skill that teaches AI coding tools (Claude Code, Codex) how to use [Dari](https://dari.dev) — install the CLI, authenticate, define managed routers in YAML, configure provider keys and evals, and send routed requests.
 
 Full docs: https://docs.dari.dev.
 
-> This is an **editor-tool skill** (runs inside your coding assistant). It is distinct from Dari's own in-agent `skills:` feature, which bundles playbooks *inside* a deployed agent. See https://docs.dari.dev/skills/overview for the in-agent kind.
+> This is an **editor-tool skill** that runs inside your coding assistant. It covers Dari's managed-router workflow; self-hosted Router Core examples live with the framework.
 
 ## Install
 
@@ -24,7 +24,7 @@ git clone https://github.com/mupt-ai/dari-skill.git
 cp -r dari-skill/skills/dari ~/.claude/skills/
 ```
 
-Restart Claude Code. The skill auto-loads; trigger it by asking about deploying a Dari agent.
+Restart Claude Code. The skill auto-loads; trigger it by asking about creating or configuring a Dari router.
 
 ### Codex
 

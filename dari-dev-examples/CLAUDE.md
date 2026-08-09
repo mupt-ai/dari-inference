@@ -1,47 +1,52 @@
-# CLAUDE.md
+# Managed Router Examples
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Runnable examples for Dari's managed router path. The framework path is maintained separately in `dari-router-core/examples/`.
 
-Runnable example bundles for [Dari](https://dari.dev). Each subdirectory is a
-minimal, self-contained agent project you can dry-run and publish with the
-public `dari` CLI. End-user docs: https://docs.dari.dev.
+This directory is public and mirrored to `mupt-ai/dari-dev-examples`. Do not put secrets, internal URLs, or private implementation details here.
 
-**This directory is public.** It is force-pushed to
-`mupt-ai/dari-dev-examples` via a subtree split on every push to `main`. Keep
-everything here shippable to external users — no secrets, no internal URLs,
-no references to backend internals.
+## Bundle Shape
 
-## Bundle shape
+Each example is a self-contained directory with:
 
-New Dari Agent examples should be normal Flue projects:
-
-```
+```text
 <example>/
-├── dari.yml                 # name plus optional sandbox.env/secrets
-├── package.json
-└── agents/<name>.ts
+├── README.md
+└── router.yml
 ```
 
-Canonical Flue bundle shape is documented in the Dari CLI README and mirrored by these examples.
-Use `sandbox.secrets` only for secret names that the example README tells the
-user to store with `dari credentials add`; never commit secret values.
+`router.yml` is a managed-router manifest consumed by `dari router create`. It is not an application runtime or framework configuration file.
 
-## Validating a change
+Supported manifest fields include:
 
-From this directory:
+- `name`
+- `enabled_models`
+- `provider_key_sources`
+- `provider_key_envs`
+- `provider_keys` (avoid committing values)
+- `routing_strategy`
+- `custom_config`
+- `model_thinking_levels`
+- `fast_models`
+- `eval_ids`
+
+Use `provider_key_envs` for BYOK examples so credentials stay outside the repository. Use `provider_key_sources: {provider: managed}` when the organization uses Dari-managed provider keys.
+
+## Validation
+
+After editing a manifest, inspect it with the CLI and create it against the intended organization:
 
 ```bash
-dari deploy <example> --dry-run      # packages + renders publish request; no upload
-dari deploy <example>                # real publish (requires dari auth login)
+dari auth login
+dari router models
+dari router create <example>/router.yml
 ```
 
-Always run at least `dari deploy <example> --dry-run` after editing any
-`dari.yml`, agent file, prompt file, or tool handler. These examples are what
-new users copy from, so a broken bundle here means broken onboarding.
+The CLI strictly parses and validates manifest fields before sending the create request. There is no router-create dry-run flag; use a test organization/router when validating changes. Do not use deploy, session, agent, Flue, or sandbox workflows here.
 
-## Adding a new example
+## Adding An Example
 
-- Keep it minimal — one capability per example.
-- Add the example to the list in `README.md` with a one-line description.
-- Keep Flue behavior in `agents/<name>.ts`; keep `dari.yml` to `name` plus optional `sandbox.env`/`sandbox.secrets`.
-- Document every declared secret in the example README and never include real values.
+- Keep one managed-router concept per example.
+- Add the example to the root `README.md`.
+- Use current model IDs from `dari router models`.
+- Never commit provider credentials or organization-specific eval IDs.
+- Explain required environment variables and organization setup in the example README.

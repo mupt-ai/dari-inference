@@ -3,8 +3,8 @@
 Dari gives applications and coding agents one OpenAI-compatible endpoint that selects a model and reasoning effort (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`) for each request.
 
 Dari has two related product surfaces:
-- **Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, add benchmark scorecards ("evals"), bring provider keys, or create additional routers with custom rules.
-- **Hosted agent APIs** deploy TypeScript Flue projects as versioned HTTP agents. A hosted agent can call models directly or use a Dari Router as its model backend; the two surfaces work together but can also be used independently.
+- **Managed Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, add benchmark scorecards ("evals"), bring provider keys, or define additional routers in YAML with custom rules.
+- **Router Core framework** lets you self-host the routing boundary with `@dari/router-core`, your own policy, and Pi AI or custom executors.
 
 This monorepo contains both product surfaces along with the web app, CLI, public docs, reusable routing core, and hosted-agent runtime.
 
@@ -65,28 +65,20 @@ pi --provider dari --model dari/routing
 
 The session-affinity headers keep turns from one coding session grouped together in Dari's activity view. Follow the [Pi](https://docs.dari.dev/router/coding-agents/pi), [Codex](https://docs.dari.dev/router/coding-agents/codex), or [Claude Code](https://docs.dari.dev/router/coding-agents/claude-code) guide for tool-specific setup and context-window guidance.
 
-## Hosted agent APIs
+## Managed router examples
 
-Dari also publishes normal [Flue](https://www.npmjs.com/package/@flue/runtime) projects as versioned, hosted agents. A Flue project is a TypeScript package with `agents/<name>.ts` that default-exports a `createAgent(...)` definition; the checked-in [`flue-project`](dari-dev-examples/flue-project) is the minimal example. Flue owns the agent loop—models, prompts, tools, connectors, and memory—while Dari owns deployment, runtime credentials, sessions, message history, files, and logs.
-
-Install the public CLI and start from the checked-in example:
+The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-dev-examples/`](dari-dev-examples/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
-
-git clone https://github.com/mupt-ai/dari-dev-examples.git
-cd dari-dev-examples/flue-project
-npm install
-
 dari auth login
-dari credentials add OPENROUTER_API_KEY
-dari deploy .
-dari session send --agent chat "hello from Dari"
+dari router create dari-dev-examples/slm-router/router.yml
+dari router get <router-id>
 ```
 
-`dari credentials add OPENROUTER_API_KEY` prompts for the value and stores it for the current organization. `dari deploy .` creates the agent on the first publish and adds a version on later publishes. The name `chat` in `--agent chat` comes from `name: chat` in the example's `dari.yml`. Existing sessions remain pinned to the version active when they were created. `dari session send --agent chat ...` creates a session, submits the first message, and prints the resulting CLI response without requiring a placeholder agent ID.
+Use a routing API key with the returned endpoint to send OpenAI-compatible requests. For self-hosted routing, see [`dari-router-core/examples/`](dari-router-core/examples/).
 
-See the [Dari CLI README](dari-cli/README.md) for management keys, headless CI, router commands, deployments, sessions, credentials, and agent versions.
+See the [Dari CLI README](dari-cli/README.md) for router commands and YAML manifest fields.
 
 ## Repository guide
 
@@ -94,9 +86,9 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 
 | Path | Purpose | Distribution |
 | --- | --- | --- |
-| `dari-cli/` | Go CLI for router, agent, session, credential, and organization workflows | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
-| `dari-dev-examples/` | Runnable Flue projects | Mirrored to [`mupt-ai/dari-dev-examples`](https://github.com/mupt-ai/dari-dev-examples) on release |
-| `dari-skill/` | Coding-agent instructions for deploying Dari agents | Mirrored to `mupt-ai/dari-skill` on release |
+| `dari-cli/` | Go CLI for router, credential, and organization workflows | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
+| `dari-dev-examples/` | Managed-router YAML examples | Mirrored to [`mupt-ai/dari-dev-examples`](https://github.com/mupt-ai/dari-dev-examples) on release |
+| `dari-skill/` | Coding-agent instructions for configuring Dari routers | Mirrored to `mupt-ai/dari-skill` on release |
 | `dari-router-core/` | Pure TypeScript model-selection and cache-aware cost pipeline | Apache-2.0 package consumed from this monorepo; not yet registry-published |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API and hosted-agent worker | Hosted platform code; not mirrored as a standalone public repository |
