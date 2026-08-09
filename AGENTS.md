@@ -6,7 +6,7 @@ This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all cod
 
 Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
 
-- `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Read `dari-backend/AGENTS.md` before touching anything under this path.
+- `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Contains the FastAPI API, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
 - `dari-router-core/` — public Apache-2.0 TypeScript package (`@dari/router-core`) holding the create-your-router framework and deterministic routing policy. Mirrored to `mupt-ai/dari-router-core` on GitHub release publish and published to npm as `@dari/router-core`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `llm-router-lab`, so build it (`bun run build`) before their checks.

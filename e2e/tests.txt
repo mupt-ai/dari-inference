@@ -1,2 +1,0 @@
-# e2e test IDs executed by e2e/cmd/e2e.
-flue-project

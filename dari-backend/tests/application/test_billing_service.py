@@ -24,7 +24,6 @@ from agent_host.application.billing import (
     _grant_credit_once,
     _upsert_billing_subscription,
 )
-from agent_host.application.constants import PRO_ORGANIZATION_CONCURRENCY_LIMIT
 from agent_host.db import (
     Organization,
     OrganizationBillingSubscription,
@@ -119,7 +118,6 @@ async def _seed_org(session: AsyncSession, organization_id: str) -> None:
                 name=f"{suffix} org",
                 slug=f"{suffix}-org",
                 created_by_user_id=user.id,
-                outstanding_message_limit=1,
                 created_at=now,
             ),
         ]
@@ -522,10 +520,6 @@ async def test_stripe_webhook_application_branches() -> None:
                 "in_known_org",
             }
             assert organization is not None
-            assert (
-                organization.outstanding_message_limit
-                == PRO_ORGANIZATION_CONCURRENCY_LIMIT
-            )
     finally:
         await engine.dispose()
 
@@ -545,10 +539,7 @@ async def test_billing_private_integrity_error_edges() -> None:
 
     class UpsertMissingAfterRaceSession:
         def __init__(self) -> None:
-            self.organization = SimpleNamespace(
-                outstanding_message_limit=0,
-                deleted_at=None,
-            )
+            self.organization = SimpleNamespace(deleted_at=None)
             self.rolled_back = False
 
         async def scalar(self, query: object) -> None:

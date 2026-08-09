@@ -4,13 +4,9 @@ from agent_host.db import Base, metadata
 def test_metadata_export_matches_declarative_base() -> None:
     assert metadata is Base.metadata
     assert set(metadata.tables) == {
-        "agent_webhooks",
-        "agents",
         "cost_events",
         "eval_scores",
         "evals",
-        "files",
-        "messages",
         "model_router_enabled_models",
         "model_router_eval_imports",
         "organization_api_keys",
@@ -27,15 +23,5 @@ def test_metadata_export_matches_declarative_base() -> None:
         "router_templates",
         "routing_tool_result_observations",
         "routing_tool_skill_events",
-        "sessions",
-        "session_batches",
-        "session_batch_items",
-        "session_sandboxes",
-        "session_events",
-        "session_runtime_states",
-        "session_secrets",
-        "storage_bindings",
-        "source_snapshots",
         "users",
-        "versions",
     }

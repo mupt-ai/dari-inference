@@ -68,11 +68,6 @@ export function OrganizationSearchResults({
                   </div>
                 </div>
                 <div className="hidden shrink-0 items-center gap-6 sm:flex">
-                  <ResultMetric label="Agents" value={formatCount(org.agent_count)} />
-                  <ResultMetric
-                    label="Sessions"
-                    value={formatCount(org.session_count)}
-                  />
                   <ResultMetric
                     label="Credits"
                     value={formatUsd(org.credit_remaining_usd)}
@@ -112,6 +107,3 @@ function ResultMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatCount(value: number): string {
-  return value.toLocaleString();
-}

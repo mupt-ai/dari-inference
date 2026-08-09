@@ -61,13 +61,6 @@ variable "routing_grpo_policy_token" {
   sensitive   = true
 }
 
-variable "session_worker_pool_image" {
-  description = "Cloud Run TypeScript Flue worker pool image for prod."
-  type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/worker-pool"
-}
-
-
 variable "db_migration_image" {
   description = "Database migration image for prod."
   type        = string
@@ -117,12 +110,6 @@ variable "resend_api_key" {
   sensitive   = true
 }
 
-variable "worker_pool_manual_instance_count" {
-  description = "Manual Cloud Run Flue worker pool instance count in prod."
-  type        = number
-  default     = 3
-}
-
 variable "api_hostname" {
   description = "Public hostname for the prod API load balancer."
   type        = string
@@ -159,49 +146,6 @@ variable "web_ssl_certificate_name" {
   default     = "agent-host-web-prod-lb-app-dari-dev-cert"
 }
 
-variable "temporal_cloud_enabled" {
-  description = "Whether to manage the prod Temporal Cloud namespace."
-  type        = bool
-  default     = true
-}
-
-variable "temporal_namespace_name" {
-  description = "Override for the prod Temporal Cloud namespace name. Defaults to the GCP project ID when null."
-  type        = string
-  default     = null
-}
-
-variable "temporal_namespace_regions" {
-  description = "Temporal Cloud region codes for the prod namespace."
-  type        = list(string)
-  default     = ["gcp-us-central1"]
-}
-
-variable "temporal_namespace_retention_days" {
-  description = "Workflow retention period in days for the prod Temporal Cloud namespace."
-  type        = number
-  default     = 14
-}
-
-variable "temporal_namespace_delete_protection" {
-  description = "Whether to enable delete protection on the prod Temporal Cloud namespace."
-  type        = bool
-  default     = true
-}
-
-variable "temporal_namespace_api_key_auth" {
-  description = "Whether to enable API key authentication on the prod Temporal Cloud namespace."
-  type        = bool
-  default     = true
-}
-
-variable "temporal_api_key" {
-  description = "Legacy bootstrap Temporal Cloud API key input retained for compatibility with existing CI env vars."
-  type        = string
-  default     = null
-  sensitive   = true
-}
-
 variable "manage_runtime_secret_versions" {
   description = "Whether Terraform should create Secret Manager versions containing runtime secret values. Disable in PR plans that intentionally omit runtime provider keys."
   type        = bool
@@ -209,14 +153,14 @@ variable "manage_runtime_secret_versions" {
 }
 
 variable "e2b_api_key" {
-  description = "E2B API key for prod sandbox-backed execution and managed E2B fallback."
+  description = "E2B API key retained in Secret Manager for the prod environment; not consumed by any running service."
   type        = string
   default     = null
   sensitive   = true
 }
 
 variable "modal_token" {
-  description = "Modal token value (<token_id>:<token_secret>) for prod managed Modal sandbox fallback."
+  description = "Modal token (<token_id>:<token_secret>) retained in Secret Manager for the prod environment; not consumed by any running service."
   type        = string
   default     = null
   sensitive   = true
@@ -272,12 +216,6 @@ variable "stripe_monthly_subscription_price_id" {
 
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the prod API service. Not secret; configure through GitHub environment/repository variables."
-  type        = string
-  default     = null
-}
-
-variable "sentry_dsn_worker" {
-  description = "Sentry DSN for the prod session worker. Not secret; configure through GitHub environment/repository variables."
   type        = string
   default     = null
 }

@@ -10,11 +10,6 @@ output "routing_service_url" {
   value = module.agent_host_stack.routing_service_url
 }
 
-output "session_worker_pool_name" {
-  value = module.agent_host_stack.session_worker_pool_name
-}
-
-
 output "api_base_url" {
   value = module.agent_host_stack.api_base_url
 }
@@ -97,30 +92,6 @@ output "worker_service_account_email" {
 
 output "secret_names" {
   value = module.agent_host_stack.secret_names
-}
-
-output "temporal_namespace_id" {
-  value = try(module.temporal_cloud_namespace[0].id, null)
-}
-
-output "temporal_namespace_name" {
-  value = try(module.temporal_cloud_namespace[0].name, null)
-}
-
-output "temporal_namespace_regions" {
-  value = try(module.temporal_cloud_namespace[0].regions, null)
-}
-
-output "temporal_grpc_endpoint" {
-  value = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
-}
-
-output "temporal_mtls_grpc_endpoint" {
-  value = try(module.temporal_cloud_namespace[0].mtls_grpc_endpoint, null)
-}
-
-output "temporal_web_address" {
-  value = try(module.temporal_cloud_namespace[0].web_address, null)
 }
 
 output "web_frontend_bucket_name" {

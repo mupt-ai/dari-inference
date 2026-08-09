@@ -15,7 +15,6 @@ from agent_host.application import (
     RouterTemplateService,
 )
 from agent_host.contracts import (
-    AdminAgentSummaryResponseBody,
     AdminPublicBenchmarkSyncResponseBody,
     AdminPublicBenchmarkSyncResultResponseBody,
     AdminCreditGrantResponseBody,
@@ -24,7 +23,6 @@ from agent_host.contracts import (
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
     AdminRouterSummaryResponseBody,
-    AdminUpdateOrganizationLimitsPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
     RouterModelCatalogResponseBody,
@@ -224,42 +222,10 @@ async def get_admin_organization_detail(
             AdminUserSummaryResponseBody.model_validate(user, from_attributes=True)
             for user in detail.users
         ],
-        agents=[
-            AdminAgentSummaryResponseBody.model_validate(agent, from_attributes=True)
-            for agent in detail.agents
-        ],
         routers=[
             AdminRouterSummaryResponseBody.model_validate(router, from_attributes=True)
             for router in detail.routers
         ],
-    )
-
-
-@router.patch(
-    "/organizations/{organization_id}/limits",
-    response_model=AdminOrganizationSummaryResponseBody,
-)
-async def update_admin_organization_limits(
-    organization_id: str,
-    payload: AdminUpdateOrganizationLimitsPayload,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    admin_service: AdminService = Depends(get_admin_service),
-) -> AdminOrganizationSummaryResponseBody:
-    """Update admin-managed organization limits."""
-    try:
-        organization = await admin_service.update_organization_limits(
-            session,
-            organization_id=organization_id,
-            outstanding_message_limit=payload.outstanding_message_limit,
-        )
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return AdminOrganizationSummaryResponseBody.model_validate(
-        organization,
-        from_attributes=True,
     )
 
 

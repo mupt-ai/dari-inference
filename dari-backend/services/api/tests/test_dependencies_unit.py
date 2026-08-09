@@ -50,32 +50,21 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
     with pytest.raises(RuntimeError, match="Invalid database session factory"):
         dependencies.get_db_session_factory(request)
 
-    with pytest.raises(RuntimeError, match="Object store"):
-        dependencies.get_source_snapshot_object_store(_request())
     with pytest.raises(HTTPException) as auth_exc:
         dependencies.get_supabase_jwt_verifier(_request())
     assert auth_exc.value.status_code == 503
 
     for getter in (
         dependencies.get_admin_service,
-        dependencies.get_source_snapshot_service,
         dependencies.get_organization_service,
         dependencies.get_organization_credential_service,
         dependencies.get_organization_credential_oauth_service,
         dependencies.get_model_router_service,
         dependencies.get_routing_activity_service,
         dependencies.get_eval_service,
-        dependencies.get_storage_binding_service,
-        dependencies.get_file_service,
-        dependencies.get_agent_publishing_service,
-        dependencies.get_agent_webhook_service,
-        dependencies.get_session_service,
-        dependencies.get_session_batch_service,
-        dependencies.get_message_service,
         dependencies.get_cost_event_service,
         dependencies.get_routing_usage_recorder,
         dependencies.get_billing_service,
-        dependencies.get_workspace_archive_service,
     ):
         with pytest.raises(RuntimeError, match="not configured"):
             getter(_request())
@@ -84,17 +73,7 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
 def test_dependency_getters_return_attached_services() -> None:
     service = object()
 
-    assert (
-        dependencies.get_source_snapshot_object_store(_request(object_store=service))
-        is service
-    )
     assert dependencies.get_admin_service(_request(admin_service=service)) is service
-    assert (
-        dependencies.get_source_snapshot_service(
-            _request(source_snapshot_service=service)
-        )
-        is service
-    )
     assert (
         dependencies.get_organization_service(_request(organization_service=service))
         is service
@@ -130,33 +109,6 @@ def test_dependency_getters_return_attached_services() -> None:
     )
     assert dependencies.get_eval_service(_request(eval_service=service)) is service
     assert (
-        dependencies.get_storage_binding_service(
-            _request(storage_binding_service=service)
-        )
-        is service
-    )
-    assert dependencies.get_file_service(_request(file_service=service)) is service
-    assert (
-        dependencies.get_agent_publishing_service(
-            _request(agent_publishing_service=service)
-        )
-        is service
-    )
-    assert (
-        dependencies.get_agent_webhook_service(_request(agent_webhook_service=service))
-        is service
-    )
-    assert (
-        dependencies.get_session_service(_request(session_service=service)) is service
-    )
-    assert (
-        dependencies.get_session_batch_service(_request(session_batch_service=service))
-        is service
-    )
-    assert (
-        dependencies.get_message_service(_request(message_service=service)) is service
-    )
-    assert (
         dependencies.get_cost_event_service(_request(cost_event_service=service))
         is service
     )
@@ -168,12 +120,6 @@ def test_dependency_getters_return_attached_services() -> None:
     )
     assert (
         dependencies.get_billing_service(_request(billing_service=service)) is service
-    )
-    assert (
-        dependencies.get_workspace_archive_service(
-            _request(workspace_archive_service=service)
-        )
-        is service
     )
 
 

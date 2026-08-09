@@ -10,14 +10,12 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
-    Agent,
-    CostEvent,
     Organization,
     ModelRouter,
     ModelRouterEnabledModel,
     OrganizationCreditGrant,
     OrganizationMembership,
-    Session,
+    RoutingRequest,
     User,
 )
 from agent_host.db import aggregate_cost_events_by_scope, summarize_active_credit_grants
@@ -36,7 +34,6 @@ class AdminUserSummary:
     email: str
     display_name: str | None
     created_at: datetime
-    session_count: int
     total_cost_usd: Decimal
 
 
@@ -52,21 +49,6 @@ class AdminOrganizationSummary:
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
-    outstanding_message_limit: int
-    agent_count: int
-    session_count: int
-
-
-@dataclass(frozen=True, slots=True)
-class AdminAgentSummary:
-    id: str
-    name: str
-    organization_id: str
-    organization_name: str
-    created_at: datetime
-    deleted_at: datetime | None
-    total_cost_usd: Decimal
-    session_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +69,6 @@ class AdminRouterSummary:
 class AdminOrganizationDetail:
     organization: AdminOrganizationSummary
     users: list[AdminUserSummary]
-    agents: list[AdminAgentSummary]
     routers: list[AdminRouterSummary]
 
 
@@ -175,33 +156,8 @@ class AdminService:
             users=await self._list_users_for_organization(
                 session, organization_id=organization_id
             ),
-            agents=await self._list_agents(session, organization_id=organization_id),
             routers=await self._list_routers(session, organization_id=organization_id),
         )
-
-    async def update_organization_limits(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        outstanding_message_limit: int,
-    ) -> AdminOrganizationSummary:
-        """Update admin-managed limits for one organization."""
-        if outstanding_message_limit < 1:
-            raise ValueError("outstanding_message_limit must be positive.")
-        organization = await session.get(Organization, organization_id)
-        if organization is None or organization.deleted_at is not None:
-            raise LookupError(f"Unknown organization {organization_id!r}.")
-        organization.outstanding_message_limit = outstanding_message_limit
-        await session.commit()
-        organizations = await self._list_organizations(
-            session,
-            filters=(Organization.id == organization_id),
-            limit=1,
-        )
-        if not organizations:
-            raise LookupError(f"Unknown organization {organization_id!r}.")
-        return organizations[0]
 
     async def update_router_retention(
         self,
@@ -283,16 +239,8 @@ class AdminService:
     ) -> list[AdminOrganizationSummary]:
         now = datetime.now(tz=UTC)
         stmt = (
-            select(
-                Organization,
-                User.email,
-                func.count(func.distinct(Agent.id)),
-                func.count(func.distinct(Session.id)),
-            )
+            select(Organization, User.email)
             .join(User, User.id == Organization.created_by_user_id)
-            .outerjoin(Agent, Agent.organization_id == Organization.id)
-            .outerjoin(Session, Session.agent_id == Agent.id)
-            .group_by(Organization.id, User.email)
             .order_by(Organization.created_at.desc(), Organization.id.desc())
         )
         if filters is not None:
@@ -301,7 +249,7 @@ class AdminService:
             stmt = stmt.limit(limit)
         result = await session.execute(stmt)
         summaries: list[AdminOrganizationSummary] = []
-        for organization, email, agent_count, session_count in result.all():
+        for organization, email in result.all():
             credit_grants = await summarize_active_credit_grants(
                 session,
                 organization_id=organization.id,
@@ -333,9 +281,6 @@ class AdminService:
                     credit_remaining_usd=max(
                         credit_granted - credit_used, Decimal("0")
                     ),
-                    outstanding_message_limit=organization.outstanding_message_limit,
-                    agent_count=int(agent_count),
-                    session_count=int(session_count),
                 )
             )
         return summaries
@@ -346,21 +291,29 @@ class AdminService:
         *,
         organization_id: str,
     ) -> list[AdminUserSummary]:
+        request_costs = (
+            select(
+                RoutingRequest.attributed_user_id.label("user_id"),
+                func.coalesce(
+                    func.sum(
+                        func.coalesce(RoutingRequest.provider_total_cost_usd, 0)
+                        + func.coalesce(RoutingRequest.selector_total_cost_usd, 0)
+                    ),
+                    0,
+                ).label("total_cost_usd"),
+            )
+            .where(RoutingRequest.organization_id == organization_id)
+            .group_by(RoutingRequest.attributed_user_id)
+            .subquery()
+        )
         result = await session.execute(
             select(
                 User,
-                func.count(func.distinct(Session.id)),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0),
+                func.coalesce(request_costs.c.total_cost_usd, 0),
             )
             .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
-            .outerjoin(
-                Session,
-                (Session.organization_id == OrganizationMembership.organization_id)
-                & (Session.created_by_user_id == User.id),
-            )
-            .outerjoin(CostEvent, CostEvent.session_id == Session.id)
+            .outerjoin(request_costs, request_costs.c.user_id == User.id)
             .where(OrganizationMembership.organization_id == organization_id)
-            .group_by(User.id)
             .order_by(User.created_at.desc(), User.id.desc())
         )
         return [
@@ -369,65 +322,9 @@ class AdminService:
                 email=user.email,
                 display_name=user.display_name,
                 created_at=normalize_utc(user.created_at),
-                session_count=int(session_count),
                 total_cost_usd=Decimal(total_cost),
             )
-            for user, session_count, total_cost in result.all()
-        ]
-
-    async def _list_agents(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str | None = None,
-    ) -> list[AdminAgentSummary]:
-        session_counts = (
-            select(
-                Session.agent_id.label("agent_id"),
-                func.count(func.distinct(Session.id)).label("session_count"),
-            )
-            .group_by(Session.agent_id)
-            .subquery()
-        )
-        cost_totals = (
-            select(
-                CostEvent.agent_id.label("agent_id"),
-                func.coalesce(func.sum(CostEvent.total_cost_usd), 0).label(
-                    "total_cost_usd"
-                ),
-            )
-            .group_by(CostEvent.agent_id)
-            .subquery()
-        )
-        stmt = (
-            select(
-                Agent,
-                Organization.name,
-                func.coalesce(session_counts.c.session_count, 0),
-                func.coalesce(cost_totals.c.total_cost_usd, 0),
-            )
-            .join(Organization, Organization.id == Agent.organization_id)
-            .outerjoin(session_counts, session_counts.c.agent_id == Agent.id)
-            .outerjoin(cost_totals, cost_totals.c.agent_id == Agent.id)
-            .order_by(Agent.created_at.desc(), Agent.id.desc())
-        )
-        if organization_id is not None:
-            stmt = stmt.where(Agent.organization_id == organization_id)
-        result = await session.execute(stmt)
-        return [
-            AdminAgentSummary(
-                id=agent.id,
-                name=agent.name,
-                organization_id=agent.organization_id,
-                organization_name=organization_name,
-                created_at=normalize_utc(agent.created_at),
-                deleted_at=normalize_utc(agent.deleted_at)
-                if agent.deleted_at
-                else None,
-                total_cost_usd=Decimal(total_cost),
-                session_count=int(session_count),
-            )
-            for agent, organization_name, session_count, total_cost in result.all()
+            for user, total_cost in result.all()
         ]
 
     async def _list_routers(

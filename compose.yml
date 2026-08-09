@@ -49,10 +49,8 @@ services:
       DATABASE_USER: agent_host_app
       DATABASE_PASSWORD: agent_host_dev
       ALLOW_TEST_API_KEYS: "true"
-      SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
-      SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
-      SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
-      FILE_BUCKET: local-files
+      OBJECT_STORE_BACKEND: filesystem
+      OBJECT_STORE_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       ROUTING_LOG_BUCKET: local-routing-logs
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-}
       CREDENTIALS_CIPHER_BACKEND: insecure
@@ -73,8 +71,6 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       META_AI_API_KEY: ${META_AI_API_KEY:-}
-      E2B_API_KEY: ${E2B_API_KEY:-}
-      MODAL_TOKEN: ${MODAL_TOKEN:-}
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "127.0.0.1:${API_HOST_PORT:-}:8080"
@@ -112,30 +108,6 @@ services:
     volumes:
       - ./dari-routing-backend:/app/dari-routing-backend
       - routing-backend-node-modules:/app/dari-routing-backend/node_modules
-    restart: unless-stopped
-
-  flue-worker:
-    build:
-      context: ./dari-backend
-      dockerfile: services/flue-worker/Dockerfile
-    depends_on:
-      db-migrate:
-        condition: service_completed_successfully
-      routing:
-        condition: service_started
-    environment:
-      DATABASE_HOST: postgres
-      DATABASE_PORT: 5432
-      DATABASE_NAME: agent_host
-      DATABASE_USER: agent_host_app
-      DATABASE_PASSWORD: agent_host_dev
-      SOURCE_SNAPSHOT_STORE_BACKEND: filesystem
-      SOURCE_SNAPSHOT_BUCKET: local-source-snapshots
-      SOURCE_SNAPSHOT_FILESYSTEM_ROOT: /tmp/agent-host-object-store
-      DARI_ROUTING_URL: http://routing:8080
-      DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
-    volumes:
-      - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
   web:

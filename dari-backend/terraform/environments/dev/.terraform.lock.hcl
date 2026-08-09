@@ -42,7 +42,6 @@ provider "registry.terraform.io/hashicorp/random" {
     "zh:f49fd62aa8c5525a5c17abd51e27ca5e213881d58882fd42fec4a545b53c9699",
   ]
 }
-
 provider "registry.terraform.io/temporalio/temporalcloud" {
   version     = "1.3.0"
   constraints = "~> 1.3"

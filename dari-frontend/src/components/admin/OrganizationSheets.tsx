@@ -10,117 +10,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  grantAdminCredits,
-  updateAdminOrganizationLimits,
-} from "@/lib/admin";
+import { grantAdminCredits } from "@/lib/admin";
 
 type GrantTarget = { id: string; name: string };
-type LimitTarget = { id: string; name: string; concurrencyLimit: number };
-
-export function LimitSheet({
-  open,
-  onOpenChange,
-  target,
-  onUpdated,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  target: LimitTarget;
-  onUpdated: (orgName: string, limit: number) => void;
-}) {
-  const [limit, setLimit] = useState(String(target.concurrencyLimit));
-  const [busy, setBusy] = useState(false);
-  const [sheetError, setSheetError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setLimit(String(target.concurrencyLimit));
-      setSheetError(null);
-    }
-  }, [open, target.concurrencyLimit]);
-
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const parsed = Number.parseInt(limit.trim(), 10);
-    if (!Number.isFinite(parsed) || parsed < 1) {
-      setSheetError("Concurrency limit must be a positive integer.");
-      return;
-    }
-    setBusy(true);
-    setSheetError(null);
-    try {
-      const updated = await updateAdminOrganizationLimits(target.id, {
-        outstanding_message_limit: parsed,
-      });
-      onUpdated(target.name, updated.outstanding_message_limit);
-    } catch (err) {
-      setSheetError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex flex-col gap-6">
-        <SheetHeader>
-          <SheetTitle>Update Concurrency Limit</SheetTitle>
-          <SheetDescription>
-            Set how many queued or running messages {target.name} can have at once.
-          </SheetDescription>
-        </SheetHeader>
-
-        <form
-          onSubmit={handleSubmit}
-          className="flex flex-1 flex-col gap-5 overflow-y-auto"
-        >
-          <Field label="Organization">
-            <div className="text-sm">
-              {target.name}
-              <div className="font-mono text-xs text-muted-foreground">
-                {target.id}
-              </div>
-            </div>
-          </Field>
-
-          <Field label="Concurrency Limit" htmlFor="concurrency-limit">
-            <Input
-              id="concurrency-limit"
-              value={limit}
-              onChange={(e) => setLimit(e.target.value)}
-              inputMode="numeric"
-              min={1}
-              type="number"
-              required
-              autoFocus
-            />
-          </Field>
-
-          {sheetError ? (
-            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-              {sheetError}
-            </div>
-          ) : null}
-
-          <SheetFooter className="mt-auto pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={busy}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={busy || !limit.trim()}>
-              {busy ? "Saving…" : "Save Limit"}
-            </Button>
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
-  );
-}
 
 export function GrantSheet({
   open,
@@ -170,7 +62,7 @@ export function GrantSheet({
         <SheetHeader>
           <SheetTitle>Grant Credits</SheetTitle>
           <SheetDescription>
-            Add managed-runtime credits to {target.name}.
+            Add credits to {target.name}.
           </SheetDescription>
         </SheetHeader>
 

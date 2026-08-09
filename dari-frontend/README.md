@@ -18,8 +18,6 @@ bun run build
 - `bun run test:browser` starts an isolated Docker Compose stack and runs the
   Playwright critical-flow smoke tests. Install Chromium once with
   `bunx playwright install chromium` before the first local run.
-- `bash ../e2e/scripts/run.sh` runs the repository-level CLI/API/worker/routing
-  system suite. It does not exercise the dashboard in a browser.
 
 The browser runner creates a temporary signed test session through a local
 Supabase-compatible issuer. The real API verifies its JWT through OIDC/JWKS and

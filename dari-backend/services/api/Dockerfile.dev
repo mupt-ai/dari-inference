@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates nodejs npm \
+    && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir uv
 
@@ -20,14 +20,6 @@ COPY services/api/uv.lock ./services/api/uv.lock
 WORKDIR /app/services/api
 
 RUN uv sync --group dev --frozen
-
-RUN set -eu; \
-    mkdir -p /opt/dari-pi-sdk-packages; \
-    npm pack --pack-destination /opt/dari-pi-sdk-packages \
-        @earendil-works/pi-ai \
-        @earendil-works/pi-tui \
-        @mupt-ai/pi-agent-core \
-        @mupt-ai/pi-coding-agent
 
 COPY services/api/app ./app
 

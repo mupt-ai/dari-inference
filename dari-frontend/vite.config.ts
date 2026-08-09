@@ -30,10 +30,6 @@ export default defineConfig(({ mode }) => {
           target: apiProxyTarget,
           changeOrigin: true,
         },
-        "/_dev": {
-          target: apiProxyTarget,
-          changeOrigin: true,
-        },
       },
     },
   };

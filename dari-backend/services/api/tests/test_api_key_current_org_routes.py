@@ -92,29 +92,6 @@ def test_current_org_routes_accept_platform_api_key() -> None:
             f"/v1/organizations/current/evals/{eval_card.json()['id']}", headers=headers
         )
 
-        storage_binding = client.post(
-            "/v1/organizations/current/storage-bindings",
-            headers=headers,
-            json={
-                "provider": "gcs",
-                "name": "team",
-                "bucket": "customer-bucket",
-                "base_prefix": "dari",
-                "service_account_key_credential_name": "GCS_STORAGE_TEAM_KEY",
-            },
-        )
-        assert storage_binding.status_code == 201
-        storage_bindings = client.get(
-            "/v1/organizations/current/storage-bindings", headers=headers
-        )
-        fetched_storage_binding = client.get(
-            f"/v1/organizations/current/storage-bindings/{storage_binding.json()['id']}",
-            headers=headers,
-        )
-        deleted_storage_binding = client.delete(
-            f"/v1/organizations/current/storage-bindings/{storage_binding.json()['id']}",
-            headers=headers,
-        )
         deleted_credential = client.delete(
             "/v1/organizations/current/credentials/GCS_STORAGE_TEAM_KEY",
             headers=headers,
@@ -142,11 +119,5 @@ def test_current_org_routes_accept_platform_api_key() -> None:
     assert fetched_eval.status_code == 200
     assert fetched_eval.json()["scores"][0]["model_id"] == "openai/gpt-4.1-mini"
 
-    assert storage_bindings.status_code == 200
-    assert storage_bindings.json()["storage_bindings"][0]["name"] == "team"
-    assert fetched_storage_binding.status_code == 200
-    assert fetched_storage_binding.json()["bucket"] == "customer-bucket"
-    assert deleted_storage_binding.status_code == 200
-    assert deleted_storage_binding.json()["deleted_at"] is not None
     assert deleted_credential.status_code == 200
     assert deleted_credential.json()["deleted_at"] is not None

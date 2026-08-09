@@ -13,14 +13,10 @@ import jwt
 
 from agent_host.application import (
     AdminService,
-    AgentPublishingService,
-    AgentWebhookService,
     AuthenticatedOrganizationApiKey,
     BillingService,
     CostEventService,
     EvalService,
-    FileService,
-    MessageService,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     OrganizationMemberService,
@@ -30,13 +26,8 @@ from agent_host.application import (
     RoutingConversationService,
     RoutingRequestLogService,
     RouterTemplateService,
-    SessionBatchService,
-    SessionService,
-    StorageBindingService,
-    SourceSnapshotService,
-    WorkspaceArchiveService,
 )
-from agent_host.execution import RoutingUsageRecorder, ObjectStore
+from agent_host.execution import RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 
@@ -106,14 +97,6 @@ async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-def get_source_snapshot_object_store(request: Request) -> ObjectStore:
-    """Return the configured source snapshot object store."""
-    object_store = getattr(request.app.state, "object_store", None)
-    if object_store is None:
-        raise RuntimeError("Object store is not configured.")
-    return object_store
-
-
 def get_supabase_jwt_verifier(request: Request) -> SupabaseJwtVerifier:
     """Return the configured Supabase JWT verifier."""
     verifier = getattr(request.app.state, "supabase_jwt_verifier", None)
@@ -130,14 +113,6 @@ def get_admin_service(request: Request) -> AdminService:
     service = getattr(request.app.state, "admin_service", None)
     if service is None:
         raise RuntimeError("Admin service is not configured.")
-    return service
-
-
-def get_source_snapshot_service(request: Request) -> SourceSnapshotService:
-    """Return the shared source snapshot application service."""
-    service = getattr(request.app.state, "source_snapshot_service", None)
-    if service is None:
-        raise RuntimeError("Source snapshot service is not configured.")
     return service
 
 
@@ -221,38 +196,6 @@ def get_eval_service(request: Request) -> EvalService:
     service = getattr(request.app.state, "eval_service", None)
     if service is None:
         raise RuntimeError("Eval service is not configured.")
-    return service
-
-
-def get_storage_binding_service(request: Request) -> StorageBindingService:
-    """Return the shared storage binding application service."""
-    service = getattr(request.app.state, "storage_binding_service", None)
-    if service is None:
-        raise RuntimeError("Storage binding service is not configured.")
-    return service
-
-
-def get_file_service(request: Request) -> FileService:
-    """Return the shared file upload application service."""
-    service = getattr(request.app.state, "file_service", None)
-    if service is None:
-        raise RuntimeError("File service is not configured.")
-    return service
-
-
-def get_agent_publishing_service(request: Request) -> AgentPublishingService:
-    """Return the shared agent publishing application service."""
-    service = getattr(request.app.state, "agent_publishing_service", None)
-    if service is None:
-        raise RuntimeError("Agent publishing service is not configured.")
-    return service
-
-
-def get_agent_webhook_service(request: Request) -> AgentWebhookService:
-    """Return the shared agent webhook application service."""
-    service = getattr(request.app.state, "agent_webhook_service", None)
-    if service is None:
-        raise RuntimeError("Agent webhook service is not configured.")
     return service
 
 
@@ -439,30 +382,6 @@ async def get_organization_route_auth_context(
     )
 
 
-def get_session_service(request: Request) -> SessionService:
-    """Return the shared session application service."""
-    service = getattr(request.app.state, "session_service", None)
-    if service is None:
-        raise RuntimeError("Session service is not configured.")
-    return service
-
-
-def get_session_batch_service(request: Request) -> SessionBatchService:
-    """Return the shared session batch application service."""
-    service = getattr(request.app.state, "session_batch_service", None)
-    if service is None:
-        raise RuntimeError("Session batch service is not configured.")
-    return service
-
-
-def get_message_service(request: Request) -> MessageService:
-    """Return the shared message application service."""
-    service = getattr(request.app.state, "message_service", None)
-    if service is None:
-        raise RuntimeError("Message service is not configured.")
-    return service
-
-
 def get_cost_event_service(request: Request) -> CostEventService:
     """Return the shared cost-event application service."""
     service = getattr(request.app.state, "cost_event_service", None)
@@ -484,14 +403,6 @@ def get_billing_service(request: Request) -> BillingService:
     service = getattr(request.app.state, "billing_service", None)
     if service is None:
         raise RuntimeError("Billing service is not configured.")
-    return service
-
-
-def get_workspace_archive_service(request: Request) -> WorkspaceArchiveService:
-    """Return the shared workspace archive application service."""
-    service = getattr(request.app.state, "workspace_archive_service", None)
-    if service is None:
-        raise RuntimeError("Workspace archive service is not configured.")
     return service
 
 

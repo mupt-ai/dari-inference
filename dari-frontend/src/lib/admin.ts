@@ -12,7 +12,6 @@ type AdminUserSummary = {
   email: string;
   display_name: string | null;
   created_at: string;
-  session_count: number;
   total_cost_usd: string;
 };
 
@@ -27,20 +26,6 @@ export type AdminOrganizationSummary = {
   credit_granted_usd: string;
   credit_used_usd: string;
   credit_remaining_usd: string;
-  outstanding_message_limit: number;
-  agent_count: number;
-  session_count: number;
-};
-
-type AdminAgentSummary = {
-  id: string;
-  name: string;
-  organization_id: string;
-  organization_name: string;
-  created_at: string;
-  deleted_at: string | null;
-  total_cost_usd: string;
-  session_count: number;
 };
 
 export type AdminRouterSummary = {
@@ -63,7 +48,6 @@ export type AdminOrganizationSearch = {
 export type AdminOrganizationDetail = {
   organization: AdminOrganizationSummary;
   users: AdminUserSummary[];
-  agents: AdminAgentSummary[];
   routers: AdminRouterSummary[];
 };
 
@@ -179,19 +163,6 @@ export async function getAdminOrganizationDetail(
 ): Promise<AdminOrganizationDetail> {
   return apiFetch<AdminOrganizationDetail>(
     `/v1/admin/organizations/${encodeURIComponent(organizationId)}`,
-  );
-}
-
-export async function updateAdminOrganizationLimits(
-  organizationId: string,
-  params: { outstanding_message_limit: number },
-): Promise<AdminOrganizationSummary> {
-  return apiFetch<AdminOrganizationSummary>(
-    `/v1/admin/organizations/${encodeURIComponent(organizationId)}/limits`,
-    {
-      method: "PATCH",
-      body: params,
-    },
   );
 }
 

@@ -85,11 +85,6 @@ variable "routing_grpo_policy_token" {
   sensitive   = true
 }
 
-variable "session_worker_pool_image" {
-  description = "Container image for the Cloud Run TypeScript Flue worker pool."
-  type        = string
-}
-
 variable "db_migration_image" {
   description = "Container image for the Cloud Run database migration job."
   type        = string
@@ -101,7 +96,7 @@ variable "cloud_run_min_instances" {
 }
 
 variable "api_memory_limit" {
-  description = "Memory limit for each Cloud Run API instance. Source bundle validation can stream large prebuilt Flue runtime archives during cold starts."
+  description = "Memory limit for each Cloud Run API instance."
   type        = string
   default     = "1Gi"
 
@@ -145,47 +140,6 @@ variable "resend_api_key" {
   sensitive   = true
 }
 
-variable "worker_pool_manual_instance_count" {
-  description = "Manual instance count for the Cloud Run session worker pool."
-  type        = number
-}
-
-variable "worker_memory_limit" {
-  description = "Memory limit for each Cloud Run Flue worker pool instance. New deploys upload prebuilt runtime archives so message workers usually only extract and run; this remains fallback headroom for legacy source-only versions."
-  type        = string
-  default     = "2Gi"
-
-  validation {
-    condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.worker_memory_limit))
-    error_message = "worker_memory_limit must be a Cloud Run memory quantity such as 512Mi or 1Gi."
-  }
-}
-
-variable "temporal_address" {
-  description = "Temporal gRPC endpoint for runtime clients."
-  type        = string
-  default     = null
-}
-
-variable "temporal_namespace" {
-  description = "Temporal namespace for runtime clients."
-  type        = string
-  default     = null
-}
-
-variable "temporal_task_queue" {
-  description = "Temporal task queue name used by session execution."
-  type        = string
-  default     = null
-}
-
-variable "temporal_api_key" {
-  description = "Temporal API key made available to runtime services."
-  type        = string
-  default     = null
-  sensitive   = true
-}
-
 variable "manage_runtime_secret_versions" {
   description = "Whether Terraform should create Secret Manager versions containing runtime secret values. Disable in PR plans to validate containers, IAM, and Cloud Run secret refs without requiring runtime secret material."
   type        = bool
@@ -193,14 +147,14 @@ variable "manage_runtime_secret_versions" {
 }
 
 variable "e2b_api_key" {
-  description = "E2B API key made available to sandbox-backed runtime execution. Also exposed to the app as the Dari-managed E2B fallback key."
+  description = "E2B API key retained in Secret Manager; not consumed by any running service."
   type        = string
   default     = null
   sensitive   = true
 }
 
 variable "modal_token" {
-  description = "Modal token value (<token_id>:<token_secret>) exposed to the app as the Dari-managed Modal sandbox fallback credential."
+  description = "Modal token (<token_id>:<token_secret>) retained in Secret Manager; not consumed by any running service."
   type        = string
   default     = null
   sensitive   = true
@@ -265,12 +219,6 @@ variable "stripe_monthly_subscription_price_id" {
   description = "Stripe recurring Price ID used by the API to create monthly subscription Checkout sessions."
   type        = string
   default     = null
-}
-
-variable "temporal_require_api_key" {
-  description = "Whether runtime services should wait for a Temporal API key before enabling Temporal."
-  type        = bool
-  default     = false
 }
 
 variable "api_hostname" {
@@ -356,12 +304,6 @@ variable "secret_names" {
 
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the API service. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
-  type        = string
-  default     = null
-}
-
-variable "sentry_dsn_worker" {
-  description = "Sentry DSN for the session worker. Null disables Sentry for the service. DSNs are not secrets and are injected as plain env vars."
   type        = string
   default     = null
 }

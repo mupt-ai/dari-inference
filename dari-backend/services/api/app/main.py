@@ -15,7 +15,6 @@ from app.lifespan import create_lifespan
 from app.logging import configure_logging
 from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.request_id import RequestIdMiddleware
-from app.routes.dev import router as dev_router
 from app.routes.health import router as health_router
 from app.routes.internal import router as internal_router
 from app.routes.v1 import router as v1_router
@@ -73,5 +72,4 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(internal_router)
     app.include_router(v1_router)
-    app.include_router(dev_router)
     return app

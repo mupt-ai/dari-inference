@@ -8,11 +8,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from agent_host.db import (
-    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
-    COST_EVENT_KIND_LLM_CALL,
-    COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME,
-)
+from agent_host.db import COST_EVENT_KIND_LLM_CALL
 
 
 class CostEventProvider(StrEnum):
@@ -21,8 +17,6 @@ class CostEventProvider(StrEnum):
     FIREWORKS = "fireworks"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
-    E2B = "e2b"
-    MODAL = "modal"
     DARI = "dari"
 
 
@@ -34,19 +28,13 @@ class CostEventKind(StrEnum):
     """
 
     LLM_CALL = COST_EVENT_KIND_LLM_CALL
-    E2B_SANDBOX_RUNTIME = COST_EVENT_KIND_E2B_SANDBOX_RUNTIME
-    MODAL_SANDBOX_RUNTIME = COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME
 
 
 @dataclass(frozen=True, slots=True)
 class CostAttribution:
-    """Durable references needed to bill a cost event back to an org/session."""
+    """Durable references needed to bill a cost event back to an organization."""
 
     organization_id: str
-    agent_id: str | None = None
-    version_id: str | None = None
-    session_id: str | None = None
-    message_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

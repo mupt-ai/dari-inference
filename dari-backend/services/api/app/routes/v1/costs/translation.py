@@ -5,7 +5,6 @@ from __future__ import annotations
 from agent_host.application import CostSummary
 from agent_host.contracts import (
     CostLlmTotalsBody,
-    CostSandboxTotalsBody,
     CostSummaryResponseBody,
 )
 
@@ -23,11 +22,6 @@ def build_cost_summary_response(summary: CostSummary) -> CostSummaryResponseBody
             cached_input_tokens=summary.llm.cached_input_tokens,
             reasoning_tokens=summary.llm.reasoning_tokens,
             output_tokens=summary.llm.output_tokens,
-        ),
-        sandbox=CostSandboxTotalsBody(
-            event_count=summary.sandbox.event_count,
-            total_cost_usd=summary.sandbox.total_cost_usd,
-            duration_ms=summary.sandbox.duration_ms,
         ),
         cost_by_provider=summary.cost_by_provider,
         credit_granted_usd=summary.credit_granted_usd,

@@ -113,7 +113,7 @@ service.
 Important behavior:
 
 - defaults are production-safe
-- runtime behavior is driven by explicit settings like `RELOAD`, `DATABASE_BACKEND`, and `SESSION_SANDBOX_BACKEND`
+- runtime behavior is driven by explicit settings like `RELOAD`, `DATABASE_BACKEND`, and `OBJECT_STORE_BACKEND`
 - docs and OpenAPI stay off unless `DOCS_ENABLED=true` and `OPENAPI_ENABLED=true`
 - `PORT`, `HOST`, `LOG_LEVEL`, `CORS_ALLOW_ORIGINS`, and `REQUEST_ID_HEADER` are all configurable
 - settings are cached process-wide via `get_settings()`
@@ -287,11 +287,9 @@ into the container so local code changes trigger reload.
 
 `compose.yml` is local-only. It is not part of the Cloud Run deploy path.
 
-Local Compose now assigns placeholder bucket names for source snapshots and
-files and uses the filesystem object store backend rooted at
-`/tmp/agent-host-object-store`. Uploads still flow through the dev-only
-`/_dev/object-upload/{token}` shim, but the stored blobs now survive API/worker
-restarts inside the shared Docker volume.
+Local Compose uses the filesystem object store backend rooted at
+`/tmp/agent-host-object-store`, so stored blobs survive API restarts inside
+the shared Docker volume.
 
 ### Local Postgres
 
@@ -329,7 +327,6 @@ Use [`tests/helpers.py`](./tests/helpers.py) for app construction in tests. It
 defaults to:
 
 - `DATABASE_BACKEND="sqlite_memory"`
-- `SESSION_SANDBOX_BACKEND="local"`
 - docs disabled
 - OpenAPI disabled
 
@@ -348,7 +345,6 @@ Do not:
 
 - put database models in `services/api`
 - put long-running execution logic in route handlers
-- make the worker call the API just to mutate state
 - leak provider-specific runtime details into the public API layer
 
 ## Current expectations for coding agents

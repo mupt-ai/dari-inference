@@ -1,4 +1,0 @@
-name: hello-flue
-sandbox:
-  secrets:
-    - OPENROUTER_API_KEY

@@ -25,7 +25,6 @@ data "google_project" "current" {
 locals {
   api_service_name                    = "agent-host-api"
   routing_service_name                = "dari-routing"
-  session_worker_pool_name            = "agent-host-session-worker"
   db_migration_job_name               = "agent-host-db-migrate"
   public_eval_sync_job_name           = "agent-host-public-eval-sync"
   public_eval_sync_scheduled_job_name = "agent-host-public-eval-sync-scheduled"
@@ -37,8 +36,6 @@ locals {
   api_service_account_id              = "agent-host-api"
   routing_service_account_id          = "dari-routing"
   worker_service_account_id           = "agent-host-worker"
-  image_builder_service_account_id    = "agent-host-image-builder"
-  image_puller_service_account_id     = "agent-host-image-puller"
   cloud_sql_instance_name             = "agent-host-postgres"
   cloud_sql_database_name             = "agent_host"
   cloud_sql_app_user_name             = "agent_host_app"
@@ -80,17 +77,8 @@ locals {
     local.landing_page_origins,
     var.additional_cors_allow_origins,
   ))
-  supabase_configured                = var.supabase_url != null && var.supabase_publishable_key != null
-  resend_invitation_email_configured = var.resend_api_key != null && var.resend_api_key != ""
-  temporal_task_queue                = coalesce(var.temporal_task_queue, "dari-sessions-${var.environment}")
-  temporal_runtime_configured = (
-    var.temporal_address != null
-    && var.temporal_namespace != null
-  )
-  temporal_runtime_uses_api_key = (
-    local.temporal_runtime_configured
-    && var.temporal_require_api_key
-  )
+  supabase_configured                    = var.supabase_url != null && var.supabase_publishable_key != null
+  resend_invitation_email_configured     = var.resend_api_key != null && var.resend_api_key != ""
   e2b_runtime_uses_api_key               = var.e2b_api_key != null && var.e2b_api_key != ""
   modal_runtime_uses_token               = var.modal_token != null && var.modal_token != ""
   fireworks_runtime_uses_api_key         = var.fireworks_api_key != null && var.fireworks_api_key != ""
@@ -106,7 +94,6 @@ locals {
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
   sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
-  sentry_worker_dsn_configured           = var.sentry_dsn_worker != null
 
   required_services = toset([
     "artifactregistry.googleapis.com",
@@ -278,24 +265,6 @@ resource "google_service_account" "worker" {
   depends_on = [google_project_service.required]
 }
 
-resource "google_service_account" "image_builder" {
-  account_id   = local.image_builder_service_account_id
-  display_name = "Agent Host image builder (${var.environment})"
-  description  = "Build identity used by Cloud Build for Agent Host runtime images."
-  project      = var.project_id
-
-  depends_on = [google_project_service.required]
-}
-
-resource "google_service_account" "image_puller" {
-  account_id   = local.image_puller_service_account_id
-  display_name = "Agent Host image puller (${var.environment})"
-  description  = "Registry reader identity used by prepared runtime providers."
-  project      = var.project_id
-
-  depends_on = [google_project_service.required]
-}
-
 resource "google_storage_bucket_iam_member" "api_bucket_access" {
   bucket = google_storage_bucket.app_data.name
   role   = "roles/storage.objectAdmin"
@@ -314,12 +283,6 @@ resource "google_storage_bucket_iam_member" "worker_bucket_access" {
   member = "serviceAccount:${google_service_account.worker.email}"
 }
 
-resource "google_storage_bucket_iam_member" "image_builder_bucket_access" {
-  bucket = google_storage_bucket.app_data.name
-  role   = "roles/storage.objectViewer"
-  member = "serviceAccount:${google_service_account.image_builder.email}"
-}
-
 resource "google_project_iam_member" "api_cloudsql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"
@@ -332,60 +295,10 @@ resource "google_project_iam_member" "worker_cloudsql_client" {
   member  = "serviceAccount:${google_service_account.worker.email}"
 }
 
-resource "google_project_iam_member" "api_cloudbuild_editor" {
-  project = var.project_id
-  role    = "roles/cloudbuild.builds.editor"
-  member  = "serviceAccount:${google_service_account.api.email}"
-}
-
-resource "google_project_iam_member" "image_builder_artifact_registry_writer" {
-  project = var.project_id
-  role    = "roles/artifactregistry.writer"
-  member  = "serviceAccount:${google_service_account.image_builder.email}"
-}
-
-resource "google_artifact_registry_repository_iam_member" "api_artifact_registry_repo_admin" {
-  project    = var.project_id
-  location   = google_artifact_registry_repository.main.location
-  repository = google_artifact_registry_repository.main.repository_id
-  role       = "roles/artifactregistry.repoAdmin"
-  member     = "serviceAccount:${google_service_account.api.email}"
-}
-
-resource "google_project_iam_member" "image_puller_artifact_registry_reader" {
-  project = var.project_id
-  role    = "roles/artifactregistry.reader"
-  member  = "serviceAccount:${google_service_account.image_puller.email}"
-}
-
-resource "google_project_iam_member" "image_builder_log_writer" {
-  project = var.project_id
-  role    = "roles/logging.logWriter"
-  member  = "serviceAccount:${google_service_account.image_builder.email}"
-}
-
 resource "google_service_account_iam_member" "api_self_token_creator" {
   service_account_id = google_service_account.api.name
   role               = "roles/iam.serviceAccountTokenCreator"
   member             = "serviceAccount:${google_service_account.api.email}"
-}
-
-resource "google_service_account_iam_member" "api_act_as_image_builder" {
-  service_account_id = google_service_account.image_builder.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.api.email}"
-}
-
-resource "google_service_account_iam_member" "cloudbuild_service_agent_act_as_image_builder" {
-  service_account_id = google_service_account.image_builder.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
-}
-
-resource "google_service_account_iam_member" "cloudbuild_service_agent_token_creator_image_builder" {
-  service_account_id = google_service_account.image_builder.name
-  role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-cloudbuild.iam.gserviceaccount.com"
 }
 
 resource "google_secret_manager_secret_iam_member" "api_secret_access" {
@@ -511,13 +424,6 @@ resource "google_secret_manager_secret_version" "resend_api_key" {
   secret_data = var.resend_api_key
 }
 
-resource "google_secret_manager_secret_version" "temporal_api_key" {
-  count = var.manage_runtime_secret_versions && local.temporal_runtime_uses_api_key ? 1 : 0
-
-  secret      = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].id
-  secret_data = var.temporal_api_key
-}
-
 resource "google_secret_manager_secret_version" "e2b_api_key" {
   count = var.manage_runtime_secret_versions && local.e2b_runtime_uses_api_key ? 1 : 0
 
@@ -588,10 +494,6 @@ resource "google_secret_manager_secret_version" "stripe_webhook_secret" {
   secret_data = var.stripe_webhook_secret
 }
 
-resource "google_service_account_key" "image_puller" {
-  service_account_id = google_service_account.image_puller.name
-}
-
 # Transitional only: Sentry DSNs are now injected into Cloud Run as plain env
 # vars, but keep the existing Secret Manager versions managed until the legacy
 # secrets are intentionally removed in a follow-up cleanup.
@@ -600,19 +502,6 @@ resource "google_secret_manager_secret_version" "sentry_dsn_api" {
 
   secret      = google_secret_manager_secret.runtime["SENTRY_DSN_API"].id
   secret_data = var.sentry_dsn_api
-}
-
-resource "google_secret_manager_secret_version" "sentry_dsn_worker" {
-  count = local.sentry_worker_dsn_configured ? 1 : 0
-
-  secret      = google_secret_manager_secret.runtime["SENTRY_DSN_WORKER"].id
-  secret_data = var.sentry_dsn_worker
-}
-
-resource "google_secret_manager_secret_version" "prepared_runtime_registry_service_account_json" {
-  secret = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].id
-
-  secret_data = base64decode(google_service_account_key.image_puller.private_key)
 }
 
 resource "google_cloud_run_v2_service" "api" {
@@ -651,34 +540,13 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "SOURCE_SNAPSHOT_BUCKET"
-        value = google_storage_bucket.app_data.name
+        name  = "OBJECT_STORE_BACKEND"
+        value = "gcs"
       }
 
       env {
         name  = "ROUTING_LOG_BUCKET"
         value = google_storage_bucket.routing_logs.name
-      }
-
-      env {
-        name  = "RUNTIME_IMAGE_REPOSITORY_URL"
-        value = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.main.repository_id}"
-      }
-
-      env {
-        name  = "RUNTIME_IMAGE_BUILD_SERVICE_ACCOUNT_EMAIL"
-        value = google_service_account.image_builder.email
-      }
-
-      env {
-        name = "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"
-
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.runtime["PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"].secret_id
-            version = google_secret_manager_secret_version.prepared_runtime_registry_service_account_json.version
-          }
-        }
       }
 
       dynamic "env" {
@@ -764,78 +632,6 @@ resource "google_cloud_run_v2_service" "api" {
           secret_key_ref {
             secret  = google_secret_manager_secret.database_password.secret_id
             version = "latest"
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
-
-        content {
-          name  = "TEMPORAL_ADDRESS"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
-
-        content {
-          name  = "TEMPORAL_NAMESPACE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [local.temporal_task_queue] : []
-
-        content {
-          name  = "TEMPORAL_TASK_QUEUE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.temporal_api_key[0].version : "latest"] : []
-
-        content {
-          name = "TEMPORAL_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.e2b_api_key[0].version : "latest"] : []
-
-        content {
-          name = "E2B_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.modal_runtime_uses_token ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.modal_token[0].version : "latest"] : []
-
-        content {
-          name = "MODAL_TOKEN"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["MODAL_TOKEN"].secret_id
-              version = env.value
-            }
           }
         }
       }
@@ -995,238 +791,14 @@ resource "google_cloud_run_v2_service" "api" {
 
   depends_on = [
     google_artifact_registry_repository.main,
-    google_project_iam_member.image_builder_artifact_registry_writer,
-    google_project_iam_member.image_puller_artifact_registry_reader,
-    google_project_iam_member.image_builder_log_writer,
-    google_artifact_registry_repository_iam_member.api_artifact_registry_repo_admin,
-    google_project_iam_member.api_cloudbuild_editor,
     google_project_iam_member.api_cloudsql_client,
-    google_service_account_iam_member.cloudbuild_service_agent_act_as_image_builder,
-    google_service_account_iam_member.cloudbuild_service_agent_token_creator_image_builder,
     google_kms_crypto_key_iam_member.api_credentials_access,
-    google_service_account_iam_member.api_act_as_image_builder,
 
-    google_secret_manager_secret_version.prepared_runtime_registry_service_account_json,
     google_secret_manager_secret_iam_member.api_database_password_access,
     google_secret_manager_secret_iam_member.api_secret_access,
     google_secret_manager_secret_version.database_password,
-    google_storage_bucket_iam_member.image_builder_bucket_access,
     google_storage_bucket_iam_member.api_bucket_access,
     google_storage_bucket_iam_member.api_routing_logs_bucket_access,
-  ]
-}
-
-# Runs the TypeScript Flue worker image built from services/flue-worker/Dockerfile.
-# The Cloud Run pool name stays stable for existing environments; new sessions
-# use the Flue worker runtime.
-resource "google_cloud_run_v2_worker_pool" "worker" {
-  name                = local.session_worker_pool_name
-  project             = var.project_id
-  location            = var.region
-  launch_stage        = "GA"
-  deletion_protection = false
-
-  scaling {
-    scaling_mode          = "MANUAL"
-    manual_instance_count = var.worker_pool_manual_instance_count
-  }
-
-  lifecycle {
-    ignore_changes = [
-      template[0].containers[0].resources[0].limits["cpu"],
-      scaling[0].scaling_mode,
-    ]
-  }
-
-  template {
-    service_account = google_service_account.worker.email
-
-    vpc_access {
-      egress = "PRIVATE_RANGES_ONLY"
-
-      network_interfaces {
-        network    = google_compute_network.main.name
-        subnetwork = google_compute_subnetwork.main.name
-      }
-    }
-
-    containers {
-      image = var.session_worker_pool_image
-
-      resources {
-        limits = {
-          cpu    = "1000m"
-          memory = var.worker_memory_limit
-        }
-      }
-
-      env {
-        name  = "SOURCE_SNAPSHOT_BUCKET"
-        value = google_storage_bucket.app_data.name
-      }
-
-      env {
-        name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
-        value = "gcs"
-      }
-
-      env {
-        name  = "FLUE_WORKER_DIR"
-        value = "/tmp/dari-flue-worker"
-      }
-
-      dynamic "env" {
-        for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
-
-        content {
-          name  = "PUBLIC_API_BASE_URL"
-          value = env.value
-        }
-      }
-
-      env {
-        name  = "DARI_ROUTING_URL"
-        value = google_cloud_run_v2_service.routing.uri
-      }
-
-      env {
-        name  = "DARI_ROUTING_INTERNAL_TOKEN"
-        value = random_password.routing_internal_token.result
-      }
-
-      env {
-        name  = "DATABASE_HOST"
-        value = google_sql_database_instance.postgres.private_ip_address
-      }
-
-      env {
-        name  = "DATABASE_NAME"
-        value = google_sql_database.app.name
-      }
-
-      env {
-        name  = "DATABASE_USER"
-        value = google_sql_user.app.name
-      }
-
-      env {
-        name  = "DATABASE_PORT"
-        value = "5432"
-      }
-
-      env {
-        name  = "CREDENTIALS_KMS_KEY_NAME"
-        value = google_kms_crypto_key.credentials.id
-      }
-
-      env {
-        name = "DATABASE_PASSWORD"
-
-        value_source {
-          secret_key_ref {
-            secret  = google_secret_manager_secret.database_password.secret_id
-            version = "latest"
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_address] : []
-
-        content {
-          name  = "TEMPORAL_ADDRESS"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [var.temporal_namespace] : []
-
-        content {
-          name  = "TEMPORAL_NAMESPACE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_configured ? [local.temporal_task_queue] : []
-
-        content {
-          name  = "TEMPORAL_TASK_QUEUE"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.temporal_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.temporal_api_key[0].version : "latest"] : []
-
-        content {
-          name = "TEMPORAL_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["TEMPORAL_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.e2b_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.e2b_api_key[0].version : "latest"] : []
-
-        content {
-          name = "E2B_API_KEY"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["E2B_API_KEY"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      dynamic "env" {
-        for_each = local.modal_runtime_uses_token ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.modal_token[0].version : "latest"] : []
-
-        content {
-          name = "MODAL_TOKEN"
-
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.runtime["MODAL_TOKEN"].secret_id
-              version = env.value
-            }
-          }
-        }
-      }
-
-      env {
-        name  = "DARI_ENV"
-        value = var.environment
-      }
-
-      dynamic "env" {
-        for_each = local.sentry_worker_dsn_configured ? [var.sentry_dsn_worker] : []
-
-        content {
-          name  = "SENTRY_DSN"
-          value = env.value
-        }
-      }
-    }
-  }
-
-  depends_on = [
-    google_artifact_registry_repository.main,
-    google_project_iam_member.worker_cloudsql_client,
-    google_kms_crypto_key_iam_member.worker_credentials_access,
-
-    google_secret_manager_secret_iam_member.worker_database_password_access,
-    google_secret_manager_secret_iam_member.worker_secret_access,
-    google_secret_manager_secret_version.database_password,
-    google_storage_bucket_iam_member.worker_bucket_access,
   ]
 }
 

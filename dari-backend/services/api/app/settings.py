@@ -11,12 +11,6 @@ from urllib.parse import urlsplit
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from agent_host.contracts import (
-    DEFAULT_SANDBOX_TIMEOUT_SECONDS,
-    DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS,
-)
-from agent_host.domain import DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES
-
 
 class Settings(BaseSettings):
     """Typed application settings loaded from environment variables."""
@@ -104,44 +98,16 @@ class Settings(BaseSettings):
         validation_alias="RESEND_API_KEY",
     )
     invitation_email_from: str = "Dari <noreply@dari.dev>"
-    source_snapshot_store_backend: Literal["memory", "filesystem", "gcs"] | None = (
-        Field(
-            default=None,
-            validation_alias=AliasChoices(
-                "SOURCE_SNAPSHOT_STORE_BACKEND",
-                "DARI_SOURCE_SNAPSHOT_STORE_BACKEND",
-            ),
-        )
-    )
-    source_snapshot_bucket: str | None = Field(
+    object_store_backend: Literal["memory", "filesystem", "gcs"] | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_BUCKET",
-            "GCS_BUCKET",
+            "OBJECT_STORE_BACKEND",
+            "DARI_OBJECT_STORE_BACKEND",
         ),
     )
-    source_snapshot_filesystem_root: str = Field(
+    object_store_filesystem_root: str = Field(
         default="/tmp/agent-host-object-store",
-        validation_alias="SOURCE_SNAPSHOT_FILESYSTEM_ROOT",
-    )
-    file_bucket: str | None = Field(
-        default=None,
-        validation_alias="FILE_BUCKET",
-    )
-    file_upload_max_size_bytes: int = Field(
-        default=50 * 1024 * 1024,
-        validation_alias="FILE_UPLOAD_MAX_SIZE_BYTES",
-    )
-    source_snapshot_upload_url_ttl_seconds: int = Field(
-        default=900,
-        validation_alias=AliasChoices(
-            "SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
-            "DARI_SOURCE_SNAPSHOT_UPLOAD_URL_TTL_SECONDS",
-        ),
-    )
-    source_snapshot_max_size_bytes: int = Field(
-        default=DEFAULT_MAX_SOURCE_SNAPSHOT_ARCHIVE_SIZE_BYTES,
-        validation_alias="SOURCE_SNAPSHOT_MAX_SIZE_BYTES",
+        validation_alias="OBJECT_STORE_FILESYSTEM_ROOT",
     )
     database_backend: Literal["postgres", "sqlite_memory"] = Field(
         default="postgres",
@@ -158,14 +124,6 @@ class Settings(BaseSettings):
     credentials_kms_key_name: str | None = Field(
         default=None,
         validation_alias="CREDENTIALS_KMS_KEY_NAME",
-    )
-    session_sandbox_backend: Literal["e2b", "modal", "local"] = Field(
-        default="e2b",
-        validation_alias="SESSION_SANDBOX_BACKEND",
-    )
-    local_runtime_sandbox_root: str | None = Field(
-        default=None,
-        validation_alias="LOCAL_RUNTIME_SANDBOX_ROOT",
     )
     posthog_api_key: str | None = Field(
         default=None,
@@ -190,14 +148,6 @@ class Settings(BaseSettings):
     meta_ai_api_key: str | None = Field(
         default=None,
         validation_alias="META_AI_API_KEY",
-    )
-    e2b_api_key: str | None = Field(
-        default=None,
-        validation_alias="E2B_API_KEY",
-    )
-    modal_token: str | None = Field(
-        default=None,
-        validation_alias="MODAL_TOKEN",
     )
     web_app_url: str | None = Field(
         default=None,
@@ -336,26 +286,8 @@ class Settings(BaseSettings):
             self.docs_enabled = False
         if self.openapi_enabled is None:
             self.openapi_enabled = False
-        if self.source_snapshot_store_backend is None:
-            if self.source_snapshot_bucket is None:
-                raise ValueError(
-                    "SOURCE_SNAPSHOT_STORE_BACKEND is required unless "
-                    "SOURCE_SNAPSHOT_BUCKET is set."
-                )
-            self.source_snapshot_store_backend = "gcs"
-        if (
-            self.source_snapshot_store_backend in {"filesystem", "gcs"}
-            and self.source_snapshot_bucket is None
-        ):
-            raise ValueError(
-                "SOURCE_SNAPSHOT_BUCKET is required for filesystem and gcs storage."
-            )
-        if self.file_bucket is None:
-            self.file_bucket = self.source_snapshot_bucket
-        if self.file_upload_max_size_bytes <= 0:
-            raise ValueError("FILE_UPLOAD_MAX_SIZE_BYTES must be positive")
-        if self.source_snapshot_max_size_bytes <= 0:
-            raise ValueError("SOURCE_SNAPSHOT_MAX_SIZE_BYTES must be positive")
+        if self.object_store_backend is None:
+            raise ValueError("OBJECT_STORE_BACKEND is required.")
         if (self.supabase_url is None) != (self.supabase_publishable_key is None):
             msg = "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be set together"
             raise ValueError(msg)
@@ -377,24 +309,12 @@ class Settings(BaseSettings):
             unsafe.append("ALLOW_TEST_API_KEYS must be false")
         if self.credentials_cipher_backend != "kms":
             unsafe.append("CREDENTIALS_CIPHER_BACKEND must be kms")
-        if self.source_snapshot_store_backend in {"memory", "filesystem"}:
-            unsafe.append("SOURCE_SNAPSHOT_STORE_BACKEND must be gcs")
-        if self.session_sandbox_backend == "local":
-            unsafe.append("SESSION_SANDBOX_BACKEND must not be local")
+        if self.object_store_backend in {"memory", "filesystem"}:
+            unsafe.append("OBJECT_STORE_BACKEND must be gcs")
         if self.database_backend != "postgres":
             unsafe.append("DATABASE_BACKEND must be postgres")
         if unsafe:
             raise ValueError("Unsafe production configuration: " + "; ".join(unsafe))
-
-    @property
-    def sandbox_timeout_seconds(self) -> int:
-        """Return the fixed provider sandbox idle timeout."""
-        return DEFAULT_SANDBOX_TIMEOUT_SECONDS
-
-    @property
-    def session_idle_timeout_seconds(self) -> int:
-        """Return the fixed session worker idle timeout."""
-        return DEFAULT_SESSION_IDLE_TIMEOUT_SECONDS
 
     @property
     def is_prod(self) -> bool:

@@ -83,10 +83,6 @@ def _row_for_event(event_id: str, event: CostEvent) -> CostEventRow:
     return CostEventRow(
         id=event_id,
         organization_id=event.attribution.organization_id,
-        agent_id=event.attribution.agent_id,
-        version_id=event.attribution.version_id,
-        session_id=event.attribution.session_id,
-        message_id=event.attribution.message_id,
         event_kind=event.kind.value,
         provider=str(event.provider),
         managed=event.managed,

@@ -13,7 +13,6 @@ export type Organization = {
   slug: string;
   role: OrganizationRole;
   created_at: string;
-  outstanding_message_limit: number;
   is_personal: boolean;
 };
 

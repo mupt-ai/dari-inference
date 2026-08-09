@@ -34,17 +34,15 @@ def test_build_object_store_filesystem_and_gcs_branches(monkeypatch, tmp_path) -
     captured: dict[str, object] = {}
 
     class FakeFileSystemStore:
-        def __init__(self, *, root: str, upload_base_url: str | None) -> None:
+        def __init__(self, *, root: str) -> None:
             captured["filesystem_root"] = root
-            captured["filesystem_upload_base_url"] = upload_base_url
 
     class FakeStorageClient:
         pass
 
     class FakeGcsObjectStore:
-        def __init__(self, *, client: object, upload_url_ttl: object) -> None:
+        def __init__(self, *, client: object) -> None:
             captured["gcs_client"] = client
-            captured["gcs_upload_url_ttl"] = upload_url_ttl
 
     monkeypatch.setattr(bootstrap, "FileSystemObjectStore", FakeFileSystemStore)
     monkeypatch.setattr(bootstrap.storage, "Client", FakeStorageClient)
@@ -52,18 +50,16 @@ def test_build_object_store_filesystem_and_gcs_branches(monkeypatch, tmp_path) -
 
     filesystem_store = bootstrap.build_object_store(
         build_settings(
-            source_snapshot_store_backend="filesystem",
-            source_snapshot_filesystem_root=str(tmp_path),
-            public_api_base_url="https://api.example.test",
+            object_store_backend="filesystem",
+            object_store_filesystem_root=str(tmp_path),
         )
     )
     gcs_store = bootstrap.build_object_store(
-        build_settings(source_snapshot_store_backend="gcs")
+        build_settings(object_store_backend="gcs")
     )
 
     assert isinstance(filesystem_store, FakeFileSystemStore)
     assert captured["filesystem_root"] == str(tmp_path)
-    assert captured["filesystem_upload_base_url"] == "https://api.example.test"
     assert isinstance(gcs_store, FakeGcsObjectStore)
     assert isinstance(captured["gcs_client"], FakeStorageClient)
 

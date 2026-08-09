@@ -32,7 +32,6 @@ class OrganizationResponseBody(BaseModel):
     slug: str
     role: OrganizationRole
     created_at: datetime
-    outstanding_message_limit: int
     is_personal: bool = False
 
 

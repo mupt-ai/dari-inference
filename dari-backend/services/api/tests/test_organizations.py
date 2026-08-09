@@ -23,8 +23,6 @@ from agent_host.observability import posthog as posthog_module
 from agent_host.observability import reset_identity_cache
 
 from tests.helpers import (
-    build_archive_bytes,
-    build_reserve_payload,
     build_test_client,
     install_test_supabase_user,
 )
@@ -180,10 +178,6 @@ def test_platform_admin_can_access_non_member_organization_dashboard_routes() ->
             f"/v1/organizations/{organization_id}",
             headers=_auth_headers(admin_token),
         )
-        admin_agents = client.get(
-            f"/v1/organizations/{organization_id}/agents",
-            headers=_auth_headers(admin_token),
-        )
         outsider_org = client.get(
             f"/v1/organizations/{organization_id}",
             headers=_auth_headers(outsider_token),
@@ -203,8 +197,6 @@ def test_platform_admin_can_access_non_member_organization_dashboard_routes() ->
     assert admin_org.status_code == 200
     assert admin_org.json()["id"] == organization_id
     assert admin_org.json()["role"] == "admin"
-    assert admin_agents.status_code == 200
-    assert admin_agents.json()["agents"] == []
     assert outsider_org.status_code == 403
     assert admin_listed.status_code == 200
     assert organization_id not in {
@@ -252,11 +244,6 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
         org_detail = client.get(
             f"/v1/admin/organizations/{organization_id}",
             headers=_auth_headers(admin_token),
-        )
-        limit_update = client.patch(
-            f"/v1/admin/organizations/{organization_id}/limits",
-            headers=_auth_headers(admin_token),
-            json={"outstanding_message_limit": 12},
         )
         grant = client.post(
             "/v1/admin/credits",
@@ -319,8 +306,6 @@ def test_admin_search_detail_and_credit_grant_require_hardcoded_admin() -> None:
     assert [user["email"] for user in org_detail.json()["users"]] == [
         "regular-admin-test@example.test"
     ]
-    assert limit_update.status_code == 200
-    assert limit_update.json()["outstanding_message_limit"] == 12
     assert grant.status_code == 201
     assert Decimal(grant.json()["amount_usd"]) == Decimal("25.50")
     assert deleted_grant.status_code == 404
@@ -381,7 +366,6 @@ def test_bootstrap_identifies_user_and_org_in_posthog() -> None:
 
 
 def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
-    archive_bytes = build_archive_bytes()
     recorder = _RecordingPosthogClient()
     original_client = posthog_module._client
     posthog_module._client = recorder
@@ -412,22 +396,20 @@ def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
             recorder.group_identifies.clear()
             reset_identity_cache()
 
-            first = client.post(
-                "/v1/source-snapshots",
+            first = client.get(
+                "/v1/organizations/current/credentials",
                 headers=_auth_headers(api_key),
-                json=build_reserve_payload(archive_bytes),
             )
-            second = client.post(
-                "/v1/source-snapshots",
+            second = client.get(
+                "/v1/organizations/current/credentials",
                 headers=_auth_headers(api_key),
-                json=build_reserve_payload(archive_bytes),
             )
     finally:
         posthog_module._client = original_client
         reset_identity_cache()
 
-    assert first.status_code == 201
-    assert second.status_code == 201
+    assert first.status_code == 200
+    assert second.status_code == 200
 
     assert any(
         call["distinct_id"] == user_id
@@ -456,8 +438,6 @@ def test_api_key_request_identifies_user_and_org_in_posthog() -> None:
 
 
 def test_manual_and_managed_api_keys_follow_auth_split() -> None:
-    archive_bytes = build_archive_bytes()
-
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -483,29 +463,26 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(user_token),
         )
-        user_on_public_route = client.post(
-            "/v1/source-snapshots",
+        user_on_public_route = client.get(
+            "/v1/organizations/current/credentials",
             headers=_auth_headers(user_token),
-            json=build_reserve_payload(archive_bytes),
         )
         manual_key_on_management_route = client.get(
             "/v1/organizations",
             headers=_auth_headers(manual.json()["api_key"]),
         )
-        key_on_public_route = client.post(
-            "/v1/source-snapshots",
+        key_on_public_route = client.get(
+            "/v1/organizations/current/credentials",
             headers=_auth_headers(manual.json()["api_key"]),
-            json=build_reserve_payload(archive_bytes),
         )
 
         revoked = client.delete(
             f"/v1/organizations/{organization_id}/api-keys/{manual.json()['id']}",
             headers=_auth_headers(user_token),
         )
-        revoked_key_on_public_route = client.post(
-            "/v1/source-snapshots",
+        revoked_key_on_public_route = client.get(
+            "/v1/organizations/current/credentials",
             headers=_auth_headers(manual.json()["api_key"]),
-            json=build_reserve_payload(archive_bytes),
         )
 
     assert managed.status_code == 200
@@ -536,8 +513,7 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
         == "Missing or invalid user session"
     )
 
-    assert key_on_public_route.status_code == 201
-    assert key_on_public_route.json()["source_snapshot_id"].startswith("src_")
+    assert key_on_public_route.status_code == 200
 
     assert revoked_key_on_public_route.status_code == 401
     assert revoked_key_on_public_route.json()["detail"] == "Missing or invalid API key"
@@ -810,15 +786,9 @@ def test_delete_organization_blocks_jwt_membership_endpoints() -> None:
         )
         assert api_keys.status_code == 404
 
-        agents_list = client.get(
-            f"/v1/organizations/{extra_id}/agents",
-            headers=_auth_headers(owner_token),
-        )
-        assert agents_list.status_code == 404
 
-
-def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
-    """After org delete, the managed CLI key no longer authorizes agent ops."""
+def test_delete_organization_blocks_org_key_after_delete() -> None:
+    """After org delete, the managed CLI key no longer authenticates."""
     with build_test_client() as client:
         owner_token = install_test_supabase_user(
             client.app,
@@ -851,7 +821,7 @@ def test_delete_organization_blocks_new_agents_via_managed_key() -> None:
         # deleted organization fails authentication the same way it does in
         # production.
         listed = client.get(
-            "/v1/agents",
+            "/v1/organizations/current/credentials",
             headers=_auth_headers(managed_key),
         )
         assert listed.status_code == 401

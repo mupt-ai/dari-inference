@@ -41,7 +41,6 @@ from agent_host.contracts import (
     UpdateOrganizationMemberRoleRequest,
 )
 from agent_host.db import (
-    Agent,
     Organization,
     OrganizationApiKey,
     OrganizationCreditGrant,
@@ -187,7 +186,6 @@ async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
         await engine.dispose()
 
     assert organization.is_personal is True
-    assert organization.outstanding_message_limit == 3
     assert len(grants) == 1
     assert grants[0].amount_usd > 0
     assert grants[0].grant_kind == "trial"
@@ -409,7 +407,6 @@ async def test_created_non_personal_organization_gets_no_initial_trial_credit_gr
         await engine.dispose()
 
     assert created.is_personal is False
-    assert created.outstanding_message_limit == 3
     assert grants == []
 
 
@@ -1183,15 +1180,6 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
                     role=OrganizationRole.ADMIN,
                 )
             )
-            session.add(
-                Agent(
-                    id="agt_delete",
-                    name="delete-agent",
-                    organization_id=team.id,
-                    active_version_id=None,
-                    created_at=datetime.now(tz=UTC),
-                )
-            )
             await session.commit()
 
             with pytest.raises(OrganizationPermissionError):
@@ -1212,7 +1200,6 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
                 user_id=owner.user_id,
             )
             deleted_record = await session.get(Organization, team.id)
-            agent = await session.get(Agent, "agt_delete")
             first_key = await service.ensure_managed_cli_api_key(
                 session,
                 owner.organizations[0].id,
@@ -1235,8 +1222,6 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
         assert deleted.id == team.id
         assert deleted_record is not None
         assert deleted_record.deleted_at is not None
-        assert agent is not None
-        assert agent.deleted_at is not None
         assert first_key.metadata.device_name == "laptop"
         assert second_key.metadata.label == "Managed CLI"
         assert second_key.metadata.created_for_user_id == owner.user_id

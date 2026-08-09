@@ -9,14 +9,10 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from agent_host.db import (
-    Agent,
     CostEvent,
     OrganizationBillingSubscription,
     OrganizationCreditGrant,
-    Session as SessionRecord,
-    Version,
 )
-from agent_host.domain import SessionStatus
 
 from tests.helpers import build_test_client, install_test_supabase_user
 
@@ -29,7 +25,6 @@ def test_get_organization_cost_summary_aggregates_rows() -> None:
             cost_rows=[
                 _llm_row(total=Decimal("0.001"), input_tokens=10, output_tokens=5),
                 _llm_row(total=Decimal("0.002"), input_tokens=20, output_tokens=7),
-                _sandbox_row(total=Decimal("0.003"), duration_ms=4000),
             ],
         )
 
@@ -42,22 +37,18 @@ def test_get_organization_cost_summary_aggregates_rows() -> None:
     body = response.json()
     assert body["scope_kind"] == "organization"
     assert body["scope_id"] == org_a
-    assert body["event_count"] == 3
-    assert Decimal(body["total_cost_usd"]) == Decimal("0.006")
+    assert body["event_count"] == 2
+    assert Decimal(body["total_cost_usd"]) == Decimal("0.003")
     assert body["llm"]["event_count"] == 2
     assert Decimal(body["llm"]["total_cost_usd"]) == Decimal("0.003")
     assert body["llm"]["input_tokens"] == 30
     assert body["llm"]["cached_input_tokens"] == 0
     assert body["llm"]["reasoning_tokens"] == 0
     assert body["llm"]["output_tokens"] == 12
-    assert body["sandbox"]["event_count"] == 1
-    assert Decimal(body["sandbox"]["total_cost_usd"]) == Decimal("0.003")
-    assert body["sandbox"]["duration_ms"] == 4000
     assert Decimal(body["cost_by_provider"]["fireworks"]) == Decimal("0.003")
-    assert Decimal(body["cost_by_provider"]["e2b"]) == Decimal("0.003")
     assert Decimal(body["credit_granted_usd"]) == Decimal("10.0000000000")
-    assert Decimal(body["credit_used_usd"]) == Decimal("0.006")
-    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.9940000000")
+    assert Decimal(body["credit_used_usd"]) == Decimal("0.003")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.9970000000")
     assert body["credit_exhausted"] is False
     assert body["next_credit_expiration_at"] is not None
     assert body["billing_plan"] == "free"
@@ -253,85 +244,6 @@ def test_get_organization_usage_ignores_expired_and_deleted_grants() -> None:
     assert body["next_credit_expiration_at"] is not None
 
 
-def test_get_agent_cost_summary_filters_by_agent() -> None:
-    with build_test_client() as client:
-        org_a, ctx_a = _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[
-                _llm_row(total=Decimal("0.005"), input_tokens=50, output_tokens=20),
-                _sandbox_row(total=Decimal("0.010"), duration_ms=8000),
-            ],
-        )
-        response = client.get(
-            f"/v1/costs/agents/{ctx_a['agent_id']}",
-            headers={"Authorization": "Bearer test-api-key-a"},
-        )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["scope_kind"] == "agent"
-    assert body["scope_id"] == ctx_a["agent_id"]
-    assert body["event_count"] == 2
-    assert Decimal(body["total_cost_usd"]) == Decimal("0.015")
-    assert body["llm"]["input_tokens"] == 50
-    assert body["sandbox"]["duration_ms"] == 8000
-
-
-def test_get_agent_cost_summary_rejects_cross_org_agent() -> None:
-    with build_test_client() as client:
-        _, ctx_a = _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[],
-        )
-        _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-b",
-            cost_rows=[],
-        )
-        response = client.get(
-            f"/v1/costs/agents/{ctx_a['agent_id']}",
-            headers={"Authorization": "Bearer test-api-key-b"},
-        )
-    assert response.status_code == 403
-
-
-def test_get_session_cost_summary_filters_by_session() -> None:
-    with build_test_client() as client:
-        org_a, ctx_a = _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[
-                _llm_row(total=Decimal("0.0004"), input_tokens=4, output_tokens=1),
-            ],
-        )
-        response = client.get(
-            f"/v1/costs/sessions/{ctx_a['session_id']}",
-            headers={"Authorization": "Bearer test-api-key-a"},
-        )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["scope_kind"] == "session"
-    assert body["scope_id"] == ctx_a["session_id"]
-    assert body["event_count"] == 1
-    assert Decimal(body["total_cost_usd"]) == Decimal("0.0004")
-
-
-def test_get_session_cost_summary_returns_404_for_unknown_session() -> None:
-    with build_test_client() as client:
-        _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[],
-        )
-        response = client.get(
-            "/v1/costs/sessions/ses_does_not_exist",
-            headers={"Authorization": "Bearer test-api-key-a"},
-        )
-    assert response.status_code == 404
-
-
 def _llm_row(
     *,
     total: Decimal,
@@ -349,29 +261,13 @@ def _llm_row(
     }
 
 
-def _sandbox_row(
-    *,
-    total: Decimal,
-    duration_ms: int,
-) -> dict[str, object]:
-    return {
-        "event_kind": "e2b_sandbox_runtime",
-        "provider": "e2b",
-        "managed": True,
-        "duration_ms": duration_ms,
-        "cpu_count": 2,
-        "memory_mb": 512,
-        "total_cost_usd": total,
-    }
-
-
 def _seed_org_with_costs(
     app,
     *,
     api_key: str,
     cost_rows: list[dict[str, object]],
 ) -> tuple[str, dict[str, str]]:
-    """Seed an org + agent + session and insert cost_events rows inline."""
+    """Seed an org and insert cost_events rows inline."""
 
     async def seed() -> tuple[str, dict[str, str]]:
         session_factory = app.state.db_session_factory
@@ -383,58 +279,24 @@ def _seed_org_with_costs(
             )
             organization_id = auth_context.organization_id
 
-            agent_id = f"agt_{api_key.replace('-', '_')}"
-            version_id = f"ver_{api_key.replace('-', '_')}"
-            session_id = f"ses_{api_key.replace('-', '_')}"
-
-            agent = Agent(
-                id=agent_id,
-                name="test-agent",
-                organization_id=organization_id,
-            )
-            version = Version(
-                id=version_id,
-                agent=agent,
-                manifest_json={},
-                source_bundle_key="bundle-key",
-            )
-            session_record = SessionRecord(
-                id=session_id,
-                organization_id=organization_id,
-                agent_id=agent_id,
-                version_id=version_id,
-                status=SessionStatus.IDLE.value,
-            )
-            session.add_all([agent, version, session_record])
-            await session.commit()
-
             for idx, row in enumerate(cost_rows):
                 session.add(
                     CostEvent(
                         id=f"cost_{api_key.replace('-', '_')}_{idx}",
                         organization_id=organization_id,
-                        agent_id=agent_id,
-                        version_id=version_id,
-                        session_id=session_id,
                         event_kind=row["event_kind"],
                         provider=row["provider"],
                         managed=row["managed"],
                         model=row.get("model"),
                         input_tokens=row.get("input_tokens"),
                         output_tokens=row.get("output_tokens"),
-                        cpu_count=row.get("cpu_count"),
-                        memory_mb=row.get("memory_mb"),
                         duration_ms=row.get("duration_ms"),
                         total_cost_usd=row["total_cost_usd"],
                     )
                 )
             await session.commit()
 
-            return organization_id, {
-                "agent_id": agent_id,
-                "version_id": version_id,
-                "session_id": session_id,
-            }
+            return organization_id, {}
 
     return asyncio.run(seed())
 

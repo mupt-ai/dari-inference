@@ -38,12 +38,8 @@ def create_lifespan(settings: Settings):
                 ),
                 "credentials_cipher_backend": settings.credentials_cipher_backend,
                 "database_backend": settings.database_backend,
-                "file_bucket": settings.file_bucket,
-                "file_upload_max_size_bytes": settings.file_upload_max_size_bytes,
                 "reload": settings.reload,
-                "sandbox_timeout_seconds": settings.sandbox_timeout_seconds,
-                "source_snapshot_store_backend": settings.source_snapshot_store_backend,
-                "source_snapshot_bucket": settings.source_snapshot_bucket,
+                "object_store_backend": settings.object_store_backend,
                 "supabase_configured": settings.supabase_configured,
             },
         )

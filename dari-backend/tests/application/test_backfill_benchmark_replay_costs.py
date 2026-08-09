@@ -22,7 +22,9 @@ from agent_host.db import RoutingRequest
 from routing_logs_test_support import log_env as log_env, routing_log_payload
 
 _SCRIPT_PATH = (
-    Path(__file__).resolve().parents[2] / "scripts" / "backfill_benchmark_replay_costs.py"
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "backfill_benchmark_replay_costs.py"
 )
 _MODULE_NAME = "backfill_benchmark_replay_costs"
 _spec = importlib.util.spec_from_file_location(_MODULE_NAME, _SCRIPT_PATH)

@@ -6,9 +6,9 @@ Dari has two related product surfaces:
 - **Managed Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, add benchmark scorecards ("evals"), bring provider keys, or define additional routers in YAML with custom rules.
 - **Router Core framework** lets you self-host the routing boundary with `@dari/router-core`, your own policy, and Pi AI or custom executors.
 
-This monorepo contains both product surfaces along with the web app, CLI, public docs, reusable routing core, and hosted-agent runtime.
+This monorepo contains the router platform along with the web app, CLI, public docs, and reusable routing core.
 
-[Documentation](https://docs.dari.dev) · [Dashboard](https://app.dari.dev) · [Public CLI](https://github.com/mupt-ai/dari-cli) · [Examples](https://github.com/mupt-ai/dari-dev-examples)
+[Documentation](https://docs.dari.dev) · [Dashboard](https://app.dari.dev) · [Public CLI](https://github.com/mupt-ai/dari-cli)
 
 ## Send a first routed request
 
@@ -91,7 +91,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | `dari-skill/` | Coding-agent instructions for configuring Dari routers | Mirrored to `mupt-ai/dari-skill` on release |
 | `dari-router-core/` | Pure TypeScript model-selection and cache-aware cost pipeline | Apache-2.0 package consumed from this monorepo; not yet registry-published |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
-| `dari-backend/` | Control plane API and hosted-agent worker | Hosted platform code; not mirrored as a standalone public repository |
+| `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-frontend/` | Authenticated dashboard | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-landing-page/` | Marketing site | Hosted site source in this monorepo |
@@ -110,7 +110,7 @@ cp .env.example .env
 # Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in .env.
 
 docker compose up -d --build \
-  postgres db-migrate api routing flue-worker web
+  postgres db-migrate api routing web
 
 docker compose ps
 ```
@@ -143,9 +143,6 @@ Run checks from the relevant project:
 
 # Web app browser smoke tier (isolated Compose + Playwright)
 (cd dari-frontend && bun install --frozen-lockfile && bunx playwright install chromium && bun run test:browser)
-
-# CLI/API/worker/routing system tier (no browser)
-bash e2e/scripts/run.sh
 ```
 
 Read [AGENTS.md](AGENTS.md) before changing the monorepo. Subprojects with their own `AGENTS.md` add more specific instructions.

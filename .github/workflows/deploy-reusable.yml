@@ -21,10 +21,6 @@ on:
         required: false
         type: boolean
         default: false
-      fast_session_worker_rollout:
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -155,10 +151,11 @@ jobs:
       # Do not set TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID here. The Temporal provider
       # validates it by calling Temporal Cloud during provider configuration, even
       # for routine -refresh=false app deploys with no Temporal changes. Keeping
-      # only the API key lets unchanged Temporal resources remain in state without
-      # making every app deploy depend on the bootstrap key's short TTL.
+      # only the API key lets the temporalcloud_* resources still in state be
+      # destroyed; drop it with the provider after the destroy applies.
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
+      TF_VAR_modal_token: ${{ secrets.MODAL_TOKEN }}
       TF_VAR_fireworks_api_key: ${{ secrets.FIREWORKS_API_KEY }}
       TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -169,7 +166,6 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
-      TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
@@ -270,20 +266,6 @@ jobs:
               --format='value(spec.containers[0].image)'
           }
 
-          worker_pool_json="$(gcloud beta run worker-pools describe agent-host-session-worker \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format=json)"
-          worker_image="$(jq -r '
-            .template.containers[0].image
-            // .spec.template.spec.containers[0].image
-            // empty
-          ' <<<"${worker_pool_json}")"
-          if [ -z "${worker_image}" ]; then
-            echo "Could not determine live image for agent-host-session-worker." >&2
-            exit 1
-          fi
-
           migration_job_json="$(gcloud run jobs describe agent-host-db-migrate \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
@@ -311,7 +293,6 @@ jobs:
           {
             echo "TF_VAR_cloud_run_image=${api_image}"
             echo "TF_VAR_routing_cloud_run_image=${routing_image}"
-            echo "TF_VAR_session_worker_pool_image=${worker_image}"
             echo "TF_VAR_db_migration_image=${migration_image}"
             echo "BOOTSTRAP_ROUTING_IMAGE=${bootstrap_routing_image}"
           } >> "${GITHUB_ENV}"
@@ -399,7 +380,6 @@ jobs:
     outputs:
       api_image: ${{ steps.api-image.outputs.api_image }}
       routing_image: ${{ steps.routing-image.outputs.routing_image }}
-      session_worker_image: ${{ steps.session-worker-image.outputs.session_worker_image }}
 
     env:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -407,7 +387,6 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       CLOUD_RUN_SERVICE_NAME: agent-host-api
       CLOUD_RUN_ROUTING_SERVICE_NAME: dari-routing
-      CLOUD_RUN_SESSION_WORKER_POOL_NAME: agent-host-session-worker
 
     steps:
       - name: Check out repository
@@ -441,11 +420,8 @@ jobs:
       - name: Build and push API image
         run: |
           set -eu
-          source dari-backend/pi-runtime-packages.env
           docker buildx build \
             --build-arg "GIT_SHA=${GITHUB_SHA}" \
-            --build-arg "MUPT_PI_NPM_VERSION=${MUPT_PI_NPM_VERSION}" \
-            --build-arg "PI_AI_NPM_VERSION=${PI_AI_NPM_VERSION}" \
             --cache-from "type=gha,scope=agent-host-api" \
             --cache-to "type=gha,scope=agent-host-api,mode=max,ignore-error=true" \
             -f dari-backend/services/api/Dockerfile \
@@ -468,22 +444,6 @@ jobs:
             -t "${{ steps.routing-image.outputs.routing_image }}" \
             --push \
             .
-
-      - name: Set Flue worker image name
-        id: session-worker-image
-        run: |
-          echo "session_worker_image=${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-flue-worker:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push Flue worker image
-        run: |
-          set -eu
-          docker buildx build \
-            --cache-from "type=gha,scope=agent-host-flue-worker" \
-            --cache-to "type=gha,scope=agent-host-flue-worker,mode=max,ignore-error=true" \
-            -f dari-backend/services/flue-worker/Dockerfile \
-            -t "${{ steps.session-worker-image.outputs.session_worker_image }}" \
-            --push \
-            dari-backend
 
       - name: Ensure API service exists
         run: |
@@ -514,32 +474,6 @@ jobs:
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             --quiet
-
-      - name: Ensure session worker pool exists
-        run: |
-          gcloud beta run worker-pools describe "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet \
-            >/dev/null
-
-      - name: Fast deploy session worker image
-        if: ${{ inputs.fast_session_worker_rollout }}
-        run: |
-          gcloud beta run worker-pools update "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
-            --image "${{ steps.session-worker-image.outputs.session_worker_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-          gcloud beta run worker-pools update-instance-split "${CLOUD_RUN_SESSION_WORKER_POOL_NAME}" \
-            --to-latest \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Blue/green deploy session worker image
-        if: ${{ !inputs.fast_session_worker_rollout }}
-        run: bash dari-backend/scripts/deploy_session_worker_blue_green.sh "${{ steps.session-worker-image.outputs.session_worker_image }}"
 
   apply-db-migrations:
     name: apply-db-migrations
@@ -847,10 +781,14 @@ jobs:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      # See apply-terraform: omit TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID so terraform
-      # output/verification does not validate the short-lived bootstrap key.
+      # Do not set TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID here. The Temporal provider
+      # validates it by calling Temporal Cloud during provider configuration, even
+      # for routine -refresh=false app deploys with no Temporal changes. Keeping
+      # only the API key lets the temporalcloud_* resources still in state be
+      # destroyed; drop it with the provider after the destroy applies.
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
+      TF_VAR_modal_token: ${{ secrets.MODAL_TOKEN }}
       TF_VAR_fireworks_api_key: ${{ secrets.FIREWORKS_API_KEY }}
       TF_VAR_openai_api_key: ${{ secrets.OPENAI_API_KEY }}
       TF_VAR_anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -861,14 +799,12 @@ jobs:
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
       TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
-      TF_VAR_sentry_dsn_worker: ${{ vars.SENTRY_DSN_WORKER }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}
       EXPECTED_ROUTING_IMAGE: ${{ needs.deploy.outputs.routing_image }}
-      EXPECTED_SESSION_WORKER_IMAGE: ${{ needs.deploy.outputs.session_worker_image }}
 
     steps:
       - name: Check out repository
@@ -974,11 +910,6 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             --format=json > routing-service.json
 
-          gcloud beta run worker-pools describe agent-host-session-worker \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --format=json > session-worker-pool.json
-
           python - <<'PY'
           import json
           import os
@@ -1007,8 +938,6 @@ jobs:
               api_service = json.load(handle)
           with open("routing-service.json", encoding="utf-8") as handle:
               routing_service = json.load(handle)
-          with open("session-worker-pool.json", encoding="utf-8") as handle:
-              session_worker_pool = json.load(handle)
 
           latest_created = find_first(api_service, "latestCreatedRevisionName")
           latest_ready = find_first(api_service, "latestReadyRevisionName")
@@ -1040,14 +969,6 @@ jobs:
           if routing_image != os.environ["EXPECTED_ROUTING_IMAGE"]:
               print(
                   f"Cloud Run routing service image mismatch: expected {os.environ['EXPECTED_ROUTING_IMAGE']}, got {routing_image}",
-                  file=sys.stderr,
-              )
-              sys.exit(1)
-
-          session_worker_image = find_image(session_worker_pool)
-          if session_worker_image != os.environ["EXPECTED_SESSION_WORKER_IMAGE"]:
-              print(
-                  f"Cloud Run session worker pool image mismatch: expected {os.environ['EXPECTED_SESSION_WORKER_IMAGE']}, got {session_worker_image}",
                   file=sys.stderr,
               )
               sys.exit(1)

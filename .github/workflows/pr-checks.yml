@@ -60,50 +60,6 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
-  flue-worker:
-    name: flue-worker
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    defaults:
-      run:
-        working-directory: dari-backend/services/flue-worker
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: agent_host
-          POSTGRES_USER: agent_host_app
-          POSTGRES_PASSWORD: agent_host_dev
-        ports:
-          - 54330:5432
-        options: >-
-          --health-cmd "pg_isready -U agent_host_app -d agent_host"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 20
-
-    env:
-      DATABASE_URL: postgres://agent_host_app:agent_host_dev@127.0.0.1:54330/agent_host
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: dari-backend/services/flue-worker/package-lock.json
-
-      - name: npm ci
-        run: npm ci
-
-      - name: typecheck
-        run: npm run typecheck
-
-      - name: test
-        run: npm test
-
   dari-cli:
     name: dari-cli
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -333,31 +289,6 @@ jobs:
 
       - name: build
         run: bun run build
-
-  e2e:
-    name: e2e
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 60
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: dari-cli/go.mod
-          cache: true
-          cache-dependency-path: dari-cli/go.sum
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Check Docker Compose
-        run: docker compose version
-
-      - name: Run deterministic e2e suite
-        run: bash e2e/scripts/run.sh
 
   detect-terraform-changes:
     name: detect-terraform-changes

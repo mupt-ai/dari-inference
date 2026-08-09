@@ -4,48 +4,33 @@ This is the Agent Host subproject inside the Dari monorepo. `CLAUDE.md` is a sym
 
 ## Architecture
 
-Agent Host is the private control plane and runtime backend for Dari.
+Agent Host is the private control plane backend for the Dari router platform.
 
 ### Product boundaries
 
-Keep hosted-agent/Flue deployment code visibly separate from router and shared
-platform code. In the API, hosted-agent routes live under
-`services/api/app/routes/v1/agent_runtime/`; router routes stay under
-`services/api/app/routes/v1/routing/` and eval routes under `.../evals/`.
-Shared auth/org/billing/credentials/admin routes stay at the v1 platform level.
+Router routes live under `services/api/app/routes/v1/routing/` and eval routes
+under `.../evals/`. Shared auth/org/billing/credentials/admin routes stay at
+the v1 platform level.
 
 ### Services
 
 - `services/api` — FastAPI HTTP control plane.
-  - Owns request auth, routing, validation, response shaping, OpenAPI, and SSE/event streaming.
-  - Starts or signals long-running work; it must not run agent execution inline.
+  - Owns request auth, routing, validation, response shaping, and OpenAPI.
   - Route modules should stay thin: parse input, call shared application services, translate errors.
-- `services/flue-worker` — TypeScript Flue session worker.
-  - Claims queued messages, owns leases/retries/session state, and runs Flue projects inside session-owned runtime sandboxes when provider credentials are configured.
-  - Mutates state through the database-backed worker APIs, not by calling public HTTP routes.
 
 ### Shared libraries
 
-- `libs/application` — use-case layer called by API and workers: publishing, source snapshots, sessions, organizations, credentials.
-- `libs/contracts` — wire schemas crossing process/API boundaries: manifest, public HTTP request/response bodies, SSE payloads, and worker payloads.
+- `libs/application` — use-case layer called by the API: routing, routing activity, organizations, credentials, billing, evals, admin.
+- `libs/contracts` — wire schemas crossing process/API boundaries: public HTTP request/response bodies.
 - `libs/domain` — core entities, IDs, state transitions, and business invariants.
 - `libs/db` — SQLAlchemy models, repositories, async engine/session setup, and Alembic migrations. This is the canonical schema.
-- `libs/execution` — provider/runtime integration: object stores, credential ciphers, routing/model helpers, and compatibility helpers for stored versions.
+- `libs/execution` — provider integration: object stores, credential ciphers, managed provider keys, cost tracking.
 - `libs/observability` — telemetry helpers that must not log request bodies, auth headers, bearer tokens, or secrets.
-
-### Flue execution flow
-
-1. Agent source is a normal Flue project with a minimal `dari.yml` (`name` plus optional runtime `sandbox.env`/`sandbox.secrets`).
-2. Publishing captures a source snapshot, validates declared credentials, derives server-owned Flue runtime metadata, and persists agent/version records.
-3. The TypeScript Flue worker claims queued messages from the database, acquires the session-owned Flue runtime sandbox, checks out the pinned source bundle inside that sandbox, installs/builds the Flue Node target there, starts `dist/server.mjs` in the sandbox, and invokes the named agent through Flue's public `/agents/<name>/<id>` HTTP surface for the bounded turn.
-4. The worker injects declared environment variables and resolved secrets into the sandboxed Node server, records events, updates message status, shuts the server down cleanly for SQLite checkpointing, and persists durable Flue state for the next turn.
 
 ## Dependency and layering rules
 
-- `services/api` and `services/flue-worker` must call shared code or shared contracts where practical; do not duplicate business logic across services.
-- Workers must not call the public HTTP API to mutate internal state.
 - Canonical persistence lives in `libs/db`; services must not redeclare database models.
-- Provider-specific code belongs in `libs/execution`, not API or worker route/activity glue.
+- Provider-specific code belongs in `libs/execution`, not API route glue.
 - Reusable public API schemas belong in `libs/contracts`, not inline in `services/api/.../views.py`.
 - Generic boundary/coercion helpers (for example non-empty payload fields, diagnostic coercions, decimals, datetimes, UTF-8 truncation, JSON sizing, and safe object-key path parts) belong in `libs/contracts/src/agent_host/contracts/helpers/*`; do not add private copies in feature modules.
 - Keep the public API provider-neutral even if the execution layer supports multiple providers.
@@ -67,7 +52,7 @@ uv sync --group dev --frozen
 uv run pytest tests
 
 # Single test / filter
-uv run pytest tests/application/test_publishing.py -k flue -q
+uv run pytest tests/application/test_routing.py -q
 
 # Format + lint
 uv run ruff format .
@@ -81,7 +66,6 @@ uv run pre-commit run --all-files --show-diff-on-failure
 
 # Per-service tests
 (cd services/api && uv sync --group dev --frozen && uv run pytest -q)
-(cd services/flue-worker && npm ci && npm test)
 
 # Alembic — always autogenerate structural migrations
 uv run alembic -c libs/db/alembic.ini revision --autogenerate -m "..."
@@ -102,17 +86,6 @@ uv run alembic -c libs/db/alembic.ini upgrade head
 - Keep user-visible filenames/paths separate from internal storage keys.
 - Normalize user-supplied names at ingress.
 - Store provider-specific object locations as internal metadata rather than exposing them through the public API.
-- For provider-prepared runtimes, `prepared_ref` is the durable Agent Host handle, not necessarily the exact provider launch reference.
-  - For E2B, `metadata_json.build_id` identifies the exact prepared build.
-  - The execution launch reference is derived by the provider adapter, currently `prepared_ref:build_id`.
-  - `metadata_json.template_id` is provider-native diagnostic/cleanup metadata only.
-
-## Session behavior
-
-- Session state is durable in the platform database.
-- At most one active execution handles a session while it is in use.
-- New messages queue against the active execution when one exists.
-- Idle sessions can stop active execution and later resume under the same `session_id`.
 
 ## Terraform
 
@@ -148,5 +121,3 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 - GCP projects: `dari-agent-host-dev`, `dari-agent-host-prod`
 - Environments: `dev`, `prod`
 - Terraform root: `terraform/`
-- Session worker pool: `agent-host-session-worker`
-- Session idle timeout target: about 30 minutes, aligned with E2B idle windows.

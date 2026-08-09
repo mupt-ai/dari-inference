@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import {
   ArrowRightLeft,
-  Bot,
   Plus,
   Route as RouteIcon,
-  Sliders,
   Users,
   X,
 } from "lucide-react";
@@ -24,7 +22,6 @@ export function OrganizationDetail({
   switchingOrgId,
   onBack,
   onGrant,
-  onUpdateLimit,
   onSwitch,
   updatingRouterId,
   onUpdateRouterRetention,
@@ -34,7 +31,6 @@ export function OrganizationDetail({
   switchingOrgId: string | null;
   onBack: () => void;
   onGrant: () => void;
-  onUpdateLimit: () => void;
   onSwitch: (org: AdminOrganizationSummary) => Promise<void>;
   updatingRouterId: string | null;
   onUpdateRouterRetention: (
@@ -78,15 +74,6 @@ export function OrganizationDetail({
                 ? "Switching…"
                 : "Switch To Org"}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onUpdateLimit}
-            className="gap-2"
-          >
-            <Sliders className="h-4 w-4" />
-            Update Limit
-          </Button>
           <Button type="button" onClick={onGrant} className="gap-2">
             <Plus className="h-4 w-4" />
             Grant Credits
@@ -103,21 +90,15 @@ export function OrganizationDetail({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-px overflow-hidden border border-border bg-border sm:grid-cols-4">
         <Stat
           label="Credits Remaining"
           value={formatUsd(org.credit_remaining_usd)}
           emphasized
         />
         <Stat label="Spent" value={formatUsd(org.credit_used_usd)} />
-        <Stat
-          label="Concurrency"
-          value={formatCount(org.outstanding_message_limit)}
-        />
         <Stat label="Users" value={formatCount(detail.users.length)} />
-        <Stat label="Agents" value={formatCount(org.agent_count)} />
         <Stat label="Routers" value={formatCount(detail.routers.length)} />
-        <Stat label="Sessions" value={formatCount(org.session_count)} />
       </div>
 
       <div className="space-y-6">
@@ -133,7 +114,6 @@ export function OrganizationDetail({
             empty="No Users In This Organization."
             headers={[
               { key: "user", label: "User" },
-              { key: "sessions", label: "Sessions", align: "right" },
               { key: "spend", label: "Spend", align: "right" },
             ]}
             rows={detail.users.map((user) => ({
@@ -151,55 +131,9 @@ export function OrganizationDetail({
                     ) : null}
                   </div>
                 ),
-                sessions: (
-                  <span className="tabular-nums">
-                    {formatCount(user.session_count)}
-                  </span>
-                ),
                 spend: (
                   <span className="tabular-nums">
                     {formatUsd(user.total_cost_usd)}
-                  </span>
-                ),
-              },
-            }))}
-          />
-        </section>
-
-        <section className="border border-border p-4">
-          <div className="mb-2 flex items-center gap-2">
-            <Bot className="h-4 w-4 text-muted-foreground" />
-            <h3 className="flex-1 text-sm font-medium">Agents</h3>
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {detail.agents.length}
-            </span>
-          </div>
-          <DataTable
-            empty="No Agents Yet."
-            headers={[
-              { key: "agent", label: "Agent" },
-              { key: "sessions", label: "Sessions", align: "right" },
-              { key: "spend", label: "Spend", align: "right" },
-            ]}
-            rows={detail.agents.map((agent) => ({
-              key: agent.id,
-              cells: {
-                agent: (
-                  <div className="min-w-0">
-                    <div className="truncate">{agent.name}</div>
-                    <div className="truncate font-mono text-xs text-muted-foreground">
-                      {agent.id}
-                    </div>
-                  </div>
-                ),
-                sessions: (
-                  <span className="tabular-nums">
-                    {formatCount(agent.session_count)}
-                  </span>
-                ),
-                spend: (
-                  <span className="tabular-nums">
-                    {formatUsd(agent.total_cost_usd)}
                   </span>
                 ),
               },

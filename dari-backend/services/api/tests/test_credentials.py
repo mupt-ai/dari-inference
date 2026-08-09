@@ -8,15 +8,11 @@ from agent_host.contracts import (
     SubscriptionOAuthProvider,
 )
 from tests.helpers import (
-    build_archive_bytes,
     build_test_client,
-    create_ready_source_snapshot,
-    ensure_test_manifest_sandbox_credential,
     install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
 
-_MANIFEST_SANDBOX = {"secrets": ["E2B_API_KEY"]}
 
 
 class FakeSubscriptionOAuthClient:
@@ -339,44 +335,3 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
     assert deleted.status_code == 403
     assert personal_deleted.status_code == 200
     assert personal_deleted.json()["id"] == completed.json()["id"]
-
-
-def test_publish_rejects_unresolved_flue_runtime_credential() -> None:
-    archive_bytes = build_archive_bytes(
-        secrets=["OPENAI_API_KEY"],
-        sandbox=_MANIFEST_SANDBOX,
-    )
-
-    with build_test_client() as client:
-        owner_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        managed_key = client.post(
-            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
-            headers=_auth_headers(owner_token),
-            json={"device_name": "test-machine"},
-        ).json()["api_key"]
-
-        source_snapshot_id = create_ready_source_snapshot(
-            client=client,
-            archive_bytes=archive_bytes,
-            api_key=managed_key,
-        )
-        ensure_test_manifest_sandbox_credential(client.app, api_key=managed_key)
-        response = client.post(
-            "/v1/agents",
-            headers=_auth_headers(managed_key),
-            json={
-                "name": "support-agent",
-                "source_snapshot_id": source_snapshot_id,
-            },
-        )
-
-    assert response.status_code == 400
-    assert "OPENAI_API_KEY" in response.text

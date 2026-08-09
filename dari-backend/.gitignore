@@ -15,7 +15,6 @@ override.tf.json
 .env
 node_modules/
 node_modules
-services/flue-worker/dist/
 .venv/
 .pytest_cache/
 __pycache__/

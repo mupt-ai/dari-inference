@@ -18,11 +18,6 @@ output "routing_service_name" {
   value       = google_cloud_run_v2_service.routing.name
 }
 
-output "session_worker_pool_name" {
-  description = "Cloud Run session worker pool name."
-  value       = google_cloud_run_v2_worker_pool.worker.name
-}
-
 output "cloud_run_service_url" {
   description = "Public URL for the Cloud Run API service."
   value       = google_cloud_run_v2_service.api.uri

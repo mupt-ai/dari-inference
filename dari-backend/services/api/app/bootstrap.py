@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import timedelta
 from fastapi import FastAPI
 from google.cloud import kms, storage
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -12,13 +11,9 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     AdminService,
-    AgentPublishingService,
-    AgentWebhookService,
     BillingService,
     CostEventService,
     EvalService,
-    FileService,
-    MessageService,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     OrganizationService,
@@ -26,16 +21,9 @@ from agent_host.application import (
     RoutingActivityService,
     RoutingConversationService,
     RoutingRequestLogService,
-    SessionBatchService,
-    SessionService,
-    StorageBindingService,
-    SourceSnapshotService,
     StripeSdkCheckoutClient,
-    WorkspaceArchiveService,
-    UrlLibWebhookHttpDispatcher,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
-from agent_host.domain import ExecutionBackendProvider
 from agent_host.execution import (
     CostEventRepository,
     GcsObjectStore,
@@ -43,15 +31,10 @@ from agent_host.execution import (
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
-    LocalSessionSandboxBackend,
     ManagedCredentialResolver,
     ManagedKeyConfig,
-    ModalSessionSandboxBackend,
     OrganizationCredentialResolver,
-    E2BSessionSandboxBackend,
     RoutingUsageRecorder,
-    SessionSandboxBackendRegistry,
-    SessionSandboxManager,
     SubscriptionOAuthClient,
 )
 from agent_host.execution.oauth_connections import (
@@ -69,10 +52,6 @@ class ApiDependencies:
     session_factory: async_sessionmaker[AsyncSession]
     object_store: InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore
     supabase_jwt_verifier: SupabaseJwtVerifier | None
-    source_snapshot_service: SourceSnapshotService
-    file_service: FileService
-    agent_publishing_service: AgentPublishingService
-    agent_webhook_service: AgentWebhookService
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
@@ -81,15 +60,10 @@ class ApiDependencies:
     routing_conversation_service: RoutingConversationService
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
-    message_service: MessageService
-    storage_binding_service: StorageBindingService
-    session_service: SessionService
-    session_batch_service: SessionBatchService
     cost_event_service: CostEventService
     routing_usage_recorder: RoutingUsageRecorder
     admin_service: AdminService
     billing_service: BillingService
-    workspace_archive_service: WorkspaceArchiveService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -115,56 +89,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             openai_api_key=settings.openai_api_key,
             anthropic_api_key=settings.anthropic_api_key,
             meta_ai_api_key=settings.meta_ai_api_key,
-            e2b_api_key=settings.e2b_api_key,
-            modal_token=settings.modal_token,
         ),
     )
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
-    agent_webhook_service = AgentWebhookService(
-        credential_cipher=credential_cipher,
-        dispatcher=UrlLibWebhookHttpDispatcher(
-            allow_private_networks=not settings.is_prod,
-            require_https=settings.is_prod,
-        ),
-        public_api_base_url=settings.public_api_base_url,
-        session_factory=session_factory,
-    )
-    message_service = MessageService(
-        cost_event_service,
-        lifecycle_webhook_service=agent_webhook_service,
-    )
-    session_service = SessionService(
-        credential_resolver=organization_credential_resolver,
-        credential_cipher=credential_cipher,
-    )
-    source_snapshot_bucket = settings.source_snapshot_bucket or "source-snapshots"
-    session_sandbox_manager = SessionSandboxManager(
-        session_factory,
-        object_store=object_store,
-        source_snapshot_bucket=source_snapshot_bucket,
-        credential_resolver=managed_credential_resolver,
-        backend_registry=SessionSandboxBackendRegistry(
-            {
-                ExecutionBackendProvider.E2B: (
-                    LocalSessionSandboxBackend(
-                        root_dir=settings.local_runtime_sandbox_root
-                    )
-                    if settings.session_sandbox_backend == "local"
-                    else E2BSessionSandboxBackend()
-                ),
-                ExecutionBackendProvider.MODAL: (
-                    LocalSessionSandboxBackend(
-                        root_dir=settings.local_runtime_sandbox_root
-                    )
-                    if settings.session_sandbox_backend == "local"
-                    else ModalSessionSandboxBackend()
-                ),
-            }
-        ),
-        sandbox_timeout_seconds=settings.sandbox_timeout_seconds,
-        max_source_snapshot_archive_size_bytes=settings.source_snapshot_max_size_bytes,
-    )
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
@@ -176,24 +104,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         supabase_jwt_verifier=(
             SupabaseJwtVerifier(settings) if settings.supabase_configured else None
         ),
-        source_snapshot_service=SourceSnapshotService(
-            bucket=settings.source_snapshot_bucket,
-            object_store=object_store,
-            max_archive_size_bytes=settings.source_snapshot_max_size_bytes,
-        ),
-        file_service=FileService(
-            bucket=settings.file_bucket,
-            object_store=object_store,
-            max_size_bytes=settings.file_upload_max_size_bytes,
-        ),
-        agent_publishing_service=AgentPublishingService(
-            object_store=object_store,
-            organization_credential_resolver=managed_credential_resolver,
-            max_source_snapshot_archive_size_bytes=(
-                settings.source_snapshot_max_size_bytes
-            ),
-        ),
-        agent_webhook_service=agent_webhook_service,
         organization_service=organization_service,
         organization_credential_service=organization_credential_service,
         organization_credential_oauth_service=OrganizationCredentialOAuthService(
@@ -221,26 +131,12 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             else None
         ),
         eval_service=EvalService(),
-        message_service=message_service,
-        storage_binding_service=StorageBindingService(
-            credential_resolver=organization_credential_resolver,
-        ),
-        session_service=session_service,
-        session_batch_service=SessionBatchService(
-            session_service=session_service,
-            message_service=message_service,
-            lifecycle_webhook_service=agent_webhook_service,
-        ),
         cost_event_service=cost_event_service,
         routing_usage_recorder=RoutingUsageRecorder(
             CostEventRepository(session_factory)
         ),
         admin_service=AdminService(),
         billing_service=billing_service,
-        workspace_archive_service=WorkspaceArchiveService(
-            session_sandbox_manager=session_sandbox_manager,
-            timeout_seconds=settings.sandbox_timeout_seconds,
-        ),
     )
 
 
@@ -255,10 +151,6 @@ def apply_app_state(
     app.state.db_session_factory = dependencies.session_factory
     app.state.object_store = dependencies.object_store
     app.state.supabase_jwt_verifier = dependencies.supabase_jwt_verifier
-    app.state.source_snapshot_service = dependencies.source_snapshot_service
-    app.state.file_service = dependencies.file_service
-    app.state.agent_publishing_service = dependencies.agent_publishing_service
-    app.state.agent_webhook_service = dependencies.agent_webhook_service
     app.state.organization_service = dependencies.organization_service
     app.state.organization_credential_service = (
         dependencies.organization_credential_service
@@ -271,15 +163,10 @@ def apply_app_state(
     app.state.routing_conversation_service = dependencies.routing_conversation_service
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service
-    app.state.message_service = dependencies.message_service
-    app.state.storage_binding_service = dependencies.storage_binding_service
-    app.state.session_service = dependencies.session_service
-    app.state.session_batch_service = dependencies.session_batch_service
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.routing_usage_recorder = dependencies.routing_usage_recorder
     app.state.admin_service = dependencies.admin_service
     app.state.billing_service = dependencies.billing_service
-    app.state.workspace_archive_service = dependencies.workspace_archive_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:
@@ -305,19 +192,11 @@ async def initialize_database_if_needed(
 def build_object_store(
     settings: Settings,
 ) -> InMemoryObjectStore | FileSystemObjectStore | GcsObjectStore:
-    if settings.source_snapshot_store_backend == "memory":
-        return InMemoryObjectStore(upload_base_url=settings.public_api_base_url)
-    if settings.source_snapshot_store_backend == "filesystem":
-        return FileSystemObjectStore(
-            root=settings.source_snapshot_filesystem_root,
-            upload_base_url=settings.public_api_base_url,
-        )
-    return GcsObjectStore(
-        client=storage.Client(),
-        upload_url_ttl=timedelta(
-            seconds=settings.source_snapshot_upload_url_ttl_seconds
-        ),
-    )
+    if settings.object_store_backend == "memory":
+        return InMemoryObjectStore()
+    if settings.object_store_backend == "filesystem":
+        return FileSystemObjectStore(root=settings.object_store_filesystem_root)
+    return GcsObjectStore(client=storage.Client())
 
 
 def build_billing_service(settings: Settings) -> BillingService:

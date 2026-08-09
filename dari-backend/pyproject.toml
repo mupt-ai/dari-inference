@@ -66,8 +66,6 @@ include-package-data = true
 packages = [
   "agent_host",
   "agent_host.application",
-  "agent_host.application.agent_packaging",
-  "agent_host.application.agent_packaging.flue_project",
   "agent_host.application.public_benchmark_evals",
   "agent_host.application.public_benchmark_evals.benchmarks",
   "agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis",
@@ -75,19 +73,13 @@ packages = [
   "agent_host.application.public_benchmark_evals.benchmarks.scale_ai",
   "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
   "agent_host.application.routing_activity",
-  "agent_host.application.starter_agent_templates",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
   "agent_host.db",
   "agent_host.domain",
   "agent_host.execution",
-  "agent_host.execution.adapters",
   "agent_host.execution.cost_tracking",
   "agent_host.execution.oauth_connections",
-  "agent_host.execution.runtime",
-  "agent_host.execution.sandboxes",
-  "agent_host.execution.sandboxes.e2b",
-  "agent_host.execution.sandboxes.modal",
   "agent_host.execution.storage",
   "agent_host.observability",
 ]
@@ -95,8 +87,6 @@ packages = [
 [tool.setuptools.package-dir]
 agent_host = "libs/db/src/agent_host"
 "agent_host.application" = "libs/application/src/agent_host/application"
-"agent_host.application.agent_packaging" = "libs/application/src/agent_host/application/agent_packaging"
-"agent_host.application.agent_packaging.flue_project" = "libs/application/src/agent_host/application/agent_packaging/flue_project"
 "agent_host.application.public_benchmark_evals" = "libs/application/src/agent_host/application/public_benchmark_evals"
 "agent_host.application.public_benchmark_evals.benchmarks" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks"
 "agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/artificial_analysis"
@@ -104,25 +94,17 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.application.public_benchmark_evals.benchmarks.scale_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/scale_ai"
 "agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
 "agent_host.application.routing_activity" = "libs/application/src/agent_host/application/routing_activity"
-"agent_host.application.starter_agent_templates" = "libs/application/src/agent_host/application/starter_agent_templates"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"
 "agent_host.db" = "libs/db/src/agent_host/db"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
-"agent_host.execution.adapters" = "libs/execution/src/agent_host/execution/adapters"
 "agent_host.execution.cost_tracking" = "libs/execution/src/agent_host/execution/cost_tracking"
 "agent_host.execution.oauth_connections" = "libs/execution/src/agent_host/execution/oauth_connections"
-"agent_host.execution.runtime" = "libs/execution/src/agent_host/execution/runtime"
-"agent_host.execution.sandboxes" = "libs/execution/src/agent_host/execution/sandboxes"
-"agent_host.execution.sandboxes.e2b" = "libs/execution/src/agent_host/execution/sandboxes/e2b"
-"agent_host.execution.sandboxes.modal" = "libs/execution/src/agent_host/execution/sandboxes/modal"
 "agent_host.execution.storage" = "libs/execution/src/agent_host/execution/storage"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"
 
 [tool.setuptools.package-data]
 "agent_host.application" = [
   "public_benchmark_evals/benchmarks/*/*.json",
-  "starter_agent_templates/hello-flue/*",
-  "starter_agent_templates/hello-flue/agents/*",
 ]

@@ -6,7 +6,6 @@ from fastapi import APIRouter
 
 from app.constants import PUBLIC_API_PREFIX
 from app.routes.v1.admin.views import router as admin_router
-from app.routes.v1.agent_runtime import router as agent_runtime_router
 from app.routes.v1.auth.views import router as auth_router
 from app.routes.v1.billing.views import router as billing_router
 from app.routes.v1.costs.views import router as costs_router
@@ -30,7 +29,3 @@ router.include_router(admin_router)
 router.include_router(model_router)
 router.include_router(routing_activity_router)
 router.include_router(evals_router)
-
-# Hosted-agent/Flue compatibility surfaces. Keep this grouped so new router or
-# platform routes do not accidentally couple to the deployment/session runtime.
-router.include_router(agent_runtime_router)

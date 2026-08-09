@@ -7,7 +7,7 @@ import {
   EmptyState,
 } from "@/components/admin/AdminFeedback";
 import { OrganizationDetail } from "@/components/admin/OrganizationDetail";
-import { GrantSheet, LimitSheet } from "@/components/admin/OrganizationSheets";
+import { GrantSheet } from "@/components/admin/OrganizationSheets";
 import { OrganizationSearchResults } from "@/components/admin/OrganizationSearchResults";
 import {
   Card,
@@ -47,7 +47,6 @@ export function OrganizationAdminPanel({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [grantOpen, setGrantOpen] = useState(false);
-  const [limitOpen, setLimitOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
   const [updatingRouterId, setUpdatingRouterId] = useState<string | null>(null);
 
@@ -134,13 +133,6 @@ export function OrganizationAdminPanel({
     void refreshDetail();
   };
 
-  const handleLimitUpdated = (orgName: string, limit: number) => {
-    setError(null);
-    setInfo(`Set ${orgName} concurrency limit to ${limit}.`);
-    setLimitOpen(false);
-    void refreshDetail();
-  };
-
   const updateRouterRetention = async (
     router: AdminRouterSummary,
     zdr: boolean,
@@ -197,8 +189,8 @@ export function OrganizationAdminPanel({
             <div>
               <CardTitle className="text-base">Organizations</CardTitle>
               <CardDescription className="mt-1">
-                Search for an organization to inspect users, agents, and usage,
-                or grant credits.
+                Search for an organization to inspect users and usage, or grant
+                credits.
               </CardDescription>
             </div>
           </div>
@@ -242,7 +234,6 @@ export function OrganizationAdminPanel({
               switchingOrgId={switchingOrgId}
               onBack={clearSelection}
               onGrant={() => setGrantOpen(true)}
-              onUpdateLimit={() => setLimitOpen(true)}
               onSwitch={switchToOrganization}
               updatingRouterId={updatingRouterId}
               onUpdateRouterRetention={updateRouterRetention}
@@ -257,24 +248,12 @@ export function OrganizationAdminPanel({
       </Card>
 
       {selected ? (
-        <>
-          <GrantSheet
-            open={grantOpen}
-            onOpenChange={setGrantOpen}
-            target={{ id: selected.id, name: selected.name }}
-            onGranted={handleGranted}
-          />
-          <LimitSheet
-            open={limitOpen}
-            onOpenChange={setLimitOpen}
-            target={{
-              id: selected.id,
-              name: selected.name,
-              concurrencyLimit: selected.outstanding_message_limit,
-            }}
-            onUpdated={handleLimitUpdated}
-          />
-        </>
+        <GrantSheet
+          open={grantOpen}
+          onOpenChange={setGrantOpen}
+          target={{ id: selected.id, name: selected.name }}
+          onGranted={handleGranted}
+        />
       ) : null}
     </section>
   );

@@ -11,7 +11,6 @@ import pytest
 from agent_host.application import EvalNotFoundError, RouterTemplateNotFoundError
 from agent_host.contracts import (
     AdminGrantCreditsPayload,
-    AdminUpdateOrganizationLimitsPayload,
     AdminUpdateRouterRetentionPayload,
     RouterTemplateMutationPayload,
     RouterTemplateStoredConfigBody,
@@ -191,30 +190,6 @@ async def test_get_admin_organization_detail_translates_lookup_errors() -> None:
         )
 
     assert exc_info.value.status_code == 404
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("error", "status_code"),
-    [
-        (LookupError("missing"), 404),
-        (ValueError("bad limit"), 400),
-    ],
-)
-async def test_update_admin_organization_limits_translates_errors(
-    error: Exception,
-    status_code: int,
-) -> None:
-    with pytest.raises(HTTPException) as exc_info:
-        await admin_views.update_admin_organization_limits(
-            "org_123",
-            AdminUpdateOrganizationLimitsPayload(outstanding_message_limit=1),
-            _admin_user_id="admin_123",
-            session=object(),
-            admin_service=FakeAdminService(error),
-        )
-
-    assert exc_info.value.status_code == status_code
 
 
 @pytest.mark.asyncio

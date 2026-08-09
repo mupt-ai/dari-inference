@@ -7,19 +7,6 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class AdminAgentSummaryResponseBody(BaseModel):
-    """One agent shown in the admin dashboard."""
-
-    id: str
-    name: str
-    organization_id: str
-    organization_name: str
-    created_at: datetime
-    deleted_at: datetime | None = None
-    total_cost_usd: Decimal
-    session_count: int
-
-
 class AdminRouterSummaryResponseBody(BaseModel):
     """One router shown in the admin dashboard."""
 
@@ -42,7 +29,6 @@ class AdminUserSummaryResponseBody(BaseModel):
     email: str
     display_name: str | None = None
     created_at: datetime
-    session_count: int
     total_cost_usd: Decimal
 
 
@@ -59,9 +45,6 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
-    outstanding_message_limit: int
-    agent_count: int
-    session_count: int
 
 
 class AdminOrganizationSearchResponseBody(BaseModel):
@@ -75,12 +58,11 @@ class AdminOrganizationDetailResponseBody(BaseModel):
 
     organization: AdminOrganizationSummaryResponseBody
     users: list[AdminUserSummaryResponseBody]
-    agents: list[AdminAgentSummaryResponseBody]
     routers: list[AdminRouterSummaryResponseBody]
 
 
 class AdminGrantCreditsPayload(BaseModel):
-    """Grant managed-runtime credits to an organization."""
+    """Grant credits to an organization."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -88,14 +70,6 @@ class AdminGrantCreditsPayload(BaseModel):
     amount_usd: Decimal = Field(gt=0)
     note: str | None = Field(default=None, max_length=1000)
     expires_at: datetime | None = None
-
-
-class AdminUpdateOrganizationLimitsPayload(BaseModel):
-    """Update admin-managed organization limits."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    outstanding_message_limit: int = Field(ge=1)
 
 
 class AdminUpdateRouterRetentionPayload(BaseModel):

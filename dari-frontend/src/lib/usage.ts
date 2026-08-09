@@ -9,19 +9,12 @@ type CostLlmTotals = {
   output_tokens: number;
 };
 
-type CostSandboxTotals = {
-  event_count: number;
-  total_cost_usd: string;
-  duration_ms: number;
-};
-
 export type OrganizationUsage = {
   scope_kind: "organization";
   scope_id: string;
   event_count: number;
   total_cost_usd: string;
   llm: CostLlmTotals;
-  sandbox: CostSandboxTotals;
   cost_by_provider: Record<string, string>;
   credit_granted_usd: string;
   credit_used_usd: string;

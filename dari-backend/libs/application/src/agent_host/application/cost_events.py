@@ -11,30 +11,23 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
-    COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
     COST_EVENT_KIND_LLM_CALL,
     CostEventAggregateRow,
     Organization,
     OrganizationBillingSubscription,
     aggregate_cost_events_by_scope,
-    lookup_agent_for_principal,
-    lookup_session_for_principal,
     summarize_active_credit_grants,
 )
 
 from .constants import PRO_BILLING_SUBSCRIPTION_STATUSES
 from .errors import (
-    AgentAccessError,
-    AgentNotFoundError,
     OrganizationAccessError,
     OrganizationCreditExhaustedError,
     OrganizationNotFoundError,
-    SessionAccessError,
-    SessionNotFoundError,
 )
 
 
-CostScopeKind = Literal["organization", "agent", "session"]
+CostScopeKind = Literal["organization"]
 BillingPlan = Literal["free", "pro"]
 
 
@@ -51,24 +44,14 @@ class LlmCostBreakdown:
 
 
 @dataclass(frozen=True, slots=True)
-class SandboxCostBreakdown:
-    """E2B sandbox runtime spend rolled up for one scope."""
-
-    event_count: int = 0
-    total_cost_usd: Decimal = Decimal("0")
-    duration_ms: int = 0
-
-
-@dataclass(frozen=True, slots=True)
 class CostSummary:
-    """Totals for one scope (organization, agent, session)."""
+    """Totals for one organization scope."""
 
     scope_kind: CostScopeKind
     scope_id: str
     total_cost_usd: Decimal
     event_count: int
     llm: LlmCostBreakdown
-    sandbox: SandboxCostBreakdown
     cost_by_provider: dict[str, Decimal] = field(default_factory=dict)
     credit_granted_usd: Decimal | None = None
     credit_used_usd: Decimal | None = None
@@ -190,57 +173,6 @@ class CostEventService:
                 )
             raise OrganizationCreditExhaustedError(message)
 
-    async def get_agent_cost_summary(
-        self,
-        session: AsyncSession,
-        *,
-        agent_id: str,
-        principal_id: str,
-    ) -> CostSummary:
-        lookup = await lookup_agent_for_principal(
-            session,
-            agent_id=agent_id,
-            principal_id=principal_id,
-        )
-        if not lookup.exists:
-            raise AgentNotFoundError(f"Unknown agent {agent_id!r}.")
-        if lookup.record is None:
-            raise AgentAccessError(
-                f"Agent {agent_id!r} is not accessible to principal {principal_id!r}."
-            )
-        rows = await aggregate_cost_events_by_scope(
-            session,
-            scope="agent",
-            scope_id=agent_id,
-        )
-        return _build_summary("agent", agent_id, rows)
-
-    async def get_session_cost_summary(
-        self,
-        session: AsyncSession,
-        *,
-        session_id: str,
-        principal_id: str,
-    ) -> CostSummary:
-        lookup = await lookup_session_for_principal(
-            session,
-            session_id=session_id,
-            principal_id=principal_id,
-        )
-        if not lookup.exists:
-            raise SessionNotFoundError(f"Unknown session {session_id!r}.")
-        if lookup.record is None:
-            raise SessionAccessError(
-                f"Session {session_id!r} is not accessible to principal "
-                f"{principal_id!r}."
-            )
-        rows = await aggregate_cost_events_by_scope(
-            session,
-            scope="session",
-            scope_id=session_id,
-        )
-        return _build_summary("session", session_id, rows)
-
 
 def _build_summary(
     scope_kind: CostScopeKind,
@@ -255,7 +187,6 @@ def _build_summary(
     billing_subscription_current_period_end: datetime | None = None,
 ) -> CostSummary:
     llm = LlmCostBreakdown()
-    sandbox = SandboxCostBreakdown()
     cost_by_provider: dict[str, Decimal] = {}
     total_cost = Decimal("0")
     total_events = 0
@@ -275,12 +206,6 @@ def _build_summary(
                 reasoning_tokens=llm.reasoning_tokens + row.reasoning_tokens,
                 output_tokens=llm.output_tokens + row.output_tokens,
             )
-        elif row.event_kind == COST_EVENT_KIND_E2B_SANDBOX_RUNTIME:
-            sandbox = SandboxCostBreakdown(
-                event_count=sandbox.event_count + row.count,
-                total_cost_usd=sandbox.total_cost_usd + row.total_cost_usd,
-                duration_ms=sandbox.duration_ms + row.duration_ms,
-            )
 
     credit_remaining_usd: Decimal | None = None
     credit_exhausted: bool | None = None
@@ -295,7 +220,6 @@ def _build_summary(
         total_cost_usd=total_cost,
         event_count=total_events,
         llm=llm,
-        sandbox=sandbox,
         cost_by_provider=cost_by_provider,
         credit_granted_usd=credit_granted_usd,
         credit_used_usd=credit_used_usd,

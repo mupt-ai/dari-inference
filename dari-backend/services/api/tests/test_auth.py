@@ -123,7 +123,7 @@ def test_supabase_jwt_verifier_requires_supabase_config() -> None:
         SupabaseJwtVerifier(
             Settings(
                 credentials_cipher_backend="insecure",
-                source_snapshot_store_backend="memory",
+                object_store_backend="memory",
             )
         )
 
@@ -164,7 +164,7 @@ def test_supabase_jwt_verifier_decodes_and_caches_issuer(monkeypatch) -> None:
     verifier = SupabaseJwtVerifier(
         Settings(
             credentials_cipher_backend="insecure",
-            source_snapshot_store_backend="memory",
+            object_store_backend="memory",
             supabase_url="https://supabase.example/",
             supabase_publishable_key="pk_test",
         )
@@ -251,7 +251,7 @@ def test_supabase_jwt_verifier_validates_claims(
     verifier = SupabaseJwtVerifier(
         Settings(
             credentials_cipher_backend="insecure",
-            source_snapshot_store_backend="memory",
+            object_store_backend="memory",
             supabase_url="https://supabase.example",
             supabase_publishable_key="pk_test",
         )

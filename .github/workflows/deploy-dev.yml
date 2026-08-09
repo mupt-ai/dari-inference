@@ -38,4 +38,3 @@ jobs:
       skip_if_backend_missing: true
       always_run_migrations: true
       cancel_in_progress: true
-      fast_session_worker_rollout: true

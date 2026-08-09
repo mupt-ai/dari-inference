@@ -26,16 +26,16 @@ def test_fresh_rate_below_provider_minimum_uses_input():
     # Opus-4 has default Anthropic min of 4096. A 500-token prompt below
     # the threshold bills at the input rate, not cache-write.
     cost = RouterModelCost(input=15, output=75, cached_input=1.5, cache_write=18.75)
-    assert fresh_rate(cost, model_id="anthropic/claude-opus-4-6", prompt_tokens=500) == Decimal(
-        str(cost.input)
-    )
+    assert fresh_rate(
+        cost, model_id="anthropic/claude-opus-4-6", prompt_tokens=500
+    ) == Decimal(str(cost.input))
 
 
 def test_fresh_rate_at_or_above_provider_minimum_uses_cache_write():
     cost = RouterModelCost(input=15, output=75, cached_input=1.5, cache_write=18.75)
-    assert fresh_rate(cost, model_id="anthropic/claude-opus-4-6", prompt_tokens=4096) == Decimal(
-        str(cost.cache_write)
-    )
+    assert fresh_rate(
+        cost, model_id="anthropic/claude-opus-4-6", prompt_tokens=4096
+    ) == Decimal(str(cost.cache_write))
 
 
 def test_fresh_rate_falls_back_to_input_when_cache_write_is_zero():

@@ -23,7 +23,6 @@ from agent_host.application import (
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
-    SandboxCostBreakdown,
 )
 from agent_host.contracts import (
     CreateCreditCheckoutSessionPayload,
@@ -83,7 +82,6 @@ def _org() -> OrganizationSummary:
         slug="test-org",
         role=OrganizationRole.OWNER,
         created_at=NOW,
-        outstanding_message_limit=20,
     )
 
 
@@ -141,11 +139,6 @@ def _cost_summary() -> CostSummary:
             cached_input_tokens=2,
             reasoning_tokens=3,
             output_tokens=4,
-        ),
-        sandbox=SandboxCostBreakdown(
-            event_count=1,
-            total_cost_usd=Decimal("0.23"),
-            duration_ms=500,
         ),
         cost_by_provider={"fireworks": Decimal("1.00")},
         credit_remaining_usd=Decimal("5.00"),

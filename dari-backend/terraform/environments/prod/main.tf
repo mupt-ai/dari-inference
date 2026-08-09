@@ -6,6 +6,9 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
+    # Retained (without the temporal_cloud_namespace module) so Terraform can
+    # destroy the temporalcloud_* resources still present in state. Remove this
+    # provider once the post-hosting-removal apply has run in .
     temporalcloud = {
       source  = "temporalio/temporalcloud"
       version = "~> 1.3"
@@ -41,8 +44,6 @@ module "agent_host_stack" {
   routing_grpo_policy_endpoint       = var.routing_grpo_policy_endpoint
   routing_grpo_policy_model          = var.routing_grpo_policy_model
   routing_grpo_policy_token          = var.routing_grpo_policy_token
-  session_worker_pool_image          = var.session_worker_pool_image
-  worker_pool_manual_instance_count  = var.worker_pool_manual_instance_count
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
   db_deletion_protection             = true
@@ -60,15 +61,13 @@ module "agent_host_stack" {
   supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
-    ["E2B_API_KEY", "MODAL_TOKEN", "PREPARED_RUNTIME_REGISTRY_SERVICE_ACCOUNT_JSON"],
-    ["SENTRY_DSN_API", "SENTRY_DSN_WORKER"],
+    ["E2B_API_KEY", "MODAL_TOKEN"],
+    ["SENTRY_DSN_API"],
     ["POSTHOG_API_KEY"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
-    var.temporal_namespace_api_key_auth ? ["TEMPORAL_API_KEY"] : [],
   )
   sentry_dsn_api                       = var.sentry_dsn_api
   sentry_dsn_routing                   = var.sentry_dsn_routing
-  sentry_dsn_worker                    = var.sentry_dsn_worker
   manage_runtime_secret_versions       = var.manage_runtime_secret_versions
   e2b_api_key                          = var.e2b_api_key
   modal_token                          = var.modal_token
@@ -80,29 +79,7 @@ module "agent_host_stack" {
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
-  temporal_address                     = try(module.temporal_cloud_namespace[0].grpc_endpoint, null)
-  temporal_api_key = (
-    var.temporal_namespace_api_key_auth
-    ? try(module.temporal_cloud_namespace[0].runtime_api_key_token, null)
-    : null
-  )
-  # Temporal Cloud SDK auth expects the fully qualified namespace ID.
-  temporal_namespace       = try(module.temporal_cloud_namespace[0].id, null)
-  temporal_require_api_key = var.temporal_namespace_api_key_auth
-  temporal_task_queue      = "dari-sessions-${var.environment}"
-  vpc_connector_cidr       = "10.21.0.0/28"
-}
-
-module "temporal_cloud_namespace" {
-  count = var.temporal_cloud_enabled ? 1 : 0
-
-  source = "../../modules/temporal_cloud_namespace"
-
-  api_key_auth             = var.temporal_namespace_api_key_auth
-  enable_delete_protection = var.temporal_namespace_delete_protection
-  namespace_name           = coalesce(var.temporal_namespace_name, var.project_id)
-  regions                  = var.temporal_namespace_regions
-  retention_days           = var.temporal_namespace_retention_days
+  vpc_connector_cidr                   = "10.21.0.0/28"
 }
 
 moved {

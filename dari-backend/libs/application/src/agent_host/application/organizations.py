@@ -27,7 +27,6 @@ from agent_host.contracts import (
     SetOrganizationApiKeyAttributionRequest,
 )
 from agent_host.db import (
-    Agent,
     Organization,
     OrganizationApiKey,
     OrganizationCreditGrant,
@@ -309,12 +308,7 @@ class OrganizationService:
         *,
         user_id: str,
     ) -> OrganizationSummary:
-        """Soft-delete one organization. Owner only. Idempotent.
-
-        Cascades: all non-deleted agents in the organization are soft-deleted
-        in the same transaction so their hosted sessions stop accepting new
-        messages.
-        """
+        """Soft-delete one organization. Owner only. Idempotent."""
         organization, membership = await _require_admin_membership(
             session,
             organization_id=organization_id,
@@ -332,14 +326,6 @@ class OrganizationService:
         now = datetime.now(tz=UTC)
         if organization.deleted_at is None:
             organization.deleted_at = now
-            await session.execute(
-                update(Agent)
-                .where(
-                    Agent.organization_id == organization_id,
-                    Agent.deleted_at.is_(None),
-                )
-                .values(deleted_at=now)
-            )
             await session.commit()
         return self._build_organization_summary(organization, membership.role)
 
@@ -1173,7 +1159,6 @@ class OrganizationService:
             slug=organization.slug,
             role=role,
             created_at=normalize_utc(organization.created_at),
-            outstanding_message_limit=organization.outstanding_message_limit,
             is_personal=organization.personal_owner_user_id is not None,
         )
 

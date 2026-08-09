@@ -20,12 +20,10 @@ from agent_host.application import (
     CreatedCheckoutSession,
     StripeSdkCheckoutClient,
 )
-from agent_host.application.constants import PRO_ORGANIZATION_CONCURRENCY_LIMIT
 from agent_host.application.billing import (
     MAXIMUM_CREDIT_PURCHASE_USD,
     MINIMUM_CREDIT_PURCHASE_USD,
     MONTHLY_SUBSCRIPTION_CREDIT_USD,
-    _ensure_pro_organization_concurrency_limit,
     _grant_credit_once,
     _datetime_from_unix,
     _decode_stripe_subscription,
@@ -706,7 +704,6 @@ def test_subscription_checkout_webhook_grants_initial_invoice_once() -> None:
     assert subscriptions[0].provider_subscription_id == "sub_test_123"
     assert subscriptions[0].status == "active"
     assert organization is not None
-    assert organization.outstanding_message_limit == PRO_ORGANIZATION_CONCURRENCY_LIMIT
 
 
 def test_subscription_checkout_webhook_ignores_unknown_organization() -> None:
@@ -969,7 +966,6 @@ def test_stripe_invoice_webhook_grants_subscription_credits_idempotently() -> No
     assert grants[0].source_type == "stripe_invoice"
     assert grants[0].source_id == "in_paid_123"
     assert organization is not None
-    assert organization.outstanding_message_limit == PRO_ORGANIZATION_CONCURRENCY_LIMIT
 
 
 def test_subscription_changed_webhook_updates_subscription_state() -> None:
@@ -1456,11 +1452,6 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
                 )
                 assert row.status == "canceled"
                 assert row.deleted_at is not None
-                await _ensure_pro_organization_concurrency_limit(
-                    session,
-                    organization_id="org_missing",
-                    status="active",
-                )
 
     class DuplicateGrantSession:
         def __init__(self) -> None:
@@ -1496,10 +1487,7 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
             self.scalar_calls = 0
             self.commit_calls = 0
             self.rolled_back = False
-            self.organization = SimpleNamespace(
-                outstanding_message_limit=0,
-                deleted_at=None,
-            )
+            self.organization = SimpleNamespace(deleted_at=None)
 
         async def scalar(self, query):  # noqa: ANN001
             del query
@@ -1553,9 +1541,6 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
     assert upsert.rolled_back is True
     assert upsert.commit_calls == 2
     assert upsert.existing.status == "active"
-    assert upsert.organization.outstanding_message_limit == (
-        PRO_ORGANIZATION_CONCURRENCY_LIMIT
-    )
 
 
 def _billing(fake: FakeStripeClient) -> BillingService:
