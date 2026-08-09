@@ -31,10 +31,8 @@ test("creates and edits a router", async ({ page, request }) => {
   await page.goto("/routers/new");
   await expect(page.getByRole("heading", { name: "Create Router" })).toBeVisible();
 
-  await page
-    .getByRole("searchbox", { name: "Filter Models" })
-    .fill("GPT-5.6 Sol");
-  await page.getByRole("checkbox", { name: "Add GPT-5.6 Sol" }).check();
+  await page.getByRole("searchbox", { name: "Filter Models" }).fill("Kimi K3");
+  await page.getByRole("checkbox", { name: "Add Kimi K3" }).check();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 2 of 4: Evals")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();

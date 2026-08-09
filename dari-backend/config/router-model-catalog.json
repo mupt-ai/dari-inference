@@ -351,6 +351,36 @@
       }
     },
     {
+      "id": "fireworks/moonshotai/Kimi-K3",
+      "provider": "fireworks",
+      "display_name": "Kimi K3",
+      "native_model_id": "accounts/fireworks/models/kimi-k3",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": ["low", "high", "max"],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "average_output_tokens": {
+        "low": 117,
+        "high": 186,
+        "max": 248
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cached_input": 0.3,
+        "cache_write": 0
+      }
+    },
+    {
       "id": "fireworks/deepseek-ai/DeepSeek-V4-Pro",
       "provider": "fireworks",
       "display_name": "DeepSeek V4 Pro",
