@@ -50,10 +50,10 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
     CODEX_HEADERS["thread-id"],
   );
   expect(testState.providerCalls.at(-1)?.sessionId).toBe("codex-cache-key");
-  expect(testState.titleClaims).toHaveLength(2);
-  expect(testState.titleClaims.every(
-    (claim) => typeof claim.user_turn_key === "string",
-  )).toBeTrue();
+  expect(testState.titleEligibilityRequests).toEqual([
+    { requestId: "rreq_test", trigger: "user_turn" },
+    { requestId: "rreq_test", trigger: "user_turn" },
+  ]);
 });
 
 test("Codex title context uses the final user item from each client turn", async () => {
@@ -93,9 +93,9 @@ test("Codex title context uses the final user item from each client turn", async
   expect(titlePrompt).toContain("Implement the first genuine task");
   expect(titlePrompt).toContain("Implement the latest genuine task");
   expect(titlePrompt).not.toContain("Injected repository instructions");
-  expect(testState.titleClaims[0]).toMatchObject({
-    observed_user_turn_count: 2,
-    user_turn_key: expect.stringMatching(/^[0-9a-f]{64}$/),
+  expect(testState.titleEligibilityRequests[0]).toEqual({
+    requestId: "rreq_test",
+    trigger: "user_turn",
   });
 });
 

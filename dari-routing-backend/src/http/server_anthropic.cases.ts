@@ -261,8 +261,7 @@ test("Claude Code title and coding requests share identity without duplicate Dar
   expect(firstBody.dari_routing.conversation_id).not.toContain(
     sessionId,
   );
-  expect(testState.titleClaims).toHaveLength(1);
-  expect(testState.titleClaims[0]?.user_turn_key).toMatch(/^[0-9a-f]{64}$/);
+  expect(testState.titleEligibilityRequests).toHaveLength(1);
   expect(testState.titleRequests).toHaveLength(1);
   expect(testState.titleUpdates).toHaveLength(1);
   const titleRequest = testState.ingestPayloads.find(
@@ -271,7 +270,10 @@ test("Claude Code title and coding requests share identity without duplicate Dar
   const codingRequest = testState.ingestPayloads.find(
     (payload) => payload.has_tools === true,
   );
-  expect(testState.titleClaims[0]?.request_id).toBe(codingRequest?.request_id);
+  expect(testState.titleEligibilityRequests[0]).toEqual({
+    requestId: "rreq_test",
+    trigger: "user_turn",
+  });
   expect(titleRequest?.request_kind).toBe("other");
   expect(codingRequest?.request_kind).toBe("user_message");
 });
@@ -315,8 +317,9 @@ test("Claude Code user structured output remains a genuine user request", async 
   await drainBackgroundTelemetry();
 
   expect(testState.ingestPayloads.at(-1)?.request_kind).toBe("user_message");
-  expect(testState.titleClaims).toHaveLength(1);
-  expect(testState.titleClaims[0]?.user_turn_key).toMatch(/^[0-9a-f]{64}$/);
+  expect(testState.titleEligibilityRequests).toEqual([
+    { requestId: "rreq_test", trigger: "user_turn" },
+  ]);
 });
 
 test("Claude Code rejects conflicting header and metadata session identities", async () => {

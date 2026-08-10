@@ -1,5 +1,6 @@
 import type { RoutingDecision } from "@mupt-ai/dari-router";
 import type { InteractionOutput } from "../interaction/types";
+import type { ConversationTitleTask } from "../telemetry/conversation_title";
 import type { SelectorRun } from "../strategies/routing";
 
 export type ReportableProviderOutcome =
@@ -27,18 +28,13 @@ export type ProviderAttemptReport = {
   outcome: "completed" | "error" | "terminal_error";
 };
 
-export type ConversationTitleResult = {
-  claimToken: string;
-  title: string;
-};
-
 export type RoutedRuntimeReporter = {
   attachSelectorRun(run: SelectorRun): void;
   attachSpeculativeSelectorRun(run: SelectorRun, servingDecision: RoutingDecision): void;
   attachDecision(decision: RoutingDecision): void;
   attachFallbackDecision(decision: RoutingDecision | undefined): void;
   attachServingDecision(decision: RoutingDecision): void;
-  attachConversationTitle(title: Promise<ConversationTitleResult | null>): void;
+  attachConversationTitle(task: ConversationTitleTask): void;
   recordProviderAttempt(attempt: ProviderAttemptReport): void;
   attachDecisionDetails(details: Record<string, unknown>): void;
   attachAdoptedSelectorOutput(adopted: {

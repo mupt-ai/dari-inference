@@ -37,6 +37,24 @@ test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
   expect(typeof getCompatSupportedThinkingLevels).toBe("function");
 });
 
+test("allows a caller to shorten the Pi timeout", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Generate a title." }],
+    }),
+    "sk-test",
+    "openai/gpt-4.1-mini",
+    modelFixtures["openai/gpt-4.1-mini"],
+    piFixture,
+    undefined,
+    undefined,
+    10_000,
+  );
+
+  expect(options.timeoutMs).toBe(10_000);
+});
+
 test("rebuilds omitted terminal output from completed provider events", async () => {
   const search = { type: "web_search_call", id: "ws_1", status: "completed" };
   const message = {

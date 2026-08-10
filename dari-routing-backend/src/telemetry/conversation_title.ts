@@ -1,35 +1,44 @@
 import { isRecord } from "@mupt-ai/dari-router";
 
 import type { InteractionRequest } from "../interaction/types";
+import { internalBackendFetch } from "../platform/internal_backend";
 import { completeInteractionModel } from "../providers/pi";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import type { ConversationTitleResult } from "../runtime/runtime_reporter";
-import {
-  claimConversationTitle,
-  logConversationTitleFailure,
-  releaseConversationTitleClaim,
-  safelyReleaseTitleClaim,
-} from "./conversation_title_claims";
 import {
   conversationTitleContext,
   conversationTitleEvidence,
   sanitizeConversationTitle,
   TITLE_MAX_GRAPHEMES,
+  type ConversationTitleCandidate,
   type ConversationTitleContext,
 } from "./conversation_title_context";
 
 const DEFAULT_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
+const TITLE_GENERATION_ATTEMPTS = 2;
+const TITLE_GENERATION_TIMEOUT_MS = 10_000;
 const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
   "openai_chat",
   "openai_responses",
   "anthropic_messages",
 ]);
 
+export type ConversationTitleTask = {
+  trigger: ConversationTitleCandidate["trigger"];
+  context: ConversationTitleContext;
+};
+
 type ConversationTitleDependencies = {
   completeModel: typeof completeInteractionModel;
-  claim: typeof claimConversationTitle;
-  release: typeof releaseConversationTitleClaim;
+  eligible: typeof eligibleConversationTitleGeneration;
+  report: typeof reportConversationTitle;
 };
+
+type ConversationTitleFailure =
+  | "missing_api_key"
+  | "eligibility_error"
+  | "provider_error"
+  | "invalid_structured_output"
+  | "ingest_error";
 
 const TITLE_SCHEMA = {
   type: "object",
@@ -45,8 +54,9 @@ export async function generateConversationTitle(
   completeModel = completeInteractionModel,
 ): Promise<string | null> {
   const context = conversationTitleContext(interaction);
-  if (context === null) return null;
-  return generateConversationTitleFromContext(context, completeModel);
+  return context === null
+    ? null
+    : generateConversationTitleFromContext(context, completeModel);
 }
 
 async function generateConversationTitleFromContext(
@@ -59,47 +69,43 @@ async function generateConversationTitleFromContext(
     return null;
   }
 
-  let completion;
-  try {
-    completion = await completeModel({
-      model: conversationTitleModel(),
-      request: titleRequest(context),
-      apiKey,
-      selectedReasoningEffort: "off",
-    });
-  } catch {
-    logConversationTitleFailure("provider_error");
-    return null;
+  let failure: Extract<
+    ConversationTitleFailure,
+    "provider_error" | "invalid_structured_output"
+  > = "provider_error";
+  for (let attempt = 0; attempt < TITLE_GENERATION_ATTEMPTS; attempt += 1) {
+    try {
+      const completion = await completeModel({
+        model: conversationTitleModel(),
+        request: titleRequest(context),
+        apiKey,
+        selectedReasoningEffort: "off",
+        timeoutMs: TITLE_GENERATION_TIMEOUT_MS,
+      });
+      if (
+        completion.message.stopReason === "error" ||
+        completion.message.stopReason === "aborted"
+      ) {
+        failure = "provider_error";
+        continue;
+      }
+      const title = parseConversationTitle(assistantText(completion.message));
+      if (title !== null) return title;
+      failure = "invalid_structured_output";
+    } catch {
+      failure = "provider_error";
+    }
   }
-
-  if (
-    completion.message.stopReason === "error" ||
-    completion.message.stopReason === "aborted"
-  ) {
-    logConversationTitleFailure("provider_error");
-    return null;
-  }
-
-  const title = parseConversationTitle(assistantText(completion.message));
-  if (title === null) logConversationTitleFailure("invalid_structured_output");
-  return title;
+  logConversationTitleFailure(failure);
+  return null;
 }
 
-export function conversationTitleForRequest(
-  args: {
-    interaction: InteractionRequest;
-    isNewConversation: boolean;
-    zdr: boolean;
-    organizationId: string;
-    routerId: string;
-    apiKeyId: string | null;
-    attributedUserId: string | null;
-    conversationId: string;
-    requestId: string;
-    harnessConversationIdentity?: HarnessConversationIdentity;
-  },
-  dependencies: Partial<ConversationTitleDependencies> = {},
-): Promise<ConversationTitleResult | null> | null {
+export function conversationTitleTaskForRequest(args: {
+  interaction: InteractionRequest;
+  isNewConversation: boolean;
+  zdr: boolean;
+  harnessConversationIdentity?: HarnessConversationIdentity;
+}): ConversationTitleTask | null {
   if (
     args.zdr ||
     !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol) ||
@@ -110,46 +116,71 @@ export function conversationTitleForRequest(
   const evidence = conversationTitleEvidence({
     interaction: args.interaction,
     isNewConversation: args.isNewConversation,
-    routerId: args.routerId,
     harnessConversationIdentity: args.harnessConversationIdentity,
   });
-  if (evidence === null) return null;
+  return evidence === null
+    ? null
+    : { trigger: evidence.candidate.trigger, context: evidence.context };
+}
 
-  const claim = dependencies.claim ?? claimConversationTitle;
-  const release = dependencies.release ?? releaseConversationTitleClaim;
-  const completeModel = dependencies.completeModel ?? completeInteractionModel;
-  return claim({
-    organization_id: args.organizationId,
-    router_id: args.routerId,
-    api_key_id: args.apiKeyId,
-    attributed_user_id: args.attributedUserId,
-    source_protocol: args.interaction.sourceProtocol,
-    conversation_id: args.conversationId,
-    request_id: args.requestId,
-    zdr: args.zdr,
-    trigger: evidence.candidate.trigger,
-    observed_user_turn_count: evidence.candidate.observedUserTurnCount,
-    user_turn_key: evidence.candidate.userTurnKey,
-  }).then(async (titleClaim) => {
-    if (titleClaim === null) return null;
-    let shouldRelease = true;
-    try {
-      const title = await generateConversationTitleFromContext(
-        evidence.context,
-        completeModel,
-      );
-      if (title === null) return null;
-      shouldRelease = false;
-      return { claimToken: titleClaim.claimToken, title };
-    } catch {
-      logConversationTitleFailure("provider_error");
+export async function processConversationTitleTask(
+  requestRecordId: string,
+  task: ConversationTitleTask,
+  dependencies: Partial<ConversationTitleDependencies> = {},
+): Promise<void> {
+  const eligible = dependencies.eligible ?? eligibleConversationTitleGeneration;
+  const generation = await eligible(requestRecordId, task.trigger);
+  if (generation === null) return;
+
+  const title = await generateConversationTitleFromContext(
+    task.context,
+    dependencies.completeModel ?? completeInteractionModel,
+  );
+  if (title === null) return;
+  await (dependencies.report ?? reportConversationTitle)(requestRecordId, title);
+}
+
+async function eligibleConversationTitleGeneration(
+  requestRecordId: string,
+  trigger: ConversationTitleTask["trigger"],
+): Promise<"initial" | "refresh" | null> {
+  try {
+    const response = await internalBackendFetch(
+      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title/eligibility`,
+      { trigger },
+    );
+    if (!response.ok) {
+      logConversationTitleFailure("eligibility_error");
       return null;
-    } finally {
-      if (shouldRelease) {
-        await safelyReleaseTitleClaim(titleClaim.claimToken, release);
-      }
     }
-  });
+    const body: unknown = await response.json().catch(() => null);
+    if (!isRecord(body)) {
+      logConversationTitleFailure("eligibility_error");
+      return null;
+    }
+    return body.generation === "initial" || body.generation === "refresh"
+      ? body.generation
+      : null;
+  } catch {
+    logConversationTitleFailure("eligibility_error");
+    return null;
+  }
+}
+
+async function reportConversationTitle(
+  requestRecordId: string,
+  title: string,
+): Promise<void> {
+  try {
+    const response = await internalBackendFetch(
+      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
+      { title },
+    );
+    if (response.ok) return;
+  } catch {
+    // The typed log below intentionally excludes request content and IDs.
+  }
+  logConversationTitleFailure("ingest_error");
 }
 
 function conversationTitleModel(): string {
@@ -220,4 +251,8 @@ function assistantText(message: Record<string, unknown>): string {
         : [],
     )
     .join("");
+}
+
+function logConversationTitleFailure(category: ConversationTitleFailure): void {
+  console.error(`conversation title generation failed: ${category}`);
 }

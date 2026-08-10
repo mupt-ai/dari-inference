@@ -166,10 +166,8 @@ from .routing_api import (
     UpdateRouterPayload,
 )
 from .routing_conversation_title_api import (
-    RoutingConversationTitleClaimPayload,
-    RoutingConversationTitleClaimReleasePayload,
-    RoutingConversationTitleClaimReleaseResponseBody,
-    RoutingConversationTitleClaimResponseBody,
+    RoutingConversationTitleEligibilityPayload,
+    RoutingConversationTitleEligibilityResponseBody,
     RoutingConversationTitleIngestPayload,
     RoutingConversationTitleIngestResponseBody,
 )
@@ -326,10 +324,8 @@ __all__ = [
     "RoutingPrefixStateIngestPayload",
     "RoutingPrefixStateIngestResponseBody",
     "RoutingProviderCallIngest",
-    "RoutingConversationTitleClaimPayload",
-    "RoutingConversationTitleClaimReleasePayload",
-    "RoutingConversationTitleClaimReleaseResponseBody",
-    "RoutingConversationTitleClaimResponseBody",
+    "RoutingConversationTitleEligibilityPayload",
+    "RoutingConversationTitleEligibilityResponseBody",
     "RoutingConversationTitleIngestPayload",
     "RoutingConversationTitleIngestResponseBody",
     "RoutingRequestIngestPayload",

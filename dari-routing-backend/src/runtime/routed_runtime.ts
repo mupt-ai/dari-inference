@@ -44,7 +44,7 @@ import { trackBackgroundTelemetry } from "../telemetry/background";
 import { estimateBenchmarkReplay } from "../telemetry/benchmark_replay";
 import { buildCompletedPrefixHit } from "../telemetry/prefix_state";
 import { scrubSecrets } from "../telemetry/scrub";
-import { conversationTitleForRequest } from "../telemetry/conversation_title";
+import { conversationTitleTaskForRequest } from "../telemetry/conversation_title";
 import type { ResolvedRouter } from "../types";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import {
@@ -447,16 +447,10 @@ async function prepareRuntimeExecution(args: {
 }
 
 function attachConversationTitle(prepared: PreparedRoutedCompletion): void {
-  const conversationTitle = conversationTitleForRequest({
+  const conversationTitle = conversationTitleTaskForRequest({
     interaction: prepared.interaction,
     isNewConversation: prepared.routing.isNewConversation,
     zdr: prepared.routing.zdr,
-    organizationId: prepared.credentials.organization_id,
-    routerId: prepared.routerId,
-    apiKeyId: prepared.credentials.api_key_id,
-    attributedUserId: prepared.credentials.attributed_user_id,
-    conversationId: prepared.routing.conversationId,
-    requestId: prepared.requestId,
     harnessConversationIdentity: prepared.harnessConversationIdentity,
   });
   if (conversationTitle !== null) {

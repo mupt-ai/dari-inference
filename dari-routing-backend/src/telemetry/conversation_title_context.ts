@@ -1,6 +1,3 @@
-import { createHash } from "node:crypto";
-
-import { interactionLooseChain } from "../context/interaction_fingerprint";
 import type {
   InteractionContent,
   InteractionItem,
@@ -20,8 +17,6 @@ const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
 
 export type ConversationTitleCandidate = {
   trigger: "initial_candidate" | "user_turn";
-  observedUserTurnCount: number;
-  userTurnKey: string | null;
 };
 
 export type ConversationTitleContext = Array<{
@@ -33,7 +28,6 @@ type UserTurnGrouping = "anthropic_message" | "messages" | "client_turn_id";
 
 type UserTurn = {
   text: string | null;
-  key?: string;
 };
 
 type UserTurnAnalysis = {
@@ -49,7 +43,6 @@ type UserTurnsResult = {
 export function conversationTitleEvidence(args: {
   interaction: InteractionRequest;
   isNewConversation: boolean;
-  routerId: string;
   harnessConversationIdentity?: HarnessConversationIdentity;
 }): {
   candidate: ConversationTitleCandidate;
@@ -65,10 +58,8 @@ export function conversationTitleEvidence(args: {
     turnGrouping.currentUserTurnId,
   );
   const candidate = conversationTitleCandidate(
-    args.interaction,
     args.isNewConversation,
     analysis,
-    args.routerId,
   );
   if (candidate === null) return null;
   const context = conversationTitleContextFromTurns(
@@ -97,26 +88,14 @@ function titleTurnGrouping(
 }
 
 function conversationTitleCandidate(
-  interaction: InteractionRequest,
   isNewConversation: boolean,
   analysis: UserTurnAnalysis,
-  routerId: string,
 ): ConversationTitleCandidate | null {
-  const observedUserTurnCount = analysis.turns.length;
   if (analysis.latestGroupIsUserTurn) {
-    const userTurnKey = semanticUserTurnKey(
-      interaction,
-      routerId,
-      analysis.turns.at(-1),
-    );
-    return { trigger: "user_turn", observedUserTurnCount, userTurnKey };
+    return { trigger: "user_turn" };
   }
   if (isNewConversation) {
-    return {
-      trigger: "initial_candidate",
-      observedUserTurnCount,
-      userTurnKey: null,
-    };
+    return { trigger: "initial_candidate" };
   }
   return null;
 }
@@ -172,12 +151,12 @@ function userTurns(
       const existingIndex = indexByClientTurnId.get(item.clientTurnId);
       if (existingIndex !== undefined) {
         turnSlots[existingIndex] = meaningful
-          ? { text, key: item.clientTurnId }
+          ? { text }
           : null;
         continue;
       }
       indexByClientTurnId.set(item.clientTurnId, turnSlots.length);
-      turnSlots.push(meaningful ? { text, key: item.clientTurnId } : null);
+      turnSlots.push(meaningful ? { text } : null);
       continue;
     }
     if (grouping === "client_turn_id" && currentUserTurnId) {
@@ -192,7 +171,7 @@ function userTurns(
     !currentTurnItemSeen
   ) {
     if (latestUnkeyedUserTurn) {
-      turnSlots.push({ ...latestUnkeyedUserTurn, key: currentUserTurnId });
+      turnSlots.push(latestUnkeyedUserTurn);
       currentTurnObserved = true;
     }
   }
@@ -243,21 +222,6 @@ function anthropicUserGroups(
   }
   flush();
   return groups;
-}
-
-function semanticUserTurnKey(
-  interaction: InteractionRequest,
-  routerId: string,
-  latestUserTurn: UserTurn | undefined,
-): string | null {
-  const evidence =
-    latestUserTurn?.key === undefined
-      ? interactionLooseChain(routerId, interaction).at(-1)
-      : `client_turn_id\0${latestUserTurn.key}`;
-  if (evidence === undefined) return null;
-  return createHash("sha256")
-    .update(`conversation_title_user_turn\0${evidence}`)
-    .digest("hex");
 }
 
 export function conversationTitleContext(

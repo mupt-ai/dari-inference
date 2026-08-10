@@ -83,7 +83,6 @@ from .routing_logs import (
     RoutingRequestLogService,
 )
 from .routing_conversation_titles import (
-    RoutingConversationTitleClaim,
     RoutingConversationTitleService,
 )
 from .routing_activity import (
@@ -208,7 +207,6 @@ __all__ = [
     "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
-    "RoutingConversationTitleClaim",
     "RoutingConversationTitleService",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",

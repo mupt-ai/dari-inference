@@ -52,6 +52,9 @@ test("generates and reports a title only for a new retained conversation", async
   expect(testState.titleUpdates).toEqual([
     { requestId: "rreq_test", title: "Inspect Repository Files" },
   ]);
+  expect(testState.titleEligibilityRequests).toEqual([
+    { requestId: "rreq_test", trigger: "user_turn" },
+  ]);
 });
 
 test("generates a title only on the first turn of a harness conversation", async () => {
@@ -99,7 +102,7 @@ test("generates a title only on the first turn of a harness conversation", async
       }],
     },
   });
-  testState.titleClaimResponse = null;
+  testState.titleEligibilityResponse = { generation: null };
   const second = await postChat(
     {
       model: "dari/routing",
@@ -176,7 +179,7 @@ test("retries a missing title for a recovered conversation but never under ZDR",
   expect(testState.titleUpdates).toHaveLength(1);
 });
 
-test("releases the title claim when title persistence fails", async () => {
+test("a title persistence failure does not affect the routed response", async () => {
   testState.titleUpdateStatus = 503;
 
   const response = await postChat({
@@ -186,8 +189,10 @@ test("releases the title claim when title persistence fails", async () => {
   await drainBackgroundTelemetry();
 
   expect(response.status).toBe(200);
-  expect(testState.completedTitleClaims).toHaveLength(0);
-  expect(testState.releasedTitleClaims).toEqual(["rctc_test"]);
+  expect(testState.titleRequests).toHaveLength(1);
+  expect(testState.titleUpdates).toEqual([
+    { requestId: "rreq_test", title: "Inspect Repository Files" },
+  ]);
 });
 
 test("classifies a new user message after a completed tool loop as user-initiated", async () => {

@@ -18,12 +18,13 @@ export function buildOptions(
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
   sessionId?: string,
-  selectedReasoningEffort?: ReasoningEffort
+  selectedReasoningEffort?: ReasoningEffort,
+  timeoutMs = 1800_000,
 ): Record<string, unknown> {
   const options: Record<string, unknown> = {
     apiKey,
     maxRetries: 0,
-    timeoutMs: 1800_000,
+    timeoutMs,
     metadata: {
       ...(request.metadata ?? {}),
       ...(request.user ? { user: request.user } : {}),

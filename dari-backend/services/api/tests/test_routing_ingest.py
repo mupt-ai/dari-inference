@@ -331,63 +331,28 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert ingest_id.startswith("rreq")
         assert replayed.status_code == 202
         assert replayed.json()["id"] == ingest_id
-        title_claim = client.post(
-            "/internal/routing/conversation-title-claims",
+        title_eligibility = client.post(
+            f"/internal/routing/requests/{ingest_id}/conversation-title/eligibility",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
-                "router_id": router["id"],
-                "api_key_id": payload["api_key_id"],
-                "attributed_user_id": payload["attributed_user_id"],
-                "source_protocol": "anthropic_messages",
-                "conversation_id": payload["conversation_id"],
-                "request_id": payload["request_id"],
-                "zdr": False,
-                "trigger": "initial_candidate",
-                "observed_user_turn_count": 1,
+                "trigger": "user_turn",
             },
         )
-        assert title_claim.status_code == 200
-        claim_token = title_claim.json()["claim_token"]
-        assert isinstance(claim_token, str)
+        assert title_eligibility.status_code == 200
+        assert title_eligibility.json() == {"generation": "initial"}
         titled = client.post(
             f"/internal/routing/requests/{ingest_id}/conversation-title",
             headers=INTERNAL_HEADERS,
-            json={
-                "claim_token": claim_token,
-                "title": "Review Routing Cache Logic",
-            },
+            json={"title": "Review Routing Cache Logic"},
         )
         retitled = client.post(
             f"/internal/routing/requests/{ingest_id}/conversation-title",
             headers=INTERNAL_HEADERS,
-            json={
-                "claim_token": claim_token,
-                "title": "Replacement Title",
-            },
+            json={"title": "Replacement Title"},
         )
         assert titled.status_code == 200
         assert titled.json() == {"updated": True}
         assert retitled.json() == {"updated": False}
-        legacy_payload = _ingest_payload(
-            organization_id=organization_id,
-            router_id=router["id"],
-            request_id="legacy-title-contract",
-        )
-        legacy_payload["conversation_id"] = "legacy-title-conversation"
-        legacy_payload["source_protocol"] = "openai_chat"
-        legacy_ingested = client.post(
-            "/internal/routing/requests",
-            headers=INTERNAL_HEADERS,
-            json=legacy_payload,
-        )
-        legacy_titled = client.post(
-            f"/internal/routing/requests/{legacy_ingested.json()['id']}/conversation-title",
-            headers=INTERNAL_HEADERS,
-            json={"title": "Legacy Runtime Title"},
-        )
-        assert legacy_titled.status_code == 200
-        assert legacy_titled.json() == {"updated": True}
         listed = client.get(
             f"/v1/organizations/{organization_id}/routers/{router['id']}/requests",
             headers=_auth_headers(token),

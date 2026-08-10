@@ -184,7 +184,7 @@ def get_routing_conversation_service(request: Request) -> RoutingConversationSer
 def get_routing_conversation_title_service(
     request: Request,
 ) -> RoutingConversationTitleService | None:
-    """Return title state coordination when routing telemetry is configured."""
+    """Return conversation-title operations when routing logs are configured."""
     return getattr(request.app.state, "routing_conversation_title_service", None)
 
 
