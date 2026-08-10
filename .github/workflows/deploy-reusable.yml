@@ -148,12 +148,6 @@ jobs:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      # Do not set TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID here. The Temporal provider
-      # validates it by calling Temporal Cloud during provider configuration, even
-      # for routine -refresh=false app deploys with no Temporal changes. Keeping
-      # only the API key lets the temporalcloud_* resources still in state be
-      # destroyed; drop it with the provider after the destroy applies.
-      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
       TF_VAR_modal_token: ${{ secrets.MODAL_TOKEN }}
       TF_VAR_fireworks_api_key: ${{ secrets.FIREWORKS_API_KEY }}
@@ -781,12 +775,6 @@ jobs:
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
       GCP_REGION: ${{ vars.GCP_REGION }}
-      # Do not set TEMPORAL_CLOUD_ALLOWED_ACCOUNT_ID here. The Temporal provider
-      # validates it by calling Temporal Cloud during provider configuration, even
-      # for routine -refresh=false app deploys with no Temporal changes. Keeping
-      # only the API key lets the temporalcloud_* resources still in state be
-      # destroyed; drop it with the provider after the destroy applies.
-      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TEMPORAL_CLOUD_API_KEY }}
       TF_VAR_e2b_api_key: ${{ secrets.E2B_API_KEY }}
       TF_VAR_modal_token: ${{ secrets.MODAL_TOKEN }}
       TF_VAR_fireworks_api_key: ${{ secrets.FIREWORKS_API_KEY }}

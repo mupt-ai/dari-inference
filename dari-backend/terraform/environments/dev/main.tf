@@ -6,13 +6,6 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
-    # Retained (without the temporal_cloud_namespace module) so Terraform can
-    # destroy the temporalcloud_* resources still present in state. Remove this
-    # provider once the post-hosting-removal apply has run in .
-    temporalcloud = {
-      source  = "temporalio/temporalcloud"
-      version = "~> 1.3"
-    }
   }
 }
 
@@ -20,8 +13,6 @@ provider "google" {
   project = var.project_id
   region  = var.region
 }
-
-provider "temporalcloud" {}
 
 locals {
   router_trace_artifacts_bucket_name    = "${var.project_id}-router-trace-artifacts"
