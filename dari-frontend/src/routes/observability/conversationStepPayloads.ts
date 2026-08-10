@@ -1,5 +1,6 @@
 import { errorMessage } from "../../lib/utils";
 import type { RoutingActivitySourceProtocol } from "../../lib/routingActivitySources";
+import type { RoutingClientRequestFormat } from "../../lib/routingConversations";
 import {
   conversationOutput,
   latestConversationInput,
@@ -26,17 +27,21 @@ export async function loadConversationStepPayloads({
   requestUrl,
   responseUrl,
   responseFormat,
+  requestFormat,
   signal,
   loadPayload,
 }: {
   requestUrl: string | null;
   responseUrl: string | null;
   responseFormat: RoutingActivitySourceProtocol;
+  requestFormat: RoutingClientRequestFormat | null;
   signal: AbortSignal;
   loadPayload: ConversationPayloadLoader;
 }): Promise<ConversationStepPayloads> {
   const [request, response] = await Promise.all([
-    loadPayloadResult(requestUrl, signal, loadPayload, latestConversationInput),
+    loadPayloadResult(requestUrl, signal, loadPayload, (payload) =>
+      requestFormat ? latestConversationInput(payload, requestFormat) : null,
+    ),
     loadPayloadResult(responseUrl, signal, loadPayload, (payload) =>
       conversationOutput(payload, responseFormat),
     ),

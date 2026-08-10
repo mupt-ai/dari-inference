@@ -322,25 +322,29 @@ async def test_activity_payload_routes_stream_each_kind() -> None:
             "client_request",
             b'{"request":1}',
             "application/json",
+            "interaction_request_v1",
         ),
         (
             activity_views.get_activity_response_payload,
             "client_response",
             b'{"response":1}',
             "application/json",
+            None,
         ),
         (
             activity_views.get_activity_selector_output,
             "selector_output",
             b'<think>t</think>{"action":"A"}',
             "text/plain; charset=utf-8",
+            None,
         ),
     ]
-    for view, kind, payload, content_type in cases:
+    for view, kind, payload, content_type, request_format in cases:
         service = FakeConversationService(
             result=RoutingConversationPayload(
                 content_type=content_type,
                 chunks=_chunks(payload),
+                request_format=request_format,
             )
         )
         response = await view(
@@ -351,6 +355,7 @@ async def test_activity_payload_routes_stream_each_kind() -> None:
         )
         assert response.media_type == content_type
         assert response.headers["cache-control"] == "no-store"
+        assert response.headers.get("x-dari-request-format") == request_format
         assert b"".join([chunk async for chunk in response.body_iterator]) == payload
         assert service.calls[-1]["kind"] == kind
 

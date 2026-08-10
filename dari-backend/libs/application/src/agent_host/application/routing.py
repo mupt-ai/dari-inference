@@ -20,6 +20,7 @@ from agent_host.contracts import (
     ROUTER_PRIMARY_RETRIES_DEFAULT,
     ROUTER_PRIMARY_RETRIES_MAX,
     ReasoningEffort,
+    RoutingRequestBlobFormat,
     RouterTemplateStoredConfigBody,
     SubscriptionOAuthProvider,
 )
@@ -68,6 +69,7 @@ from .routing_model_catalog import (
     router_model_ids,
     upsert_custom_router_model,
 )
+from .routing_request_blobs import routing_request_blob_format
 
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 ProviderKeySource = Literal["user", "managed"]
@@ -386,6 +388,7 @@ class RouterRequestSummary:
     decision_details: dict[str, Any]
     provider: RouterRequestProviderSummary | None
     stored_content: RouterRequestStoredContentSummary
+    client_request_format: RoutingRequestBlobFormat | None
     selector_latency_ms: int | None
     provider_latency_ms: int | None
     total_latency_ms: int | None
@@ -404,10 +407,11 @@ class RouterRequestPage:
 
 @dataclass(frozen=True, slots=True)
 class RouterRequestClientPayload:
-    """Raw client request payload streamed from the routing blob store."""
+    """Normalized client request payload streamed from the routing blob store."""
 
     content_type: str
     chunks: AsyncIterator[bytes]
+    request_format: RoutingRequestBlobFormat | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -569,6 +573,7 @@ class ModelRouterService:
             kind="client request payload",
             key=lambda record: record.request_blob_key,
             content_type="application/json",
+            include_request_format=True,
         )
 
     async def get_router_request_selector_output(
@@ -602,6 +607,7 @@ class ModelRouterService:
         kind: str,
         key: Callable[[RoutingRequest], str | None],
         content_type: str,
+        include_request_format: bool = False,
     ) -> RouterRequestClientPayload:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -641,6 +647,11 @@ class ModelRouterService:
         return RouterRequestClientPayload(
             content_type=content_type,
             chunks=_prepend_chunk(first_chunk, chunks),
+            request_format=(
+                routing_request_blob_format(record)
+                if include_request_format
+                else None
+            ),
         )
 
     async def create_router(
@@ -2008,6 +2019,7 @@ def _router_request_summary(
             selector_prompt=record.selector_prompt_blob_key is not None,
             selector_output=record.selector_output_blob_key is not None,
         ),
+        client_request_format=routing_request_blob_format(record),
         selector_latency_ms=record.selector_latency_ms,
         provider_latency_ms=record.provider_latency_ms,
         total_latency_ms=record.total_latency_ms,

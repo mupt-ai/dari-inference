@@ -41,6 +41,11 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(ingest.conversation_id).toBe(conversationId);
   expect(ingest.zdr).toBe(false);
   expect(typeof ingest.client_request_json).toBe("string");
+  expect(ingest.client_request_format).toBe("interaction_request_v1");
+  expect(JSON.parse(String(ingest.client_request_json))).toMatchObject({
+    sourceProtocol: "openai_chat",
+    items: [{ type: "message", role: "user" }],
+  });
   expect(typeof ingest.client_response_json).toBe("string");
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.message_depth).toBe(2);

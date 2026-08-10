@@ -156,6 +156,7 @@ def _request_summary(
             selector_prompt=False,
             selector_output=stored,
         ),
+        client_request_format="interaction_request_v1" if stored else None,
         selector_latency_ms=None,
         provider_latency_ms=None,
         total_latency_ms=None,
@@ -209,12 +210,15 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         org=_org_context(),
         service=FakeRouterService(
             result=RouterRequestClientPayload(
-                content_type="application/json", chunks=_chunks()
+                content_type="application/json",
+                chunks=_chunks(),
+                request_format="interaction_request_v1",
             )
         ),
     )
     assert streamed.media_type == "application/json"
     assert streamed.headers["cache-control"] == "no-store"
+    assert streamed.headers["x-dari-request-format"] == "interaction_request_v1"
     body = b"".join([chunk async for chunk in streamed.body_iterator])
     assert body == b'{"model":"x"}'
 

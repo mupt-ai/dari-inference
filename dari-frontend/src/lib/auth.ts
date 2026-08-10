@@ -364,7 +364,8 @@ export type RouterRequest = {
   decision_details: Record<string, unknown>;
   provider: RouterRequestProvider | null;
   stored_content: RouterRequestStoredContent;
-  // API path of the raw client request payload; null when no blob is stored.
+  client_request_format: "chat_projection_v1" | "interaction_request_v1" | null;
+  // API path of the normalized retained request; null when no blob is stored.
   client_request_url: string | null;
   selector_output_url: string | null;
   selector_latency_ms: number | null;

@@ -355,7 +355,14 @@ async def get_router_request_client_payload(
         payload.chunks,
         media_type=payload.content_type,
         # The payload contains stored user prompts; keep it out of caches.
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            **(
+                {"X-Dari-Request-Format": payload.request_format}
+                if payload.request_format is not None
+                else {}
+            ),
+        },
     )
 
 

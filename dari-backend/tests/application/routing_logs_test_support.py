@@ -239,6 +239,7 @@ def routing_log_payload(
         provider_latency_ms=900,
         total_latency_ms=1100,
         client_request_json='{"model":"dari/routing"}',
+        client_request_format="chat_projection_v1",
         client_response_json='{"object":"chat.completion"}',
         selector=RoutingSelectorIngest(
             selector_model="openai/gpt-5.4-nano",

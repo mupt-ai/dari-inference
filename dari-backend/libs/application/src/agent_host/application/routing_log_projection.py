@@ -86,6 +86,11 @@ def build_request_row(
         provider_key_source=payload.provider_key_source,
         blob_bucket=blob_bucket if wrote_blobs else None,
         request_blob_key=blob_keys["client_request"],
+        request_blob_format=(
+            payload.client_request_format
+            if blob_keys["client_request"] is not None
+            else None
+        ),
         response_blob_key=blob_keys["client_response"],
         selector_prompt_blob_key=blob_keys["selector_prompt"],
         selector_output_blob_key=blob_keys["selector_output"],

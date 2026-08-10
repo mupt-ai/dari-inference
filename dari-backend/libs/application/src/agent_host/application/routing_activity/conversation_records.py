@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
+from ..routing_request_blobs import routing_request_blob_format
+
 from .conversation_types import (
     PayloadKind,
     RoutingConversationStep,
@@ -218,7 +220,7 @@ def conversation_step(
             record,
             kind="selector_output",
         ),
-        client_request_format="chat_projection_v1",
+        client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
     )
 

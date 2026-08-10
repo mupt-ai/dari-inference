@@ -57,6 +57,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.request_kind is None
     assert row.conversation_id == "c-123"
     assert row.blob_bucket == BUCKET
+    assert row.request_blob_format == "chat_projection_v1"
     assert row.api_key_id == log_env.api_key_id
     assert row.attributed_user_id == log_env.user_id
     assert row.selector_model == "openai/gpt-5.4-nano"
@@ -363,6 +364,7 @@ async def test_record_request_zdr_skips_blobs_but_keeps_row(log_env: LogEnv) -> 
     assert row.zdr is True
     assert row.blob_bucket is None
     assert row.request_blob_key is None
+    assert row.request_blob_format is None
     assert row.response_blob_key is None
     assert row.selector_prompt_blob_key is None
     assert row.selector_output_blob_key is None
@@ -493,6 +495,7 @@ async def test_record_request_honors_current_router_zdr_over_snapshot(
     assert row.zdr is True
     assert row.blob_bucket is None
     assert row.request_blob_key is None
+    assert row.request_blob_format is None
     assert row.error_message is None
     assert row.selector_reason is None
     assert (

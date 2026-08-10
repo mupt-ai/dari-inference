@@ -7,7 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .routing_api import RoutingRequestStatus, RoutingSourceProtocol
+from .routing_api import (
+    RoutingRequestBlobFormat,
+    RoutingRequestStatus,
+    RoutingSourceProtocol,
+)
 
 
 class RoutingConversationSummaryResponseBody(BaseModel):
@@ -86,7 +90,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     client_request_url: str | None = None
     client_response_url: str | None = None
     selector_output_url: str | None = None
-    client_request_format: Literal["chat_projection_v1"]
+    client_request_format: RoutingRequestBlobFormat | None
     client_response_format: RoutingSourceProtocol
 
 

@@ -6,6 +6,7 @@ test("keeps the response visible when the retained request cannot be loaded", as
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",
     responseUrl: "/response",
+    requestFormat: "chat_projection_v1",
     responseFormat: "openai_chat",
     signal: new AbortController().signal,
     loadPayload: async (url) => {
@@ -32,6 +33,7 @@ test("keeps the request visible when the retained response cannot be loaded", as
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",
     responseUrl: "/response",
+    requestFormat: "chat_projection_v1",
     responseFormat: "openai_chat",
     signal: new AbortController().signal,
     loadPayload: async (url) => {
@@ -52,6 +54,7 @@ test("ignores trailing system metadata after the latest user input", async () =>
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",
     responseUrl: null,
+    requestFormat: "chat_projection_v1",
     responseFormat: "anthropic_messages",
     signal: new AbortController().signal,
     loadPayload: async () => ({
@@ -74,6 +77,7 @@ test("prefers a tool result over trailing system metadata", async () => {
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",
     responseUrl: null,
+    requestFormat: "chat_projection_v1",
     responseFormat: "openai_responses",
     signal: new AbortController().signal,
     loadPayload: async () => ({
@@ -100,6 +104,7 @@ test("reads typed Responses messages and tool calls without treating reasoning a
   const payloads = await loadConversationStepPayloads({
     requestUrl: "/request",
     responseUrl: "/response",
+    requestFormat: "chat_projection_v1",
     responseFormat: "openai_responses",
     signal: new AbortController().signal,
     loadPayload: async (url) =>
@@ -162,6 +167,7 @@ test("reads Anthropic text and tool-use blocks without exposing thinking blocks"
   const payloads = await loadConversationStepPayloads({
     requestUrl: null,
     responseUrl: "/response",
+    requestFormat: null,
     responseFormat: "anthropic_messages",
     signal: new AbortController().signal,
     loadPayload: async () => ({
@@ -188,5 +194,105 @@ test("reads Anthropic text and tool-use blocks without exposing thinking blocks"
         arguments: '{"command":"git status"}',
       },
     ],
+  });
+});
+
+test("reads Interaction request image parts without exposing reasoning", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    requestFormat: "interaction_request_v1",
+    responseFormat: "openai_responses",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      sourceProtocol: "openai_responses",
+      items: [
+        {
+          type: "reasoning",
+          summary: ["private reasoning"],
+          content: [],
+          continuation: { encryptedContent: "opaque" },
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [
+            { type: "text", text: "Inspect this." },
+            { type: "image", url: "data:image/png;base64,AA==" },
+          ],
+          contentShape: "parts",
+        },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toEqual({
+    role: "user",
+    text: "Inspect this.\n[Image]",
+    toolCallId: null,
+  });
+});
+
+test("does not render reasoning or tool calls as retained request input", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    requestFormat: "interaction_request_v1",
+    responseFormat: "openai_responses",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      sourceProtocol: "openai_responses",
+      items: [
+        {
+          type: "reasoning",
+          summary: ["private reasoning"],
+          content: ["private reasoning content"],
+          continuation: { encryptedContent: "opaque" },
+        },
+        {
+          type: "tool_call",
+          callId: "call_1",
+          kind: "function",
+          name: "Read",
+          input: { path: "secret.txt" },
+        },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toBeNull();
+});
+
+test("reads Interaction tool results with their correlation IDs", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    requestFormat: "interaction_request_v1",
+    responseFormat: "anthropic_messages",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      sourceProtocol: "anthropic_messages",
+      items: [
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "text", text: "Read the file." }],
+          contentShape: "string",
+        },
+        {
+          type: "tool_result",
+          callId: "call_1",
+          kind: "function",
+          output: [{ type: "text", text: "contents" }],
+          outputShape: "parts",
+        },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toEqual({
+    role: "tool",
+    text: "contents",
+    toolCallId: "call_1",
   });
 });

@@ -183,5 +183,12 @@ async def payload_response(
     return StreamingResponse(
         payload.chunks,
         media_type=payload.content_type,
-        headers={"Cache-Control": "no-store"},
+        headers={
+            "Cache-Control": "no-store",
+            **(
+                {"X-Dari-Request-Format": payload.request_format}
+                if payload.request_format is not None
+                else {}
+            ),
+        },
     )

@@ -705,7 +705,7 @@ function RouterRequestsPanel({
         <h2 className="text-base font-medium">Recent Requests</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Request metadata, routing decisions, token usage, and errors for this
-          router. Raw request bodies are available while content retention is
+          router. Retained request input is available while content retention is
           enabled.
         </p>
       </div>

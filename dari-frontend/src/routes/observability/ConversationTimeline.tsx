@@ -149,6 +149,7 @@ function ConversationStepRow({
     setLoading(true);
     void loadConversationStepPayloads({
       requestUrl: step.client_request_url,
+      requestFormat: step.client_request_format,
       responseUrl: step.client_response_url,
       responseFormat: step.client_response_format,
       signal: controller.signal,
@@ -179,6 +180,7 @@ function ConversationStepRow({
     expanded,
     loaded,
     step.client_request_url,
+    step.client_request_format,
     step.client_response_format,
     step.client_response_url,
   ]);

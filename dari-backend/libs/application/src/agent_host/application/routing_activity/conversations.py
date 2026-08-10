@@ -26,6 +26,7 @@ from .conversation_records import (
     conversation_summary,
     load_conversation_entity_maps,
 )
+from ..routing_request_blobs import routing_request_blob_format
 from .conversation_types import (
     CONVERSATION_DETAIL_DEFAULT_LIMIT,
     CONVERSATION_DETAIL_MAX_LIMIT,
@@ -229,6 +230,11 @@ class RoutingConversationService:
                 else "application/json"
             ),
             chunks=_prepend_chunk(first_chunk, chunks),
+            request_format=(
+                routing_request_blob_format(record)
+                if kind == "client_request"
+                else None
+            ),
         )
 
 

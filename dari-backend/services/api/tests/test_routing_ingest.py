@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -114,7 +115,25 @@ def _ingest_payload(
         "selector_latency_ms": 120,
         "provider_latency_ms": 900,
         "total_latency_ms": 1100,
-        "client_request_json": '{"model":"dari/routing"}',
+        "client_request_json": json.dumps(
+            {
+                "sourceProtocol": "anthropic_messages",
+                "model": "dari/routing",
+                "items": [
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "text", "text": "hello"}],
+                        "contentShape": "string",
+                    }
+                ],
+                "tools": [],
+                "generation": {},
+                "stream": False,
+            },
+            separators=(",", ":"),
+        ),
+        "client_request_format": "interaction_request_v1",
         "client_response_json": '{"object":"chat.completion"}',
         "selector": {
             "selector_model": "openai/gpt-5.4-nano",
@@ -211,6 +230,19 @@ def _stored_object(client, *, organization_id: str, ingest_id: str, kind: str):
             object_key=f"routing/{organization_id}/{ingest_id}/{kind}.json",
         )
     )
+
+
+def _stored_object_bytes(
+    client, *, organization_id: str, ingest_id: str, kind: str
+) -> bytes:
+    async def read() -> bytes:
+        chunks = client.app.state.object_store.read_object_chunks(
+            bucket="test-routing-logs",
+            object_key=f"routing/{organization_id}/{ingest_id}/{kind}.json",
+        )
+        return b"".join([chunk async for chunk in chunks])
+
+    return asyncio.run(read())
 
 
 def test_ingest_auth_and_unconfigured_bucket() -> None:
@@ -321,6 +353,10 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
             listed.json()["requests"][0]["request_metadata"]
             == payload["request_metadata"]
         )
+        assert (
+            listed.json()["requests"][0]["client_request_format"]
+            == "interaction_request_v1"
+        )
 
         for kind in (
             "client_request",
@@ -337,6 +373,18 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
                 )
                 is not None
             )
+
+        stored_request = json.loads(
+            _stored_object_bytes(
+                client,
+                organization_id=organization_id,
+                ingest_id=ingest_id,
+                kind="client_request",
+            )
+        )
+        assert stored_request["sourceProtocol"] == "anthropic_messages"
+        assert stored_request["items"][0]["content"][0]["text"] == "hello"
+        assert "messages" not in stored_request
 
         assert resolved.status_code == 200
         body = resolved.json()

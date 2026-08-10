@@ -23,7 +23,6 @@ import type {
 } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type {
   ProviderAttemptReport,
   ReportableProviderOutcome,
@@ -51,6 +50,7 @@ import {
   reportPrefixState,
 } from "./prefix_state";
 import { scrubSecrets } from "./scrub";
+import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
 
 type ReportOutcome = {
@@ -358,11 +358,8 @@ export class RequestReporter {
       const pricingKnown = selectedModel ? this.pricingKnown(selectedModel) : null;
       const observability = extractInteractionObservability(a.interaction);
       const inputTokens = tokenCount(usage?.input) ?? 0;
-      // Retained request blobs remain Chat-compatible until representation-
-      // aware retention lands. Observability facts never come from this
-      // compatibility serialization.
-      const retainedClientRequest = JSON.stringify(
-        interactionToChatCompletions(a.interaction),
+      const retainedClientRequest = encodeRetainedInteractionRequest(
+        a.interaction,
       );
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
@@ -489,7 +486,8 @@ export class RequestReporter {
         selector_latency_ms: selectorTrace?.latencyMs ?? null,
         provider_latency_ms: outcome.providerLatencyMs ?? null,
         total_latency_ms: Date.now() - a.startedMs,
-        client_request_json: retainedClientRequest,
+        client_request_json: retainedClientRequest.json,
+        client_request_format: retainedClientRequest.format,
         client_response_json:
           responseBody ? JSON.stringify(responseBody) : null,
         selector: selectorTrace
@@ -687,7 +685,11 @@ export function boundedIngestBody(
     "routing report exceeds ingest cap; dropping client_request_json",
     JSON.stringify({ request_id: payload.request_id ?? null })
   );
-  payload = { ...payload, client_request_json: null };
+  payload = {
+    ...payload,
+    client_request_json: null,
+    client_request_format: null,
+  };
   body = JSON.stringify(payload);
   if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
   console.error(

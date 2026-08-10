@@ -142,6 +142,7 @@ def _request(
     tokens: int | None = 100,
     zdr: bool = False,
     request_blob: bool = False,
+    request_blob_format: str = "chat_projection_v1",
     response_blob: bool = False,
     source_protocol: str = "openai_chat",
     client_request_id: str | None = None,
@@ -172,6 +173,7 @@ def _request(
             BUCKET if request_blob or response_blob or selector_output_blob else None
         ),
         request_blob_key=f"requests/{suffix}.json" if request_blob else None,
+        request_blob_format=request_blob_format if request_blob else None,
         response_blob_key=f"responses/{suffix}.json" if response_blob else None,
         selector_output_blob_key=(
             f"selector-output/{suffix}.txt" if selector_output_blob else None
@@ -381,6 +383,8 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
             kind="tool_continuation",
             model="anthropic/claude-sonnet-4-6",
             provider="anthropic",
+            request_blob=True,
+            request_blob_format="interaction_request_v1",
             message_count=9,
         ),
         _request(
@@ -407,6 +411,16 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
         object_key="responses/protocol-responses-first.json",
         content_type="application/json",
         payload=b'{"object":"response","output":[]}',
+    )
+    await conversation_env.object_store.write_object(
+        bucket=BUCKET,
+        object_key="requests/protocol-responses-tool.json",
+        content_type="application/json",
+        payload=(
+            b'{"sourceProtocol":"openai_responses","items":['
+            b'{"type":"tool_result","callId":"call_1","kind":"function",'
+            b'"output":"result","outputShape":"string"}]}'
+        ),
     )
     await conversation_env.session.commit()
 
@@ -456,12 +470,30 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
     ]
     assert [step.message_count for step in detail.steps] == [7, 9]
     assert all(step.source_protocol == "openai_responses" for step in detail.steps)
-    assert all(
-        step.client_request_format == "chat_projection_v1" for step in detail.steps
-    )
+    assert [step.client_request_format for step in detail.steps] == [
+        "chat_projection_v1",
+        "interaction_request_v1",
+    ]
     assert all(
         step.client_response_format == "openai_responses" for step in detail.steps
     )
+
+    legacy_request = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_protocol-responses-first",
+        user_id=conversation_env.user_id,
+        kind="client_request",
+    )
+    current_request = await conversation_env.service.get_request_payload(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_protocol-responses-tool",
+        user_id=conversation_env.user_id,
+        kind="client_request",
+    )
+    assert legacy_request.request_format == "chat_projection_v1"
+    assert current_request.request_format == "interaction_request_v1"
 
     payload = await conversation_env.service.get_request_payload(
         conversation_env.session,
@@ -473,6 +505,17 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
     assert b"".join([chunk async for chunk in payload.chunks]) == (
         b'{"object":"response","output":[]}'
     )
+
+    records[2].request_blob_format = "future_format_v2"
+    await conversation_env.session.commit()
+    with pytest.raises(RuntimeError, match="unsupported request blob format"):
+        await conversation_env.service.get_request_payload(
+            conversation_env.session,
+            conversation_env.organization_id,
+            records[2].id,
+            user_id=conversation_env.user_id,
+            kind="client_request",
+        )
 
     anthropic_only = await conversation_env.service.list_conversations(
         conversation_env.session,
