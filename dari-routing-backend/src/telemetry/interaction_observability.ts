@@ -186,6 +186,9 @@ function interactionRequestKind(
   request: InteractionRequest,
 ): InteractionRequestKind {
   if (request.requestPurpose === "conversation_title") return "other";
+  if (request.requestPurpose === "tool_continuation") {
+    return "tool_continuation";
+  }
 
   let hasTrailingToolResult = false;
   for (let index = request.items.length - 1; index >= 0; index -= 1) {

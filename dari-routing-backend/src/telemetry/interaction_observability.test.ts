@@ -294,6 +294,26 @@ test("classifies canonical auxiliary title requests as other", () => {
   expect(extractInteractionObservability(request).requestKind).toBe("other");
 });
 
+test("honors a validated harness tool-continuation purpose", () => {
+  const request: InteractionRequest = {
+    sourceProtocol: "anthropic_messages",
+    requestPurpose: "tool_continuation",
+    items: [{
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "Injected tool-result reminder" }],
+      contentShape: "parts",
+    }],
+    tools: [],
+    generation: {},
+    stream: true,
+  };
+
+  expect(extractInteractionObservability(request).requestKind).toBe(
+    "tool_continuation",
+  );
+});
+
 test("extracts Chat Completions facts after ingress", () => {
   const request = chatCompletionsToInteraction({
     model: "dari/routing",

@@ -28,3 +28,46 @@ test("Claude Code title requests are classified from their structural schema", (
     }),
   ).toBeUndefined();
 });
+
+test("Claude Code tool-result messages are classified as continuations", () => {
+  expect(
+    claudeCodeRequestPurpose({
+      messages: [
+        { role: "user", content: "Read README." },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "toolu_1", name: "Read" }],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_1",
+              content: "README contents",
+            },
+            {
+              type: "text",
+              text: "<system-reminder>Continue the task.</system-reminder>",
+            },
+          ],
+        },
+      ],
+      tools: [{ name: "Read" }],
+    }),
+  ).toBe("tool_continuation");
+});
+
+test("Claude Code user messages remain normal requests", () => {
+  expect(
+    claudeCodeRequestPurpose({
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Continue after the tool result." }],
+        },
+      ],
+      tools: [{ name: "Read" }],
+    }),
+  ).toBeUndefined();
+});

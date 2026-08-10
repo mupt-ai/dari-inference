@@ -31,7 +31,6 @@ const isServerToolType = (type: string): type is ServerToolKind =>
 
 export function anthropicMessagesToInteraction(
   payload: Record<string, unknown>,
-  options: Pick<InteractionRequest, "requestPurpose"> = {},
 ): InteractionRequest {
   const model = requiredString(payload.model, "model");
   if (model !== "dari/routing") {
@@ -47,7 +46,6 @@ export function anthropicMessagesToInteraction(
 
   return {
     sourceProtocol: "anthropic_messages",
-    ...options,
     model,
     instructions: anthropicSystem(payload.system),
     items: anthropicItems(payload.messages),

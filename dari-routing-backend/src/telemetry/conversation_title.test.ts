@@ -339,6 +339,32 @@ test("Codex image-only turns remain user turns without promoting injected text",
   });
 });
 
+test("a first Codex image-only turn does not use injected text as title context", () => {
+  const evidence = conversationTitleEvidence({
+    interaction: interaction(
+      [
+        message("user", "Injected AGENTS and environment context"),
+        {
+          type: "message",
+          role: "user",
+          clientTurnId: "turn_1",
+          content: [{ type: "image", url: "data:image/png;base64,AA==" }],
+          contentShape: "parts",
+        },
+      ],
+      "openai_responses",
+    ),
+    isNewConversation: true,
+    harnessConversationIdentity: {
+      kind: "codex_thread",
+      value: "thread_1",
+      userTurnId: "turn_1",
+    },
+  });
+
+  expect(evidence).toBeNull();
+});
+
 test("Codex empty current turns do not promote injected text", () => {
   const evidence = conversationTitleEvidence({
     interaction: interaction(

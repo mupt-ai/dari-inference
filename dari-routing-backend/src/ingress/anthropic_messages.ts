@@ -29,11 +29,13 @@ export async function handleAnthropicMessages(
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const isClaudeCode = isClaudeCodeRequest(request.headers);
-    const payload = anthropicMessagesToInteraction(rawPayload, {
-      requestPurpose: isClaudeCode
-        ? claudeCodeRequestPurpose(rawPayload)
-        : undefined,
-    });
+    const interaction = anthropicMessagesToInteraction(rawPayload);
+    const requestPurpose = isClaudeCode
+      ? claudeCodeRequestPurpose(rawPayload)
+      : undefined;
+    const payload = requestPurpose === undefined
+      ? interaction
+      : { ...interaction, requestPurpose };
     return await handleRoutedCompletion({
       request,
       routerId,

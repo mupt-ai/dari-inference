@@ -256,6 +256,10 @@ function conversationTitleContextFromTurns(
     ];
   }
 
+  // A non-text user turn is still a user turn. Do not replace it with
+  // unrelated harness context from elsewhere in the request.
+  if (userTurns.length > 0) return null;
+
   for (let index = interaction.items.length - 1; index >= 0; index -= 1) {
     const text = fallbackItemText(interaction.items[index]);
     if (text) {

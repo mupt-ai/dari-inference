@@ -10,7 +10,9 @@ import type {
 } from "@mupt-ai/dari-router";
 
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
-export type InteractionRequestPurpose = "conversation_title";
+export type InteractionRequestPurpose =
+  | "conversation_title"
+  | "tool_continuation";
 
 export type InteractionResponseFormat =
   | { type: "text" }

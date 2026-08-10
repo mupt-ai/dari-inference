@@ -322,6 +322,55 @@ test("Claude Code user structured output remains a genuine user request", async 
   ]);
 });
 
+test("Claude Code tool results with injected text remain continuations", async () => {
+  routeToClaude();
+  const sessionId = "33333333-4444-4555-8666-777777777777";
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 4096,
+      metadata: claudeCodeMetadata(sessionId),
+      tools: [{ name: "Read", input_schema: { type: "object" } }],
+      messages: [
+        { role: "user", content: "Read README." },
+        {
+          role: "assistant",
+          content: [{
+            type: "tool_use",
+            id: "toolu_read",
+            name: "Read",
+            input: { file_path: "README.md" },
+          }],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_read",
+              content: "README contents",
+            },
+            {
+              type: "text",
+              text: "<system-reminder>Continue the current task.</system-reminder>",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      ...CLAUDE_CODE_HEADERS,
+      "x-claude-code-session-id": sessionId,
+    },
+  );
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads.at(-1)?.request_kind).toBe(
+    "tool_continuation",
+  );
+});
+
 test("Claude Code rejects conflicting header and metadata session identities", async () => {
   const response = await postAnthropic(
     {
