@@ -128,9 +128,13 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "DELETE FROM routing_model_catalog_entries WHERE provider = 'baseten'" in sql
     assert "CREATE TABLE organization_billing_subscriptions" in sql
     assert (
-        "ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT "
-        "DEFAULT 'chat_projection_v1'"
+        "ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT"
     ) in sql
+    assert (
+        "UPDATE routing_requests SET request_blob_format = 'chat_projection_v1' "
+        "WHERE request_blob_key IS NOT NULL"
+    ) in sql
+    assert "request_blob_format TEXT DEFAULT" not in sql
     assert "uq_organization_billing_subscriptions_provider_subscription_id" in sql
     assert "CREATE TABLE organization_invitations" in sql
     assert "CREATE TABLE organization_memberships" in sql

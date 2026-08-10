@@ -17,7 +17,6 @@ def upgrade() -> None:
             "request_blob_format",
             sa.Text(),
             nullable=True,
-            server_default=sa.text("'chat_projection_v1'"),
         ),
     )
     op.execute(
