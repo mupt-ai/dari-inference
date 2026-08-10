@@ -17,9 +17,13 @@ const CLAUDE = {
   model: "claude-sonnet-4-6",
 };
 
-const CLAUDE_CODE_HEADERS = {
+const CLAUDE_CODE_CLIENT_HEADERS = {
   "user-agent": "claude-cli/2.1.225 (external, cli)",
   "x-app": "cli",
+};
+
+const CLAUDE_CODE_HEADERS = {
+  ...CLAUDE_CODE_CLIENT_HEADERS,
   "anthropic-beta": "context-management-2025-06-27,claude-code-20250219",
 };
 
@@ -187,7 +191,7 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
   });
 });
 
-test("Anthropic Messages endpoint scopes subscription resolution to Claude Code requests", async () => {
+test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker without a session", async () => {
   routeToClaude((body) => {
     expect(body.client_harness).toBe("claude_code");
   });
@@ -230,7 +234,7 @@ test("Claude Code title and coding requests share identity without duplicate Dar
         },
       },
       {
-        ...CLAUDE_CODE_HEADERS,
+        ...CLAUDE_CODE_CLIENT_HEADERS,
         "x-claude-code-session-id": sessionId,
       },
     ),
@@ -243,7 +247,7 @@ test("Claude Code title and coding requests share identity without duplicate Dar
         tools: [{ name: "Read", input_schema: { type: "object" } }],
       },
       {
-        ...CLAUDE_CODE_HEADERS,
+        ...CLAUDE_CODE_CLIENT_HEADERS,
         "x-claude-code-session-id": sessionId,
       },
     ),
@@ -322,8 +326,10 @@ test("Claude Code user structured output remains a genuine user request", async 
   ]);
 });
 
-test("Claude Code tool results with injected text remain continuations", async () => {
-  routeToClaude();
+test("Claude Code session headers identify tool continuations without the legacy beta marker", async () => {
+  routeToClaude((body) => {
+    expect(body.client_harness).toBe("claude_code");
+  });
   const sessionId = "33333333-4444-4555-8666-777777777777";
   const response = await postAnthropic(
     {
@@ -359,7 +365,7 @@ test("Claude Code tool results with injected text remain continuations", async (
       ],
     },
     {
-      ...CLAUDE_CODE_HEADERS,
+      ...CLAUDE_CODE_CLIENT_HEADERS,
       "x-claude-code-session-id": sessionId,
     },
   );
@@ -371,6 +377,44 @@ test("Claude Code tool results with injected text remain continuations", async (
   );
 });
 
+test("generic Anthropic tool results with genuine user text remain user turns", async () => {
+  routeToClaude((body) => {
+    expect(body).not.toHaveProperty("client_harness");
+  });
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    tools: [{ name: "Read", input_schema: { type: "object" } }],
+    messages: [
+      { role: "user", content: "Read README." },
+      {
+        role: "assistant",
+        content: [{
+          type: "tool_use",
+          id: "toolu_read",
+          name: "Read",
+          input: { file_path: "README.md" },
+        }],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_read",
+            content: "README contents",
+          },
+          { type: "text", text: "Now also inspect the tests." },
+        ],
+      },
+    ],
+  });
+  await drainBackgroundTelemetry();
+
+  expect(response.status).toBe(200);
+  expect(testState.ingestPayloads.at(-1)?.request_kind).toBe("user_message");
+});
+
 test("Claude Code rejects conflicting header and metadata session identities", async () => {
   const response = await postAnthropic(
     {
@@ -380,7 +424,7 @@ test("Claude Code rejects conflicting header and metadata session identities", a
       messages: [{ role: "user", content: "hello" }],
     },
     {
-      ...CLAUDE_CODE_HEADERS,
+      ...CLAUDE_CODE_CLIENT_HEADERS,
       "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
     },
   );
@@ -391,6 +435,30 @@ test("Claude Code rejects conflicting header and metadata session identities", a
     error: {
       type: "invalid_request_error",
       message: "Claude Code session identity fields must agree.",
+    },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
+test("Claude Code rejects malformed session identity without the legacy beta marker", async () => {
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "hello" }],
+    },
+    {
+      ...CLAUDE_CODE_CLIENT_HEADERS,
+      "x-claude-code-session-id": "not-a-uuid",
+    },
+  );
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "x-claude-code-session-id must be a UUID.",
     },
   });
   expect(testState.providerCalls).toHaveLength(0);
@@ -440,6 +508,25 @@ test("Anthropic Messages endpoint does not trust partial Claude Code identity", 
     {
       "user-agent": "claude-cli/2.1.218 (external, sdk-cli)",
       "x-app": "cli",
+    },
+  );
+
+  expect(response.status).toBe(200);
+});
+
+test("Anthropic Messages endpoint does not trust a session header without Claude CLI markers", async () => {
+  routeToClaude((body) => {
+    expect(body).not.toHaveProperty("client_harness");
+  });
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "hello" }],
+    },
+    {
+      "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555",
     },
   );
 

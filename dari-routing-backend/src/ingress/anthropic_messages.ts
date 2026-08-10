@@ -20,6 +20,8 @@ type AnthropicErrorType =
   | "api_error"
   | "invalid_request_error";
 
+const LEGACY_CLAUDE_CODE_BETA = "claude-code-20250219";
+
 export async function handleAnthropicMessages(
   request: Request,
   routerId: string,
@@ -28,8 +30,8 @@ export async function handleAnthropicMessages(
   try {
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
-    const isClaudeCode = isClaudeCodeRequest(request.headers);
     const interaction = anthropicMessagesToInteraction(rawPayload);
+    const isClaudeCode = isClaudeCodeRequest(request.headers);
     const requestPurpose = isClaudeCode
       ? claudeCodeRequestPurpose(rawPayload)
       : undefined;
@@ -76,7 +78,10 @@ function isClaudeCodeRequest(headers: Headers): boolean {
   return (
     userAgent.startsWith("claude-cli/") &&
     app === "cli" &&
-    betas.has("claude-code-20250219")
+    (
+      Boolean(headers.get("x-claude-code-session-id")?.trim()) ||
+      betas.has(LEGACY_CLAUDE_CODE_BETA)
+    )
   );
 }
 
