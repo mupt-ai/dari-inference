@@ -1,39 +1,31 @@
 ---
-title: "Managed Router Overview"
-description: "Route model requests through Dari's hosted platform."
+title: "How Routing Works"
+description: "Understand Dari's managed router and default endpoint."
 icon: "route"
 ---
 
-Dari's managed router gives your application one hosted model endpoint. For each request, it chooses a model and reasoning level using the request and model capabilities. Dari owns endpoint authentication, provider execution, routing state, retries, fallbacks, telemetry, billing, and deployment.
+Dari gives your application one hosted endpoint for multiple models. For each request, the router chooses an eligible model and reasoning level, calls the provider, and returns the response in the protocol you sent.
 
-```bash
-curl https://routing.dari.dev/v1/chat/completions \
-  -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "dari/routing",
-    "messages": [{"role": "user", "content": "Hello from Dari"}]
-  }'
-```
-
-The response is OpenAI-compatible. `dari_routing.selected_model` identifies the selected model, and `dari_routing.reasoning_effort` identifies its reasoning level.
+Dari manages authentication, provider execution, routing state, retries, fallbacks, telemetry, and billing.
 
 ## Default Router
 
-Every organization starts with a default router at `/v1` that uses Dari-managed provider credentials. An organization is the workspace that owns your routers and Routing API keys. The starter router routes across Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash.
+Every organization has a default router at `/v1`. It works immediately with Dari-managed provider credentials, and its model set can change over time.
 
-The default router is an ordinary router. Edit it, or [create another router](/router/create-a-router) and set it as the default to change which router `/v1` uses. Send Chat Completions, Responses, or Anthropic Messages requests with `model: "dari/routing"`.
+The default router accepts:
 
-New routers enable [speculative routing](/router/speculative-routing) by default. Eligible follow-up requests begin on the previous compatible model while Dari selects and records the route for the next turn.
+- [Chat Completions API](/router/send-chat-completions)
+- [OpenAI Responses API](/router/send-responses)
+- [Anthropic Messages API](/router/send-anthropic-messages)
 
-## Other Routers
+Create another router when you need a different model set, provider keys, routing rules, or evals. You can use its `rtr_...` endpoint directly or make it the new default.
 
-Create another router when you want a separate model set, [custom models](/router/configure-models#custom-models), different provider credentials, or different routing behavior and evals. Use its `rtr_...` endpoint directly, or set it as the default for `/v1`.
+## Router Selection
 
-1. [Create a router](/router/create-a-router).
-2. [Choose models](/router/configure-models) and [provider keys](/router/configure-provider-keys).
-3. Use a Routing API key from the same organization as the router.
+A router first removes models that cannot handle the request—for example, models without the required tool, image, streaming, or reasoning support. Its routing policy then chooses among the remaining model and reasoning-level pairs.
 
-## Self-Host The Framework
+New routers use [Speculative Routing](/router/speculative-routing) by default to reduce latency on eligible follow-up turns.
 
-Use the [Router Framework](/framework/overview) when you want to self-host the endpoint and own credentials, policies, routing state, and operational behavior. The framework and managed platform share routing concepts, but only the managed platform supplies hosted infrastructure and automatic speculative orchestration.
+## Self-Hosting
+
+Use the [Router Framework](/framework/overview) when you want to host the endpoint and own provider credentials, routing policies, state, and operations yourself.

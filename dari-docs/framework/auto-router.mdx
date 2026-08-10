@@ -7,7 +7,7 @@ icon: "sparkles"
 The Dari Auto Router is a hosted routing policy. Instead of writing your own selector, you send Dari the candidates and the conversation — Dari's routing model picks the best model for each turn and bills your org per call.
 
 <Note>
-The Auto Router is a paid service. You need a Dari API key with billing enabled. Self-hosted routing without the Auto Router is free and works without any network calls — use a [custom policy](/framework/policies) instead.
+The Auto Router is a paid service. You need a Dari API key with billing enabled. Self-hosted routing without the Auto Router does not call Dari for selection — use a [Custom Policy](/framework/policies) instead. Your executor may still call model providers.
 </Note>
 
 ## Quickstart
@@ -50,14 +50,14 @@ The `apiKey` resolver receives `{ provider, model, api, purpose }`, so one runti
 
 ## How It Works
 
-Every request goes through three phases — the first two run locally, only the selection call hits Dari:
+Every request goes through three phases. Preparation runs locally, selection calls Dari, and execution calls the provider configured for the selected model:
 
 <Steps>
   <Step title="Prepare">
     Router Core narrows your models to compatible candidates based on capabilities, tools, and request shape. This runs in your process.
   </Step>
   <Step title="Select">
-    The Auto Router sends the candidates and conversation to `https://routing.dari.dev/v1/auto-router/select`. Dari's routing model evaluates them and returns a decision. This is the only network call — it's one HTTP request per turn.
+    The Auto Router sends the candidates and conversation to `https://routing.dari.dev/v1/auto-router/select`. Dari's routing model evaluates them and returns a decision. This is one selector HTTP request per turn; provider execution is a separate request made by your runtime or executor.
   </Step>
   <Step title="Execute">
     Router Core dispatches the selected model to your executor (Pi runtime or custom). The response flows back through the same protocol.
@@ -68,7 +68,7 @@ Every request goes through three phases — the first two run locally, only the 
 
 The selection call carries no provider credentials — Dari never sees your model API keys. It does receive the conversation text verbatim: system prompts, user and assistant turns, tool arguments and results, and readable reasoning text are all part of the selector input, alongside the candidate list, eval scores, and cost estimates. Before the call, image bytes are replaced with an `<image omitted>` placeholder and encrypted reasoning continuations are stripped. Request `metadata`, `user`, and `prompt_cache_key` never leave your process.
 
-The [anonymous selection protocol](/framework/decision-pipeline#anonymous-selection) hides model names from the routing policy — it does not hide conversation content from Dari.
+The [Anonymous Selection Protocol](/framework/decision-pipeline#anonymous-selection) hides model names from the routing policy — it does not hide conversation content from Dari.
 
 ## Leases
 
@@ -80,7 +80,7 @@ The Auto Router supports multi-turn leases. When the routing model commits to a 
 3. Turn 11: The lease expires. The Auto Router evaluates the conversation again and may pick a different model or renew.
 </Accordion>
 
-Leases are managed automatically — no configuration needed. The routing model decides whether to lease based on conversation context. Lease state lives in `createRouter`'s lease store — in-memory by default; pass a [`leaseStore`](/framework/overview#operational-options) to share leases across processes. On ephemeral or replicated hosts (Cloud Run, Lambda), use a shared store: every lease lost to a cold start is a billed re-selection on the next turn — see [Serverless Deployments](/framework/overview#serverless-deployments).
+Leases are managed automatically — no configuration needed. The routing model decides whether to lease based on conversation context. Lease state lives in `createRouter`'s lease store and is in memory by default. Pass a [`leaseStore`](/framework/operations#leases) to share leases across processes. On ephemeral or replicated hosts, use a shared store when you need leases to survive cold starts or move between replicas.
 
 <Note>
 Lease short-circuiting requires a `prompt_cache_key` on your requests so Router Core can correlate turns within a conversation. Without it, every turn calls `/select` and leases are reported on each decision but not skipped.
@@ -99,7 +99,7 @@ console.log(parsed.thinking); // "I chose gpt-5.6-sol because the request needs 
 
 ## Configuration
 
-`createAutoRouter` accepts all options that `createDariRoutingPolicy` accepts, except `selector`, `runtime`, `selectorModel`, and `selectorContextWindowChars` (those are managed by the Auto Router) and `strategy`/`customConfig`. Custom routing rules are rejected with a configuration error — the hosted Auto Router serves only the default policy. For custom rules, self-host the selector with [`createDariRoutingPolicy`](/framework/policies#custom-rules-strategy) or use the [managed platform](/router/overview).
+`createAutoRouter` accepts all options that `createDariRoutingPolicy` accepts, except `selector`, `runtime`, `selectorModel`, and `selectorContextWindowChars` (those are managed by the Auto Router) and `strategy`/`customConfig`. Custom routing rules are rejected with a configuration error — the hosted Auto Router serves only the default policy. For custom rules, self-host the selector with [`createDariRoutingPolicy`](/framework/policies#custom-rules-strategy) or use the [Managed Platform](/router/overview).
 
 ```ts
 createAutoRouter({
@@ -122,7 +122,7 @@ Usage appears in your Dari dashboard under the `dari/auto-router` model with pro
 
 <CardGroup cols={3}>
   <Card title="Use Auto Router" icon="sparkles" href="#quickstart">
-    You want Dari's routing intelligence without managing a selector model. You're fine with one network call per turn (or fewer, with leases).
+    You want Dari's routing intelligence without managing a selector model. You're fine sending the conversation to Dari for selection once per turn, or less often when a lease applies.
   </Card>
   <Card title="Use A Custom Policy" icon="gear" href="/framework/policies">
     You want full control over model selection, need offline routing, or have domain-specific rules that don't require an LLM selector.

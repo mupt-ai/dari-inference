@@ -21,27 +21,17 @@
             "group": "Get Started",
             "pages": [
               "index",
+              "install-cli",
               "router/quickstart"
             ]
           },
           {
-            "group": "Router Guides",
+            "group": "Configure Routers",
             "pages": [
-              "router/overview",
               "router/create-a-router",
-              "router/speculative-routing",
               "router/configure-models",
               "router/configure-provider-keys",
-              "evals/overview",
-              "router/send-chat-completions",
-              "router/stream-responses",
-              "router/use-tool-calls"
-            ]
-          },
-          {
-            "group": "Model Activity",
-            "pages": [
-              "router/model-activity"
+              "evals/overview"
             ]
           },
           {
@@ -50,6 +40,31 @@
               "router/coding-agents/claude-code",
               "router/coding-agents/codex",
               "router/coding-agents/pi"
+            ]
+          },
+          {
+            "group": "Router APIs",
+            "pages": [
+              "router/send-chat-completions",
+              "router/send-responses",
+              "router/send-anthropic-messages"
+            ]
+          },
+          {
+            "group": "How Routing Works",
+            "pages": [
+              "router/overview",
+              "router/speculative-routing"
+            ]
+          },
+          {
+            "group": "Model Activity",
+            "pages": [
+              "router/model-activity",
+              "router/model-activity/models-routing",
+              "router/model-activity/people-keys",
+              "router/model-activity/conversations",
+              "router/model-activity/tools-and-skills"
             ]
           },
           {
@@ -74,7 +89,8 @@
           {
             "group": "Build A Router",
             "pages": [
-              "framework/models", "framework/policies",
+              "framework/models",
+              "framework/policies",
               "framework/pi-runtime",
               "framework/custom-executors",
               "framework/protocols-and-streaming",
@@ -84,6 +100,7 @@
           {
             "group": "Advanced",
             "pages": [
+              "framework/operations",
               "framework/speculative-routing",
               "framework/decision-pipeline"
             ]
@@ -92,10 +109,29 @@
       },
       {
         "tab": "Managed API Reference",
-        "pages": [
-          "api-reference/overview",
-          "api-reference/router/chat-completions",
-          "api-reference/router/responses"
+        "groups": [
+          {
+            "group": "Router APIs",
+            "pages": [
+              "api-reference/router/overview",
+              "api-reference/router/chat-completions",
+              "api-reference/router/responses",
+              "api-reference/router/messages"
+            ]
+          },
+          {
+            "group": "Management API",
+            "pages": [
+              "api-reference/managed/overview",
+              "api-reference/managed/activity",
+              "api-reference/managed/activity/filter-options",
+              "api-reference/managed/activity/overview",
+              "api-reference/managed/activity/models",
+              "api-reference/managed/activity/people",
+              "api-reference/managed/activity/conversations",
+              "api-reference/managed/activity/tools-and-skills"
+            ]
+          }
         ]
       }
     ]
@@ -112,6 +148,14 @@
     {
       "source": "/router/use-coding-agents",
       "destination": "/router/coding-agents/claude-code"
+    },
+    {
+      "source": "/router/stream-responses",
+      "destination": "/router/send-chat-completions#streaming"
+    },
+    {
+      "source": "/router/use-tool-calls",
+      "destination": "/router/send-chat-completions#tool-calls"
     }
   ]
 }

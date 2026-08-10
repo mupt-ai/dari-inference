@@ -8,29 +8,18 @@ Send your first routed request with a Routing API key. You do not need to create
 
 ## 1. Create A Routing Key
 
-Open **API Keys** in the [Dari dashboard](https://app.dari.dev) and create a **Routing** key.
+Open **API Keys** in the [Dari Dashboard](https://app.dari.dev) and create a **Routing** key.
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
 ```
 
-## 2. Use The Default Endpoint
+## 2. Send A Request
 
-The default router is available at `/v1` and uses Dari-managed provider credentials. Its current model set is:
-
-- Claude Fable 5
-- GPT-5.6 Sol
-- GLM-5.2
-- DeepSeek V4 Flash
+The default `/v1` router uses Dari-managed provider credentials. Its model set is managed by Dari and may change over time.
 
 ```bash
-export DARI_ROUTER_URL="https://routing.dari.dev/v1/chat/completions"
-```
-
-## 3. Send A Request
-
-```bash
-curl "$DARI_ROUTER_URL" \
+curl "https://routing.dari.dev/v1/chat/completions" \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -45,15 +34,17 @@ The response appears in your terminal. Its `dari_routing.selected_model` field s
 
 ## Use Different Or Custom Models
 
-The default router's model set can be edited in the dashboard. You can also [create another router](/router/create-a-router) with different models and set it as the new default for `/v1`, or use its `rtr_...` endpoint directly. Add [custom models](/router/configure-models#custom-models) or [custom provider keys](/router/configure-provider-keys) to any router.
+The default router's model set can be edited in the dashboard. You can also [Create A Router](/router/create-a-router) with different models and set it as the new default for `/v1`, or use its `rtr_...` endpoint directly. Add [Custom Models](/router/configure-models#custom-models) or [Custom Provider Keys](/router/configure-provider-keys) to any router.
 
 ## If The Request Fails
 
-A `401` usually means the Routing key is invalid. For a specific router, it can also mean the key and router belong to different organizations. For other router errors, verify the copied endpoint and [provider key setup](/router/configure-provider-keys).
+A `401` usually means the Routing key is invalid. For a specific router, it can also mean the key and router belong to different organizations. For other router errors, verify the copied endpoint and [Provider Key Setup](/router/configure-provider-keys).
 
 ## Next Steps
 
-- [Send Chat Completions](/router/send-chat-completions)
+- [Chat Completions API](/router/send-chat-completions)
+- [OpenAI Responses API](/router/send-responses)
+- [Anthropic Messages API](/router/send-anthropic-messages)
 - [Use Claude Code](/router/coding-agents/claude-code)
 - [Use Codex](/router/coding-agents/codex)
 - [Use Pi](/router/coding-agents/pi)

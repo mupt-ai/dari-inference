@@ -1,60 +1,45 @@
-# Dari Router Core
+# Dari Router Framework
 
-`@mupt-ai/dari-router` puts multiple LLMs behind one endpoint. Declare models, provide a routing policy, and expose one web-standard handler for OpenAI Chat Completions and Anthropic Messages requests.
-
-```text
-OpenAI or Anthropic request
-        │
-        ▼
- Normalize and filter models
-        │
-        ▼
-    Your policy chooses
-        │
-        ▼
- Pi AI or a custom executor
-        │
-        ▼
- Response in the input protocol
-```
-
-Pi AI is the bundled provider-client runtime. Custom executors replace it per-model when you need another SDK or transport. `createRouter` also ships pluggable lease storage, lifecycle hooks (`onSelection`, `onCompletion`, `onStreamClose`, `onError`), and opt-in cross-model fallback. [Dari's managed platform](https://docs.dari.dev/router/overview) provides a hosted endpoint with credentials, telemetry, billing, retries, and speculative routing.
+`@mupt-ai/dari-router` is a TypeScript framework for putting multiple LLMs behind one endpoint. Declare candidate models, choose a routing policy, and serve OpenAI Chat Completions or Anthropic Messages through a web-standard handler.
 
 ## Install
 
 ```bash
-bun add @mupt-ai/dari-router
-# or
 npm install @mupt-ai/dari-router
 ```
 
-Requires Node.js 22.19+ or Bun. Source lives at [mupt-ai/dari-router-core](https://github.com/mupt-ai/dari-router-core), mirrored from the Dari monorepo.
+Or with Bun:
+
+```bash
+bun add @mupt-ai/dari-router
+```
+
+The package is ESM and requires Node.js 22.19 or later, or Bun. The example below uses Bun; with Node.js, pass the same `router.fetch` handler to a web framework or adapter that supports standard `Request` and `Response` objects.
 
 ## Quick Start
 
-From a checkout of this repository:
-
-```bash
-bun install --frozen-lockfile
-bun run example                  # credential-free, in-memory executor
-OPENAI_API_KEY=... bun run example:pi  # real OpenAI call through Pi
-```
-
-## Minimal Router
+Create `server.ts`:
 
 ```ts
 import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
 
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+const apiKey = process.env.OPENAI_API_KEY;
+if (!apiKey) throw new Error("OPENAI_API_KEY is required");
+
+const pi = await createPiRuntime({ apiKey });
 const router = createRouter({
   runtime: pi,
-  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  models: [
+    pi.model("openai/gpt-5.4-mini"),
+    pi.model("openai/gpt-5.4"),
+  ],
   policy: ({ request, candidates }) => {
-    const long = JSON.stringify(request.items).length > 500;
-    return {
-      model: candidates.find((c) => c.id === (long ? "openai/gpt-5.4" : "openai/gpt-5.4-mini"))?.id ?? candidates[0]!.id,
-      reason: long ? "Longer requests use the larger model." : "Short requests use the fast model.",
-    };
+    const preferred = JSON.stringify(request.items).length > 500
+      ? "openai/gpt-5.4"
+      : "openai/gpt-5.4-mini";
+    const selected = candidates.find((candidate) => candidate.id === preferred)
+      ?? candidates[0]!;
+    return { model: selected.id, reason: "Use the larger model for longer prompts." };
   },
 });
 
@@ -62,38 +47,37 @@ Bun.serve({ port: 3000, fetch: router.fetch });
 ```
 
 ```bash
-curl http://localhost:3000/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{"model": "my-router", "messages": [{"role": "user", "content": "Explain cache locality."}]}'
+OPENAI_API_KEY="your-key" bun run server.ts
 ```
 
-The response includes `dari_routing` (`requested_model`, `selected_model`, `reasoning_effort`, `reason` — the same shape the managed Dari platform emits) and `X-Router-Selected-Model`. The incoming `model` is a caller-facing name — it doesn't force the policy's choice. The same handler also accepts `/v1/messages` for Anthropic.
+Then send a request:
 
-## Documentation
+```bash
+curl http://localhost:3000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"my-router","messages":[{"role":"user","content":"Explain cache locality."}]}'
+```
 
-- [Overview](https://docs.dari.dev/framework/overview)
-- [Quickstart](https://docs.dari.dev/framework/quickstart)
-- [Models](https://docs.dari.dev/framework/models)
-- [Policies](https://docs.dari.dev/framework/policies)
-- [Pi Runtime](https://docs.dari.dev/framework/pi-runtime)
-- [Custom Executors](https://docs.dari.dev/framework/custom-executors)
-- [Protocols And Streaming](https://docs.dari.dev/framework/protocols-and-streaming)
-- [Auto Router](https://docs.dari.dev/framework/auto-router)
-- [Speculative Routing](https://docs.dari.dev/framework/speculative-routing)
-- [Decision Pipeline](https://docs.dari.dev/framework/decision-pipeline)
+The response includes the selected model in `dari_routing` and the `X-Router-Selected-Model` header. The same handler accepts Anthropic Messages requests at `/v1/messages`.
 
-## Development
+## Choose How To Route And Execute
+
+A policy receives the normalized request and the models that can satisfy it, then returns the model to use. It can be a synchronous heuristic, an asynchronous service, an LLM selector created with `createDariRoutingPolicy()`, or Dari's hosted policy created with `createAutoRouter()`.
+
+The included Pi runtime is the provider adapter: it turns a selected model into a provider API call using credentials supplied by your application. Custom executors let individual models use another SDK or transport. The framework also supports capability filtering, streaming, lifecycle hooks, multi-turn leases, and opt-in cross-model fallback.
+
+Read the [Dari Router Framework documentation](https://docs.dari.dev/framework/overview) for models, policies, protocols, custom executors, and production operations.
+
+## Contributing From Source
+
+These commands are for contributors working in a source checkout; they are not package scripts available after npm installation.
 
 ```bash
 bun install --frozen-lockfile
 bun run typecheck
 bun test
 bun run build
-bun run example:dari-policy
-bun run example:decision-pipeline
 ```
-
-ESM package. Uses web-standard `Request`, `Response`, streams, and `AbortSignal`. Bun serves `router.fetch` directly; Node.js 22.19+ needs a Request/Response adapter.
 
 ## License
 

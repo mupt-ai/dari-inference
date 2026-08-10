@@ -9,7 +9,7 @@ Speculative routing starts a likely provider request before the selector finishe
 This removes selector latency from the critical path. It requires persistent conversation state and careful ownership of execution, cancellation, and recovery.
 
 <Note>
-Dari's [managed platform](/router/speculative-routing) implements this by default. The `createRouter()` handler is selector-first — use the phased API for custom speculation.
+Dari's [Managed Platform](/router/speculative-routing) implements this by default. The `createRouter()` handler is selector-first — use the phased API for custom speculation.
 </Note>
 
 ## Why The API Is Phased
@@ -65,4 +65,4 @@ The serving decision and next decision are different values under speculation. R
 - Don't emit a terminal event until routing state is durably recorded
 - Attribute usage to the model that served the turn, not the one selected for next
 
-These behaviors are outside `createRouter()`. It ships [operational options](/framework/overview#operational-options) — a pluggable lease store, lifecycle hooks for telemetry and billing events, and opt-in cross-model fallback — but speculative orchestration, durable routing state, and billing systems stay host-owned.
+These behaviors are outside `createRouter()`. It ships [Operational Options](/framework/overview#operational-options) — a pluggable lease store, lifecycle hooks for telemetry and billing events, and opt-in cross-model fallback — but speculative orchestration, durable routing state, and billing systems stay host-owned.

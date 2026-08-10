@@ -1,11 +1,11 @@
 ---
-title: "Send Chat Completions"
-description: "Send OpenAI-compatible requests through a router."
+title: "Chat Completions API"
+description: "Send OpenAI-compatible Chat Completions requests through a router."
 icon: "comment-dots"
 ---
 
 ```bash
-curl https://routing.dari.dev/v1/chat/completions \
+curl "https://routing.dari.dev/v1/chat/completions" \
   -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -14,22 +14,16 @@ curl https://routing.dari.dev/v1/chat/completions \
   }'
 ```
 
-`model` must be `dari/routing`, and `messages` must contain at least one OpenAI-style message. Common optional fields include `stream`, `temperature`, `max_tokens`, `tools`, `tool_choice`, `response_format`, and `reasoning_effort`.
+Use `/v1` for your default router. For a specific router, send the same body to `https://routing.dari.dev/{router_id}/chat/completions`.
 
-This example uses your organization's default router at `/v1`. To address a specific [router](/router/create-a-router) instead, send the same body to `https://routing.dari.dev/{router_id}/chat/completions`.
+The response follows the OpenAI Chat Completions format and adds `dari_routing`, which identifies the selected model and reasoning effort.
 
-The response uses the standard Chat Completions shape and adds `dari_routing`:
+## Streaming
 
-```json
-{
-  "model": "openai/gpt-5.6-sol",
-  "choices": [{"message": {"role": "assistant", "content": "Hello!"}}],
-  "dari_routing": {
-    "selected_model": "openai/gpt-5.6-sol",
-    "reasoning_effort": "medium",
-    "reason": "Selected for this request."
-  }
-}
-```
+Set `stream: true`. Dari returns Server-Sent Events in the OpenAI stream format, with `dari_routing` in the first event and `data: [DONE]` at the end.
 
-See the [Chat Completions API reference](/api-reference/router/chat-completions) for fields.
+## Tool Calls
+
+Send standard OpenAI `tools` and `tool_choice` fields. If the selected model calls a tool, append the result as a `tool` message and send the complete message history again.
+
+See the [Chat Completions API Reference](/api-reference/router/chat-completions) for supported fields.

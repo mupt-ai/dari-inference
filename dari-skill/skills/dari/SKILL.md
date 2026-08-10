@@ -5,7 +5,7 @@ description: Use when the user wants to create, configure, inspect, or call a Da
 
 # Dari Managed Routers
 
-Dari's managed path lets you define a router in YAML and create it with the public CLI. The self-hosted framework path is `@mupt-ai/dari-router`; its examples live in the Router Core package, not here.
+Dari's managed path lets you define a router in YAML and create it with the public CLI. The self-hosted framework path is `@mupt-ai/dari-router`; see its [public documentation](https://docs.dari.dev/framework/overview) for framework usage.
 
 ## Create A Router
 
@@ -74,7 +74,7 @@ custom_config:
     - when: planning and architecture
       use: openai/gpt-5.6-sol
       thinking_level: high
-  default: openai/gpt-4.1-mini
+  default: fireworks/deepseek-ai/DeepSeek-V4-Flash-0731
   default_thinking_level: off
 ```
 
@@ -83,7 +83,7 @@ When `model_thinking_levels` is present, it must list every enabled model:
 ```yaml
 model_thinking_levels:
   openai/gpt-5.6-sol: [low, medium, high]
-  openai/gpt-4.1-mini: [off]
+  fireworks/deepseek-ai/DeepSeek-V4-Flash-0731: [off]
 ```
 
 ## Evals
@@ -132,5 +132,6 @@ dari router delete <router-id-or-endpoint>
 ## Examples
 
 - Managed-router manifests: https://github.com/mupt-ai/dari-dev-examples
-- Router Core framework examples: https://github.com/mupt-ai/dari-mono/tree/main/dari-router-core/examples
+- Router Framework documentation: https://docs.dari.dev/framework/overview
+- Router Framework examples: https://github.com/mupt-ai/dari-router-core/tree/main/examples
 - Managed router docs: https://docs.dari.dev/router/create-a-router

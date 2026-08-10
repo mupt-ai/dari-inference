@@ -57,7 +57,7 @@ The incoming `model` becomes `request.requestedModel` but doesn't force the poli
   </Tab>
 </Tabs>
 
-`requested_model` echoes the `model` the caller sent; `selected_model` is the model that served. The field matches the [managed platform's](/router/send-chat-completions) wire shape, minus the platform-only `conversation_id`. OpenAI streams include `dari_routing` in the first completion chunk.
+`requested_model` echoes the `model` the caller sent; `selected_model` is the model that served. The field matches the [Managed Platform's](/router/send-chat-completions) wire shape, minus the platform-only `conversation_id`. OpenAI streams include `dari_routing` in the first completion chunk.
 
 ## Streaming
 

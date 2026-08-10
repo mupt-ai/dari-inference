@@ -4,34 +4,11 @@ description: "Create an endpoint that routes across your enabled models."
 icon: "circle-plus"
 ---
 
-The default `/v1` router works without setup. Create another router when you need a different public model set, organization-registered custom models, provider keys, routing rules, or evals. You can set any router as the default for `/v1`. Each router has a stable `rtr_...` ID.
-
-## Dashboard
-
-Open **Routers** in the [Dari dashboard](https://app.dari.dev) and select **Create Router**. Choose:
-
-- The models the router may use.
-- **Dari-managed** or **BYOK** keys for their providers.
-- **SLM (Small Language Model) Router**, which uses a small selector model for automatic selection, or **Describe Your Router**, which asks the selector to apply your natural-language rules.
-- Whether to use [Speculative Routing](/router/speculative-routing) for lower-latency follow-up turns. It is enabled by default.
-
-After creation, copy the endpoint from the router detail page:
-
-```text
-https://routing.dari.dev/rtr_123/chat/completions
-```
-
-Public catalog models and organization-registered [custom models](/router/configure-models#custom-models) can be used together in the same router.
+Create a router from a local YAML manifest with the Dari CLI. This is the easiest way to keep a router configuration in source control.
 
 ## YAML
 
-You can also create a router from a local manifest with the public Dari CLI. Install it on macOS or Linux:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
-```
-
-Then create a manifest:
+Create `router.yml`:
 
 ```yaml
 name: Production Router
@@ -44,13 +21,34 @@ provider_key_sources:
 routing_strategy: slm
 ```
 
+Sign in and create the router:
+
 ```bash
 dari auth login
 dari router create ./router.yml
 ```
 
-`slm` is automatic routing. Use `provider_key_envs` to read BYOK values from environment variables instead of storing secrets in YAML.
+`slm` enables automatic routing. Use `provider_key_envs` for BYOK values from environment variables instead of storing secrets in YAML. The CLI uses the platform default and enables speculative routing.
 
-The YAML command uses the platform default and enables speculative routing. Use the dashboard when you need to switch it off; the current public CLI manifest does not expose that setting.
+The command returns a router ID. Use it to retrieve the endpoint:
 
-See [Speculative Routing](/router/speculative-routing), [Configure Models](/router/configure-models), [Configure Provider Keys](/router/configure-provider-keys), and [Router Evals](/evals/overview) for optional settings.
+```bash
+dari router get <router_id>
+```
+
+## Dashboard
+
+For a quick setup, open **Routers** in the [Dari Dashboard](https://app.dari.dev), select **Create Router**, choose your models and provider keys, and copy the endpoint from the router detail page. The dashboard is also where you can disable speculative routing.
+
+A router endpoint looks like this:
+
+```text
+https://routing.dari.dev/rtr_123/chat/completions
+```
+
+## Next Steps
+
+- [Configure Models](/router/configure-models)
+- [Configure Provider Keys](/router/configure-provider-keys)
+- [Speculative Routing](/router/speculative-routing)
+- [Router Evals](/evals/overview)

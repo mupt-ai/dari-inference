@@ -39,7 +39,7 @@ Add this provider to `~/.pi/agent/models.json`:
 pi --provider dari --model dari/routing
 ```
 
-Pi sends Chat Completions requests through your organization's default router at `/v1`. It chooses between Claude Fable 5, GPT-5.6 Sol, GLM-5.2, and DeepSeek V4 Flash. Check **Activity** in the dashboard to see each selection.
+Pi sends Chat Completions requests through your organization's default router at `/v1`. It chooses from the router's current managed model set. Check **Activity** in the dashboard to see each selection.
 
 ## Configuration Reference
 
@@ -51,7 +51,7 @@ Pi sends Chat Completions requests through your organization's default router at
 
 ## Custom Routers
 
-To use a different model set, edit the default router or [create another router](/router/create-a-router) with public or [custom models](/router/configure-models#custom-models). Set that router as the default to keep this same configuration, or point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`.
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same configuration, or point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`.
 
 A router accepts only as much context as its smallest model, so set `contextWindow` to the smallest window among the models you enable. Claude Haiku 4.5 accepts 200K, for example, and enabling it caps that router at `200000` no matter what the other models support. Query your router to read the value it reports:
 

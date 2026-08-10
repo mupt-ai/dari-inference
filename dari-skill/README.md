@@ -1,40 +1,34 @@
-# dari-skill
+# Dari Skill
 
-A skill that teaches AI coding tools (Claude Code, Codex) how to use [Dari](https://dari.dev) — install the CLI, authenticate, define managed routers in YAML, configure provider keys and evals, and send routed requests.
+The Dari skill gives AI coding tools a focused workflow for creating and configuring Dari managed routers. It covers CLI installation, authentication, YAML manifests, provider keys, evals, and routed requests.
 
-Full docs: https://docs.dari.dev.
+Full documentation: <https://docs.dari.dev>.
 
-> This is an **editor-tool skill** that runs inside your coding assistant. It covers Dari's managed-router workflow; self-hosted Router Core examples live with the framework.
+This repository is an editor-tool skill for the managed router. It does not configure the self-hosted [Dari Router Framework](https://github.com/mupt-ai/dari-router-core).
 
 ## Install
 
 ### Claude Code
 
-Add this repo as a plugin marketplace, then install the `dari` plugin:
-
-```
+```text
 /plugin marketplace add mupt-ai/dari-skill
 /plugin install dari@mupt-ai-dari-skill
 ```
 
-Or drop the skill directly (no marketplace):
+Or copy the skill directly:
 
 ```bash
 git clone https://github.com/mupt-ai/dari-skill.git
 cp -r dari-skill/skills/dari ~/.claude/skills/
 ```
 
-Restart Claude Code. The skill auto-loads; trigger it by asking about creating or configuring a Dari router.
-
 ### Codex
 
-Add as a Codex plugin marketplace, then enable `dari` from `/plugins`:
-
-```
+```text
 codex plugin marketplace add mupt-ai/dari-skill
 ```
 
-Or drop the skill directly:
+Or download the skill file:
 
 ```bash
 mkdir -p ~/.agents/skills/dari
@@ -42,16 +36,16 @@ curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-skill/main/skills/dari
   -o ~/.agents/skills/dari/SKILL.md
 ```
 
-## What's inside
+Restart the coding tool after a direct install. Ask it to create or configure a Dari router to use the skill.
 
-- [`skills/dari/SKILL.md`](skills/dari/SKILL.md) — the skill body. Plain markdown with YAML frontmatter.
-- [`.claude-plugin/plugin.json`](.claude-plugin/plugin.json) — Claude Code plugin manifest.
-- [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) — Codex plugin manifest.
+## Contents
 
-## Cursor, Windsurf, Aider, generic
+- [`skills/dari/SKILL.md`](skills/dari/SKILL.md) — the managed-router workflow.
+- [Claude Code plugin manifest](.claude-plugin/plugin.json)
+- [Codex plugin manifest](.codex-plugin/plugin.json)
 
-No native `SKILL.md` support in Cursor as of this release; we'll ship a rules variant when it lands. Other tools that consume `AGENTS.md`-style context: copy `skills/dari/SKILL.md` into the file your tool reads.
+Other coding tools can use the skill body if they support plain Markdown instructions. Copy `skills/dari/SKILL.md` into the tool's instruction directory.
 
-## Reporting issues
+## Issues
 
-File against the public CLI repo: https://github.com/mupt-ai/dari-cli/issues.
+Report skill issues in [this repository](https://github.com/mupt-ai/dari-skill/issues). Report CLI issues in the [Dari CLI repository](https://github.com/mupt-ai/dari-cli/issues).

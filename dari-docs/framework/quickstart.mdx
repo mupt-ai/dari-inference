@@ -1,32 +1,31 @@
 ---
 title: "Framework Quickstart"
-description: "Run Router Core and serve your first routed request."
+description: "Install the Dari Router Framework and serve your first routed request."
 icon: "bolt"
 ---
 
-<Note>
-Router Core is not yet published to a registry. Run from `dari-router-core/` in the Dari monorepo.
-</Note>
+This example creates a Bun HTTP server that routes short and long prompts between two OpenAI models.
 
-## Try The Example
+## 1. Create A Project
 
-<Steps>
-  <Step title="Install and run">
-    ```bash
-    bun install --frozen-lockfile
-    bun run example
-    ```
-    No API key needed. It routes by prompt length using an in-memory executor.
-  </Step>
-  <Step title="Make a real provider call">
-    ```bash
-    OPENAI_API_KEY=... bun run example:pi
-    ```
-    This runs through the built-in Pi runtime with a real OpenAI model.
-  </Step>
-</Steps>
+```bash
+mkdir my-router && cd my-router
+bun init -y
+bun add @mupt-ai/dari-router
+```
 
-## Create A Server
+You can use npm instead:
+
+```bash
+npm init -y
+npm install @mupt-ai/dari-router
+```
+
+The package is ESM and requires Node.js 22.19 or later, or Bun. This example uses Bun's built-in HTTP server. With Node.js, pass the same `router.fetch` handler to a web framework or adapter that supports standard `Request` and `Response` objects.
+
+## 2. Create The Server
+
+Save this as `server.ts`:
 
 ```ts
 import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
@@ -42,85 +41,58 @@ const router = createRouter({
     pi.model("openai/gpt-5.4"),
   ],
   policy: ({ request, candidates }) => {
-    const promptLength = JSON.stringify(request.items).length;
-    const preferred = promptLength > 500
+    const preferred = JSON.stringify(request.items).length > 500
       ? "openai/gpt-5.4"
       : "openai/gpt-5.4-mini";
+    const selected = candidates.find((candidate) => candidate.id === preferred)
+      ?? candidates[0]!;
     return {
-      model: candidates.find((c) => c.id === preferred)?.id
-        ?? candidates[0]!.id,
-      reason: "Route longer requests to the larger model.",
+      model: selected.id,
+      reason: "Route longer prompts to the larger model.",
     };
   },
 });
 
 Bun.serve({ port: 3000, fetch: router.fetch });
+console.log("Router listening on http://localhost:3000");
 ```
 
-Send a request:
+Start it:
 
-<Tabs>
-  <Tab title="OpenAI">
-    ```bash
-    curl http://localhost:3000/v1/chat/completions \
-      -H 'Content-Type: application/json' \
-      -d '{
-        "model": "my-router",
-        "messages": [{"role": "user", "content": "Explain cache locality."}]
-      }'
-    ```
-  </Tab>
-  <Tab title="Anthropic">
-    ```bash
-    curl http://localhost:3000/v1/messages \
-      -H 'Content-Type: application/json' \
-      -d '{
-        "model": "my-router",
-        "max_tokens": 256,
-        "messages": [{"role": "user", "content": "Explain cache locality."}]
-      }'
-    ```
-  </Tab>
-</Tabs>
+```bash
+OPENAI_API_KEY="your-key" bun run server.ts
+```
 
-The response includes the chosen model in `dari_routing` and the `X-Router-Selected-Model` header. The incoming `model` is a caller-facing router name — it does not force the policy to pick that model.
+`createPiRuntime()` executes provider calls with the credential you supply. The framework does not read provider keys from the environment itself.
 
-## Use From A Sibling Project
+## 3. Send A Request
 
-<Steps>
-  <Step title="Build the package">
-    ```bash
-    (cd ../dari-router-core && bun install --frozen-lockfile && bun run build)
-    ```
-  </Step>
-  <Step title="Add the dependency">
-    ```json
-    { "dependencies": { "@mupt-ai/dari-router": "file:../dari-router-core" } }
-    ```
-    ```bash
-    bun install
-    ```
-  </Step>
-</Steps>
+```bash
+curl http://localhost:3000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "my-router",
+    "messages": [{"role": "user", "content": "Explain cache locality."}]
+  }'
+```
 
-The package emits ESM in `dist/`. It requires Bun or Node.js 22.19+ and uses web-standard `Request`, `Response`, and `AbortSignal`. Bun can serve `router.fetch` directly; Node needs a Request/Response adapter.
+The response includes the chosen model in `dari_routing` and the `X-Router-Selected-Model` header. The incoming `model` is the caller-facing router name; it does not force the policy to choose a model with that ID.
+
+The same handler accepts Anthropic Messages requests at `/v1/messages`. See [Protocols And Streaming](/framework/protocols-and-streaming) for the shared HTTP contract.
 
 ## Next Steps
 
 <CardGroup cols={2}>
-  <Card title="Models" icon="cube" href="/framework/models">
-    Declare candidates and eligibility.
+  <Card title="Choose A Policy" icon="brain" href="/framework/policies">
+    Compare a local function, an LLM selector, and Dari's hosted Auto Router.
   </Card>
-  <Card title="Policies" icon="brain" href="/framework/policies">
-    Write routing policies.
+  <Card title="Add Models" icon="cube" href="/framework/models">
+    Declare catalog or custom models and their capabilities.
   </Card>
-  <Card title="Pi Runtime" icon="shield-halved" href="/framework/pi-runtime">
-    Credentials for multiple providers.
+  <Card title="Configure Credentials" icon="shield-halved" href="/framework/pi-runtime">
+    Supply one key or resolve credentials per provider.
   </Card>
-  <Card title="Custom Executors" icon="code" href="/framework/custom-executors">
-    Integrate another SDK.
-  </Card>
-  <Card title="Protocols And Streaming" icon="signal" href="/framework/protocols-and-streaming">
-    Request and streaming details.
+  <Card title="Prepare For Production" icon="gear" href="/framework/operations">
+    Add shared leases, lifecycle hooks, and fallback.
   </Card>
 </CardGroup>
