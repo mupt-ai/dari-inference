@@ -163,6 +163,7 @@ test("chat stream rejects done without a terminal message", async () => {
 test("chat stream cannot recover from an error event with a later done event", async () => {
   testState.streamEvents = () =>
     (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
       yield { type: "error", errorMessage: "provider failed" };
       yield {
         type: "done",

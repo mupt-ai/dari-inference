@@ -1003,6 +1003,7 @@ test("codex responses streaming serializes custom tool calls", async () => {
 test("codex responses streaming does not complete after provider error events", async () => {
   testState.streamEvents = () =>
     (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
       yield { type: "error", errorMessage: "provider failed" };
       yield {
         type: "done",
@@ -1031,6 +1032,7 @@ test("codex responses streaming does not complete after provider error events", 
 test("codex responses streaming maps done error stop reasons to failed terminal events", async () => {
   testState.streamEvents = () =>
     (async function* () {
+      yield { type: "text_delta", contentIndex: 0, delta: "partial" };
       yield {
         type: "done",
         message: {

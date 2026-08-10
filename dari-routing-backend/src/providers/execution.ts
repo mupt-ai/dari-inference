@@ -10,7 +10,9 @@ import { HttpError } from "../http/errors";
 import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
+  isProviderFailureMessage,
   providerFailureFromCaught,
+  providerFailureFromEvent,
   type ProviderStreamOutcome,
 } from "../runtime/provider_stream_outcome";
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
@@ -179,16 +181,10 @@ async function primeProviderStream(
     let result = await iterator.next();
     while (!result.done) {
       const event = result.value;
-      const errorPayload =
-        event.type === "error" && isRecord(event.error) ? event.error : null;
-      const errorMessage = errorPayload?.errorMessage;
-      if (
-        errorPayload?.stopReason === "error" &&
-        typeof errorMessage === "string" &&
-        errorMessage.trim()
-      ) {
+      const failure = initialStreamFailure(event);
+      if (failure) {
         await closeAsyncIterator(iterator);
-        return { outcome: "error", error: new Error(errorMessage) };
+        return { outcome: "error", error: new Error(providerErrorMessage(failure)) };
       }
       prefix.push(event);
       // Pi emits `start` before opening some provider transports. It carries
@@ -208,6 +204,20 @@ async function primeProviderStream(
     outcome: "error",
     error: new Error("Provider stream ended without a terminal event."),
   };
+}
+
+function initialStreamFailure(
+  event: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (event.type === "error") return providerFailureFromEvent(event);
+  if (
+    event.type === "done" &&
+    isRecord(event.message) &&
+    isProviderFailureMessage(event.message)
+  ) {
+    return event.message;
+  }
+  return null;
 }
 
 function continueWithPrefix(
