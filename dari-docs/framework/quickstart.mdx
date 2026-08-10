@@ -29,7 +29,7 @@ Router Core is not yet published to a registry. Run from `dari-router-core/` in 
 ## Create A Server
 
 ```ts
-import { createPiRuntime, createRouter } from "@dari/router-core";
+import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
 
 const apiKey = process.env.OPENAI_API_KEY;
 if (!apiKey) throw new Error("OPENAI_API_KEY is required");
@@ -95,7 +95,7 @@ The response includes the chosen model in `dari_routing` and the `X-Router-Selec
   </Step>
   <Step title="Add the dependency">
     ```json
-    { "dependencies": { "@dari/router-core": "file:../dari-router-core" } }
+    { "dependencies": { "@mupt-ai/dari-router": "file:../dari-router-core" } }
     ```
     ```bash
     bun install

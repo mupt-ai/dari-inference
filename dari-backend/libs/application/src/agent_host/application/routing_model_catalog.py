@@ -1109,7 +1109,7 @@ def _cache_write_rate(cost: RouterModelCost) -> Decimal | None:
 def provider_min_cache_tokens(model_id: str) -> int:
     """Provider minimum prompt tokens before cache-write pricing applies.
 
-    Mirrors ``@dari/router-core``\'s ``providerMinCacheTokens`` so pricing
+    Mirrors ``@mupt-ai/dari-router``\'s ``providerMinCacheTokens`` so pricing
     logic in both the runtime and the Python backfill stays in sync.
     """
     provider = model_id.partition("/")[0].lower()

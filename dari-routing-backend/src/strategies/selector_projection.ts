@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@dari/router-core";
+import type { ChatMessage } from "@mupt-ai/dari-router";
 
 import { toolWireName } from "../interaction/tool_identity";
 import type {

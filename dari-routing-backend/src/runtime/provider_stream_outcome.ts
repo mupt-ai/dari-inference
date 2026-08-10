@@ -1,4 +1,4 @@
-import { isRecord } from "@dari/router-core";
+import { isRecord } from "@mupt-ai/dari-router";
 import type { InteractionOutput } from "../interaction/types";
 
 export type ProviderStreamOutcome =

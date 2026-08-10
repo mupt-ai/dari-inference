@@ -11,7 +11,7 @@ Policies stay independent — they choose a model, Router Core dispatches to wha
 ## Return A Completion
 
 ```ts
-import { createRouter, type RouterExecutor } from "@dari/router-core";
+import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 
 const acmeExecutor: RouterExecutor = {
   async execute({ request, model, decision, signal }) {
@@ -91,7 +91,7 @@ const streamingExecutor: RouterExecutor = {
 Custom models need explicit capability metadata so Router Core knows which requests they can handle:
 
 ```ts
-import type { RouterModel } from "@dari/router-core";
+import type { RouterModel } from "@mupt-ai/dari-router";
 
 const model = {
   id: "acme/private-model",

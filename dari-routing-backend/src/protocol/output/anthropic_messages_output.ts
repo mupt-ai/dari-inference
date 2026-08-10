@@ -2,7 +2,7 @@ import { parseDataImageUrl } from "../../interaction/image";
 import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
 import { encodePortableReasoningState } from "../../interaction/portable_reasoning_state";
 import type { InteractionOutput } from "../../interaction/types";
-import type { RoutingDecision } from "@dari/router-core";
+import type { RoutingDecision } from "@mupt-ai/dari-router";
 
 export function anthropicMessageId(requestId: string): string {
   return `msg_${requestId.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);

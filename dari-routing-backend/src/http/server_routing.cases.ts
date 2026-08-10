@@ -726,7 +726,7 @@ test("routes structured output to Anthropic when it is the only enabled provider
 });
 
 test("drops previous decision when reasoning filter removes its model", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@dari/router-core");
+  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -818,7 +818,7 @@ test("rejects before selector when no enabled model supports requested reasoning
 });
 
 test("catalog prices without cached rates bill cache buckets at input rate", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@dari/router-core");
+  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router");
   const model = "fireworks/acme/custom-model";
   const turn2 = {
     model: "dari/routing",
@@ -883,7 +883,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
 });
 
 test("catalog cached rates flow into estimates and provider pricing alike", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@dari/router-core");
+  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router");
   const model = "fireworks/deepseek-ai/DeepSeek-V4-Flash";
   const turn2 = {
     model: "dari/routing",

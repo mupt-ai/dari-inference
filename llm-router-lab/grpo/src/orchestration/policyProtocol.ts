@@ -1,4 +1,4 @@
-import { jsonRecord, requiredString } from "@dari/router-core";
+import { jsonRecord, requiredString } from "@mupt-ai/dari-router";
 
 import type { JsonObject } from "../types.js";
 

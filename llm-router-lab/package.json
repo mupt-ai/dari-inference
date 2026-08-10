@@ -16,7 +16,7 @@
     "grpo:deploy-openai": "uv run grpo/deploy/deploy_openai.py"
   },
   "dependencies": {
-    "@dari/router-core": "file:../dari-router-core",
+    "@mupt-ai/dari-router": "file:../dari-router-core",
     "@dari/routing-backend": "file:../dari-routing-backend",
     "@earendil-works/pi-agent-core": "^0.79.8",
     "@earendil-works/pi-ai": "^0.79.8",

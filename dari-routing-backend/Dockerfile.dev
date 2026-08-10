@@ -1,6 +1,6 @@
 FROM oven/bun:1.3-alpine
 
-# Build context is the monorepo root so the local @dari/router-core workspace
+# Build context is the monorepo root so the local @mupt-ai/dari-router workspace
 # dependency is available at install time.
 WORKDIR /app
 

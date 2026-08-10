@@ -1,4 +1,4 @@
-import { providerForModel, type Provider } from "@dari/router-core";
+import { providerForModel, type Provider } from "@mupt-ai/dari-router";
 import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";

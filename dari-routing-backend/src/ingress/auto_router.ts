@@ -5,7 +5,7 @@ import {
   type ChatCompletionRequest,
   type RoutingDecision,
   type SelectorInput,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import { randomUUID } from "node:crypto";
 
 import { bearerToken, resolveArgs } from "../http/auth";

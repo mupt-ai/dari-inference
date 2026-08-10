@@ -1,4 +1,4 @@
-import { isRecord, type ChatMessage, type RoutingDecision } from "@dari/router-core";
+import { isRecord, type ChatMessage, type RoutingDecision } from "@mupt-ai/dari-router";
 
 import { piMessageToInteractionOutput } from "../../providers/pi_output";
 import { providerToolCallIdentity } from "../../interaction/tool_identity";

@@ -3,7 +3,7 @@ import {
   providerMinCacheTokens,
   type PrefixHit,
   type RouterModelPrice,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 
 const TOKENS_PER_MTOK = 1_000_000;
 

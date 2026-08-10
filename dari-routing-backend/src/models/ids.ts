@@ -1,4 +1,4 @@
-import { providerForModel } from "@dari/router-core";
+import { providerForModel } from "@mupt-ai/dari-router";
 import { HttpError } from "../http/errors";
 
 export function requireCandidateModels(value: unknown): string[] {

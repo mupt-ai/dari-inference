@@ -647,4 +647,4 @@ function sendFailure(
 function streamedItemId(prefix: "msg" | "rs", responseId: string, index: number): string {
   return `${prefix}_${responseId}_${index}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
 }
-import { isRecord, type RoutingDecision } from "@dari/router-core";
+import { isRecord, type RoutingDecision } from "@mupt-ai/dari-router";

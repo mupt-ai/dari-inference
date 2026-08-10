@@ -1,13 +1,13 @@
-import type { HardCapability, ReasoningEffort } from "@dari/router-core";
+import type { HardCapability, ReasoningEffort } from "@mupt-ai/dari-router";
 
 export type {
   ProviderIdentity,
   ProviderContinuationState,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import type {
   ProviderContinuationState,
   ProviderIdentity,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
 

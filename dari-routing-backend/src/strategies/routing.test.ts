@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@dari/router-core";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
 import { requireCandidateModels } from "../models/ids";

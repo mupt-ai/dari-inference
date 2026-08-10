@@ -1,4 +1,4 @@
-import { RouterCoreError, RouterFrameworkError } from "@dari/router-core";
+import { RouterCoreError, RouterFrameworkError } from "@mupt-ai/dari-router";
 
 export class HttpError extends Error {
   readonly status: number;
@@ -18,7 +18,7 @@ export class HttpError extends Error {
   }
 }
 
-// @dari/router-core is transport-agnostic; its error kinds map onto the HTTP
+// @mupt-ai/dari-router is transport-agnostic; its error kinds map onto the HTTP
 // statuses this service always used for the same conditions.
 const CORE_ERROR_STATUS: Record<RouterCoreError["kind"], number> = {
   invalid_request: 400,

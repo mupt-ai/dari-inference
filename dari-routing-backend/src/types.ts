@@ -7,9 +7,9 @@ import type {
   RouterModelPrice,
   RouterPrefixHit,
   RoutingStrategy,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 // Control-plane contract types private to the hosted routing runtime. All
-// algorithmic routing types live in @dari/router-core.
+// algorithmic routing types live in @mupt-ai/dari-router.
 
 // "subscription" is a personal Codex/Claude Code plan serving the request in
 // place of the router's configured key. It bills no tokens, so it never takes

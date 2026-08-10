@@ -1,4 +1,4 @@
-import { isRecord, providerMinCacheTokens, type ModelPricing } from "@dari/router-core";
+import { isRecord, providerMinCacheTokens, type ModelPricing } from "@mupt-ai/dari-router";
 
 // The ChatGPT subscription backend reports cached prompt tokens but never
 // cache_write_tokens, so every fresh token lands in the input bucket and is

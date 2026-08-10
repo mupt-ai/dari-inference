@@ -1,4 +1,4 @@
-import type { RoutingDecision } from "@dari/router-core";
+import type { RoutingDecision } from "@mupt-ai/dari-router";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderStreamOutcome } from "./provider_stream_outcome";
 

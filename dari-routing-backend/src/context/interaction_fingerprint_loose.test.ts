@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { prefixChain } from "@dari/router-core";
+import { prefixChain } from "@mupt-ai/dari-router";
 
 import type {
   InteractionOutput,

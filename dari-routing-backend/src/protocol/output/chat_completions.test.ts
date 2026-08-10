@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { chatCompletionResponse, chatCompletionsSseStream } from "./chat_completions";
-import { isRecord } from "@dari/router-core";
+import { isRecord } from "@mupt-ai/dari-router";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../../interaction/types";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
 

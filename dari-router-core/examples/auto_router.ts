@@ -1,6 +1,6 @@
 // Dari Auto Router — use Dari's hosted routing model as a service.
 //
-// This is the simplest way to use @dari/router-core: declare your models,
+// This is the simplest way to use @mupt-ai/dari-router: declare your models,
 // drop createAutoRouter in as the policy, and Dari's routing model picks
 // the best model for each request. You're billed per selection call.
 //

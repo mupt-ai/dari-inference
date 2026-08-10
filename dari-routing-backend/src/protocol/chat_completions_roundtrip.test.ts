@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { optionsFingerprints, prefixChain } from "@dari/router-core";
+import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router";
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
-import type { ChatCompletionRequest } from "@dari/router-core";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { HttpError } from "../http/errors";
 import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";

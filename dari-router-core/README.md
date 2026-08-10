@@ -1,6 +1,6 @@
 # Dari Router Core
 
-`@dari/router-core` puts multiple LLMs behind one endpoint. Declare models, provide a routing policy, and expose one web-standard handler for OpenAI Chat Completions and Anthropic Messages requests.
+`@mupt-ai/dari-router` puts multiple LLMs behind one endpoint. Declare models, provide a routing policy, and expose one web-standard handler for OpenAI Chat Completions and Anthropic Messages requests.
 
 ```text
 OpenAI or Anthropic request
@@ -23,9 +23,9 @@ Pi AI is the bundled provider-client runtime. Custom executors replace it per-mo
 ## Install
 
 ```bash
-bun add @dari/router-core
+bun add @mupt-ai/dari-router
 # or
-npm install @dari/router-core
+npm install @mupt-ai/dari-router
 ```
 
 Requires Node.js 22.19+ or Bun. Source lives at [mupt-ai/dari-router-core](https://github.com/mupt-ai/dari-router-core), mirrored from the Dari monorepo.
@@ -43,7 +43,7 @@ OPENAI_API_KEY=... bun run example:pi  # real OpenAI call through Pi
 ## Minimal Router
 
 ```ts
-import { createPiRuntime, createRouter } from "@dari/router-core";
+import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
 
 const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
 const router = createRouter({

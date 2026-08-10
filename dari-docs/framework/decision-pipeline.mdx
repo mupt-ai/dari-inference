@@ -11,7 +11,7 @@ Most apps should use `createRouter()` and a routing policy. Use the lower-level 
 `prepareRoute(input)` does candidate compatibility, cost estimation, decision recovery, strategy pruning, eval matching, and selector-request construction. Then `finalizeRoute()` parses and validates the selector's answer.
 
 ```ts
-import { finalizeRoute, prepareRoute, type RouteInput } from "@dari/router-core";
+import { finalizeRoute, prepareRoute, type RouteInput } from "@mupt-ai/dari-router";
 
 const input: RouteInput = {
   candidateModels: ["openai/gpt-5.4-mini", "anthropic/claude-sonnet-4-6"],
@@ -90,7 +90,7 @@ A fresh conversation uses empty chains and no hits. After a turn, the host recor
 For training or evaluation, prevent the selector from memorizing model names:
 
 ```ts
-import { assignAnonymousActions, anonymizeSelectorInput, parseAnonymousActionSelection } from "@dari/router-core";
+import { assignAnonymousActions, anonymizeSelectorInput, parseAnonymousActionSelection } from "@mupt-ai/dari-router";
 
 const mapping = assignAnonymousActions(candidates, Math.random); // shuffled letter labels
 const anonymized = anonymizeSelectorInput(selectorInput, mapping);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ANONYMOUS_ACTION_SYSTEM_PROMPT } from "@dari/router-core";
+import { ANONYMOUS_ACTION_SYSTEM_PROMPT } from "@mupt-ai/dari-router";
 
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
 import {

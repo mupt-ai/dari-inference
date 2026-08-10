@@ -10,7 +10,7 @@ import {
   type RouterPrefixHit,
   type RoutingCandidate,
   type SelectorInput,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { resolveRouter } from "../strategies/routing";
 import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";

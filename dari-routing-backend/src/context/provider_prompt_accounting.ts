@@ -3,7 +3,7 @@ import {
   isRecord,
   stableStringify,
   type CandidatePromptAccounting,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 
 import { toolsByWireName } from "../interaction/tool_identity";
 import type {

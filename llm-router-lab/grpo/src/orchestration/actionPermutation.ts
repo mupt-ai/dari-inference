@@ -1,4 +1,4 @@
-// GRPO wrapper around @dari/router-core's anonymous candidate-action
+// GRPO wrapper around @mupt-ai/dari-router's anonymous candidate-action
 // protocol. This module owns only the lab-side concerns: reading candidates
 // out of a recorded production routing state, deterministic seed handling,
 // and the artifact shapes persisted alongside trajectories. The protocol
@@ -15,7 +15,7 @@ import {
   parseAnonymousActionSelection,
   requiredString,
   type AnonymousActionSlot,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 
 import type { JsonObject } from "../types.js";
 import type {

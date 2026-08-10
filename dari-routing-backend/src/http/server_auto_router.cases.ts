@@ -2,7 +2,7 @@ import {
   buildSelectorRequest,
   type ChatCompletionRequest,
   type RoutingCandidate,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 
 import {

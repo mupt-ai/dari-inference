@@ -17,7 +17,7 @@ This is the private research and evaluation project for collecting router outcom
 
 ## Validation
 
-The lab imports `@dari/routing-backend` source in-process, which depends on the built `@dari/router-core` package resolved from the backend's own `node_modules`. Prepare the siblings once per checkout:
+The lab imports `@dari/routing-backend` source in-process, which depends on the built `@mupt-ai/dari-router` package resolved from the backend's own `node_modules`. Prepare the siblings once per checkout:
 
 ```bash
 (cd ../dari-router-core && bun install --frozen-lockfile && bun run build)
@@ -30,7 +30,7 @@ symlink, and `bun install` alone will not refresh it:
 
 ```bash
 (cd ../dari-router-core && bun run build)
-(cd ../dari-routing-backend && rm -rf node_modules/@dari/router-core && bun install)
+(cd ../dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)
 ```
 
 Skipping this is silent: every project's own suite still passes against its own

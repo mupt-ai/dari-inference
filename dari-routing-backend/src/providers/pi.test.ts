@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@dari/router-core";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 import {
   clampThinkingLevel,

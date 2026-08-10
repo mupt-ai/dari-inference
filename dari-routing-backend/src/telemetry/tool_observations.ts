@@ -1,4 +1,4 @@
-import { isRecord, stableStringify } from "@dari/router-core";
+import { isRecord, stableStringify } from "@mupt-ai/dari-router";
 
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
 import type {

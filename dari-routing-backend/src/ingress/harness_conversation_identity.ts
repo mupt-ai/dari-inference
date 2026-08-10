@@ -1,4 +1,4 @@
-import { isRecord } from "@dari/router-core";
+import { isRecord } from "@mupt-ai/dari-router";
 
 import { HttpError } from "../http/errors";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";

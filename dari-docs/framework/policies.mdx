@@ -11,7 +11,7 @@ After Router Core filters candidates by capability, your policy picks one.
 A policy receives the normalized request, eligible candidates, and an abort signal:
 
 ```ts
-import type { RoutingPolicy } from "@dari/router-core";
+import type { RoutingPolicy } from "@mupt-ai/dari-router";
 
 const policy: RoutingPolicy = ({ request, candidates }) => {
   const preferred = request.tools.length > 0
@@ -39,7 +39,7 @@ Policies can be sync or async. They can use a heuristic, benchmark data, a learn
 Call `router.select()` to see a decision without making a provider call:
 
 ```ts
-import { openAIChatRequest } from "@dari/router-core";
+import { openAIChatRequest } from "@mupt-ai/dari-router";
 
 const request = openAIChatRequest({
   model: "my-router",
@@ -56,7 +56,7 @@ console.log(selection.decision);
 `createDariRoutingPolicy()` uses a separate LLM call (the selector) to choose the route. Its answer is validated before execution.
 
 ```ts
-import { createDariRoutingPolicy, createPiRuntime, createRouter } from "@dari/router-core";
+import { createDariRoutingPolicy, createPiRuntime, createRouter } from "@mupt-ai/dari-router";
 
 const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
 const policy = createDariRoutingPolicy({

@@ -1,4 +1,4 @@
-import type { RoutingDecision } from "@dari/router-core";
+import type { RoutingDecision } from "@mupt-ai/dari-router";
 import type { InteractionOutput } from "../interaction/types";
 import type { SelectorRun } from "../strategies/routing";
 

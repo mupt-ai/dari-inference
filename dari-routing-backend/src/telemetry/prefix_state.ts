@@ -2,7 +2,7 @@ import {
   type ReasoningEffort,
   type RouterPrefixHit,
   type RoutingDecision,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import {
   extendInteractionChain,
   extendInteractionLooseChain,

@@ -1,7 +1,7 @@
 import type {
   ChatCompletionRequest,
   ChatMessage,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 
 import {
   decodeUntrustedProviderContinuationState,

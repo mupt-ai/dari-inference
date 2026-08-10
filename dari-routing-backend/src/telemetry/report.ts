@@ -13,7 +13,7 @@ import {
   type PricingLookup,
   type RoutingDecision,
   type RoutingStrategy,
-} from "@dari/router-core";
+} from "@mupt-ai/dari-router";
 import { HttpError, errorCode } from "../http/errors";
 import type {
   InteractionOutput,

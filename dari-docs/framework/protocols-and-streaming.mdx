@@ -24,7 +24,7 @@ The shared contract covers system/developer/user/assistant/tool messages, text a
 Normalize without HTTP dispatch:
 
 ```ts
-import { anthropicRequest, openAIChatRequest } from "@dari/router-core";
+import { anthropicRequest, openAIChatRequest } from "@mupt-ai/dari-router";
 
 const openAI = openAIChatRequest({ model: "my-router", messages: [{ role: "user", content: "Hello" }] });
 const anthropic = anthropicRequest({ model: "my-router", max_tokens: 256, messages: [{ role: "user", content: "Hello" }] });

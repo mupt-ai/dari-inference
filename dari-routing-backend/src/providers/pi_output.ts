@@ -1,4 +1,4 @@
-import { isRecord } from "@dari/router-core";
+import { isRecord } from "@mupt-ai/dari-router";
 
 import { HttpError } from "../http/errors";
 import { providerToolCallIdentity, toolsByWireName } from "../interaction/tool_identity";

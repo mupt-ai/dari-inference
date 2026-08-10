@@ -1,4 +1,4 @@
-import { SELECTOR_LEASE_TURNS } from "@dari/router-core";
+import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 
 import { HttpError } from "../http/errors";

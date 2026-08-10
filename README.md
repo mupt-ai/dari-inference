@@ -4,7 +4,7 @@ Dari gives applications and coding agents one OpenAI-compatible endpoint that se
 
 Dari has two related product surfaces:
 - **Managed Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, add benchmark scorecards ("evals"), bring provider keys, or define additional routers in YAML with custom rules.
-- **Router Core framework** lets you self-host the routing boundary with `@dari/router-core`, your own policy, and Pi AI or custom executors.
+- **Router Core framework** lets you self-host the routing boundary with `@mupt-ai/dari-router`, your own policy, and Pi AI or custom executors.
 
 This monorepo contains the router platform along with the web app, CLI, public docs, and reusable routing core.
 

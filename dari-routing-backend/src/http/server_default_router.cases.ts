@@ -1,4 +1,4 @@
-import type { ReasoningEffort } from "@dari/router-core";
+import type { ReasoningEffort } from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 
 import { createGrpoPolicySelectorBackend } from "../strategies/grpo_policy";

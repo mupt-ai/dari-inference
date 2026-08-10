@@ -23,7 +23,7 @@ Keeping these separate lets a host start other effects while the selector runs. 
 `startModel`, `callSelector`, `serveOrRecover`, and `persistNextDecision` are host-owned functions:
 
 ```ts
-import { finalizeRoute, prepareRoute } from "@dari/router-core";
+import { finalizeRoute, prepareRoute } from "@mupt-ai/dari-router";
 
 const prepared = prepareRoute(routeInput);
 if (!prepared.selectorPreparation) throw new Error("Selector is unavailable");

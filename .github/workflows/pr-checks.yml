@@ -272,7 +272,7 @@ jobs:
         run: bun install --frozen-lockfile && bun run build
 
       # The lab imports @dari/routing-backend source in-process, which
-      # statically depends on @dari/router-core resolved from the backend's
+      # statically depends on @mupt-ai/dari-router resolved from the backend's
       # own node_modules.
       - name: install routing backend deps
         working-directory: dari-routing-backend

@@ -1,4 +1,4 @@
-import type { ModelPricing, PricingLookup } from "@dari/router-core";
+import type { ModelPricing, PricingLookup } from "@mupt-ai/dari-router";
 import type { ResolvedRouter } from "../types";
 
 

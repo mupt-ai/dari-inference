@@ -1,4 +1,4 @@
-import { conversationBlockCount } from "@dari/router-core";
+import { conversationBlockCount } from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 
 import type { InteractionPrefixContext } from "./interaction_fingerprint";

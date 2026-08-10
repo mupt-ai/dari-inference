@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@dari/router-core";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { buildContext } from "./pi_context";

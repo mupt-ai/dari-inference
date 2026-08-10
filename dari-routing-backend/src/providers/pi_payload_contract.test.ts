@@ -5,7 +5,7 @@ import {
   getSupportedThinkingLevels,
   streamSimple,
 } from "@mupt-ai/pi-ai/compat";
-import type { ReasoningEffort } from "@dari/router-core";
+import type { ReasoningEffort } from "@mupt-ai/dari-router";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";

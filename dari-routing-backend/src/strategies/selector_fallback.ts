@@ -1,4 +1,4 @@
-import { SELECTOR_LEASE_TURNS } from "@dari/router-core";
+import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router";
 
 import { HttpError } from "../http/errors";
 import { scrubSecrets } from "../telemetry/scrub";

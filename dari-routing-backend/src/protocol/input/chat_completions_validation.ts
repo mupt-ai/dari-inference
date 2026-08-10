@@ -1,4 +1,4 @@
-import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@dari/router-core";
+import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@mupt-ai/dari-router";
 
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";

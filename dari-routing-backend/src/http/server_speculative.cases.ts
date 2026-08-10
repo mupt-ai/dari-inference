@@ -1,4 +1,4 @@
-import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@dari/router-core";
+import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@mupt-ai/dari-router";
 import { expect, test } from "bun:test";
 
 import { interactionPrefixChain } from "../context/interaction_fingerprint";

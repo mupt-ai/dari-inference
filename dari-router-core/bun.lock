@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "@dari/router-core",
+      "name": "@mupt-ai/dari-router",
       "dependencies": {
         "@mupt-ai/pi-ai": "0.80.6-mupt.2",
       },

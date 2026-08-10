@@ -82,7 +82,7 @@ services:
 
   routing:
     build:
-      # Root context so the image can install the local @dari/router-core
+      # Root context so the image can install the local @mupt-ai/dari-router
       # workspace dependency; see dari-routing-backend/Dockerfile.dev.
       context: .
       dockerfile: dari-routing-backend/Dockerfile.dev

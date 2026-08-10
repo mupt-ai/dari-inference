@@ -5,7 +5,7 @@ description: Use when the user wants to create, configure, inspect, or call a Da
 
 # Dari Managed Routers
 
-Dari's managed path lets you define a router in YAML and create it with the public CLI. The self-hosted framework path is `@dari/router-core`; its examples live in the Router Core package, not here.
+Dari's managed path lets you define a router in YAML and create it with the public CLI. The self-hosted framework path is `@mupt-ai/dari-router`; its examples live in the Router Core package, not here.
 
 ## Create A Router
 

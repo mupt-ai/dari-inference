@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
-import { jsonRecord, requiredString } from "@dari/router-core";
+import { jsonRecord, requiredString } from "@mupt-ai/dari-router";
 
 import type { JsonObject, JsonValue } from "../types.js";
 

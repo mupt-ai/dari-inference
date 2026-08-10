@@ -1,4 +1,4 @@
-import { encodeOpenAIReasoningSignature } from "@dari/router-core";
+import { encodeOpenAIReasoningSignature } from "@mupt-ai/dari-router";
 
 import { HttpError } from "../http/errors";
 import type {
@@ -375,4 +375,4 @@ function zeroUsage(): Record<string, unknown> {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
 }
-import { isRecord } from "@dari/router-core";
+import { isRecord } from "@mupt-ai/dari-router";
