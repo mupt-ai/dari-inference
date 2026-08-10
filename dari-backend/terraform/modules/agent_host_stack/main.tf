@@ -544,12 +544,17 @@ resource "google_cloud_run_v2_service" "api" {
         value = "gcs"
       }
 
-      # Transitional: the pre-rename image validates this name at boot and
-      # terraform applies env changes before the new image deploys. Remove
+      # Transitional: the pre-rename image validates these names at boot and
+      # terraform applies env changes before the new image deploys. Remove both
       # after the first successful post-rename deploy in each environment.
       env {
         name  = "SOURCE_SNAPSHOT_STORE_BACKEND"
         value = "gcs"
+      }
+
+      env {
+        name  = "SOURCE_SNAPSHOT_BUCKET"
+        value = google_storage_bucket.app_data.name
       }
 
       env {
