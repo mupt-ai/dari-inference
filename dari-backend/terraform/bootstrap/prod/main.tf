@@ -3,7 +3,7 @@ module "bootstrap" {
 
   environment                 = "prod"
   github_owner                = "mupt-ai"
-  github_repo                 = "agent-host"
+  github_repo                 = "dari-mono"
   project_id                  = "dari-agent-host-prod"
   terraform_state_bucket_name = "dari-agent-host-prod-tfstate"
 }

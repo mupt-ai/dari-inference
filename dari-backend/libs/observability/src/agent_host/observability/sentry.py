@@ -1,4 +1,4 @@
-"""Sentry initialization shared across Agent Host services."""
+"""Sentry initialization shared across Dari backend services."""
 
 from __future__ import annotations
 

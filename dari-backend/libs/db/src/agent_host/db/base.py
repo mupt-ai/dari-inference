@@ -1,4 +1,4 @@
-"""Shared SQLAlchemy metadata for Agent Host."""
+"""Shared SQLAlchemy metadata for the Dari backend."""
 
 from sqlalchemy.orm import DeclarativeBase
 

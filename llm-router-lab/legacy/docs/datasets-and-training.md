@@ -16,7 +16,7 @@ out split.
 New routing experiments must use `src/routing/productionRouting.ts`.
 `loadProductionRoutingExperiment()` resolves one reusable experiment router for
 candidate model/thinking-level pairs, credentials, prices, and model metadata,
-and requests the complete enabled public benchmark catalog from Agent Host. Training does not
+and requests the complete enabled public benchmark catalog from the Dari backend. Training does not
 use or mutate that router's imported-eval list. The lab keeps provider
 credentials inside the production-owned closure and exposes only the JSON-safe
 catalog and routing-state builder.

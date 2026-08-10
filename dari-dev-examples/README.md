@@ -2,7 +2,7 @@
 
 Runnable examples for Dari's managed router path. Each example is a `router.yml` manifest that the Dari CLI can create as a hosted router.
 
-These are intentionally separate from the self-hosted [Router Core examples](https://github.com/mupt-ai/agent-host/tree/main/dari-router-core/examples).
+These are intentionally separate from the self-hosted [Router Core examples](https://github.com/mupt-ai/dari-mono/tree/main/dari-router-core/examples).
 
 ## Prerequisites
 

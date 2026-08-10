@@ -1,4 +1,4 @@
-"""Observability helpers shared across Agent Host services."""
+"""Observability helpers shared across Dari backend services."""
 
 from agent_host.observability.identity_cache import (
     reset as reset_identity_cache,

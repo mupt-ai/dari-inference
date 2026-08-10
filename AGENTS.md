@@ -48,7 +48,7 @@ Anything committed under `dari-cli/`, `dari-dev-examples/`, `dari-skill/`, or `d
 Run commands from the relevant subproject unless shown otherwise.
 
 ```bash
-# Python services / Agent Host
+# Python services / Dari backend
 (cd dari-backend && uv sync --group dev --frozen && uv run pytest tests)
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
 

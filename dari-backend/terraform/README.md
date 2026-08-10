@@ -1,6 +1,6 @@
 # Terraform
 
-This directory provisions the GCP foundation for Agent Host.
+This directory provisions the GCP foundation for the Dari backend.
 
 ## Layout
 
@@ -29,7 +29,7 @@ Bootstrap creates:
 - the remote state bucket
 - the GitHub Workload Identity Pool and Provider
 - the Terraform deployer service account
-- IAM bindings so GitHub Actions in `mupt-ai/agent-host` can impersonate that service account
+- IAM bindings so GitHub Actions in `mupt-ai/dari-mono` can impersonate that service account
 
 For the already-created `dev` and `prod` environments in this repo, use the
 manual GitHub Actions workflow:

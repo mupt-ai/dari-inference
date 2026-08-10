@@ -1,4 +1,4 @@
-"""Alembic environment configuration for Agent Host."""
+"""Alembic environment configuration for the Dari backend."""
 
 from __future__ import annotations
 

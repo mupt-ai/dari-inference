@@ -132,5 +132,5 @@ dari router delete <router-id-or-endpoint>
 ## Examples
 
 - Managed-router manifests: https://github.com/mupt-ai/dari-dev-examples
-- Router Core framework examples: https://github.com/mupt-ai/agent-host/tree/main/dari-router-core/examples
+- Router Core framework examples: https://github.com/mupt-ai/dari-mono/tree/main/dari-router-core/examples
 - Managed router docs: https://docs.dari.dev/router/create-a-router

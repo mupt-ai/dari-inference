@@ -1,4 +1,4 @@
-"""ORM models for durable Agent Host resources."""
+"""ORM models for durable Dari backend resources."""
 
 from __future__ import annotations
 

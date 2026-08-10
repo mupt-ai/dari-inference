@@ -1,10 +1,10 @@
 # AGENTS.md
 
-This is the Agent Host subproject inside the Dari monorepo. `CLAUDE.md` is a symlink to this file so all coding agents read the same instructions.
+This is the private control plane backend inside the Dari monorepo. `CLAUDE.md` is a symlink to this file so all coding agents read the same instructions.
 
 ## Architecture
 
-Agent Host is the private control plane backend for the Dari router platform.
+The Dari backend is the private control plane for the Dari router platform.
 
 ### Product boundaries
 
@@ -34,7 +34,7 @@ the v1 platform level.
 - Reusable public API schemas belong in `libs/contracts`, not inline in `services/api/.../views.py`.
 - Generic boundary/coercion helpers (for example non-empty payload fields, diagnostic coercions, decimals, datetimes, UTF-8 truncation, JSON sizing, and safe object-key path parts) belong in `libs/contracts/src/agent_host/contracts/helpers/*`; do not add private copies in feature modules.
 - Keep the public API provider-neutral even if the execution layer supports multiple providers.
-- The public `dari` CLI lives in sibling `../dari-cli/`; do not make Agent Host builds/tests/images depend on that checkout.
+- The public `dari` CLI lives in sibling `../dari-cli/`; do not make backend builds/tests/images depend on that checkout.
 
 ## Package management
 

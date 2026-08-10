@@ -1,4 +1,4 @@
-"""Domain helpers for Agent Host."""
+"""Domain helpers for the Dari backend."""
 
 from .ids import generate_prefixed_id
 from .organizations import (

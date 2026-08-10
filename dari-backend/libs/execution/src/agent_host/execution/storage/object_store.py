@@ -1,4 +1,4 @@
-"""Generic object-store abstractions used by Agent Host services."""
+"""Generic object-store abstractions used by Dari backend services."""
 
 from __future__ import annotations
 
