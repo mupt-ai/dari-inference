@@ -95,7 +95,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-frontend/` | Authenticated dashboard | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-landing-page/` | Marketing site | Hosted site source in this monorepo |
-| `llm-router-lab/` | Routing data, evaluation, and training experiments | Internal experiment code; generated datasets and runs stay untracked |
+| `dari-training/` | Routing data, evaluation, and training experiments | Internal experiment code; generated datasets and runs stay untracked |
 
 The release mirror rewrites the public subtree histories. External pull requests should target the standalone public repositories only when their contribution policy says they are accepted; otherwise work in this monorepo.
 

@@ -248,12 +248,12 @@ jobs:
       - name: build
         run: bun run build
 
-  router-lab:
-    name: llm-router-lab
+  dari-training:
+    name: dari-training
     runs-on: blacksmith-4vcpu-ubuntu-2404
     defaults:
       run:
-        working-directory: llm-router-lab
+        working-directory: dari-training
 
     steps:
       - name: Check out repository
@@ -271,7 +271,7 @@ jobs:
         working-directory: dari-router-core
         run: bun install --frozen-lockfile && bun run build
 
-      # The lab imports @dari/routing-backend source in-process, which
+      # Dari Training imports @dari/routing-backend source in-process, which
       # statically depends on @mupt-ai/dari-router resolved from the backend's
       # own node_modules.
       - name: install routing backend deps

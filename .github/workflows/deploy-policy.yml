@@ -36,14 +36,14 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      CONFIG: llm-router-lab/grpo/deploy/router-slm-v2-${{ inputs.target }}.json
+      CONFIG: dari-training/grpo/deploy/router-slm-v2-${{ inputs.target }}.json
     steps:
       - uses: actions/checkout@v4
 
       - uses: astral-sh/setup-uv@v5
 
       - name: Fetch the adapter checkpoint from Hugging Face
-        working-directory: llm-router-lab/grpo/deploy
+        working-directory: dari-training/grpo/deploy
         run: |
           uv run --with 'huggingface_hub==1.24.0' python - "$GITHUB_WORKSPACE/$CONFIG" "${{ inputs.adapter_revision }}" <<'PY'
           import json
@@ -64,7 +64,7 @@ jobs:
           PY
 
       - name: Deploy the policy service to Modal
-        working-directory: llm-router-lab/grpo/deploy
+        working-directory: dari-training/grpo/deploy
         run: |
           uv run deploy_openai.py \
             --config "$GITHUB_WORKSPACE/$CONFIG" \
@@ -77,5 +77,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: deploy-manifest-${{ inputs.target }}-${{ github.run_id }}
-          path: llm-router-lab/grpo/deploy/deploy-manifest.json
+          path: dari-training/grpo/deploy/deploy-manifest.json
           if-no-files-found: ignore

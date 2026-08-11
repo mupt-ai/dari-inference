@@ -1,0 +1,161 @@
+// GRPO wrapper around @mupt-ai/dari-router's anonymous candidate-action
+// protocol. This module owns only the training-side concerns: reading candidates
+// out of a recorded production routing state, deterministic seed handling,
+// and the artifact shapes persisted alongside trajectories. The protocol
+// itself (action assignment, selector-input anonymization, prompt, parsing)
+// is the shared core implementation.
+import { createHash } from "node:crypto";
+
+import {
+  ANONYMOUS_ACTION_SYSTEM_PROMPT,
+  anonymizeSelectorInput,
+  assignAnonymousActions,
+  buildAnonymousPolicyPrompt,
+  jsonRecord,
+  parseAnonymousActionSelection,
+  requiredString,
+  type AnonymousActionSlot,
+} from "@mupt-ai/dari-router/policy-engine";
+
+import type { JsonObject } from "../types.js";
+import type {
+  ProductionRoutingCandidate,
+  ProductionRoutingState,
+} from "../routing/productionRouting.js";
+import { createRng } from "../utils/random.js";
+
+export interface GrpoActionSlot extends JsonObject {
+  action: string;
+  candidate: ProductionRoutingCandidate;
+}
+
+export interface GrpoActionPermutation extends JsonObject {
+  schemaVersion: 1;
+  kind: "grpo_action_permutation";
+  seed: number;
+  slots: GrpoActionSlot[];
+}
+
+export interface GrpoSelectorMessage extends JsonObject {
+  role: "system" | "user";
+  content: string;
+}
+
+export interface GrpoPolicyPrompt extends JsonObject {
+  messages: [system: GrpoSelectorMessage, user: GrpoSelectorMessage];
+  actions: string[];
+  // Turn commitments the policy chooses between alongside the action; empty
+  // means the run routes one turn at a time.
+  leaseTurns: number[];
+}
+
+export interface GrpoAnonymousRoutingState extends JsonObject {
+  schemaVersion: 1;
+  kind: "grpo_anonymous_routing_state";
+  actionPermutation: GrpoActionPermutation;
+  policyPrompt: GrpoPolicyPrompt;
+}
+
+export interface GrpoActionSelection extends JsonObject {
+  action: string;
+  candidate: ProductionRoutingCandidate;
+  leaseTurns?: number;
+}
+
+export function createGrpoAnonymousRoutingState(args: {
+  state: ProductionRoutingState;
+  seed: number;
+  leaseTurns?: readonly number[];
+}): GrpoAnonymousRoutingState {
+  assertSafeSeed(args.seed);
+  const candidates = readRoutingCandidates(args.state);
+  const slots = assignAnonymousActions(candidates, createRng(deriveSeed(args.seed, "actions")));
+  const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
+  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots);
+
+  return {
+    schemaVersion: 1,
+    kind: "grpo_anonymous_routing_state",
+    actionPermutation: {
+      schemaVersion: 1,
+      kind: "grpo_action_permutation",
+      seed: args.seed,
+      slots: slots.map(grpoSlot),
+    },
+    policyPrompt: {
+      messages: [
+        { role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT },
+        { role: "user", content: policyPrompt.messages[1].content },
+      ],
+      actions: [...policyPrompt.actions],
+      leaseTurns: [...(args.leaseTurns ?? [])],
+    },
+  };
+}
+
+export function parseGrpoActionSelection(
+  completion: string,
+  permutation: GrpoActionPermutation,
+  leaseTurns?: readonly number[],
+): GrpoActionSelection {
+  const selection = parseAnonymousActionSelection(
+    completion,
+    permutation.slots.map(coreSlot),
+    leaseTurns !== undefined && leaseTurns.length > 0 ? leaseTurns : undefined,
+  );
+  return {
+    action: selection.action,
+    candidate: {
+      model: selection.candidate.model,
+      reasoningEffort: selection.candidate.reasoningEffort,
+    },
+    ...(selection.turns === undefined ? {} : { leaseTurns: selection.turns }),
+  };
+}
+
+function grpoSlot(slot: AnonymousActionSlot): GrpoActionSlot {
+  return {
+    action: slot.action,
+    candidate: {
+      model: slot.candidate.model,
+      reasoningEffort: slot.candidate.reasoningEffort,
+    },
+  };
+}
+
+function coreSlot(slot: GrpoActionSlot): AnonymousActionSlot {
+  return {
+    action: slot.action,
+    candidate: {
+      model: slot.candidate.model,
+      reasoningEffort: slot.candidate.reasoningEffort,
+    },
+  };
+}
+
+function readRoutingCandidates(state: ProductionRoutingState): ProductionRoutingCandidate[] {
+  const routing = jsonRecord(state.routing, "production routing state routing");
+  const raw = routing["candidates"];
+  if (!Array.isArray(raw)) {
+    throw new Error("Production routing state candidates must be an array");
+  }
+  return raw.map((candidate, index) => {
+    const record = jsonRecord(candidate, `production routing candidate[${index}]`);
+    return {
+      model: requiredString(record["model"], `production routing candidate[${index}].model`),
+      reasoningEffort: requiredString(
+        record["reasoningEffort"],
+        `production routing candidate[${index}].reasoningEffort`,
+      ),
+    };
+  });
+}
+
+function deriveSeed(seed: number, label: string): number {
+  const digest = createHash("sha256").update(`${seed}\u0000${label}`).digest();
+  return digest.readUInt32BE(0);
+}
+
+function assertSafeSeed(seed: number): void {
+  if (!Number.isSafeInteger(seed)) throw new Error("GRPO action seed must be a safe integer");
+}
