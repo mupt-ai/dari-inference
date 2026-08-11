@@ -169,6 +169,151 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
     assert responses_only.summary.provider_total_tokens == 110
 
 
+@pytest.mark.asyncio
+async def test_router_activity_aggregates_health_costs_and_hourly_volume(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    second_router = await activity_env.router_service.create_router(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        name="Second Activity Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_keys={"openai": "sk-openai"},
+    )
+    third_router = await activity_env.router_service.create_router(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        name="Unestimated Activity Router",
+        enabled_models=["openai/gpt-4.1-mini"],
+        provider_keys={"openai": "sk-openai"},
+    )
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="router-health-completed-1",
+                received_at=start + timedelta(minutes=10),
+                cost="0.001",
+                benchmark_replay_cost_usd="0.004",
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-completed-2",
+                received_at=start + timedelta(minutes=20),
+                cost="0.002",
+                benchmark_replay_cost_usd="0.005",
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-tool-continuation",
+                received_at=start + timedelta(minutes=30),
+                request_kind="tool_continuation",
+                cost="0.001",
+                benchmark_replay_cost_usd="0.002",
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-provider-error",
+                received_at=start + timedelta(hours=1, minutes=10),
+                status="provider_error",
+                cost="0.003",
+                benchmark_replay_cost_usd="0.006",
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-selector-error",
+                received_at=start + timedelta(hours=1, minutes=20),
+                status="selector_error",
+                model=None,
+                provider=None,
+                cost=None,
+                pricing_known=False,
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-aborted",
+                received_at=start + timedelta(hours=1, minutes=30),
+                status="aborted",
+                model=None,
+                provider=None,
+                cost=None,
+                pricing_known=False,
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-second",
+                received_at=start + timedelta(hours=2),
+                router_id=second_router.id,
+                cost="0.004",
+                benchmark_replay_cost_usd="0.002",
+            ),
+            make_request(
+                activity_env,
+                suffix="router-health-third",
+                received_at=start + timedelta(hours=3),
+                router_id=third_router.id,
+                cost="0.005",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.routers(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=4),
+            bucket_seconds=3600,
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+    )
+
+    routers = {item.router_id: item for item in activity.routers}
+    primary = routers[activity_env.router_id]
+    assert primary.messages_sent == 5
+    assert primary.completed_requests == 3
+    assert primary.provider_error_requests == 1
+    assert primary.selector_error_requests == 1
+    assert primary.aborted_requests == 1
+    assert Decimal(primary.provider_spend_usd or "0") == Decimal("0.007")
+    assert Decimal(primary.savings_vs_most_expensive_usd or "0") == Decimal("0.010")
+    assert [(point.bucket_start, point.messages_sent) for point in primary.series] == [
+        (start, 2),
+        (start + timedelta(hours=1), 3),
+    ]
+    primary_overview = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=4),
+            bucket_seconds=3600,
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+            router_id=activity_env.router_id,
+        ),
+    )
+    assert primary.messages_sent == primary_overview.summary.messages_sent
+
+    secondary = routers[second_router.id]
+    assert secondary.messages_sent == 1
+    assert secondary.completed_requests == 1
+    assert Decimal(secondary.provider_spend_usd or "0") == Decimal("0.004")
+    assert Decimal(secondary.savings_vs_most_expensive_usd or "0") == Decimal("-0.002")
+    assert [
+        (point.bucket_start, point.messages_sent) for point in secondary.series
+    ] == [(start + timedelta(hours=2), 1)]
+
+    unestimated = routers[third_router.id]
+    assert Decimal(unestimated.provider_spend_usd or "0") == Decimal("0.005")
+    assert unestimated.savings_vs_most_expensive_usd is None
+
+
 def test_activity_source_protocols_are_validated_and_canonicalized() -> None:
     assert validated_activity_source_protocols(
         ("anthropic_messages", "openai_chat", "anthropic_messages")

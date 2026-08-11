@@ -54,6 +54,11 @@ from .query import (
     RoutingActivityUserOption,
     validated_activity_source_protocols,
 )
+from .routers import (
+    RoutingActivityRouterSeriesPoint,
+    RoutingActivityRouters,
+    RoutingActivityRouterSummary,
+)
 from .service import RoutingActivityService
 from .tool_skill_types import (
     TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
@@ -107,6 +112,9 @@ __all__ = [
     "RoutingActivityPeopleSeries",
     "RoutingActivityPersonSeriesPoint",
     "RoutingActivityRouterOption",
+    "RoutingActivityRouterSeriesPoint",
+    "RoutingActivityRouters",
+    "RoutingActivityRouterSummary",
     "RoutingActivitySeries",
     "RoutingActivitySeriesPoint",
     "RoutingActivityService",

@@ -181,6 +181,7 @@ def make_request(
     conversation_id: str | None = None,
     has_conversation: bool = True,
     provider_latency_ms: int | None = None,
+    total_latency_ms: int | None = None,
     zdr: bool = False,
 ) -> RoutingRequest:
     return RoutingRequest(
@@ -214,6 +215,7 @@ def make_request(
         provider_total_cost_usd=Decimal(cost) if cost is not None else None,
         provider_pricing_known=pricing_known,
         provider_latency_ms=provider_latency_ms,
+        total_latency_ms=total_latency_ms,
         selector_input_tokens=selector_input_tokens,
         selector_total_cost_usd=(
             Decimal(selector_total_cost_usd)

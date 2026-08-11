@@ -27,6 +27,9 @@ from agent_host.application import (
     RoutingActivityPeopleSeries,
     RoutingActivityPersonSeriesPoint,
     RoutingActivityRouterOption,
+    RoutingActivityRouterSeriesPoint,
+    RoutingActivityRouters,
+    RoutingActivityRouterSummary,
     RoutingActivitySeriesPoint,
     RoutingActivitySeries,
     RoutingActivitySummary,
@@ -84,6 +87,12 @@ class FakeActivityService:
         return self.result
 
     async def models(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
+    async def routers(self, *args: Any, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         if self.exc is not None:
             raise self.exc
@@ -218,6 +227,32 @@ def _series() -> RoutingActivitySeries:
         bucket_seconds=overview.bucket_seconds,
         summary=overview.summary,
         series=overview.series,
+    )
+
+
+def _routers() -> RoutingActivityRouters:
+    return RoutingActivityRouters(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=3600,
+        routers=(
+            RoutingActivityRouterSummary(
+                router_id="rtr_123",
+                messages_sent=4,
+                completed_requests=3,
+                provider_error_requests=1,
+                selector_error_requests=0,
+                aborted_requests=0,
+                provider_spend_usd="0.006",
+                savings_vs_most_expensive_usd="0.014",
+                series=(
+                    RoutingActivityRouterSeriesPoint(
+                        bucket_start=NOW,
+                        messages_sent=4,
+                    ),
+                ),
+            ),
+        ),
     )
 
 
@@ -581,6 +616,30 @@ async def test_activity_series_maps_selected_source_protocols() -> None:
         "openai_responses",
         "anthropic_messages",
     )
+
+
+@pytest.mark.asyncio
+async def test_activity_routers_maps_filters_and_response() -> None:
+    service = FakeActivityService(result=_routers())
+    response = await activity_views.get_routing_activity_routers(
+        bucket_seconds=3600,
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
+    assert filters.bucket_seconds == 3600
+    assert response.routers[0].messages_sent == 4
+    assert response.routers[0].provider_spend_usd == "0.006"
+    assert response.routers[0].savings_vs_most_expensive_usd == "0.014"
+    assert response.routers[0].series[0].messages_sent == 4
 
 
 @pytest.mark.asyncio
@@ -966,6 +1025,22 @@ def test_activity_people_series_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["people_series"] == []
+
+
+def test_activity_routers_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/routers",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "bucket_seconds": 3600,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["routers"] == []
 
 
 def test_tool_skill_activity_is_wired_in_full_app() -> None:

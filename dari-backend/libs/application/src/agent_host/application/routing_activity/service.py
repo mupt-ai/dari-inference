@@ -24,6 +24,7 @@ from .query import (
     validated_filters,
     validated_models_filters,
 )
+from .routers import RoutingActivityRouters, load_router_activity
 from .models import (
     RoutingActivityModels,
     load_models_activity,
@@ -152,6 +153,29 @@ class RoutingActivityService:
             filters=normalized,
             base_criteria=unfiltered,
             filtered_criteria=filtered,
+        )
+
+    async def routers(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        filters: RoutingActivityFilters,
+    ) -> RoutingActivityRouters:
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized = validated_filters(filters)
+        return await load_router_activity(
+            session,
+            filters=normalized,
+            criteria=[
+                *base_criteria(organization_id, normalized),
+                *dimension_criteria(normalized),
+            ],
         )
 
     async def people_keys(
