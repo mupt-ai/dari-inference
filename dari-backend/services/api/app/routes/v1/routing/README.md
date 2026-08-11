@@ -353,13 +353,15 @@ For non-ZDR requests in all three supported source protocols, normalized
 function and custom tool calls become emitted-call rows. Each row carries a
 provider-neutral `exchange_context_hash`. A continuation request creates one
 append-only `routing_tool_result_observations` row for each newly submitted
-trailing tool result. An observation contains only the protocol `tool_call_id`,
-the same exchange-context hash, and the normalized IR ordinal; it never stores
-the tool result or arguments. Historical calls/results replayed earlier in a
+tool result. Chat Completions and Responses require the results to be the
+trailing request items. Anthropic Messages instead considers tool results in
+the current user turn so Claude Code reminder text after a result does not hide
+the observation. An observation contains only the protocol `tool_call_id`, the
+same exchange-context hash, and the normalized IR ordinal; it never stores the
+tool result or arguments. Historical calls/results replayed earlier in a
 full-context request are not observed again. Exact returned-result correlation
-has been validated for Chat Completions and Responses. Anthropic Messages
-result matching remains excluded from product metrics until parity is
-validated.
+has been validated for Chat Completions, Responses, and Anthropic Messages,
+including parallel and chained Claude Code tool loops.
 
 Provider-hosted calls such as OpenAI `web_search_call` and Anthropic server
 tool use are not included in current Tool totals. They have different execution

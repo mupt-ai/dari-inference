@@ -191,6 +191,132 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
   });
 });
 
+test("Claude Code parallel tool results correlate across the Anthropic client round-trip", async () => {
+  routeToClaude();
+  const sessionId = "9a1f87cb-cb40-4ff7-9647-2dc1430b5327";
+  const headers = {
+    ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": sessionId,
+  };
+  const metadata = claudeCodeMetadata(sessionId);
+  const tools = [
+    { name: "read_file", input_schema: { type: "object" } },
+    { name: "list_files", input_schema: { type: "object" } },
+  ];
+  testState.completionResponseOverride = {
+    responseId: "provider_parallel_tools",
+    timestamp: 1_700_000_000_000,
+    stopReason: "toolUse",
+    usage: { input: 12, output: 6, totalTokens: 18 },
+    content: [
+      { type: "text", text: "I will inspect " },
+      { type: "text", text: "both paths." },
+      {
+        type: "toolCall",
+        id: "toolu_read_parallel",
+        name: "read_file",
+        arguments: { path: "README.md" },
+      },
+      {
+        type: "toolCall",
+        id: "toolu_list_parallel",
+        name: "list_files",
+        arguments: { path: "." },
+      },
+    ],
+  };
+
+  const first = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 256,
+      metadata,
+      tools,
+      messages: [{ role: "user", content: "Inspect both paths." }],
+    },
+    headers,
+  );
+  expect(first.status).toBe(200);
+  const firstBody = await first.json() as Record<string, unknown>;
+  await drainBackgroundTelemetry();
+  const emitted = testState.ingestPayloads[0]?.tool_skill_events as Array<{
+    tool_call_id: string;
+    exchange_context_hash: string;
+  }>;
+  expect(emitted.map((event) => event.tool_call_id)).toEqual([
+    "toolu_read_parallel",
+    "toolu_list_parallel",
+  ]);
+  expect(emitted[0]?.exchange_context_hash).toBeString();
+  expect(emitted[1]?.exchange_context_hash).toBe(
+    emitted[0]?.exchange_context_hash,
+  );
+
+  testState.completionResponseOverride = {
+    responseId: "provider_after_parallel_tools",
+    timestamp: 1_700_000_001_000,
+    stopReason: "stop",
+    usage: { input: 18, output: 2, totalTokens: 20 },
+    content: [{ type: "text", text: "Done." }],
+  };
+  const second = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 256,
+      metadata,
+      tools,
+      messages: [
+        { role: "user", content: "Inspect both paths." },
+        { role: "assistant", content: firstBody.content },
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "<system-reminder>Tool results follow.</system-reminder>",
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_read_parallel",
+              content: "README contents",
+            },
+            {
+              type: "tool_result",
+              tool_use_id: "toolu_list_parallel",
+              content: "README.md",
+            },
+            {
+              type: "text",
+              text: "<system-reminder>Continue the current task.</system-reminder>",
+            },
+          ],
+        },
+      ],
+    },
+    headers,
+  );
+  expect(second.status).toBe(200);
+  await drainBackgroundTelemetry();
+
+  expect(testState.ingestPayloads).toHaveLength(2);
+  expect(testState.ingestPayloads[1]).toMatchObject({
+    source_protocol: "anthropic_messages",
+    request_kind: "tool_continuation",
+    tool_result_observations: [
+      {
+        tool_call_id: "toolu_read_parallel",
+        exchange_context_hash: emitted[0]?.exchange_context_hash,
+        ordinal: 5,
+      },
+      {
+        tool_call_id: "toolu_list_parallel",
+        exchange_context_hash: emitted[0]?.exchange_context_hash,
+        ordinal: 6,
+      },
+    ],
+  });
+});
+
 test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker without a session", async () => {
   routeToClaude((body) => {
     expect(body.client_harness).toBe("claude_code");
@@ -413,6 +539,13 @@ test("generic Anthropic tool results with genuine user text remain user turns", 
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads.at(-1)?.request_kind).toBe("user_message");
+  expect(testState.ingestPayloads.at(-1)?.tool_result_observations).toEqual([
+    {
+      tool_call_id: "toolu_read",
+      exchange_context_hash: expect.any(String),
+      ordinal: 2,
+    },
+  ]);
 });
 
 test("Claude Code rejects conflicting header and metadata session identities", async () => {
@@ -579,7 +712,7 @@ test("Anthropic Messages endpoint streams native event frames", async () => {
   ]);
 });
 
-test("Anthropic Messages streaming records each terminal tool call once", async () => {
+test("Anthropic Messages streaming correlates a terminal tool call with its result", async () => {
   routeToClaude();
   const tool = {
     type: "toolCall",
@@ -622,7 +755,7 @@ test("Anthropic Messages streaming records each terminal tool call once", async 
   expect(
     events.filter((event) => event.data.type === "content_block_start"),
   ).toHaveLength(2);
-  await Bun.sleep(0);
+  await drainBackgroundTelemetry();
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({
     source_protocol: "anthropic_messages",
@@ -637,6 +770,90 @@ test("Anthropic Messages streaming records each terminal tool call once", async 
         ordinal: 1,
       },
     ],
+  });
+  const emitted = testState.ingestPayloads[0]?.tool_skill_events as Array<{
+    exchange_context_hash: string;
+  }>;
+
+  testState.completionResponseOverride = {
+    responseId: "provider_after_stream_tool",
+    timestamp: 1_700_000_001_000,
+    stopReason: "stop",
+    usage: { input: 11, output: 2, totalTokens: 13 },
+    content: [{ type: "text", text: "README is readable." }],
+  };
+  const continuation = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 256,
+    tools: [{ name: "read_file", input_schema: { type: "object" } }],
+    messages: [
+      { role: "user", content: "Read README." },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Reading." },
+          {
+            type: "tool_use",
+            id: "toolu_stream_read",
+            name: "read_file",
+            input: { path: "README.md" },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_stream_read",
+          content: "README contents",
+        }],
+      },
+    ],
+  });
+  expect(continuation.status).toBe(200);
+  await drainBackgroundTelemetry();
+
+  expect(testState.ingestPayloads).toHaveLength(2);
+  expect(testState.ingestPayloads[1]?.tool_result_observations).toEqual([
+    {
+      tool_call_id: "toolu_stream_read",
+      exchange_context_hash: emitted[0]?.exchange_context_hash,
+      ordinal: 3,
+    },
+  ]);
+});
+
+test("Anthropic Messages streaming does not persist a partial failed tool call", async () => {
+  routeToClaude();
+  testState.streamEvents = () =>
+    (async function* () {
+      yield {
+        type: "toolcall_end",
+        contentIndex: 0,
+        toolCall: {
+          id: "toolu_partial_stream",
+          name: "read_file",
+          arguments: { path: "README.md" },
+        },
+      };
+      yield { type: "error", errorMessage: "provider failed before completion" };
+    })();
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 256,
+    stream: true,
+    tools: [{ name: "read_file", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "Read README." }],
+  });
+  await response.text();
+  await drainBackgroundTelemetry();
+
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    source_protocol: "anthropic_messages",
+    status: "provider_error",
+    tool_skill_events: [],
   });
 });
 
