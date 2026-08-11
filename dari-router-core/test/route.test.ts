@@ -219,7 +219,6 @@ test("cross-model history uses the candidate's full provider-visible prompt", ()
   const prepared = prepareRoute(routeInput({
     promptAccounting: {
       anchorSemantics: "matched_prefix",
-      defaultBlockDepth: 3,
       providerBlockDepthFor: () => 3,
       promptEstimateFor: (model, anchor) => ({
         chars: anchor
@@ -253,7 +252,6 @@ test("stored input depth separates prompt accounting from output identity", () =
     }],
     promptAccounting: {
       anchorSemantics: "stored_input",
-      defaultBlockDepth: 3,
       providerBlockDepthFor: () => 3,
       promptEstimateFor: (_model, anchor) => ({
         chars: anchor?.hash === "mini-h1" ? 40_000 : 100_000,
@@ -274,7 +272,6 @@ test("response format changes bypass stored prompt token anchors", () => {
     responseFormatFp: "changed-format",
     promptAccounting: {
       anchorSemantics: "stored_input",
-      defaultBlockDepth: 3,
       providerBlockDepthFor: () => 3,
       promptEstimateFor: (model, anchor) => {
         anchorsByModel.set(model, anchor?.hash);
@@ -307,7 +304,6 @@ test("legacy output identity rows use a conservative full prompt estimate", () =
     }],
     promptAccounting: {
       anchorSemantics: "stored_input",
-      defaultBlockDepth: 3,
       providerBlockDepthFor: () => 3,
       promptEstimateFor: (_model, anchor) => ({
         chars: anchor ? 40_000 : 100_000,
@@ -336,7 +332,6 @@ test("legacy output identity rows price a fresh tail when full estimates undercu
     }],
     promptAccounting: {
       anchorSemantics: "stored_input",
-      defaultBlockDepth: 3,
       providerBlockDepthFor: () => 3,
       promptEstimateFor: (_model, anchor) => ({
         chars: anchor ? 40_000 : 4_000,

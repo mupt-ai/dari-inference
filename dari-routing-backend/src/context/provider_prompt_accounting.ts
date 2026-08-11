@@ -1,5 +1,4 @@
 import {
-  conversationBlockCount,
   isRecord,
   stableStringify,
   type CandidatePromptAccounting,
@@ -11,7 +10,6 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../interaction/types";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import { buildContext } from "../providers/pi_context";
 import { isOpenAIResponsesApi } from "../providers/model_capabilities";
 import type { InteractionPrefixContext } from "./interaction_fingerprint";
@@ -32,8 +30,7 @@ const CHARS_PER_ESTIMATED_TOKEN = 4;
 
 // Cost and cache-lookback estimates are candidate-specific because compatible
 // continuation state and provider serialization can change what each model
-// sees. The Chat projection supplies only the rolling-deployment-safe legacy
-// block depth; prompt size and provider block depth always come from the IR.
+// sees.
 export function providerPromptAccounting(args: {
   request: InteractionRequest;
   prefix: InteractionPrefixContext;
@@ -60,9 +57,6 @@ export function providerPromptAccounting(args: {
 
   return {
     anchorSemantics: "stored_input",
-    defaultBlockDepth: conversationBlockCount({
-      messages: interactionToChatCompletions(args.request).messages,
-    }),
     providerBlockDepthFor: (model) => fullMetrics(model).blockDepth,
     promptEstimateFor: (model, anchor) => {
       const full = fullMetrics(model);

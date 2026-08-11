@@ -186,8 +186,7 @@ export function selectPromptAnchor(
 export function estimateCandidateCosts(args: {
   candidates: RoutingCandidate[];
   hits: ChainHits;
-  incomingBlockCount: number;
-  incomingProviderBlockCountFor?: (model: string) => number;
+  incomingProviderBlockCountFor: (model: string) => number;
   promptEstimatesByCandidate: ReadonlyMap<string, CandidatePromptEstimate>;
   toolChoiceFp: string;
   responseFormatFp: string;
@@ -247,9 +246,7 @@ export function estimateCandidateCosts(args: {
         !anthropicStyle
         || withinAnthropicLookback({
           hit: hit.entry,
-          incomingLegacyDepth: args.incomingBlockCount,
-          incomingProviderDepth:
-            args.incomingProviderBlockCountFor?.(model),
+          incomingProviderDepth: args.incomingProviderBlockCountFor(model),
         });
       // Provider minimums apply to the cached prefix being re-read — this
       // candidate's own hit, counted by its own provider — not to the global
@@ -313,19 +310,13 @@ export function estimateCandidateCosts(args: {
 
 function withinAnthropicLookback(args: {
   hit: RouterPrefixHit;
-  incomingLegacyDepth: number;
-  incomingProviderDepth: number | undefined;
+  incomingProviderDepth: number;
 }): boolean {
   const storedProviderDepth = args.hit.provider_block_depth;
-  if (
-    storedProviderDepth !== undefined
-    && storedProviderDepth !== null
-  ) {
-    if (args.incomingProviderDepth === undefined) return false;
-    const delta = args.incomingProviderDepth - storedProviderDepth;
-    return delta >= 0 && delta <= ANTHROPIC_LOOKBACK_BLOCKS;
+  if (storedProviderDepth === undefined || storedProviderDepth === null) {
+    return false;
   }
-  const delta = args.incomingLegacyDepth - args.hit.block_depth;
+  const delta = args.incomingProviderDepth - storedProviderDepth;
   return delta >= 0 && delta <= ANTHROPIC_LOOKBACK_BLOCKS;
 }
 
