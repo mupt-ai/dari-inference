@@ -276,7 +276,6 @@ class ResolvedRoutingPrefixHit:
     next_model: str | None
     next_reasoning_effort: str | None
     message_depth: int
-    block_depth: int
     prompt_tokens: int
     benchmark_replay_depth: int | None
     input_tokens: int
@@ -1257,7 +1256,6 @@ class ModelRouterService:
                     model_configs=model_configs,
                 ),
                 message_depth=entry.message_depth,
-                block_depth=entry.block_depth,
                 provider_block_depth=entry.provider_block_depth,
                 prompt_anchor_depth=entry.prompt_anchor_depth,
                 prompt_tokens=entry.prompt_tokens,

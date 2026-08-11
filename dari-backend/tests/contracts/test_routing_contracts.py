@@ -11,11 +11,55 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
+    RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
+
+
+def _prefix_entry_payload() -> dict[str, object]:
+    return {
+        "prefix_hash": "a" * 64,
+        "conversation_id": "conv_1",
+        "model": "openai/gpt-5.5",
+        "message_depth": 4,
+        "provider_block_depth": 5,
+        "prompt_anchor_depth": 3,
+        "input_tokens": 10,
+        "cache_read_tokens": 20,
+        "cache_write_tokens": 0,
+        "prompt_tokens": 30,
+        "tool_choice_fp": "t" * 64,
+        "response_format_fp": "r" * 64,
+    }
+
+
+def test_prefix_entry_accepts_lease_depth_and_rollout_alias() -> None:
+    payload = _prefix_entry_payload()
+
+    current = RoutingPrefixEntryIngest.model_validate(
+        {**payload, "lease_depth": 3}
+    )
+    previous = RoutingPrefixEntryIngest.model_validate(
+        {**payload, "block_depth": 2}
+    )
+
+    assert current.lease_depth == 3
+    assert previous.lease_depth == 2
+    assert "block_depth" not in current.model_dump()
+
+
+def test_prefix_entry_rejects_ambiguous_depth_fields() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RoutingPrefixEntryIngest.model_validate(
+            {
+                **_prefix_entry_payload(),
+                "lease_depth": 3,
+                "block_depth": 2,
+            }
+        )
 
 
 def test_router_model_catalog_response_accepts_provider_groups() -> None:
