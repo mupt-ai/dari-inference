@@ -33,6 +33,7 @@ import {
   type SelectorTrace,
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
+import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
 import { trackBackgroundTelemetry } from "./background";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
 import {
@@ -128,6 +129,7 @@ export class RequestReporter {
       credentials: ResolvedRouter;
       routerId: string;
       interaction: InteractionRequest;
+      harnessConversationIdentity?: HarnessConversationIdentity;
       leaseDepth: number;
       providerBlockDepthFor: (model: string) => number;
       zdr: boolean;
@@ -549,6 +551,7 @@ export class RequestReporter {
           routerId: a.routerId,
           request: a.interaction,
           output: completedOutput ?? undefined,
+          harnessConversationIdentity: a.harnessConversationIdentity,
           zdr: a.zdr,
         }),
         tool_result_observations: toolResultObservations({

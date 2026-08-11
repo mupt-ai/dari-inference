@@ -81,6 +81,7 @@ export async function prepareRoutedCompletion(args: {
     credentials,
     routerId: canonicalRouterId,
     interaction: args.interaction,
+    harnessConversationIdentity: args.harnessConversationIdentity,
     leaseDepth: routing.leaseDepth,
     providerBlockDepthFor: routing.providerBlockDepthFor,
     zdr: routing.zdr,

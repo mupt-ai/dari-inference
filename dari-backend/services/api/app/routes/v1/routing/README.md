@@ -400,14 +400,40 @@ breakdown, and evidence sources. Skill detail also includes explicitly supplied
 versions. Both endpoints apply the same selected source-protocol set as the
 other Activity tabs and default to all supported protocols.
 
-Skill use is intentionally empty in current runtime traffic because no
-production extractor emits `skill_use` rows yet. A declared skill, prompt-text
-mention, skill-like tool name, or matching display name is not counted. The
-schema reserves evidence sources for a configured Chat skill loader, Codex
-explicit injection, and Anthropic skill activation, but those values become
-active only after an explicit-evidence extractor is implemented and validated.
-Future extractors must preserve this evidence distinction and deduplicate
-replayed full-context history before ingest.
+Skill use is recorded only from explicit current-turn harness evidence:
+
+- Codex explicit `$skill` invocation is counted when a recognized Codex turn
+  carries the harness-injected `<skill>` block. A matching current turn ID
+  is used when present; the current CLI falls back to an exact `$skill` mention
+  followed by the injected block in the same trailing user-input group. Plugin
+  or extension injections may follow that block. The row stores a
+  harness-scoped identity derived from the invoked skill name. The injected
+  path is validated as evidence, but neither it nor the skill body is copied
+  into the structured skill-event row. Existing retained-request policy is
+  unchanged.
+- Claude Code direct `/skill` invocation is counted from its adjacent
+  command and loaded-skill blocks. Plugin-qualified and discovered
+  directory-scoped names (for example, `plugin:skill` and
+  `apps/web:deploy`) remain distinct skill identities.
+- Claude Code automatic activation is counted on the continuation request
+  only after an exact `Skill` call ID has a non-error `Launching skill: ...`
+  result and the harness supplies the corresponding loaded-skill block. The
+  initial model-emitted `Skill` call remains an ordinary tool-call event, but
+  is not counted as a skill use until the harness confirms activation.
+- Claude Code model-selected fork-context activation is counted from its exact
+  correlated launched or completed result. Direct fork-context preload has no
+  equally reliable name marker and remains excluded.
+
+Availability catalogs, declared tools, prompt-text mentions, skill-like tool
+names, failed activation attempts, historical full-context replay, and generic
+Responses or Messages clients are not counted. Codex automatic filesystem
+skill loading and direct Claude Code fork-context skill preload currently have
+no unambiguous provider-visible current-turn marker, so they remain excluded.
+Chat Completions has no built-in harness skill signal and remains excluded.
+All skill rows retain the evidence source that proved the use; neither harness
+currently supplies a reliable skill version, so `skill_version` remains null.
+These signals support operational analytics; recognizing a harness and its
+wire structure is not authentication and must not be used as billing evidence.
 
 Under effective ZDR, the runtime sends no named tool/skill child events and no
 tool-result observations because protocol call IDs can reveal workflow intent.
