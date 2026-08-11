@@ -46,10 +46,6 @@ jobs:
         include:
           - prefix: dari-cli
             repo_name: dari-cli
-          - prefix: dari-dev-examples
-            repo_name: dari-dev-examples
-          - prefix: dari-skill
-            repo_name: dari-skill
           - prefix: dari-router-core
             repo_name: dari-router-core
     steps:

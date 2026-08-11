@@ -1,6 +1,6 @@
-# Dari Managed Router Examples
+# Managed Router Examples
 
-These are runnable public `router.yml` manifests for Dari's managed router. They show automatic selection, Bring Your Own Key (BYOK), custom routing rules, and eval-backed selection. Each example can be created as a hosted router with the Dari CLI.
+Runnable `router.yml` manifests for Dari's managed router path. TypeScript framework examples remain in the parent [`examples/`](../) directory.
 
 ## Prerequisites
 
@@ -26,12 +26,12 @@ Your organization needs access to the providers and models used by an example. F
 From an example directory:
 
 ```bash
-cd slm-router
+cd examples/managed/slm-router
 dari router create ./router.yml
 dari router get <router_id>
 ```
 
-Create a Routing key and call the endpoint returned by `dari router get`:
+Create a routing key and call the endpoint returned by `dari router get`:
 
 ```bash
 dari api-keys create --name example-client --type routing
@@ -44,3 +44,7 @@ curl https://routing.dari.dev/rtr_.../chat/completions \
 ```
 
 Run `dari router models` before editing a manifest. Model IDs and reasoning levels must match the current catalog.
+
+## Adding An Example
+
+Each example is a self-contained directory containing a `README.md` and `router.yml`. Keep one managed-router concept per example. Use `provider_key_envs` for BYOK examples, never commit provider credentials or organization-specific eval IDs, and validate changes against a test organization with `dari router create <example>/router.yml`.

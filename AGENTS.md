@@ -9,12 +9,10 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 - `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Contains the FastAPI API, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
-- `dari-router-core/` — public Apache-2.0 TypeScript package (`@mupt-ai/dari-router`) holding the create-your-router framework and deterministic routing policy. Mirrored to `mupt-ai/dari-router-core` on GitHub release publish and published to npm as `@mupt-ai/dari-router`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `dari-training`, so build it (`bun run build`) before their checks.
+- `dari-router-core/` — public Apache-2.0 TypeScript package (`@mupt-ai/dari-router`) holding the create-your-router framework, deterministic routing policy, and managed-router YAML examples under `examples/managed/`. Mirrored to `mupt-ai/dari-router-core` on GitHub release publish and published to npm as `@mupt-ai/dari-router`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `dari-training`, so build it (`bun run build`) before their checks.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Executes `@mupt-ai/dari-router` for routing decisions and owns everything hosted around it (auth, resolution, provider execution, billing, telemetry). Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `dari-training/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on training code. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `dari-training/AGENTS.md` before touching anything under this path.
-- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`). Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
-- `dari-dev-examples/` — public managed-router YAML examples. Mirrored to `mupt-ai/dari-dev-examples` on GitHub release publish.
-- `dari-skill/` — public AI-coding-tool skill for configuring Dari routers. Mirrored to `mupt-ai/dari-skill` on GitHub release publish.
+- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`) with managed-router instructions exposed to coding agents through `dari --skill`. Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
 - `dari-docs/` — Mintlify public router/platform docs at `https://docs.dari.dev`. Entry point is `dari-docs/docs.json`.
 - `compose.yml` — root local-development stack for the control plane, routing backend, web, and landing page.
 
@@ -41,7 +39,7 @@ The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` ser
 
 ## Public mirror caveat
 
-Anything committed under `dari-cli/`, `dari-dev-examples/`, `dari-skill/`, or `dari-router-core/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
+Anything committed under `dari-cli/` or `dari-router-core/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
 
 ## Common commands
 
@@ -95,7 +93,7 @@ docker compose port routing 8080
 
 ## Local managed-router example validation
 
-Validate examples in `dari-dev-examples/` as managed-router manifests using the public CLI. Do not add runtime code or framework examples here; the framework examples live in `dari-router-core/examples/`.
+Validate managed-router manifests in `dari-router-core/examples/managed/` using the public CLI. Keep them distinct from the TypeScript framework examples directly under `dari-router-core/examples/`.
 
 1. Start the local control plane and routing service from the monorepo root:
 
@@ -114,7 +112,7 @@ Validate examples in `dari-dev-examples/` as managed-router manifests using the 
 
    ```bash
    (cd dari-cli && go run ./cmd/dari router models --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari router create ../dari-dev-examples/slm-router/router.yml --api-url "$DARI_API_URL")
+   (cd dari-cli && go run ./cmd/dari router create ../dari-router-core/examples/managed/slm-router/router.yml --api-url "$DARI_API_URL")
    ```
 
 The CLI strictly parses and validates the YAML before sending the create request. Router creation has no dry-run flag; use a test organization/router when validating changes. Send traffic only after configuring the local routing backend's required selector and provider credentials.

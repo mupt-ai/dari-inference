@@ -64,7 +64,7 @@ const router = createRouter({
 });
 ```
 
-Credentials are supplied by your application. The runtime does not read environment variables itself. See the [framework documentation](https://docs.dari.dev/framework/overview).
+Credentials are supplied by your application. The runtime does not read environment variables itself. See the [framework documentation](https://docs.dari.dev/framework/overview). Managed-router YAML manifests for use with the Dari CLI are in [`examples/managed/`](examples/managed/).
 
 ## Explicit advanced boundaries
 

@@ -67,12 +67,12 @@ The session-affinity headers keep turns from one coding session grouped together
 
 ## Managed router examples
 
-The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-dev-examples/`](dari-dev-examples/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
+The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-router-core/examples/managed/`](dari-router-core/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 dari auth login
-dari router create dari-dev-examples/slm-router/router.yml
+dari router create dari-router-core/examples/managed/slm-router/router.yml
 dari router get <router-id>
 ```
 
@@ -86,10 +86,8 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 
 | Path | Purpose | Distribution |
 | --- | --- | --- |
-| `dari-cli/` | Go CLI for router, credential, and organization workflows | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
-| `dari-dev-examples/` | Managed-router YAML examples | Mirrored to [`mupt-ai/dari-dev-examples`](https://github.com/mupt-ai/dari-dev-examples) on release |
-| `dari-skill/` | Coding-agent instructions for configuring Dari routers | Mirrored to `mupt-ai/dari-skill` on release |
-| `dari-router-core/` | Pure TypeScript model-selection and cache-aware cost pipeline | Apache-2.0 package consumed from this monorepo; not yet registry-published |
+| `dari-cli/` | Go CLI for router, credential, and organization workflows, including agent instructions exposed by `dari --skill` | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
+| `dari-router-core/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package consumed from this monorepo; not yet registry-published |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |
