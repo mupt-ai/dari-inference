@@ -207,6 +207,7 @@ from .organizations import (
     OrganizationSummary,
     SetOrganizationApiKeyAttributionRequest,
     UpdateOrganizationMemberRoleRequest,
+    UpdateOrganizationRequest,
 )
 from .organizations_api import (
     BootstrapUserResponseBody,
@@ -224,6 +225,7 @@ from .organizations_api import (
     OrganizationsResponseBody,
     SetOrganizationApiKeyAttributionPayload,
     UpdateOrganizationMemberRolePayload,
+    UpdateOrganizationPayload,
 )
 
 __all__ = [
@@ -293,6 +295,8 @@ __all__ = [
     "SetOrganizationApiKeyAttributionRequest",
     "UpdateOrganizationMemberRolePayload",
     "UpdateOrganizationMemberRoleRequest",
+    "UpdateOrganizationPayload",
+    "UpdateOrganizationRequest",
     "REASONING_EFFORT_VALUES",
     "ReasoningEffort",
     "ClientHarness",

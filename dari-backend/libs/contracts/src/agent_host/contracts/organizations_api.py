@@ -24,6 +24,14 @@ class CreateOrganizationPayload(BaseModel):
     name: str = Field(min_length=1)
 
 
+class UpdateOrganizationPayload(BaseModel):
+    """Update-organization request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+
+
 class OrganizationResponseBody(BaseModel):
     """One organization visible to the current user."""
 

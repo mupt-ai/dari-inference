@@ -37,6 +37,7 @@ from agent_host.contracts import (
     OrganizationSummary,
     SetOrganizationApiKeyAttributionPayload,
     UpdateOrganizationMemberRolePayload,
+    UpdateOrganizationPayload,
 )
 from agent_host.domain import OrganizationApiKeyKind, OrganizationRole
 from app.dependencies import OrganizationRouteAuthContext
@@ -218,6 +219,17 @@ async def test_organization_usage_route_translates_success_and_errors() -> None:
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("forbidden"), 403),
+            ],
+        ),
+        (
+            "update_organization",
+            ("org_123", UpdateOrganizationPayload(name="Renamed Team")),
+            _org(),
+            [
+                (OrganizationNotFoundError("missing"), 404),
+                (OrganizationAccessError("forbidden"), 403),
+                (OrganizationPermissionError("owner only"), 403),
+                (ValueError("bad name"), 400),
             ],
         ),
         (

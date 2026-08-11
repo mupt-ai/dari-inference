@@ -25,6 +25,7 @@ from agent_host.contracts import (
     OrganizationInvitationSummary,
     OrganizationSummary,
     SetOrganizationApiKeyAttributionRequest,
+    UpdateOrganizationRequest,
 )
 from agent_host.db import (
     Organization,
@@ -300,6 +301,36 @@ class OrganizationService:
             user_id=user_id,
         )
         return membership
+
+    async def update_organization(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: UpdateOrganizationRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationSummary:
+        """Update one organization's display name. Owner only."""
+        organization, membership = await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        if membership.role != OrganizationRole.OWNER:
+            raise OrganizationPermissionError(
+                f"User {user_id!r} cannot update organization {organization_id!r}."
+            )
+        name = request.name.strip()
+        if not name:
+            raise ValueError("Organization name cannot be empty.")
+        organization.name = name
+        await session.commit()
+        await group_identify(
+            group_type=ORGANIZATION_GROUP_TYPE,
+            group_key=organization.id,
+            properties={"name": organization.name, "slug": organization.slug},
+        )
+        return self._build_organization_summary(organization, membership.role)
 
     async def delete_organization(
         self,

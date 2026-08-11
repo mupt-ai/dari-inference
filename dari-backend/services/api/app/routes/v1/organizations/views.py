@@ -42,6 +42,8 @@ from agent_host.contracts import (
     SetOrganizationApiKeyAttributionRequest,
     UpdateOrganizationMemberRolePayload,
     UpdateOrganizationMemberRoleRequest,
+    UpdateOrganizationPayload,
+    UpdateOrganizationRequest,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -148,6 +150,34 @@ async def get_organization(
     except OrganizationAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return OrganizationResponseBody.model_validate(organization, from_attributes=True)
+
+
+@router.patch(
+    "/{organization_id}",
+    response_model=OrganizationResponseBody,
+)
+async def update_organization(
+    organization_id: str,
+    payload: UpdateOrganizationPayload,
+    session: AsyncSession = Depends(get_db_session),
+    user_id: str = Depends(get_current_user_id),
+    organization_service: OrganizationService = Depends(get_organization_service),
+) -> OrganizationResponseBody:
+    """Update one organization's display name. Owner only."""
+    try:
+        updated = await organization_service.update_organization(
+            session,
+            organization_id,
+            UpdateOrganizationRequest(name=payload.name),
+            user_id=user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationResponseBody.model_validate(updated, from_attributes=True)
 
 
 @router.delete(

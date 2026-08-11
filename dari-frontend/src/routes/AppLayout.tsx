@@ -47,6 +47,7 @@ import {
   deleteOrganization,
   getOrganization,
   listOrganizations,
+  updateOrganization,
   type BootstrappedUser,
   type Organization,
 } from "@/lib/auth";
@@ -61,6 +62,7 @@ export type AppContext = {
   currentOrg: Organization;
   organizations: Organization[];
   onSwitchOrg: (organizationId: string) => Promise<void>;
+  onRenameOrg: (organizationId: string, name: string) => Promise<Organization>;
   onDeleteOrg: (organizationId: string) => Promise<void>;
   onInvitationAccepted: (organization: Organization) => Promise<void>;
   onCurrentUserRoleChanged: (
@@ -228,6 +230,15 @@ export default function AppLayout({ session }: { session: Session }) {
     [handleOrganizationsChanged]
   );
 
+  const handleRenameOrg = useCallback(
+    async (organizationId: string, name: string) => {
+      const updated = await updateOrganization(organizationId, name);
+      setOrganizations((current) => upsertOrganization(current, updated));
+      return updated;
+    },
+    []
+  );
+
   const handleRouterCreated = useCallback(
     (organizationId: string, organizationName: string, routerName: string) => {
       setRouterListRevisions((current) => ({
@@ -336,6 +347,7 @@ export default function AppLayout({ session }: { session: Session }) {
     currentOrg,
     organizations,
     onSwitchOrg: handleSwitchOrg,
+    onRenameOrg: handleRenameOrg,
     onDeleteOrg: handleDeleteOrg,
     onInvitationAccepted: handleInvitationAccepted,
     onCurrentUserRoleChanged: handleCurrentUserRoleChanged,

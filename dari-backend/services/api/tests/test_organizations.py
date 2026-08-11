@@ -704,6 +704,71 @@ def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
     assert keyed[second.json()["id"]]["revoked_at"] is None
 
 
+def test_owner_can_rename_organization_without_changing_slug() -> None:
+    with build_test_client() as client:
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.rename",
+            subject="sup_owner_rename",
+            email="rename-owner@example.test",
+            display_name="Rename Owner",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        organization = bootstrap.json()["organizations"][0]
+
+        renamed = client.patch(
+            f"/v1/organizations/{organization['id']}",
+            headers=_auth_headers(owner_token),
+            json={"name": "  Better Team Name  "},
+        )
+        listed = client.get("/v1/organizations", headers=_auth_headers(owner_token))
+
+    assert renamed.status_code == 200
+    assert renamed.json()["name"] == "Better Team Name"
+    assert renamed.json()["slug"] == organization["slug"]
+    assert listed.json()["organizations"][0]["name"] == "Better Team Name"
+
+
+def test_rename_organization_forbidden_for_non_owner_admin() -> None:
+    with build_test_client() as client:
+        _install_recording_invitation_email_sender(client.app)
+        owner_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.rename.admin",
+            subject="sup_owner_rename_admin",
+            email="rename-admin-owner@example.test",
+            display_name="Rename Admin Owner",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(owner_token))
+        created = client.post(
+            "/v1/organizations",
+            headers=_auth_headers(owner_token),
+            json={"name": "Owner's Team"},
+        )
+        organization_id = created.json()["id"]
+        client.post(
+            f"/v1/organizations/{organization_id}/invitations",
+            headers=_auth_headers(owner_token),
+            json={"email": "rename-admin@example.test", "role": "admin"},
+        )
+        admin_token = install_test_supabase_user(
+            client.app,
+            token="header.rename.admin",
+            subject="sup_rename_admin",
+            email="rename-admin@example.test",
+            display_name="Rename Admin",
+        )
+        client.post("/v1/me/bootstrap", headers=_auth_headers(admin_token))
+
+        response = client.patch(
+            f"/v1/organizations/{organization_id}",
+            headers=_auth_headers(admin_token),
+            json={"name": "Admin Rename"},
+        )
+
+    assert response.status_code == 403
+
+
 def test_delete_organization_soft_deletes_and_hides_from_list() -> None:
     with build_test_client() as client:
         owner_token = install_test_supabase_user(

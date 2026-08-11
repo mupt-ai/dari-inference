@@ -70,6 +70,16 @@ export async function createOrganization(name: string): Promise<Organization> {
   });
 }
 
+export async function updateOrganization(
+  organizationId: string,
+  name: string
+): Promise<Organization> {
+  return apiFetch<Organization>(
+    `/v1/organizations/${encodeURIComponent(organizationId)}`,
+    { method: "PATCH", body: { name } }
+  );
+}
+
 export async function deleteOrganization(
   organizationId: string
 ): Promise<Organization> {

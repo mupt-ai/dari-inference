@@ -96,6 +96,13 @@ class CreateOrganizationRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class UpdateOrganizationRequest:
+    """Update an organization's user-facing properties."""
+
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class InviteOrganizationMemberRequest:
     """Invite a user to an organization by email."""
 

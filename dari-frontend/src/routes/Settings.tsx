@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Pencil } from "lucide-react";
 import { useOutletContext } from "react-router-dom";
 
 import {
@@ -28,6 +29,12 @@ import type { AppContext } from "@/routes/AppLayout";
 
 export default function Settings() {
   const ctx = useOutletContext<AppContext>();
+  const [organizationName, setOrganizationName] = useState(ctx.currentOrg.name);
+  const [editingOrganizationName, setEditingOrganizationName] = useState(false);
+  const [savingOrganizationName, setSavingOrganizationName] = useState(false);
+  const [organizationNameError, setOrganizationNameError] = useState<
+    string | null
+  >(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -58,6 +65,9 @@ export default function Settings() {
   );
 
   useEffect(() => {
+    setOrganizationName(ctx.currentOrg.name);
+    setEditingOrganizationName(false);
+    setOrganizationNameError(null);
     setInviteEmail("");
     setInviteRole("member");
     setInviteError(null);
@@ -67,6 +77,24 @@ export default function Settings() {
   useEffect(() => {
     if (!invitableRoles.includes(inviteRole)) setInviteRole("member");
   }, [inviteRole, invitableRoles]);
+
+  const handleOrganizationNameSubmit = async (
+    event: FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    const name = organizationName.trim();
+    if (!name || name === ctx.currentOrg.name || !isOwner) return;
+    setSavingOrganizationName(true);
+    setOrganizationNameError(null);
+    try {
+      await ctx.onRenameOrg(ctx.currentOrg.id, name);
+      setEditingOrganizationName(false);
+    } catch (e) {
+      setOrganizationNameError(errorMessage(e));
+    } finally {
+      setSavingOrganizationName(false);
+    }
+  };
 
   const handleInvite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -121,31 +149,122 @@ export default function Settings() {
 
       <div className="flex flex-col gap-6">
         <Card>
-          <CardHeader>
-            <CardTitle>Organization</CardTitle>
-            <CardDescription>
-              Details about the organization you're currently viewing.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 text-xs text-muted-foreground">
-            <div>
-              <span className="uppercase tracking-widest">Name</span>{" "}
-              <span className="text-foreground">{ctx.currentOrg.name}</span>
-            </div>
-            <div>
-              <span className="uppercase tracking-widest">Slug</span>{" "}
-              <code className="text-foreground">{ctx.currentOrg.slug}</code>
-            </div>
-            <div>
-              <span className="uppercase tracking-widest">ID</span>{" "}
-              <code className="text-foreground">{ctx.currentOrg.id}</code>
-            </div>
-            <div>
-              <span className="uppercase tracking-widest">Your Role</span>{" "}
-              <span className="text-foreground">
-                {formatOrganizationRole(ctx.currentOrg.role)}
-              </span>
-            </div>
+          <CardContent className="p-0">
+            {editingOrganizationName ? (
+              <form
+                onSubmit={handleOrganizationNameSubmit}
+                className="bg-muted/20 p-4 sm:p-5"
+              >
+                <div className="max-w-xl">
+                  <label htmlFor="organization-name" className="sr-only">
+                    Organization Name
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    This name appears throughout the dashboard and in the
+                    organization switcher.
+                  </p>
+                  <Input
+                    id="organization-name"
+                    autoFocus
+                    value={organizationName}
+                    onChange={(event) => setOrganizationName(event.target.value)}
+                    disabled={savingOrganizationName}
+                    aria-invalid={organizationNameError ? true : undefined}
+                    aria-describedby={
+                      organizationNameError ? "organization-name-error" : undefined
+                    }
+                    className="mt-3"
+                  />
+                  {organizationNameError ? (
+                    <p
+                      id="organization-name-error"
+                      role="alert"
+                      className="mt-2 text-xs text-destructive-foreground"
+                    >
+                      {organizationNameError}
+                    </p>
+                  ) : null}
+                  <div className="mt-4 flex gap-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={
+                        savingOrganizationName ||
+                        organizationName.trim().length === 0 ||
+                        organizationName.trim() === ctx.currentOrg.name
+                      }
+                    >
+                      {savingOrganizationName ? "Saving…" : "Save Changes"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={savingOrganizationName}
+                      onClick={() => {
+                        setOrganizationName(ctx.currentOrg.name);
+                        setEditingOrganizationName(false);
+                        setOrganizationNameError(null);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              </form>
+            ) : (
+              <div className="flex items-center justify-between gap-6 p-4 sm:p-5">
+                <div className="min-w-0">
+                  <p className="truncate text-lg font-medium text-foreground">
+                    {ctx.currentOrg.name}
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Your Organization Name
+                  </p>
+                </div>
+                {isOwner ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0"
+                    aria-label="Edit Organization Name"
+                    title="Edit Organization Name"
+                    onClick={() => setEditingOrganizationName(true)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Button>
+                ) : null}
+              </div>
+            )}
+            <dl className="divide-y divide-border border-t border-border text-xs">
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
+                <dt className="uppercase tracking-widest text-muted-foreground">
+                  Slug
+                </dt>
+                <dd>
+                  <code className="text-foreground">{ctx.currentOrg.slug}</code>
+                </dd>
+              </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
+                <dt className="uppercase tracking-widest text-muted-foreground">
+                  ID
+                </dt>
+                <dd className="min-w-0">
+                  <code className="block truncate text-foreground">
+                    {ctx.currentOrg.id}
+                  </code>
+                </dd>
+              </div>
+              <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
+                <dt className="uppercase tracking-widest text-muted-foreground">
+                  Your Role
+                </dt>
+                <dd className="text-foreground">
+                  {formatOrganizationRole(ctx.currentOrg.role)}
+                </dd>
+              </div>
+            </dl>
           </CardContent>
         </Card>
 

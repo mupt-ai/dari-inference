@@ -126,14 +126,15 @@ export default function OrgSwitcher({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Organization Name"
+                  aria-label="Organization Name"
                   disabled={busy}
                   className="h-8 border border-border bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
                 />
-                {error && (
-                  <div className="text-xs text-destructive-foreground">
+                {error ? (
+                  <div role="alert" className="text-xs text-destructive-foreground">
                     {error}
                   </div>
-                )}
+                ) : null}
                 <div className="flex gap-2">
                   <button
                     type="submit"
@@ -159,7 +160,10 @@ export default function OrgSwitcher({
             ) : (
               <button
                 type="button"
-                onClick={() => setCreating(true)}
+                onClick={() => {
+                  setCreating(true);
+                  setError(null);
+                }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <span className="text-base leading-none">+</span>
