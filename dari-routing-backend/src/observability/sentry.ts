@@ -72,7 +72,7 @@ export function captureRequestError(
     request: Request;
     routerId: string;
     requestId?: string;
-    sourceProtocol: SourceProtocol | "openai_models";
+    sourceProtocol: SourceProtocol | "openai_models" | "anthropic_models";
     status: number;
   },
 ): void {

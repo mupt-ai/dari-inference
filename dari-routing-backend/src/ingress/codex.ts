@@ -1,4 +1,4 @@
-import { bearerToken, resolveArgs } from "../http/auth";
+import { anthropicToken, bearerToken, resolveArgs } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { openAIResponsesResponse } from "../protocol/output/openai_responses";
@@ -10,6 +10,7 @@ import { modelSupportsImageInput } from "../providers/model_capabilities";
 import { modelMetadataLookup } from "../providers/pi";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackends } from "../strategies/routing";
+import { anthropicModelsResponse } from "./anthropic_models";
 import { codexModelsResponse } from "./codex_models";
 import { codexConversationIdentity } from "./harness_conversation_identity";
 
@@ -66,9 +67,22 @@ export function handleResponsesWebSocketFallback(): Response {
 }
 
 export async function handleModels(request: Request, routerId: string): Promise<Response> {
+  // Anthropic SDK clients (Claude Desktop/Cowork gateway probes, Claude Code)
+  // always send anthropic-version, and API-key probes authenticate via
+  // x-api-key instead of a bearer Authorization header. Codex sends neither.
+  const anthropicClient =
+    request.headers.has("anthropic-version") ||
+    (!request.headers.get("authorization") && request.headers.has("x-api-key"));
   try {
-    const apiKey = bearerToken(request.headers);
+    const apiKey = anthropicClient ? anthropicToken(request.headers) : bearerToken(request.headers);
     const router = await resolveRouter(resolveArgs({ routerId, apiKey }));
+    if (anthropicClient) {
+      return Response.json(anthropicModelsResponse(), {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      });
+    }
     const metadataLookup = await modelMetadataLookup(router.model_configs);
     const imageInput = router.enabled_models.some((model) => modelSupportsImageInput(metadataLookup(model)));
     return Response.json(codexModelsResponse(router, imageInput), {
@@ -81,7 +95,7 @@ export async function handleModels(request: Request, routerId: string): Promise<
     captureRequestError(error, {
       request,
       routerId,
-      sourceProtocol: "openai_models",
+      sourceProtocol: anthropicClient ? "anthropic_models" : "openai_models",
       status: response.status,
     });
     return response;

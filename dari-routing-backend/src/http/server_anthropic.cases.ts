@@ -5,6 +5,7 @@ import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
   handleRequest,
   postAnthropic,
+  routerBase,
   routerFetchMock,
   sseEvents,
   testModelConfig,
@@ -761,3 +762,87 @@ function routeToClaude(
 async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
   yield* events;
 }
+
+// —— Anthropic-compatible model discovery ————————————————————————————————
+// Claude Desktop / Cowork gateway configuration probes GET /v1/models with
+// the Anthropic SDK: x-api-key auth plus an anthropic-version header. The
+// endpoint must accept that auth form and answer in the Anthropic list
+// shape, while bare-bearer Codex discovery keeps the Codex catalog shape.
+
+const ANTHROPIC_MODELS_BODY = {
+  data: [
+    {
+      type: "model",
+      id: "dari/routing",
+      display_name: "Dari Routing",
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ],
+  first_id: "dari/routing",
+  last_id: "dari/routing",
+  has_more: false,
+};
+
+function modelsRequest(headers: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/models", {
+      method: "GET",
+      headers,
+    }),
+  );
+}
+
+test("models discovery with x-api-key and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    "x-api-key": "dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with x-api-key alone authenticates and returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({ "x-api-key": "dak_router" });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with bearer auth and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    Authorization: "Bearer dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery without any credential is rejected", async () => {
+  const response = await modelsRequest({ "anthropic-version": "2023-06-01" });
+
+  expect(response.status).toBe(401);
+});
