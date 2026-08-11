@@ -634,8 +634,8 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
 });
 
 test("imputeEvalScores fills missing per-level scores by interpolation", async () => {
-  // Candidate runs at "medium" but the card only has "low" and "high" rows.
-  // With imputeEvalScores on, medium is linear-interpolated and flagged.
+  // Candidate runs at "medium" but only has "low" and "high" rows.
+  // Another model's measured levels supply the pairwise ratios for imputation.
   await selectModel({
     messages: [{ role: "user", content: "hello" }],
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
@@ -650,6 +650,9 @@ test("imputeEvalScores fills missing per-level scores by interpolation", async (
         scores: [
           { model_id: "openai/gpt-4.1-mini", score: 60, thinking_level: "low", notes: null },
           { model_id: "openai/gpt-4.1-mini", score: 80, thinking_level: "high", notes: null },
+          { model_id: "other/model", score: 30, thinking_level: "low", notes: null },
+          { model_id: "other/model", score: 40, thinking_level: "medium", notes: null },
+          { model_id: "other/model", score: 50, thinking_level: "high", notes: null },
         ],
       },
     ],

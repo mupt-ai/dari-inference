@@ -141,44 +141,136 @@ test("leaves the scorecard empty when imputation is off and only other levels ar
   expect(input.imported_evals).toHaveLength(0);
 });
 
-test("interpolates linearly between the two bracketing levels when imputation is on", () => {
-  const input = imputedInput(
-    evalCard([
-      { model_id: "other/a", score: 0 },
-      { model_id: "other/b", score: 100 },
-      { model_id: MID.model, thinking_level: "low", score: 40 },
-      { model_id: MID.model, thinking_level: "high", score: 80 },
+test("imputes from average pairwise ratios on a negative score scale", () => {
+  const card = {
+    ...evalCard([
+      { model_id: MID.model, thinking_level: "low", score: -20 },
+      { model_id: "other/a", thinking_level: "low", score: -60 },
+      { model_id: "other/a", thinking_level: "medium", score: -20 },
+      { model_id: "other/b", thinking_level: "low", score: 0 },
+      { model_id: "other/b", thinking_level: "medium", score: 50 },
     ]),
-    [MID],
-  );
+    min_score: -100,
+    max_score: 100,
+  };
+  const input = imputedInput(card, [MID]);
 
-  // low(40) and high(80) bracket medium; linear midpoint = 60.
-  expect(scores(input)).toEqual([
-    {
-      model_id: MID.model,
-      thinking_level: "medium",
-      score: 60,
-      rank: 3,
-      rank_total: 4,
-      z_score: 0.13,
-      notes: null,
-      imputed: true,
-    },
-  ]);
+  // Normalized low->medium ratios are 2 and 1.5. Applying their 1.75
+  // average to MID's normalized low score (0.4) gives 0.7, or raw score 40.
+  expect(scores(input)[0]).toMatchObject({
+    model_id: MID.model,
+    thinking_level: "medium",
+    score: 40,
+    notes: null,
+    imputed: true,
+  });
 });
 
-test("does not extrapolate from a single known level", () => {
-  const input = imputedInput(
-    evalCard([
-      { model_id: MID.model, thinking_level: "high", score: 80 },
+test("averages estimates from every measured anchor level", () => {
+  const card = {
+    ...evalCard([
+      { model_id: MID.model, thinking_level: "low", score: -20 },
+      { model_id: MID.model, thinking_level: "high", score: 60 },
+      { model_id: "other/a", thinking_level: "low", score: -60 },
+      { model_id: "other/a", thinking_level: "medium", score: -20 },
+      { model_id: "other/a", thinking_level: "high", score: 60 },
+      { model_id: "other/b", thinking_level: "low", score: 0 },
+      { model_id: "other/b", thinking_level: "medium", score: 50 },
+      { model_id: "other/b", thinking_level: "high", score: 100 },
     ]),
-    [MID],
-  );
-  // Only one side is known; no line to pin, so the candidate stays empty.
+    min_score: -100,
+    max_score: 100,
+  };
+
+  // The low anchor estimates 40 and the high anchor estimates 0.
+  expect(scores(imputedInput(card, [MID]))[0]).toMatchObject({ score: 20 });
+});
+
+test("uses pairwise ratios learned from other evals", () => {
+  const target = evalCard([
+    { model_id: MID.model, thinking_level: "low", score: 40 },
+  ]);
+  const evidence: RouterEval = {
+    ...evalCard([
+      { model_id: "other/a", thinking_level: "low", score: 20 },
+      { model_id: "other/a", thinking_level: "medium", score: 40 },
+    ]),
+    id: "evl_other",
+  };
+  const input = buildSelectorInput({
+    candidates: [MID],
+    evals: [target, evidence],
+    previousDecision: null,
+    costEstimates: null,
+    messages: [],
+    imputeEvalScores: true,
+  });
+
+  expect(scores(input)[0]).toMatchObject({ score: 80, imputed: true });
+});
+
+test("drops invalid anchor estimates before averaging valid anchors", () => {
+  const card = {
+    ...evalCard([
+      { model_id: MID.model, thinking_level: "off", score: 29.28 },
+      { model_id: MID.model, thinking_level: "max", score: 51.77 },
+      { model_id: "other/a", thinking_level: "off", score: 5 },
+      { model_id: "other/a", thinking_level: "high", score: 50 },
+      { model_id: "other/a", thinking_level: "max", score: 50 },
+    ]),
+    min_score: 0,
+    max_score: 100,
+  };
+
+  const high = { ...MID, reasoningEffort: "high" } satisfies RoutingCandidate;
+  const row = scores(imputedInput(card, [high]))[0];
+  // The off anchor predicts 292.8 and is discarded; max predicts 51.77.
+  expect(row).toMatchObject({ score: 51.77, imputed: true });
+});
+
+test("leaves an out-of-range ratio estimate missing instead of clamping it", () => {
+  const target = evalCard([
+    { model_id: MID.model, thinking_level: "low", score: 40 },
+  ]);
+  const outlier: RouterEval = {
+    ...evalCard([
+      { model_id: "other/a", thinking_level: "low", score: 20 },
+      { model_id: "other/a", thinking_level: "medium", score: 60 },
+    ]),
+    id: "evl_outlier",
+  };
+  const input = buildSelectorInput({
+    candidates: [MID],
+    evals: [target, outlier],
+    previousDecision: null,
+    costEstimates: null,
+    messages: [],
+    imputeEvalScores: true,
+  });
+
+  // 40 * (60 / 20) = 120, outside this scorecard's [0, 100] range.
   expect(input.imported_evals).toHaveLength(0);
 });
 
-test("prefers an exact score over interpolation and a generic Any over interpolation", () => {
+test("does not impute from an anchor at the score range floor", () => {
+  const target = evalCard([
+    { model_id: MID.model, thinking_level: "low", score: 0 },
+    { model_id: "other/a", thinking_level: "low", score: 20 },
+    { model_id: "other/a", thinking_level: "medium", score: 40 },
+  ]);
+
+  expect(imputedInput(target, [MID]).imported_evals).toHaveLength(0);
+});
+
+test("does not impute when no observed pair includes the requested level", () => {
+  const input = imputedInput(
+    evalCard([{ model_id: MID.model, thinking_level: "high", score: 80 }]),
+    [MID],
+  );
+  expect(input.imported_evals).toHaveLength(0);
+});
+
+test("prefers an exact score over imputation and a generic Any over imputation", () => {
   const exactCard = evalCard([
     { model_id: MID.model, thinking_level: "medium", score: 77 },
     { model_id: MID.model, thinking_level: "low", score: 40 },

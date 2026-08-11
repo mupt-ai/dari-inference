@@ -75,9 +75,9 @@ export function buildSelectorInput(args: {
   } | null;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
-  // When true, candidates with no exact-level and no generic "Any" score get a
-  // linear interpolation between their two bracketing known levels instead of
-  // an empty row. Off by default so existing routers keep measured-only scores.
+  // When true, candidates with no exact-level and no generic "Any" score use
+  // cross-model thinking-level ratios from the same eval card. Off by default
+  // so existing routers keep measured-only scores.
   imputeEvalScores?: boolean;
 }): SelectorInput | CustomSelectorInput {
   const input: SelectorInput = {
@@ -122,11 +122,15 @@ function formatImportedEvals(
   candidates: RoutingCandidate[],
   imputeEvalScores: boolean,
 ): Array<Record<string, unknown>> {
+  const thinkingLevelRatios = averageThinkingLevelRatios(evals);
   return evals.flatMap((evalCard) => {
     const scores = matchingEvalScores(
       evalCard.scores,
       candidates,
       imputeEvalScores,
+      evalCard.min_score,
+      evalCard.max_score,
+      thinkingLevelRatios,
     );
     if (scores.length === 0) return [];
     return [
@@ -146,6 +150,9 @@ function matchingEvalScores(
   scores: RouterEvalScore[],
   candidates: RoutingCandidate[],
   imputeEvalScores: boolean,
+  minScore: number,
+  maxScore: number,
+  thinkingLevelRatios: ReadonlyMap<string, number>,
 ): Array<Record<string, unknown>> {
   const uniqueCandidates = new Map(
     candidates.map((candidate) => [routingCandidateKey(candidate), candidate]),
@@ -171,7 +178,13 @@ function matchingEvalScores(
       ];
     }
     if (!imputeEvalScores) return [];
-    const imputed = interpolatedScore(candidate, modelScores);
+    const imputed = pairwiseRatioScore(
+      candidate,
+      modelScores,
+      minScore,
+      maxScore,
+      thinkingLevelRatios,
+    );
     if (imputed === null) return [];
     return [
       {
@@ -186,37 +199,90 @@ function matchingEvalScores(
   });
 }
 
-// Linear interpolation between the two per-level scores that bracket the
-// requested thinking level. A single known level (or zero) is not enough to
-// pin a line, so we only interpolate when the candidate has scores on both
-// sides of the requested level; one-sided cases stay empty.
-function interpolatedScore(
-  candidate: RoutingCandidate,
-  modelScores: RouterEvalScore[],
-): number | null {
-  const requestedIndex = REASONING_EFFORTS.indexOf(candidate.reasoningEffort);
-  if (requestedIndex < 0) return null;
-
-  let below: { index: number; score: number } | null = null;
-  let above: { index: number; score: number } | null = null;
-  for (const entry of modelScores) {
-    if (entry.thinking_level == null) continue;
-    const index = REASONING_EFFORTS.indexOf(entry.thinking_level);
-    if (index < 0) continue;
-    if (index < requestedIndex && (below === null || index > below.index)) {
-      below = { index, score: entry.score };
-    } else if (
-      index > requestedIndex &&
-      (above === null || index < above.index)
-    ) {
-      above = { index, score: entry.score };
+// Learns every directed thinking-level ratio from all eval/model observations
+// that contain both levels. Scores are first mapped to [0, 1] using each eval's
+// declared range, so negative scales and differently-sized scales are safe.
+function averageThinkingLevelRatios(evals: RouterEval[]): Map<string, number> {
+  const samples = new Map<string, number[]>();
+  for (const evalCard of evals) {
+    const range = evalCard.max_score - evalCard.min_score;
+    if (!Number.isFinite(range) || range <= 0) continue;
+    const byModel = new Map<string, Map<ReasoningEffort, number>>();
+    for (const row of evalCard.scores) {
+      if (row.thinking_level == null || !Number.isFinite(row.score)) continue;
+      const levels = byModel.get(row.model_id) ?? new Map();
+      if (!levels.has(row.thinking_level)) {
+        levels.set(row.thinking_level, (row.score - evalCard.min_score) / range);
+      }
+      byModel.set(row.model_id, levels);
+    }
+    for (const levels of byModel.values()) {
+      for (const [targetLevel, targetScore] of levels) {
+        for (const [anchorLevel, anchorScore] of levels) {
+          if (targetLevel === anchorLevel || anchorScore <= 0) continue;
+          const ratio = targetScore / anchorScore;
+          if (!Number.isFinite(ratio) || ratio < 0) continue;
+          const key = thinkingLevelPairKey(targetLevel, anchorLevel);
+          const values = samples.get(key) ?? [];
+          values.push(ratio);
+          samples.set(key, values);
+        }
+      }
     }
   }
-  if (below === null || above === null) return null;
+  return new Map([...samples].map(([key, values]) => [key, mean(values)]));
+}
 
-  const ratio =
-    (requestedIndex - below.index) / (above.index - below.index);
-  return round2(below.score + (above.score - below.score) * ratio);
+function pairwiseRatioScore(
+  candidate: RoutingCandidate,
+  modelScores: RouterEvalScore[],
+  minScore: number,
+  maxScore: number,
+  thinkingLevelRatios: ReadonlyMap<string, number>,
+): number | null {
+  const range = maxScore - minScore;
+  if (!Number.isFinite(range) || range <= 0) return null;
+
+  const estimates: number[] = [];
+  for (const anchor of modelScores) {
+    if (anchor.thinking_level == null || !Number.isFinite(anchor.score)) continue;
+    const ratio = thinkingLevelRatios.get(
+      thinkingLevelPairKey(candidate.reasoningEffort, anchor.thinking_level),
+    );
+    if (ratio === undefined) continue;
+    const normalizedAnchor = (anchor.score - minScore) / range;
+    // Ratios cannot carry information from the scale floor: ratio learning
+    // excludes non-positive anchors for the same reason.
+    if (normalizedAnchor <= 0) continue;
+    const normalizedEstimate = normalizedAnchor * ratio;
+    // A single anchor can be invalid even when another anchor gives a useful
+    // estimate. Discard only this anchor rather than poisoning the average.
+    if (
+      Number.isFinite(normalizedEstimate) &&
+      normalizedEstimate >= 0 &&
+      normalizedEstimate <= 1
+    ) {
+      estimates.push(normalizedEstimate);
+    }
+  }
+  if (estimates.length === 0) return null;
+
+  const normalizedScore = mean(estimates);
+  // A ratio-derived score outside this eval's declared range is not credible;
+  // leave it missing rather than disguising the bad estimate as an endpoint.
+  if (normalizedScore < 0 || normalizedScore > 1) return null;
+  return round2(minScore + normalizedScore * range);
+}
+
+function thinkingLevelPairKey(
+  target: ReasoningEffort,
+  anchor: ReasoningEffort,
+): string {
+  return `${target}\u0000${anchor}`;
+}
+
+function mean(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
 // Positions a candidate's score against every model on the scorecard, not just

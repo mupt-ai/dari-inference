@@ -68,6 +68,10 @@
       "off": "deepseek-v4-flash-non-reasoning",
       "max": "deepseek-v4-flash"
     },
+    "fireworks/moonshotai/Kimi-K3": {
+      "low": "kimi-k3-low",
+      "max": "kimi-k3"
+    },
     "fireworks/zai-org/GLM-5.2": {
       "off": "glm-5-2-non-reasoning",
       "max": "glm-5-2"

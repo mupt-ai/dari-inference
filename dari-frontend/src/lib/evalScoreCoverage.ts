@@ -1,5 +1,4 @@
 import type { ReasoningEffort } from "./reasoning";
-import { REASONING_EFFORTS } from "./reasoning";
 
 export type EvalScoreCoverageRow = {
   modelId: string;
@@ -20,6 +19,9 @@ export type EvalScoreCoverageByEval = Record<
   readonly EvalScoreValueRow[]
 >;
 
+export type EvalScoreRange = { minScore: number; maxScore: number };
+export type ThinkingLevelRatios = ReadonlyMap<string, number>;
+
 export type MissingModelScoreCoverage = {
   modelId: string;
   modelHasScores: boolean;
@@ -37,9 +39,16 @@ export function missingEvalScoreCoverage(
   evalIds: readonly string[],
   scoreCoverage: EvalScoreCoverageByEval,
   modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
-  options?: { impute?: boolean },
+  options?: {
+    impute?: boolean;
+    scoreRanges?: Readonly<Record<string, EvalScoreRange>>;
+  },
 ): MissingEvalScoreCoverage[] {
   const impute = options?.impute ?? false;
+  const ratios = createThinkingLevelRatios(
+    scoreCoverage,
+    options?.scoreRanges ?? inferredScoreRanges(scoreCoverage),
+  );
   return evalIds.flatMap((evalId) => {
     const rows = scoreCoverage[evalId] ?? [];
     const missingModels = Object.entries(modelThinkingLevels).flatMap(
@@ -58,12 +67,20 @@ export function missingEvalScoreCoverage(
         if (missingLevels.length === 0) return [];
 
         const imputableLevels = impute
-          ? missingLevels.filter((level) =>
-              canInterpolate(level, coveredLevels),
+          ? missingLevels.filter(
+              (level) =>
+                pairwiseRatioScore(
+                  rows,
+                  modelId,
+                  level,
+                  options?.scoreRanges?.[evalId] ?? inferScoreRange(rows),
+                  ratios,
+                ) !== null,
             )
           : [];
+        const imputableSet = new Set(imputableLevels);
         const stillMissing = impute
-          ? missingLevels.filter((level) => !canInterpolate(level, coveredLevels))
+          ? missingLevels.filter((level) => !imputableSet.has(level))
           : missingLevels;
 
         if (stillMissing.length === 0 && imputableLevels.length === 0) return [];
@@ -84,17 +101,17 @@ export function missingEvalScoreCoverage(
   });
 }
 
-/**
- * Whether a missing thinking level can be linear-interpolated from two
- * bracketing known levels. Matches the router-core interpolation rule:
- * the level must have at least one known level strictly below and one
- * strictly above it in the REASONING_EFFORTS ordering.
- */
+/** Resolves measured scores before applying router-core's pairwise ratios. */
 export function resolveEvalScore(
   rows: readonly EvalScoreValueRow[],
   modelId: string,
   level: ReasoningEffort,
-  options?: { impute?: boolean },
+  options?: {
+    impute?: boolean;
+    minScore?: number;
+    maxScore?: number;
+    ratios?: ThinkingLevelRatios;
+  },
 ): ResolvedEvalScore | null {
   const modelRows = rows.filter((row) => row.modelId === modelId);
   const exact = modelRows.find((row) => row.thinkingLevel === level);
@@ -103,37 +120,117 @@ export function resolveEvalScore(
   if (match) return { score: match.score, imputed: false };
   if (!(options?.impute ?? false)) return null;
 
-  const requestedIndex = REASONING_EFFORTS.indexOf(level);
-  let below: { index: number; score: number } | null = null;
-  let above: { index: number; score: number } | null = null;
-  for (const row of modelRows) {
-    if (row.thinkingLevel === null) continue;
-    const index = REASONING_EFFORTS.indexOf(row.thinkingLevel);
-    if (index < requestedIndex && (below === null || index > below.index)) {
-      below = { index, score: row.score };
-    } else if (
-      index > requestedIndex &&
-      (above === null || index < above.index)
-    ) {
-      above = { index, score: row.score };
+  const range = {
+    minScore: options?.minScore ?? inferScoreRange(rows).minScore,
+    maxScore: options?.maxScore ?? inferScoreRange(rows).maxScore,
+  };
+  const ratios =
+    options?.ratios ?? createThinkingLevelRatios({ current: rows }, { current: range });
+  const score = pairwiseRatioScore(rows, modelId, level, range, ratios);
+  return score === null ? null : { score, imputed: true };
+}
+
+export function createThinkingLevelRatios(
+  scoreCoverage: EvalScoreCoverageByEval,
+  scoreRanges: Readonly<Record<string, EvalScoreRange>>,
+): ThinkingLevelRatios {
+  const samples = new Map<string, number[]>();
+  for (const [evalId, rows] of Object.entries(scoreCoverage)) {
+    const range = scoreRanges[evalId];
+    if (range === undefined) continue;
+    const width = range.maxScore - range.minScore;
+    if (!Number.isFinite(width) || width <= 0) continue;
+    const byModel = explicitScoresByModel(rows);
+    for (const levels of byModel.values()) {
+      for (const [targetLevel, targetScore] of levels) {
+        for (const [anchorLevel, anchorScore] of levels) {
+          if (targetLevel === anchorLevel) continue;
+          const normalizedAnchor = (anchorScore - range.minScore) / width;
+          const normalizedTarget = (targetScore - range.minScore) / width;
+          if (normalizedAnchor <= 0) continue;
+          const ratio = normalizedTarget / normalizedAnchor;
+          if (!Number.isFinite(ratio) || ratio < 0) continue;
+          const key = thinkingLevelPairKey(targetLevel, anchorLevel);
+          const values = samples.get(key) ?? [];
+          values.push(ratio);
+          samples.set(key, values);
+        }
+      }
     }
   }
-  if (below === null || above === null) return null;
+  return new Map([...samples].map(([key, values]) => [key, mean(values)]));
+}
 
-  const ratio =
-    (requestedIndex - below.index) / (above.index - below.index);
+function pairwiseRatioScore(
+  rows: readonly EvalScoreValueRow[],
+  modelId: string,
+  targetLevel: ReasoningEffort,
+  range: EvalScoreRange,
+  ratios: ThinkingLevelRatios,
+): number | null {
+  const width = range.maxScore - range.minScore;
+  if (!Number.isFinite(width) || width <= 0) return null;
+  const targetScores = explicitScoresByModel(rows).get(modelId);
+  if (targetScores === undefined) return null;
+
+  const estimates: number[] = [];
+  for (const [anchorLevel, anchorScore] of targetScores) {
+    const ratio = ratios.get(thinkingLevelPairKey(targetLevel, anchorLevel));
+    if (ratio === undefined) continue;
+    const normalizedAnchor = (anchorScore - range.minScore) / width;
+    // A floor score contains no multiplicative signal and is excluded during
+    // ratio learning, so it must not contribute an estimate either.
+    if (normalizedAnchor <= 0) continue;
+    const estimate = normalizedAnchor * ratio;
+    // Discard an impossible anchor estimate without poisoning valid anchors.
+    if (Number.isFinite(estimate) && estimate >= 0 && estimate <= 1) {
+      estimates.push(estimate);
+    }
+  }
+  if (estimates.length === 0) return null;
+  const normalized = mean(estimates);
+  // Match router core: omit implausible ratio estimates rather than clamping
+  // them to an endpoint and making a missing score look measured.
+  if (normalized < 0 || normalized > 1) return null;
+  return Math.round((range.minScore + normalized * width) * 100) / 100;
+}
+
+function explicitScoresByModel(
+  rows: readonly EvalScoreValueRow[],
+): Map<string, Map<ReasoningEffort, number>> {
+  const result = new Map<string, Map<ReasoningEffort, number>>();
+  for (const row of rows) {
+    if (row.thinkingLevel === null || !Number.isFinite(row.score)) continue;
+    const levels = result.get(row.modelId) ?? new Map();
+    if (!levels.has(row.thinkingLevel)) levels.set(row.thinkingLevel, row.score);
+    result.set(row.modelId, levels);
+  }
+  return result;
+}
+
+function thinkingLevelPairKey(
+  target: ReasoningEffort,
+  anchor: ReasoningEffort,
+): string {
+  return `${target}\u0000${anchor}`;
+}
+
+function inferredScoreRanges(
+  coverage: EvalScoreCoverageByEval,
+): Record<string, EvalScoreRange> {
+  return Object.fromEntries(
+    Object.entries(coverage).map(([evalId, rows]) => [evalId, inferScoreRange(rows)]),
+  );
+}
+
+function inferScoreRange(rows: readonly EvalScoreValueRow[]): EvalScoreRange {
+  const scores = rows.map((row) => row.score).filter(Number.isFinite);
   return {
-    score: Math.round((below.score + (above.score - below.score) * ratio) * 100) / 100,
-    imputed: true,
+    minScore: scores.length === 0 ? 0 : Math.min(0, ...scores),
+    maxScore: scores.length === 0 ? 0 : Math.max(...scores),
   };
 }
 
-export function canInterpolate(
-  level: ReasoningEffort,
-  knownLevels: ReadonlySet<ReasoningEffort>,
-): boolean {
-  const idx = REASONING_EFFORTS.indexOf(level);
-  const hasBelow = REASONING_EFFORTS.slice(0, idx).some((l) => knownLevels.has(l));
-  const hasAbove = REASONING_EFFORTS.slice(idx + 1).some((l) => knownLevels.has(l));
-  return hasBelow && hasAbove;
+function mean(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0) / values.length;
 }

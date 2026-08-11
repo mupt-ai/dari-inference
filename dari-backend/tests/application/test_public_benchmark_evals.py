@@ -1457,6 +1457,37 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert by_level["medium"].score == 60.0
 
 
+def test_artificial_analysis_maps_kimi_k3_efforts() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_INTELLIGENCE_INDEX_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="kimi-k3-low",
+                name="Kimi K3 (low)",
+                fields={"intelligence_index": 48.25},
+            ),
+            _aa_model_segment(
+                alias="kimi-k3",
+                name="Kimi K3 (max)",
+                fields={"intelligence_index": 59.7},
+            ),
+        ]
+    )
+
+    extraction = extract_intelligence_index_results(source_text, aliases)
+
+    kimi_scores = {
+        result.thinking_level: result.score
+        for result in extraction.results
+        if result.model_id == "fireworks/moonshotai/Kimi-K3"
+    }
+    assert kimi_scores == {"low": 48.25, "max": 59.7}
+
+
 def test_artificial_analysis_maps_every_claude_sonnet_5_effort() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
