@@ -183,6 +183,11 @@ from .routing_tool_skill_api import (
     RoutingToolSkillTopIdentityResponseBody,
     RoutingToolSkillVersionResponseBody,
 )
+from .routing_tool_exchange_api import (
+    RoutingToolExchangeResponseBody,
+    RoutingToolExchangesResponseBody,
+    RoutingToolExchangeState,
+)
 from .router_templates_api import (
     ROUTER_TEMPLATE_DESCRIPTION_MAX_CHARS,
     RouterTemplateConfigBody,
@@ -374,6 +379,9 @@ __all__ = [
     "RoutingToolSkillSourceResponseBody",
     "RoutingToolSkillTopIdentityResponseBody",
     "RoutingToolSkillVersionResponseBody",
+    "RoutingToolExchangeResponseBody",
+    "RoutingToolExchangesResponseBody",
+    "RoutingToolExchangeState",
     "RoutingConversationResponseBody",
     "RoutingConversationStepResponseBody",
     "RoutingConversationSummaryResponseBody",

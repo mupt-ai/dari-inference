@@ -51,6 +51,11 @@ from .tool_skill_types import (
     RoutingToolSkillInventoryQuery,
     ToolSkillMode,
 )
+from .tool_exchange_types import (
+    RoutingToolExchangePage,
+    RoutingToolExchangeQuery,
+)
+from .tool_exchanges import load_tool_exchanges
 
 
 class RoutingActivityService:
@@ -296,6 +301,27 @@ class RoutingActivityService:
                 *dimension_criteria(normalized),
             ],
             query=_validated_inventory_query(query),
+        )
+
+    async def tool_exchanges(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        filters: RoutingActivityModelsFilters,
+        query: RoutingToolExchangeQuery,
+    ) -> RoutingToolExchangePage:
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        return await load_tool_exchanges(
+            session,
+            organization_id=organization_id,
+            filters=validated_models_filters(filters),
+            query=query,
         )
 
 

@@ -2,20 +2,20 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
+from sqlalchemy import select
 
+from agent_host.application import (
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    RoutingActivityModelsFilters,
+    RoutingActivityService,
+    RoutingToolExchangeQuery,
+)
 from agent_host.contracts import (
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     RoutingToolSkillEventIngest,
 )
-from agent_host.db import (
-    RoutingRequest,
-    RoutingToolResultObservation,
-    RoutingToolSkillEvent,
-)
+from agent_host.db import RoutingToolResultObservation
 
 from routing_logs_test_support import (
     LogEnv,
@@ -63,76 +63,34 @@ def _at(
 
 
 async def _correlated_tool_exchanges(
-    session: AsyncSession,
+    log_env: LogEnv,
 ) -> list[tuple[str, str, str]]:
-    call_request = aliased(RoutingRequest)
-    result_request = aliased(RoutingRequest)
-    ranked_matches = (
-        select(
-            call_request.id.label("call_request_id"),
-            result_request.id.label("result_request_id"),
-            RoutingToolResultObservation.tool_call_id.label("tool_call_id"),
-            result_request.received_at.label("result_received_at"),
-            RoutingToolResultObservation.ordinal.label("result_ordinal"),
-            func.row_number()
-            .over(
-                partition_by=RoutingToolResultObservation.id,
-                order_by=(
-                    call_request.completed_at.desc(),
-                    call_request.id.desc(),
-                    RoutingToolSkillEvent.id.desc(),
-                ),
-            )
-            .label("match_rank"),
-        )
-        .select_from(RoutingToolResultObservation)
-        .join(
-            result_request,
-            result_request.id == RoutingToolResultObservation.routing_request_id,
-        )
-        .join(
-            RoutingToolSkillEvent,
-            and_(
-                RoutingToolResultObservation.exchange_context_hash
-                == RoutingToolSkillEvent.exchange_context_hash,
-                RoutingToolResultObservation.tool_call_id
-                == RoutingToolSkillEvent.tool_call_id,
-            ),
-        )
-        .join(
-            call_request,
-            call_request.id == RoutingToolSkillEvent.routing_request_id,
-        )
-        .where(
-            RoutingToolSkillEvent.event_type == "tool_call",
-            RoutingToolSkillEvent.exchange_context_hash.is_not(None),
-            RoutingToolSkillEvent.tool_call_id.is_not(None),
-            call_request.organization_id == result_request.organization_id,
-            call_request.router_id == result_request.router_id,
-            call_request.api_key_id.is_not_distinct_from(result_request.api_key_id),
-            call_request.source_protocol == result_request.source_protocol,
-            call_request.completed_at.is_not(None),
-            call_request.completed_at <= result_request.received_at,
-        )
-        .subquery()
+    now = datetime.now(tz=UTC)
+    page = await RoutingActivityService().tool_exchanges(
+        log_env.session,
+        log_env.organization_id,
+        user_id=log_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=now - timedelta(days=1),
+            end=now + timedelta(days=1),
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        query=RoutingToolExchangeQuery(states=("matched",), limit=200),
     )
-    statement = (
-        select(
-            ranked_matches.c.call_request_id,
-            ranked_matches.c.result_request_id,
-            ranked_matches.c.tool_call_id,
-        )
-        .where(ranked_matches.c.match_rank == 1)
-        .order_by(
-            ranked_matches.c.result_received_at,
-            ranked_matches.c.result_ordinal,
-        )
+    exchanges = sorted(page.items, key=lambda item: item.result_observed_at or now)
+    assert all(
+        exchange.call_request_id is not None
+        and exchange.result_request_id is not None
+        and exchange.tool_call_id is not None
+        for exchange in exchanges
     )
-    rows = (await session.execute(statement)).all()
     return [
-        (call_request_id, result_request_id, tool_call_id)
-        for call_request_id, result_request_id, tool_call_id in rows
-        if tool_call_id is not None
+        (
+            str(exchange.call_request_id),
+            str(exchange.result_request_id),
+            str(exchange.tool_call_id),
+        )
+        for exchange in exchanges
     ]
 
 
@@ -212,9 +170,7 @@ async def test_correlation_handles_out_of_order_telemetry_delivery(
         ),
     )
 
-    assert await _correlated_tool_exchanges(log_env.session) == [
-        (call.id, result.id, call_id)
-    ]
+    assert await _correlated_tool_exchanges(log_env) == [(call.id, result.id, call_id)]
 
 
 async def test_repeated_and_unknown_results_remain_append_only(
@@ -264,7 +220,7 @@ async def test_repeated_and_unknown_results_remain_append_only(
         .all()
     )
     assert len(observations) == 3
-    assert await _correlated_tool_exchanges(log_env.session) == [
+    assert await _correlated_tool_exchanges(log_env) == [
         (call.id, result_ids[0], call_id),
         (call.id, result_ids[1], call_id),
     ]
@@ -300,7 +256,7 @@ async def test_correlation_requires_matching_source_protocol(log_env: LogEnv) ->
         ),
     )
 
-    assert await _correlated_tool_exchanges(log_env.session) == []
+    assert await _correlated_tool_exchanges(log_env) == []
 
 
 async def test_correlation_selects_latest_exact_runtime_call(log_env: LogEnv) -> None:
@@ -341,6 +297,6 @@ async def test_correlation_selects_latest_exact_runtime_call(log_env: LogEnv) ->
         ),
     )
 
-    assert await _correlated_tool_exchanges(log_env.session) == [
+    assert await _correlated_tool_exchanges(log_env) == [
         (calls[1].id, result.id, call_id)
     ]

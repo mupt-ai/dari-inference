@@ -11,10 +11,15 @@ from agent_host.application import (
     SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
     TOOL_SKILL_INVENTORY_MAX_LIMIT,
+    TOOL_EXCHANGE_DEFAULT_LIMIT,
+    TOOL_EXCHANGE_MAX_LIMIT,
     RoutingActivityService,
+    RoutingToolExchangeQuery,
     RoutingToolSkillInventoryQuery,
+    ToolExchangeState,
 )
 from agent_host.contracts import (
+    RoutingToolExchangesResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillInventoryResponseBody,
@@ -32,12 +37,53 @@ from app.routes.v1.routing.activity_common import (
     get_activity_query,
 )
 from app.routes.v1.routing.activity_tool_responses import (
+    tool_exchanges_response,
     tool_skill_activity_response,
     tool_skill_detail_response,
     tool_skill_inventory_response,
 )
 
 router = APIRouter()
+
+
+@router.get(
+    "/tool-exchanges",
+    response_model=RoutingToolExchangesResponseBody,
+)
+async def get_routing_tool_exchanges(
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
+    exchange_state: list[ToolExchangeState] | None = Query(default=None),
+    limit: int = Query(
+        default=TOOL_EXCHANGE_DEFAULT_LIMIT,
+        ge=1,
+        le=TOOL_EXCHANGE_MAX_LIMIT,
+    ),
+    offset: int = Query(default=0, ge=0),
+    query: ActivityQuery = Depends(get_activity_query),
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: RoutingActivityService = Depends(get_routing_activity_service),
+) -> RoutingToolExchangesResponseBody:
+    with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
+        exchange_query = RoutingToolExchangeQuery(limit=limit, offset=offset)
+        if exchange_state is not None:
+            exchange_query = RoutingToolExchangeQuery(
+                states=tuple(exchange_state),
+                limit=limit,
+                offset=offset,
+            )
+        page = await service.tool_exchanges(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+            filters=query.models_filters(source_protocols=selected_protocols),
+            query=exchange_query,
+        )
+    return tool_exchanges_response(page)
 
 
 @router.get("/tools-skills", response_model=RoutingToolSkillActivityResponseBody)

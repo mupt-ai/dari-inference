@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from agent_host.application import (
+    RoutingToolExchange,
+    RoutingToolExchangePage,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
     RoutingToolSkillInventoryPage,
     RoutingToolSkillItem,
 )
 from agent_host.contracts import (
+    RoutingToolExchangeResponseBody,
+    RoutingToolExchangesResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillIdentityApiKeyResponseBody,
@@ -20,6 +24,38 @@ from agent_host.contracts import (
     RoutingToolSkillTopIdentityResponseBody,
     RoutingToolSkillVersionResponseBody,
 )
+
+
+def tool_exchanges_response(
+    page: RoutingToolExchangePage,
+) -> RoutingToolExchangesResponseBody:
+    return RoutingToolExchangesResponseBody(
+        total_items=page.total_items,
+        items=[tool_exchange_response(item) for item in page.items],
+        next_offset=page.next_offset,
+    )
+
+
+def tool_exchange_response(
+    exchange: RoutingToolExchange,
+) -> RoutingToolExchangeResponseBody:
+    return RoutingToolExchangeResponseBody(
+        state=exchange.state,
+        tool_call_id=exchange.tool_call_id,
+        capability_id=exchange.capability_id,
+        observed_name=exchange.observed_name,
+        source_protocol=exchange.source_protocol,
+        router_id=exchange.router_id,
+        api_key_id=exchange.api_key_id,
+        call_event_id=exchange.call_event_id,
+        call_request_id=exchange.call_request_id,
+        call_received_at=exchange.call_received_at,
+        call_completed_at=exchange.call_completed_at,
+        result_observation_id=exchange.result_observation_id,
+        result_request_id=exchange.result_request_id,
+        result_observed_at=exchange.result_observed_at,
+        observed_latency_ms=exchange.observed_latency_ms,
+    )
 
 
 def tool_skill_activity_response(

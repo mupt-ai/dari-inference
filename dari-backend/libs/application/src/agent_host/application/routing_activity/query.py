@@ -18,6 +18,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.util import AliasedClass
 
 from agent_host.contracts import RoutingSourceProtocol
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
@@ -32,6 +33,7 @@ MAX_ACTIVITY_RANGE = timedelta(days=366)
 ActivityCriterion: TypeAlias = ColumnElement[bool]
 ActivityCriteria: TypeAlias = Sequence[ActivityCriterion]
 RoutingActivitySourceProtocols: TypeAlias = tuple[RoutingSourceProtocol, ...]
+RoutingRequestEntity: TypeAlias = type[RoutingRequest] | AliasedClass[RoutingRequest]
 ALLOWED_BUCKET_SECONDS = frozenset(
     {
         60,
@@ -214,32 +216,37 @@ def organization_time_criteria(
 
 def dimension_criteria(
     filters: RoutingActivityFilters | RoutingActivityModelsFilters,
+    *,
+    request: RoutingRequestEntity = RoutingRequest,
 ) -> list[ActivityCriterion]:
-    return [*identity_criteria(filters), *route_criteria(filters)]
+    return [
+        *identity_criteria(filters, request=request),
+        *route_criteria(filters, request=request),
+    ]
 
 
 def identity_criteria(
     filters: RoutingActivityFilters | RoutingActivityModelsFilters,
+    *,
+    request: RoutingRequestEntity = RoutingRequest,
 ) -> list[ActivityCriterion]:
     criteria: list[ActivityCriterion] = []
     if filters.router_id:
-        criteria.append(RoutingRequest.router_id == filters.router_id)
+        criteria.append(request.router_id == filters.router_id)
     if filters.api_key_ids or filters.user_ids:
         identity_conditions: list[ActivityCriterion] = []
         if filters.api_key_ids:
-            identity_conditions.append(
-                RoutingRequest.api_key_id.in_(filters.api_key_ids)
-            )
+            identity_conditions.append(request.api_key_id.in_(filters.api_key_ids))
         if filters.user_ids:
-            identity_conditions.append(
-                RoutingRequest.attributed_user_id.in_(filters.user_ids)
-            )
+            identity_conditions.append(request.attributed_user_id.in_(filters.user_ids))
         criteria.append(or_(*identity_conditions))
     return criteria
 
 
 def route_criteria(
     filters: RoutingActivityFilters | RoutingActivityModelsFilters,
+    *,
+    request: RoutingRequestEntity = RoutingRequest,
 ) -> list[ActivityCriterion]:
     criteria: list[ActivityCriterion] = []
     if filters.models:
@@ -248,16 +255,16 @@ def route_criteria(
         )
         model_conditions: list[ActivityCriterion] = []
         if model_ids:
-            model_conditions.append(RoutingRequest.selected_model.in_(model_ids))
+            model_conditions.append(request.selected_model.in_(model_ids))
         if SELECTOR_UNRESOLVED_MODEL in filters.models:
-            model_conditions.append(RoutingRequest.selected_model.is_(None))
+            model_conditions.append(request.selected_model.is_(None))
         criteria.append(or_(*model_conditions))
     if filters.provider:
-        criteria.append(RoutingRequest.selected_provider == filters.provider)
+        criteria.append(request.selected_provider == filters.provider)
     if filters.status:
-        criteria.append(RoutingRequest.status == filters.status)
+        criteria.append(request.status == filters.status)
     if filters.key_source:
-        criteria.append(RoutingRequest.provider_key_source == filters.key_source)
+        criteria.append(request.provider_key_source == filters.key_source)
     return criteria
 
 
