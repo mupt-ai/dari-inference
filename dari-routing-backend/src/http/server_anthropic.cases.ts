@@ -841,8 +841,11 @@ test("models discovery with bearer auth and anthropic-version returns the Anthro
   expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
 });
 
-test("models discovery without any credential is rejected", async () => {
+test("models discovery without any credential is rejected in the Anthropic error envelope", async () => {
   const response = await modelsRequest({ "anthropic-version": "2023-06-01" });
 
   expect(response.status).toBe(401);
+  const body = await response.json();
+  expect(body.type).toBe("error");
+  expect(body.error.type).toBe("authentication_error");
 });

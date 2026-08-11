@@ -1,8 +1,8 @@
 import {
-  handleModels,
   handleResponses,
   handleResponsesWebSocketFallback,
 } from "../ingress/codex";
+import { handleModels } from "../ingress/models";
 import { handleChatCompletions } from "../ingress/chat_completions";
 import { handleAnthropicMessages } from "../ingress/anthropic_messages";
 import { handleAutoRouterSelect } from "../ingress/auto_router";
