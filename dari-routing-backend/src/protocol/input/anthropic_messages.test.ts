@@ -383,3 +383,28 @@ test("Anthropic Messages ingress ignores a metadata user_id carrying no session"
     expect(request.promptCacheKey).toBeUndefined();
   }
 });
+
+// —— Router model synonyms ————————————————————————————————————————————
+// Anthropic-SDK clients (Claude Desktop / Cowork) only treat tier-shaped ids
+// as usable, so the Messages gate accepts every Claude family tier as a
+// synonym for dari/routing. The alias carries no routing meaning.
+
+const MINIMAL_MESSAGES_PAYLOAD = {
+  max_tokens: 64,
+  messages: [{ role: "user", content: "ping" }],
+};
+
+test("Messages gate accepts dari/routing and every Claude family tier as synonyms", () => {
+  for (const model of ["dari/routing", "mythos", "opus", "fable", "sonnet", "haiku"]) {
+    const request = anthropicMessagesToInteraction({ ...MINIMAL_MESSAGES_PAYLOAD, model });
+    expect(request.model).toBe(model);
+  }
+});
+
+test("Messages gate still rejects models that are neither canonical nor a tier", () => {
+  for (const model of ["gpt-4o", "claude-sonnet-5", "dari-routing", "Sonnet", ""]) {
+    expect(() => anthropicMessagesToInteraction({ ...MINIMAL_MESSAGES_PAYLOAD, model })).toThrow(
+      /Only model 'dari\/routing' is supported|model/
+    );
+  }
+});

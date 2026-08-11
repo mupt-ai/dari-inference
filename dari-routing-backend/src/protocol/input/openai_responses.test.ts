@@ -628,3 +628,14 @@ test("Responses ingress rejects tool names made ambiguous by namespace encoding"
     })
   ).toThrow("repo__read' is ambiguous");
 });
+
+// Tier synonyms are an Anthropic-surface affordance only: Codex ships its own
+// catalog and always sends dari/routing, so the Responses gate must keep
+// rejecting bare tier names.
+test("Responses gate rejects Claude tier names", () => {
+  for (const model of ["sonnet", "opus", "haiku", "fable", "mythos"]) {
+    expect(() => openAIResponsesToInteraction({ model, input: "ping" })).toThrow(
+      "Only model 'dari/routing' is supported."
+    );
+  }
+});
