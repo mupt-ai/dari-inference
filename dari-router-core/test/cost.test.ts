@@ -53,6 +53,7 @@ function hit(overrides: Partial<RouterPrefixHit> = {}): RouterPrefixHit {
     model: "anthropic/claude-sonnet-4-6",
     message_depth: 2,
     block_depth: 2,
+    provider_block_depth: 2,
     prompt_tokens: 2000,
     input_tokens: 0,
     cache_read_tokens: 1500,
@@ -80,7 +81,7 @@ function estimates(args: {
   hits?: RouterPrefixHit[];
   chain?: string[];
   candidates?: string[];
-  incomingBlockCount?: number;
+  incomingProviderBlockCount?: number;
   incomingProviderBlockCountFor?: (model: string) => number;
   newTailChars?: number;
   toolChoiceFp?: string;
@@ -98,8 +99,9 @@ function estimates(args: {
   return estimateCandidateCosts({
     candidates,
     hits: sharedChainHits(args.chain ?? ["h1", "h2", "h3"], args.hits ?? [hit()]),
-    incomingBlockCount: args.incomingBlockCount ?? 3,
-    incomingProviderBlockCountFor: args.incomingProviderBlockCountFor,
+    incomingProviderBlockCountFor:
+      args.incomingProviderBlockCountFor
+      ?? (() => args.incomingProviderBlockCount ?? 3),
     promptEstimatesByCandidate: new Map(
       candidates.map((candidate) => [
         routingCandidateKey(candidate),
@@ -177,7 +179,7 @@ test("anthropic fixed-turn full cache hits do not also pay standard input", () =
     hits: [hit({ prompt_tokens: 2000 })],
     chain: ["h2"],
     newTailChars: 0,
-    incomingBlockCount: 2,
+    incomingProviderBlockCount: 2,
     reasoningEffort: "off",
   });
 
@@ -371,7 +373,7 @@ test("fixed-turn estimates keep thinking-level variants distinct", () => {
   const estimated = estimateCandidateCosts({
     candidates,
     hits: sharedChainHits(["h1"], []),
-    incomingBlockCount: 1,
+    incomingProviderBlockCountFor: () => 1,
     promptEstimatesByCandidate: new Map(
       candidates.map((candidate) => [
         routingCandidateKey(candidate),
@@ -461,7 +463,7 @@ test("switch-back uses per-model deepest hits", () => {
   const [sonnet, gpt] = estimates({
     hits: [sonnetTurn, gptTurn],
     chain: ["h1", "h2", "h3", "h4", "h5"],
-    incomingBlockCount: 5,
+    incomingProviderBlockCount: 5,
   });
   expect(gpt.warm_tokens).toBe(2560);
   // Sonnet's older prefix is still warm for the switch-back.
@@ -501,14 +503,14 @@ test("switch-back reuses the candidate's own bucket entry (A -> B -> A)", () => 
     candidates: ["anthropic/claude-sonnet-4-6"],
     hits,
     chain: ["h1", "h2", "h3", "h4", "h5"],
-    incomingBlockCount: 5,
+    incomingProviderBlockCount: 5,
     reasoningEffort: "off",
   });
   const [highEstimate] = estimates({
     candidates: ["anthropic/claude-sonnet-4-6"],
     hits,
     chain: ["h1", "h2", "h3", "h4", "h5"],
-    incomingBlockCount: 5,
+    incomingProviderBlockCount: 5,
     reasoningEffort: "high",
   });
   expect(offEstimate.warm_tokens).toBe(2000);
@@ -526,7 +528,7 @@ test("exact reasoning bucket beats deeper legacy bucketless entries", () => {
       hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: null }),
     ],
     chain: ["h1", "h2", "h3", "h4", "h5"],
-    incomingBlockCount: 5,
+    incomingProviderBlockCount: 5,
     reasoningEffort: "high",
   });
 
@@ -594,7 +596,7 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
       }),
     ],
     chain: ["h1", "h2", "h3", "h4", "h5", "h6", "h7"],
-    incomingBlockCount: 7,
+    incomingProviderBlockCount: 7,
     newTailChars: 4000,
     reasoningEffort: "medium",
   });
@@ -649,14 +651,14 @@ test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () 
   // Docs: 20 positions are checked counting the breakpoint itself, so an old
   // breakpoint exactly 20 blocks back misses and 19 back hits.
   const [stillWarm] = estimates({
-    hits: [hit({ block_depth: 2 })],
-    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
+    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
   });
   expect(stillWarm.warm_tokens).toBe(2000);
 
   const [cold] = estimates({
-    hits: [hit({ block_depth: 2 })],
-    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1,
+    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1,
   });
   expect(cold.warm_tokens).toBe(0);
   expect(cold.est_input_cost_usd).toBeCloseTo((3000 * 3.75) / 1e6, 10);
@@ -665,7 +667,7 @@ test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () 
 test("anthropic lookback uses the candidate's provider-visible block depth", () => {
   const results = estimates({
     hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
-    incomingBlockCount: 3,
+    incomingProviderBlockCount: 3,
     incomingProviderBlockCountFor: (model) =>
       model.startsWith("anthropic/")
         ? 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1
@@ -676,21 +678,10 @@ test("anthropic lookback uses the candidate's provider-visible block depth", () 
   expect(byModel.get("anthropic/claude-sonnet-4-6")?.warm_tokens).toBe(0);
 });
 
-test("anthropic lookback falls back to legacy depth for old prefix entries", () => {
+test("anthropic lookback fails cold for legacy entries without provider depth", () => {
   const [result] = estimates({
-    hits: [hit({ block_depth: 2 })],
-    incomingBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
-    incomingProviderBlockCountFor: () =>
-      2 + ANTHROPIC_LOOKBACK_BLOCKS + 100,
-  });
-
-  expect(result.warm_tokens).toBe(2000);
-});
-
-test("provider-depth entries are cold when the caller omits provider depth", () => {
-  const [result] = estimates({
-    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
-    incomingBlockCount: 3,
+    hits: [hit({ block_depth: 2, provider_block_depth: null })],
+    incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
   });
 
   expect(result.warm_tokens).toBe(0);
@@ -865,7 +856,7 @@ test("divergent provider chains price each candidate from its own prefix tail", 
   const estimates = estimateCandidateCosts({
     candidates,
     hits,
-    incomingBlockCount: 4,
+    incomingProviderBlockCountFor: () => 4,
     promptEstimatesByCandidate: new Map([
       [
         routingCandidateKey(candidates[0]),
@@ -890,7 +881,7 @@ test("a cold OpenAI partition is priced at the write rate, not the input rate", 
   const [estimate] = estimateCandidateCosts({
     candidates: [candidate],
     hits: sharedChainHits(["h1"], []),
-    incomingBlockCount: 1,
+    incomingProviderBlockCountFor: () => 1,
     promptEstimatesByCandidate: new Map([[
       routingCandidateKey(candidate),
       { chars: 40_000, reusesStoredPromptTokens: true },
@@ -914,7 +905,7 @@ test("a provider that does not bill writes still prices fresh tokens as input", 
   const [estimate] = estimateCandidateCosts({
     candidates: [candidate],
     hits: sharedChainHits(["h1"], []),
-    incomingBlockCount: 1,
+    incomingProviderBlockCountFor: () => 1,
     promptEstimatesByCandidate: new Map([[
       routingCandidateKey(candidate),
       { chars: 40_000, reusesStoredPromptTokens: true },

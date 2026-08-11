@@ -114,7 +114,9 @@ export async function buildProductionRoutingState(args: {
   }
   return {
     routing: {
-      blockDepth: context.blockDepth,
+      // Preserve the experiment-state wire field while production runtime
+      // names the value for its only remaining purpose.
+      blockDepth: context.leaseDepth,
       candidates: resolution.candidates,
       conversationId: context.conversationId,
       costEstimates: resolution.costEstimates,

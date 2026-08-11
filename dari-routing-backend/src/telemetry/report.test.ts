@@ -167,7 +167,7 @@ test("divergent replies to the same opening prompt keep distinct identity hashes
       looseChain: ["loose-input-hash"],
       target: source,
       conversationId: "conversation",
-      blockDepth: 1,
+      leaseDepth: 1,
       providerBlockDepth: 1,
       fingerprints: {
         tool_choice_fp: "tool-choice",

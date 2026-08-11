@@ -696,7 +696,7 @@ function runtimeResult(
         looseChain: prepared.routing.prefix.looseChain,
         target,
         conversationId: prepared.routing.conversationId,
-        blockDepth: prepared.routing.blockDepth,
+        leaseDepth: prepared.routing.leaseDepth,
         providerBlockDepth:
           prepared.routing.providerBlockDepthFor(decision.selectedModel),
         fingerprints: prepared.routing.prefix.fingerprints,

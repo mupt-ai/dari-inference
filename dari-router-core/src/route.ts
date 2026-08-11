@@ -61,11 +61,10 @@ export type CandidatePromptAnchor = {
 
 // Candidate preparation consumes explicit prompt-accounting facts instead of
 // inferring them from the selector's lossy message projection. Hosts may use
-// provider-visible IR semantics; prepareRoute supplies the legacy Chat
-// accounting behavior for public Chat-shaped callers.
+// provider-visible IR semantics; prepareRoute supplies simple Chat accounting
+// for public Chat-shaped callers.
 export type CandidatePromptAccounting = {
   anchorSemantics: "matched_prefix" | "stored_input";
-  defaultBlockDepth: number;
   providerBlockDepthFor: (model: string) => number;
   // Return the full candidate-visible prompt when no anchor is supplied, or
   // the suffix after a same-model anchor when one is supplied. Foreign-model
@@ -133,7 +132,6 @@ export type CandidatePreparationInput = CandidatePreparationSharedInput & (
 );
 
 export type CandidatePreparation = {
-  blockDepth: number;
   hits: ChainHits;
   // Conversation id recovered from the deepest identity hit (strict or
   // loose tier, warm or merely recent); null for a fresh conversation
@@ -182,7 +180,6 @@ function prepareCandidatesWithAccounting(
     metadataLookup: input.metadataLookup,
     modelThinkingLevels: input.modelThinkingLevels,
   });
-  const blockDepth = promptAccounting.defaultBlockDepth;
   const warnings: RoutePreparationWarning[] = [];
 
   let hits: ChainHits = { perModel: new Map(), perModelBuckets: new Map() };
@@ -266,9 +263,7 @@ function prepareCandidatesWithAccounting(
     costEstimates = estimateCandidateCosts({
       candidates: compatible.candidates,
       hits,
-      incomingBlockCount: blockDepth,
-      incomingProviderBlockCountFor:
-        promptAccounting.providerBlockDepthFor,
+      incomingProviderBlockCountFor: promptAccounting.providerBlockDepthFor,
       promptEstimatesByCandidate,
       toolChoiceFp: input.toolChoiceFp,
       responseFormatFp: input.responseFormatFp,
@@ -290,7 +285,6 @@ function prepareCandidatesWithAccounting(
   });
 
   return {
-    blockDepth,
     hits,
     conversationId,
     identityMatchDepth,
@@ -435,7 +429,6 @@ export function chatPromptAccounting(
   const blockDepth = conversationBlockCount({ messages });
   return {
     anchorSemantics: "matched_prefix",
-    defaultBlockDepth: blockDepth,
     providerBlockDepthFor: () => blockDepth,
     promptEstimateFor: (model, anchor) => {
       if (anchor) {

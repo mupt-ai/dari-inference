@@ -128,7 +128,7 @@ export class RequestReporter {
       credentials: ResolvedRouter;
       routerId: string;
       interaction: InteractionRequest;
-      blockDepth: number;
+      leaseDepth: number;
       providerBlockDepthFor: (model: string) => number;
       zdr: boolean;
       strategy: RoutingStrategy;
@@ -407,7 +407,7 @@ export class RequestReporter {
               looseChain: a.looseChain,
               target: selectedTarget,
               conversationId: a.conversationId,
-              blockDepth: a.blockDepth,
+              leaseDepth: a.leaseDepth,
               providerBlockDepth:
                 a.providerBlockDepthFor(selectedModel),
               fingerprints: a.fingerprints,
@@ -445,7 +445,7 @@ export class RequestReporter {
           reportPendingLease({
             routerId: a.routerId,
             conversationId: a.conversationId,
-            decidedAtDepth: a.blockDepth,
+            decidedAtDepth: a.leaseDepth,
             lease: null,
           }),
         );

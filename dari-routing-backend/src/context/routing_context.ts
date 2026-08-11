@@ -1,4 +1,5 @@
 import {
+  conversationBlockCount,
   prepareCandidates,
   type ActiveLease,
   type PendingLease,
@@ -34,7 +35,9 @@ import { pricingLookupForRouter } from "./pricing";
 import { providerPromptAccounting } from "./provider_prompt_accounting";
 
 export type RoutingContext = {
-  blockDepth: number;
+  // Target-independent request depth used only to fence asynchronous lease
+  // writes. Provider cache lookback uses providerBlockDepthFor instead.
+  leaseDepth: number;
   hits: ChainHits;
   reportingCostEstimates: CandidateCostEstimate[];
   previousDecision?: PreviousDecision;
@@ -86,6 +89,7 @@ export async function buildRoutingContext(args: {
     args.credentials.enabled_models,
   );
   const selectorMessages = selectorMessagesForInteraction(args.interaction);
+  const leaseDepth = conversationBlockCount({ messages: selectorMessages });
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
   for (const model of configuredCandidateModels) {
@@ -165,7 +169,7 @@ export async function buildRoutingContext(args: {
   // therefore means this is its first observed turn.
   const isNewConversation = prepared.conversationId === null;
   return {
-    blockDepth: prepared.blockDepth,
+    leaseDepth,
     hits: prepared.hits,
     reportingCostEstimates: prepared.costEstimates,
     ...(prepared.previousDecision !== undefined

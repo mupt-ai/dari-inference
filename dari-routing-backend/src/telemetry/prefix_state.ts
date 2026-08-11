@@ -32,7 +32,7 @@ export function buildCompletedPrefixHit(args: {
   looseChain: readonly string[];
   target: ProviderIdentity;
   conversationId: string;
-  blockDepth: number;
+  leaseDepth: number;
   providerBlockDepth: number;
   fingerprints: { tool_choice_fp: string; response_format_fp: string };
   usage: InteractionUsage;
@@ -58,7 +58,9 @@ export function buildCompletedPrefixHit(args: {
     next_model: args.nextModel,
     next_reasoning_effort: args.nextReasoningEffort,
     message_depth: args.chain.length + outputExtension.length,
-    block_depth: args.blockDepth,
+    // Kept during the rolling contract window as the lease-generation fence;
+    // cache warmth no longer reads this legacy field.
+    block_depth: args.leaseDepth,
     provider_block_depth: args.providerBlockDepth,
     prompt_anchor_depth: args.chain.length,
     input_tokens: inputTokens,

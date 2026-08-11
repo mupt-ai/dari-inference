@@ -163,7 +163,7 @@ export async function prefetchNextLease(
     await reportPendingLease({
       routerId: prepared.routerId,
       conversationId: prepared.routing.conversationId,
-      decidedAtDepth: prepared.routing.blockDepth,
+      decidedAtDepth: prepared.routing.leaseDepth,
       lease: {
         model: routed.decision.selectedModel,
         reasoningEffort: routed.decision.reasoningEffort,
@@ -194,7 +194,7 @@ export async function clearPendingLease(
     reportPendingLease({
       routerId: prepared.routerId,
       conversationId: prepared.routing.conversationId,
-      decidedAtDepth: prepared.routing.blockDepth,
+      decidedAtDepth: prepared.routing.leaseDepth,
       lease: null,
     }),
     PENDING_LEASE_CLEAR_WAIT_MS,

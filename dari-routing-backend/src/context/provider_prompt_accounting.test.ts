@@ -1,4 +1,3 @@
-import { conversationBlockCount } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import type { InteractionPrefixContext } from "./interaction_fingerprint";
@@ -7,7 +6,6 @@ import {
   providerPromptAccounting,
 } from "./provider_prompt_accounting";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
-import { selectorMessagesForInteraction } from "../strategies/selector_projection";
 
 const OPENAI_MODEL = "openai/gpt-5.5";
 const CLAUDE_MODEL = "anthropic/claude-sonnet-4-6";
@@ -189,46 +187,6 @@ test("fails closed when a candidate has no provider target", () => {
   expect(() => accounting.providerBlockDepthFor(OPENAI_MODEL)).toThrow(
     `missing provider target for ${OPENAI_MODEL}`,
   );
-});
-
-test("keeps selector and legacy block depth aligned when reasoning follows a tool call", () => {
-  const request: InteractionRequest = {
-    sourceProtocol: "openai_responses",
-    items: [
-      {
-        type: "message",
-        role: "user",
-        content: [{ type: "text", text: "Inspect the repository." }],
-        contentShape: "parts",
-      },
-      {
-        type: "tool_call",
-        callId: "call_1",
-        kind: "function",
-        name: "read_file",
-        input: { path: "README.md" },
-      },
-      {
-        type: "reasoning",
-        summary: ["The file needs another pass."],
-        content: [],
-      },
-    ],
-    tools: [],
-    generation: {},
-    stream: true,
-  };
-  const selectorDepth = conversationBlockCount({
-    messages: selectorMessagesForInteraction(request),
-  });
-  const accounting = providerPromptAccounting({
-    request,
-    prefix: prefixContext(request),
-    targetsByModel: new Map([[OPENAI_MODEL, OPENAI]]),
-  });
-
-  expect(selectorDepth).toBe(2);
-  expect(accounting.defaultBlockDepth).toBe(2);
 });
 
 test("uses a bounded detail-aware estimate instead of raw image bytes", () => {

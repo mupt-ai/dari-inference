@@ -49,6 +49,7 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(typeof ingest.client_response_json).toBe("string");
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.message_depth).toBe(2);
+  expect(prefixEntry.block_depth).toBe(1);
   expect(prefixEntry.provider_block_depth).toBe(1);
   expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
   expect(ingest.selected_provider).toBe("openai");
@@ -506,6 +507,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     model,
     message_depth: depth,
     block_depth: depth,
+    provider_block_depth: depth,
     prompt_anchor_depth: depth,
     prompt_tokens: promptTokens,
     input_tokens: 0,
@@ -876,6 +878,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
           model: incumbent,
           message_depth: 2,
           block_depth: 2,
+          provider_block_depth: 2,
           prompt_tokens: 1_000_000,
           input_tokens: 0,
           cache_read_tokens: 1_000_000,
