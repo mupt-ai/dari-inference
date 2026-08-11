@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { missingEvalScoreCoverage } from "../src/lib/evalScoreCoverage";
+import {
+  missingEvalScoreCoverage,
+  resolveEvalScore,
+} from "../src/lib/evalScoreCoverage";
 
 test("reports missing models and enabled thinking levels", () => {
   expect(
@@ -116,6 +119,37 @@ test("impute off leaves every missing level as still-missing", () => {
       ],
     },
   ]);
+});
+
+test("resolves exact and generic score values before imputation", () => {
+  const rows = [
+    { modelId: "openai/gpt-5.5", thinkingLevel: "high" as const, score: 84 },
+    { modelId: "anthropic/claude-sonnet", thinkingLevel: null, score: 91 },
+  ];
+
+  expect(resolveEvalScore(rows, "openai/gpt-5.5", "high")).toEqual({
+    score: 84,
+    imputed: false,
+  });
+  expect(resolveEvalScore(rows, "anthropic/claude-sonnet", "low")).toEqual({
+    score: 91,
+    imputed: false,
+  });
+});
+
+test("interpolates score values using the same nearest-bracket rule as router core", () => {
+  const rows = [
+    { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: 40 },
+    { modelId: "openai/gpt-5.5", thinkingLevel: "high" as const, score: 70 },
+    { modelId: "openai/gpt-5.5", thinkingLevel: "max" as const, score: 100 },
+  ];
+
+  expect(
+    resolveEvalScore(rows, "openai/gpt-5.5", "medium", { impute: true }),
+  ).toEqual({ score: 55, imputed: true });
+  expect(
+    resolveEvalScore(rows, "openai/gpt-5.5", "off", { impute: true }),
+  ).toBeNull();
 });
 
 test("generic Any score still covers everything even with impute on", () => {

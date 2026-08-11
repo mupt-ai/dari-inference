@@ -37,6 +37,7 @@ export function useEvalScoreCoverage(
               item.scores.map((score) => ({
                 modelId: score.model_id,
                 thinkingLevel: score.thinking_level ?? null,
+                score: score.score,
               })),
             ]),
           ),

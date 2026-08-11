@@ -6,9 +6,18 @@ export type EvalScoreCoverageRow = {
   thinkingLevel: ReasoningEffort | null;
 };
 
+export type EvalScoreValueRow = EvalScoreCoverageRow & {
+  score: number;
+};
+
+export type ResolvedEvalScore = {
+  score: number;
+  imputed: boolean;
+};
+
 export type EvalScoreCoverageByEval = Record<
   string,
-  readonly EvalScoreCoverageRow[]
+  readonly EvalScoreValueRow[]
 >;
 
 export type MissingModelScoreCoverage = {
@@ -81,6 +90,44 @@ export function missingEvalScoreCoverage(
  * the level must have at least one known level strictly below and one
  * strictly above it in the REASONING_EFFORTS ordering.
  */
+export function resolveEvalScore(
+  rows: readonly EvalScoreValueRow[],
+  modelId: string,
+  level: ReasoningEffort,
+  options?: { impute?: boolean },
+): ResolvedEvalScore | null {
+  const modelRows = rows.filter((row) => row.modelId === modelId);
+  const exact = modelRows.find((row) => row.thinkingLevel === level);
+  const generic = modelRows.find((row) => row.thinkingLevel === null);
+  const match = exact ?? generic;
+  if (match) return { score: match.score, imputed: false };
+  if (!(options?.impute ?? false)) return null;
+
+  const requestedIndex = REASONING_EFFORTS.indexOf(level);
+  let below: { index: number; score: number } | null = null;
+  let above: { index: number; score: number } | null = null;
+  for (const row of modelRows) {
+    if (row.thinkingLevel === null) continue;
+    const index = REASONING_EFFORTS.indexOf(row.thinkingLevel);
+    if (index < requestedIndex && (below === null || index > below.index)) {
+      below = { index, score: row.score };
+    } else if (
+      index > requestedIndex &&
+      (above === null || index < above.index)
+    ) {
+      above = { index, score: row.score };
+    }
+  }
+  if (below === null || above === null) return null;
+
+  const ratio =
+    (requestedIndex - below.index) / (above.index - below.index);
+  return {
+    score: Math.round((below.score + (above.score - below.score) * ratio) * 100) / 100,
+    imputed: true,
+  };
+}
+
 export function canInterpolate(
   level: ReasoningEffort,
   knownLevels: ReadonlySet<ReasoningEffort>,

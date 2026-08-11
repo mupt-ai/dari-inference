@@ -393,7 +393,7 @@ export type RouterRequestsPage = {
   next_offset: number | null;
 };
 
-type EvalScore = {
+export type EvalScore = {
   id: string;
   row_index: number;
   model_id: string;
