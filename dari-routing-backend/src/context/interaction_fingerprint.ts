@@ -7,7 +7,7 @@ import {
   stableStringify,
   type ChatCompletionRequest,
   type ChatMessage,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { appendChatText } from "../protocol/output/chat_completions_request";
 import {

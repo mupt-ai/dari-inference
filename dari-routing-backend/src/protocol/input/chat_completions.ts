@@ -3,7 +3,7 @@ import {
   type ChatCompletionRequest,
   type ChatMessage,
   type ResponseFormat,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../../http/errors";
 import type {

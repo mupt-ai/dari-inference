@@ -3,7 +3,7 @@ import type {
   PreviousDecision,
   RoutingDecision,
   StrategyCandidateResolution,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { publicCatalogSelectorEvals } from "../context/eval_catalog";
 import { HttpError } from "../http/errors";
 import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";

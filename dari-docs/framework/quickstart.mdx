@@ -1,12 +1,12 @@
 ---
-title: "Framework Quickstart"
-description: "Install the Dari Router Framework and serve your first routed request."
+title: "Quickstart"
+description: "Build and run a router with a local policy and executor."
 icon: "bolt"
 ---
 
-This example creates a Bun HTTP server that routes short and long prompts between two OpenAI models.
+This guide creates a router with no provider credentials. The local executor makes the example runnable while showing the same API used by a real executor.
 
-## 1. Create A Project
+## Install
 
 ```bash
 mkdir my-router && cd my-router
@@ -14,85 +14,82 @@ bun init -y
 bun add @mupt-ai/dari-router
 ```
 
-You can use npm instead:
+The package is ESM and requires Node.js 22.19 or later, or Bun.
 
-```bash
-npm init -y
-npm install @mupt-ai/dari-router
-```
-
-The package is ESM and requires Node.js 22.19 or later, or Bun. This example uses Bun's built-in HTTP server. With Node.js, pass the same `router.fetch` handler to a web framework or adapter that supports standard `Request` and `Response` objects.
-
-## 2. Create The Server
-
-Save this as `server.ts`:
+## Create `server.ts`
 
 ```ts
-import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import {
+  createRouter,
+  type RouterExecutor,
+  type RoutingPolicy,
+} from "@mupt-ai/dari-router";
 
-const apiKey = process.env.OPENAI_API_KEY;
-if (!apiKey) throw new Error("OPENAI_API_KEY is required");
+const policy: RoutingPolicy = ({ request, candidates }) => {
+  const text = request.items
+    .filter((item) => item.type === "message")
+    .flatMap((item) => item.content)
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join(" ");
+  const preferred = text.length > 80 ? "demo/strong" : "demo/fast";
+  const model = candidates.find((candidate) => candidate.id === preferred)
+    ?? candidates[0]!;
+  return { model: model.id, reason: `Selected ${model.id}.` };
+};
 
-const pi = await createPiRuntime({ apiKey });
-const router = createRouter({
-  runtime: pi,
-  models: [
-    pi.model("openai/gpt-5.4-mini"),
-    pi.model("openai/gpt-5.4"),
-  ],
-  policy: ({ request, candidates }) => {
-    const preferred = JSON.stringify(request.items).length > 500
-      ? "openai/gpt-5.4"
-      : "openai/gpt-5.4-mini";
-    const selected = candidates.find((candidate) => candidate.id === preferred)
-      ?? candidates[0]!;
+const executor: RouterExecutor = {
+  execute({ request, model, decision }) {
+    const text = `${model.id} handled ${request.protocol}: ${decision.reason}`;
     return {
-      model: selected.id,
-      reason: "Route longer prompts to the larger model.",
+      type: "complete",
+      output: {
+        content: [{ type: "text", text }],
+        finishReason: "stop",
+        usage: { inputTokens: 1, outputTokens: 1 },
+      },
     };
   },
+};
+
+const router = createRouter({
+  models: [
+    { id: "demo/fast", executor: "demo", capabilities: { streaming: true } },
+    {
+      id: "demo/strong",
+      executor: "demo",
+      capabilities: { streaming: true, toolUse: true, imageInput: true },
+      reasoningEfforts: ["off", "high"],
+    },
+  ],
+  policy,
+  executors: { demo: executor },
 });
 
 Bun.serve({ port: 3000, fetch: router.fetch });
-console.log("Router listening on http://localhost:3000");
+console.log("Listening on http://localhost:3000");
 ```
 
-Start it:
+Run it:
 
 ```bash
-OPENAI_API_KEY="your-key" bun run server.ts
+bun run server.ts
 ```
 
-`createPiRuntime()` executes provider calls with the credential you supply. The framework does not read provider keys from the environment itself.
+On Node.js rather than Bun, replace `Bun.serve` with your web framework's handler adapter and run `node server.ts` — the `router.fetch` is a standard `Request`-to-`Response` handler.
 
-## 3. Send A Request
+## Send a request
 
 ```bash
 curl http://localhost:3000/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "my-router",
-    "messages": [{"role": "user", "content": "Explain cache locality."}]
-  }'
+  -H 'content-type: application/json' \
+  -d '{"model":"my-router","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-The response includes the chosen model in `dari_routing` and the `X-Router-Selected-Model` header. The incoming `model` is the caller-facing router name; it does not force the policy to choose a model with that ID.
+The response is OpenAI Chat Completions-shaped. The selected model is also reported in `dari_routing` and `X-Router-Selected-Model`. The caller's `model` value names your router; it does not force a candidate with that ID.
 
-The same handler accepts Anthropic Messages requests at `/v1/messages`. See [Protocols And Streaming](/framework/protocols-and-streaming) for the shared HTTP contract.
+The same handler accepts `POST /v1/messages` for Anthropic Messages. Add `stream: true` to either request to receive that protocol's SSE stream.
 
-## Next Steps
+## Use real models next
 
-<CardGroup cols={2}>
-  <Card title="Choose A Policy" icon="brain" href="/framework/policies">
-    Compare a local function, an LLM selector, and Dari's hosted Auto Router.
-  </Card>
-  <Card title="Add Models" icon="cube" href="/framework/models">
-    Declare catalog or custom models and their capabilities.
-  </Card>
-  <Card title="Configure Credentials" icon="shield-halved" href="/framework/pi-runtime">
-    Supply one key or resolve credentials per provider.
-  </Card>
-  <Card title="Prepare For Production" icon="gear" href="/framework/operations">
-    Add shared leases, lifecycle hooks, and fallback.
-  </Card>
-</CardGroup>
+Replace the local executor with [`createPiRuntime`](/framework/pi-runtime), or keep your own transport and read [`Custom Executors`](/framework/custom-executors). Then choose a more capable policy from [`Policies`](/framework/policies).

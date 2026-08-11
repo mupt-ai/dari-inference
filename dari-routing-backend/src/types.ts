@@ -7,7 +7,7 @@ import type {
   RouterModelPrice,
   RouterPrefixHit,
   RoutingStrategy,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 // Control-plane contract types private to the hosted routing runtime. All
 // algorithmic routing types live in @mupt-ai/dari-router.
 

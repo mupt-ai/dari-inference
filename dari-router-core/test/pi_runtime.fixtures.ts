@@ -73,7 +73,7 @@ export const COMPLETIONS_MODEL = piModel({
 export function singleModelRouter(runtime: PiRuntime, modelId: string) {
   return createRouter({
     models: [runtime.model(modelId)],
-    runtime,
+    executor: runtime,
     policy: ({ candidates }) => ({ model: candidates[0]!.id }),
   });
 }

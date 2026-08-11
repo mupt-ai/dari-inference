@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { PrefixHit, RouterModelPrice } from "@mupt-ai/dari-router";
+import type { PrefixHit, RouterModelPrice } from "@mupt-ai/dari-router/policy-engine";
 
 import { estimateBenchmarkReplay } from "./benchmark_replay";
 

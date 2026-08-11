@@ -5,7 +5,7 @@ import {
   providerForModel,
   type ModelPricing,
   type ReasoningEffort,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
 import { contextWindowOverride, inputModalitiesOverride, runtimeCompat } from "../models/runtime_overrides";
 import { buildContext } from "./pi_context";

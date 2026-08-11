@@ -4,11 +4,11 @@
 //
 // Run with: bun run example:dari-policy
 
+import { createRouter } from "../src/index.js";
 import {
   createDariRoutingPolicy,
-  createRouter,
   type SelectorInput,
-} from "../src/index.js";
+} from "../src/policy-engine.js";
 
 const FAST = "demo/fast";
 const STRONG = "demo/strong";

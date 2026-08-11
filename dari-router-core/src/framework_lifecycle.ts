@@ -11,9 +11,12 @@ export function executorStartError(error: unknown, executor: string): RouterFram
   );
 }
 
-export function safeHook(run: () => void): void {
+export function safeHook(run: () => void | Promise<void>): void {
   try {
-    run();
+    void Promise.resolve(run()).catch(() => {
+      // Hooks are fire-and-forget; a rejecting hook must never affect the
+      // request or stream.
+    });
   } catch {
     // Hooks are fire-and-forget; a throwing hook must never affect the
     // request or stream.

@@ -5,7 +5,7 @@ import {
   type PricingLookup,
   type ReasoningEffort,
   type RoutingDecision,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
 import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";

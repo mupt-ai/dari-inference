@@ -5,7 +5,7 @@ import type {
   ChatMessage,
   PreviousDecision,
   ReasoningEffort,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 function msg(role: string): ChatMessage {
   return { role, content: "test" };

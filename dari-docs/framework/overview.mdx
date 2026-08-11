@@ -1,65 +1,61 @@
 ---
-title: "Dari Router Framework"
-description: "Build and self-host an LLM router with pluggable policies and provider execution."
+title: "Router Framework"
+description: "Host one OpenAI- and Anthropic-compatible endpoint across multiple models."
 icon: "route"
 ---
 
-The Dari Router Framework is the open-source TypeScript package for putting multiple LLMs behind one endpoint. `@mupt-ai/dari-router` accepts OpenAI Chat Completions and Anthropic Messages requests, filters models by capability, asks your policy to choose one, and returns the response in the caller's protocol.
+The Dari Router Framework is a small, pre-1.0 TypeScript package for putting several language models behind one web-standard `fetch` handler. You declare models, provide a policy that chooses among eligible candidates, and provide executors that call those models.
 
-```bash
-npm install @mupt-ai/dari-router
+```ts
+import { createRouter, type RoutingPolicy } from "@mupt-ai/dari-router";
+
+const policy: RoutingPolicy = ({ candidates }) => ({
+  model: candidates[0]!.id,
+  reason: "Use the first eligible model.",
+});
+
+const router = createRouter({ models, policy, executor });
+
+Bun.serve({ port: 3000, fetch: router.fetch });
 ```
 
-```text
-OpenAI or Anthropic request
-        │
-        ▼
-Filter eligible models
-        │
-        ▼
-Your policy chooses
-        │
-        ▼
-Pi runtime or custom executor
-        │
-        ▼
-Response in the input protocol
+`models`, `policy`, and `executor` are the three things you supply; `models` is a list of candidate declarations, `executor` is the adapter that calls them, and the Quickstart shows all three together for a complete minimal server.
+
+`router.fetch` accepts OpenAI Chat Completions and Anthropic Messages requests and returns the matching response format. The framework does not host your credentials, persist your conversations, or choose a provider for you.
+
+## The three decisions you make
+
+**Models** are candidate declarations. They describe an ID, reasoning levels, provider metadata, and capabilities such as images, tools, structured output, and streaming.
+
+**Policies** choose one eligible model. A policy can be a local function, a service you own, the self-hosted deterministic policy from `/policy-engine`, or Dari's hosted Auto Router.
+
+**Executors** run the selected model. The package includes `createPiRuntime()`, which calls models through the Pi model catalog with your credentials; you can also connect any SDK with a `RouterExecutor`.
+
+## Framework or managed router?
+
+Use this package when your application should own the HTTP endpoint, provider credentials, execution, and operations. Use the [Dari Managed Router](/router/overview) when Dari should host those concerns.
+
+## Public package boundaries
+
+The root package is the end-to-end framework:
+
+```ts
+import { createRouter, createPiRuntime, createAutoRouter } from "@mupt-ai/dari-router";
 ```
 
-## Framework Or Managed Platform
+Advanced deterministic routing is intentionally explicit:
+
+```ts
+import { prepareRoute, finalizeRoute } from "@mupt-ai/dari-router/policy-engine";
+```
+
+Pure protocol adapters and continuation helpers are available from `@mupt-ai/dari-router/protocols`. Most applications should start with `createRouter` and never need either subpath.
+
+<Note>Pre-1.0 APIs may change. Do not build compatibility wrappers around removed options such as `createRouter({ runtime: ... })`; the generic router uses `executor`.</Note>
 
 <CardGroup cols={2}>
-  <Card title="Dari Router Framework" icon="route" href="/framework/quickstart">
-    You host the endpoint, provide model credentials, choose the routing policy, and own its operations.
-  </Card>
-  <Card title="Dari Managed Router" icon="cloud" href="/router/quickstart">
-    Dari hosts the endpoint and manages provider execution, routing state, retries, telemetry, and billing.
-  </Card>
-</CardGroup>
-
-Use the framework when you need a router inside your own application or infrastructure. Use the managed router when you want a hosted endpoint without operating the routing service.
-
-## Core Choices
-
-A router has three independent parts:
-
-- **Models** describe the candidates and their capabilities. `pi.model()` creates declarations from Pi's catalog; custom models can declare capabilities directly.
-- **Policies** choose one eligible model and, optionally, a reasoning effort. A policy can be a local heuristic, your own service, an LLM selector, or Dari's hosted Auto Router.
-- **Executors** call the selected model. The included Pi runtime supports catalog models, while custom executors integrate another SDK or transport.
-
-Most applications should use `createRouter()`, which provides a web-standard `fetch()` handler and a `select()` method. The lower-level `prepareRoute()` and `finalizeRoute()` APIs are for hosts that need to inspect routing evidence or coordinate speculative execution.
-
-<CardGroup cols={2}>
-  <Card title="Quickstart" icon="bolt" href="/framework/quickstart">
-    Install the package and serve a routed request.
-  </Card>
-  <Card title="Policies" icon="brain" href="/framework/policies">
-    Choose between local, LLM-based, and hosted policies.
-  </Card>
-  <Card title="Models And Execution" icon="cube" href="/framework/models">
-    Declare candidates and connect provider credentials.
-  </Card>
-  <Card title="Operations" icon="gear" href="/framework/operations">
-    Configure leases, hooks, fallback, and multi-instance deployments.
-  </Card>
+  <Card title="Quickstart" icon="bolt" href="/framework/quickstart">Run a local router in a few minutes.</Card>
+  <Card title="Models" icon="cube" href="/framework/models">Declare Pi or custom candidates.</Card>
+  <Card title="Policies" icon="brain" href="/framework/policies">Choose a routing strategy.</Card>
+  <Card title="Operations" icon="gear" href="/framework/operations">Handle leases, hooks, and fallback.</Card>
 </CardGroup>

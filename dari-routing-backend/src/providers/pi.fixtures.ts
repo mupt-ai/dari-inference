@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { buildContext } from "./pi_context";

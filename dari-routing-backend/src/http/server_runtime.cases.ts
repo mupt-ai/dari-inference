@@ -1,4 +1,4 @@
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router";
+import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";

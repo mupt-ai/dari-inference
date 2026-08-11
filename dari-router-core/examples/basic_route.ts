@@ -10,7 +10,7 @@ import {
   type CandidateModelMetadata,
   type ModelPricing,
   type RouteInput,
-} from "../src/index.js";
+} from "../src/policy-engine.js";
 
 const FABLE = "anthropic/claude-fable-5";
 const SOL = "openai/gpt-5.6-sol";

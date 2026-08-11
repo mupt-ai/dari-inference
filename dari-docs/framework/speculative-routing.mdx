@@ -1,68 +1,54 @@
 ---
 title: "Speculative Routing"
-description: "Overlap provider execution with route selection in a custom host."
+description: "Overlap a likely execution with an advanced policy selection."
 icon: "arrows-split-up-and-left"
 ---
 
-Speculative routing starts a likely provider request before the selector finishes. On follow-up turns, the host starts the previously persisted compatible route while choosing the route for the next turn.
+Normal `createRouter` behavior is selector-first: it selects a model, then executes it. Speculative routing starts a likely execution while the next route is being selected. This can reduce selector latency, but it makes state, cancellation, and reporting your responsibility.
 
-This removes selector latency from the critical path. It requires persistent conversation state and careful ownership of execution, cancellation, and recovery.
+<Note>This is an advanced host pattern. The [Managed Router](/router/speculative-routing) provides its own hosted implementation; `createRouter` does not speculate automatically.</Note>
 
-<Note>
-Dari's [Managed Platform](/router/speculative-routing) implements this by default. The `createRouter()` handler is selector-first — use the phased API for custom speculation.
-</Note>
+## Why use the phases?
 
-## Why The API Is Phased
-
-`prepareRoute()` runs deterministic work before any selector call — returning eligible candidates, the recovered previous decision, cost evidence, and the selector request. `finalizeRoute()` parses the selector's answer and validates it against the prepared candidates.
-
-Keeping these separate lets a host start other effects while the selector runs. The convenience `route(input, selector)` composes both and is selector-first.
-
-## Orchestration Sketch
-
-`startModel`, `callSelector`, `serveOrRecover`, and `persistNextDecision` are host-owned functions:
+`prepareRoute()` resolves candidates and prepares selector input. Once you have that result, your host can start a previously selected, still-compatible model. `finalizeRoute()` validates the selector's next decision.
 
 ```ts
-import { finalizeRoute, prepareRoute } from "@mupt-ai/dari-router";
+import { finalizeRoute, prepareRoute } from "@mupt-ai/dari-router/policy-engine";
 
 const prepared = prepareRoute(routeInput);
-if (!prepared.selectorPreparation) throw new Error("Selector is unavailable");
+if (!prepared.selectorPreparation) throw new Error("Selector unavailable");
 
 const incumbent = prepared.previousDecision;
-const incumbentIsEligible = incumbent !== undefined &&
+const stillEligible = incumbent !== undefined &&
   prepared.candidateResolution.candidates.some((candidate) =>
     candidate.model === incumbent.model &&
     candidate.reasoningEffort === incumbent.reasoningEffort
   );
 
-const speculativeExecution = incumbentIsEligible ? startModel(incumbent) : null;
-const selectorOutput = callSelector(prepared.selectorPreparation.selectorRequest);
-const nextRoute = finalizeRoute(prepared, await selectorOutput);
-const served = await serveOrRecover({ speculativeExecution, selectedRoute: nextRoute.decision });
-
-await persistNextDecision({ served, nextDecision: nextRoute.decision });
+const speculative = stillEligible ? startModel(incumbent) : null;
+const selectorOutput = await callSelector(prepared.selectorPreparation.selectorRequest);
+const next = finalizeRoute(prepared, selectorOutput);
+const served = await serveOrRecover({ speculative, selectedRoute: next.decision });
+await persistNextDecision({ served, nextDecision: next.decision });
 ```
 
-The serving rule is a host decision. Dari serves the compatible incumbent and stores the selector result for the next turn.
+`startModel`, `callSelector`, `serveOrRecover`, and `persistNextDecision` are application functions. Router Core does not know how to start, cancel, persist, or bill them.
 
-## When To Speculate
+## Eligibility is mandatory
 
-Only when the recovered model and reasoning effort still appear in the prepared candidates — confirming the request's images, tools, structured output, stream mode, and routing rules still permit it.
+Speculate only when the recovered model and reasoning level remain eligible for the current request. A changed tool set, image requirement, structured-output mode, stream mode, reasoning constraint, or routing rule can invalidate the incumbent. First turns and stale state should remain selector-first.
 
-First turns and stale/incompatible follow-ups remain selector-first.
+## Separate the two decisions
 
-## State Between Turns
+The model serving this turn can differ from the decision selected for the next turn. Attribute tokens, latency, errors, and billing to the model that served. Persist the next decision separately. Do not report a speculative incumbent as if it were the selector's result.
 
-Router Core does not persist state. The host stores the served model, selector's next decision, prefix hashes, and provider-cache observations. On the next request, resolve those into `previousDecision`, `chainsByModel`, and `prefixHits` for `prepareRoute()`.
+## Failure policy
 
-The serving decision and next decision are different values under speculation. Reporting only the speculative incumbent as the selector's choice would corrupt the route used on the next turn.
+Define explicit behavior for every race:
 
-## Failure Semantics
+- If speculative startup fails, await the selected route.
+- If selection fails after startup, decide whether the incumbent may finish.
+- If the client disconnects, cancel both operations and close provider streams.
+- Persist routing state before emitting a terminal event when durable state is required.
 
-- Speculative setup fails → wait for selection, execute the selected route
-- Selector fails after incumbent starts → decide whether to continue and what to persist
-- Client disconnects → cancel both, close the stream iterator
-- Don't emit a terminal event until routing state is durably recorded
-- Attribute usage to the model that served the turn, not the one selected for next
-
-These behaviors are outside `createRouter()`. It ships [Operational Options](/framework/overview#operational-options) — a pluggable lease store, lifecycle hooks for telemetry and billing events, and opt-in cross-model fallback — but speculative orchestration, durable routing state, and billing systems stay host-owned.
+If these rules are not worth owning, use selector-first `createRouter` instead.

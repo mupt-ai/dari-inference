@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router";
+import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
 
 import type {
   InteractionOutput,

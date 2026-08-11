@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
 import { HttpError } from "./errors";

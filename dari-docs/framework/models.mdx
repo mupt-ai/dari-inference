@@ -1,35 +1,36 @@
 ---
 title: "Models"
-description: "Declare model capabilities and understand eligibility filtering."
+description: "Declare candidates and let the router filter them by capability."
 icon: "cube"
 ---
 
-A router evaluates models in two stages. First Router Core filters out candidates that can't handle the request. Then your policy picks one.
+A model declaration is a candidate, not necessarily the model that will serve a request. Before calling your policy, the router filters out candidates that cannot satisfy the request.
 
-## Declare Pi Models
+## Models from Pi
 
-Use `pi.model()` for models in Pi AI's catalog:
+`pi.model()` reads the Pi model catalog and supplies provider, API, reasoning, and capability metadata:
 
 ```ts
+import { createPiRuntime } from "@mupt-ai/dari-router";
+
+const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+
 const models = [
   pi.model("openai/gpt-5.4-mini"),
-  pi.model("anthropic/claude-sonnet-4-6", {
-    defaultReasoningEffort: "high",
-    metadata: { tier: "premium" },
-  }),
+  pi.model("openai/gpt-5.4", { defaultReasoningEffort: "high" }),
 ];
 ```
 
-The ID uses `provider/native-model-id` form. Pi fills in capabilities and reasoning levels from its catalog. The second argument overrides defaults or adds metadata for custom policies.
+Use the model's full `provider/model-id` name. See [Pi Runtime](/framework/pi-runtime) for credentials and execution.
 
-### Declare Custom Models
+## Custom declarations
 
-For models outside Pi's catalog, declare capabilities manually:
+For a model outside Pi's catalog, declare the metadata your policy and executor need:
 
 ```ts
 import type { RouterModel } from "@mupt-ai/dari-router";
 
-const customModel = {
+const model = {
   id: "acme/private-model",
   executor: "acme",
   provider: "acme",
@@ -45,26 +46,14 @@ const customModel = {
 } satisfies RouterModel;
 ```
 
-Standalone declarations need the `satisfies RouterModel` ascription — without it, `reasoningEfforts` infers as `string[]` and fails to type-check when passed to `createRouter`. Objects written inline inside `models: [...]` are contextually typed and don't need it.
+The `satisfies RouterModel` annotation preserves the literal reasoning-level types in standalone declarations. Inline declarations are contextually typed.
 
-When omitted: provider defaults to the prefix before `/`, api defaults to the executor name, reasoning efforts default to `["off"]`, all capabilities default to `false`.
+The executor name selects the implementation in `createRouter({ executors })`. If a model omits `executor`, `createRouter` uses its default `executor` option. A model without either is a configuration error. Named executors take precedence over the default.
+
+When omitted, `provider` defaults from the ID prefix, `api` defaults from the executor name, reasoning defaults to `off`, and capabilities default to false. Set metadata explicitly when those defaults are not true for your transport.
 
 ## Eligibility
 
-Router Core removes candidates that can't satisfy the request's:
+The policy sees only candidates that support the request. Filtering covers image input, tools and tool history, structured output, streaming, and explicit reasoning effort. If no candidate remains, the request fails before the policy runs. A policy cannot select an ineligible candidate.
 
-- image input
-- declared tools or tool-call history
-- structured response format
-- streaming mode
-- requested reasoning effort
-
-A policy can't choose an ineligible model. If nothing remains, the request fails with `no_eligible_models`.
-
-## Reasoning Efforts
-
-Provider-independent levels: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` — ordered from none to highest. Pi maps each label to the provider's native control.
-
-OpenAI callers can constrain selection with `reasoning_effort`. Anthropic callers use `output_config.effort` and `thinking`.
-
-Without a request constraint, the policy may select any effort the candidate exposes.
+A request without a reasoning constraint may select any effort exposed by a candidate. A request with one is a hard constraint. Framework reasoning levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`; executors map them to provider-specific controls.

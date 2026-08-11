@@ -1,7 +1,7 @@
 import type {
   ChatCompletionRequest,
   ResponseFormat,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { toolWireName } from "../../interaction/tool_identity";
 import type {

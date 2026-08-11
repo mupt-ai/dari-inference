@@ -10,7 +10,7 @@ import {
   type PreviousDecision,
   type PricingLookup,
   type StrategyCandidateResolution,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
 import { requiredCapabilitiesFor } from "../interaction/capabilities";

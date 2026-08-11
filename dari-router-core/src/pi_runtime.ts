@@ -62,7 +62,6 @@ export async function createPiRuntime(
       ?? (reasoningEfforts.includes("off") ? "off" : reasoningEfforts[0]);
     return {
       id,
-      executor: "pi",
       provider,
       api: registered.api,
       reasoningEfforts,

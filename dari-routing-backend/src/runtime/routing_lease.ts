@@ -4,7 +4,7 @@ import {
   type PreviousDecision,
   type RoutingDecision,
   type RoutingStrategy,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { deriveFallbackDecision } from "../strategies/fallback_decision";
 import type { SelectorBackend } from "../strategies/routing";

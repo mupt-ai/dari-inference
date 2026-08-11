@@ -62,13 +62,29 @@ export function createRouter<Metadata = unknown>(
       "id_generator_invalid",
     );
   }
+  const defaultExecutorName = "default";
+  if (options.executors && Object.hasOwn(options.executors, defaultExecutorName)) {
+    throw new RouterFrameworkError(
+      "configuration",
+      `executors cannot use the reserved name '${defaultExecutorName}'.`,
+      "executor_name_reserved",
+    );
+  }
   const executors: Record<string, RouterExecutor<Metadata>> = {
-    ...(options.runtime === undefined ? {} : { pi: options.runtime }),
+    ...(options.executor === undefined ? {} : { [defaultExecutorName]: options.executor }),
     ...(options.executors ?? {}),
   };
-  const modelDeclarations = options.models.map((model) =>
-    model.executor === undefined ? { ...model, executor: "pi" } : model
-  );
+  const modelDeclarations = options.models.map((model) => {
+    if (model.executor !== undefined) return model;
+    if (options.executor === undefined) {
+      throw new RouterFrameworkError(
+        "configuration",
+        `Model '${model.id}' does not name an executor and no default executor was supplied.`,
+        "executor_missing",
+      );
+    }
+    return { ...model, executor: defaultExecutorName };
+  });
   const models = Object.freeze(normalizeRouterModels(modelDeclarations, executors));
   // In-memory lease commitments keyed by request cacheKey. When a policy
   // returns leaseTurnsRemaining > 0, the router serves the same model for
@@ -129,13 +145,11 @@ export function createRouter<Metadata = unknown>(
     return validatePolicyDecision(chosen, candidates);
   };
 
-  // Real serving path: consumes and commits leases keyed by cacheKey. The
-  // public select() above never mutates lease state, so callers can inspect
-  // decisions (e.g. auto-router thinking traces) without burning selection
-  // turns or skipping committed leases.
-  const selectWithLeases = async (
+  // Authoritative serving selection: consumes and commits leases keyed by
+  // cacheKey. Stateless inspection uses evaluatePolicy/selectWithoutLeases.
+  const select = async (
     request: RouterRequest,
-    signal: AbortSignal,
+    signal: AbortSignal = new AbortController().signal,
   ): Promise<RouterSelection<Metadata>> => {
     throwIfAborted(signal);
     const candidates = eligibleRouterModels(request, models);
@@ -167,7 +181,7 @@ export function createRouter<Metadata = unknown>(
               })
             );
           }
-          return {
+          const selection = {
             decision: {
               selectedModel: candidate.id,
               reasoningEffort: lease.reasoningEffort,
@@ -176,6 +190,8 @@ export function createRouter<Metadata = unknown>(
             },
             candidates,
           };
+          safeHook(() => hooks.onSelection?.(selection, request));
+          return selection;
         }
         await tryLeaseStore(() => leaseStore.delete(leaseKey));
       }
@@ -200,6 +216,7 @@ export function createRouter<Metadata = unknown>(
       );
     }
 
+    safeHook(() => hooks.onSelection?.(selection, request));
     return selection;
   };
 
@@ -241,9 +258,8 @@ export function createRouter<Metadata = unknown>(
       const normalized = protocol === "openai_chat_completions"
         ? openAIChatRequest(payload)
         : anthropicRequest(payload);
-      const selection = await selectWithLeases(normalized, controller.signal);
+      const selection = await select(normalized, controller.signal);
       effectiveSelection = selection;
-      safeHook(() => hooks.onSelection?.(selection, normalized));
       const model = selection.candidates.find(
         (candidate) => candidate.id === selection.decision.selectedModel,
       )!;
@@ -391,7 +407,7 @@ export function createRouter<Metadata = unknown>(
     }
   };
 
-  return { models, select: selectWithoutLeases, fetch };
+  return { models, select, evaluatePolicy: selectWithoutLeases, fetch };
 }
 function protocolFor(request: Request): RouterProtocol | null {
   const path = new URL(request.url).pathname.replace(/\/+$/, "");

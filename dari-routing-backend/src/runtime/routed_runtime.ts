@@ -9,7 +9,7 @@ import {
   type RouterEval,
   type RoutingCandidate,
   type RoutingDecision,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { buildRoutingContext } from "../context/routing_context";
 import {

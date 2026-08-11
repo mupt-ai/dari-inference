@@ -1,5 +1,5 @@
 import type { PublicEvalCatalogCard } from "../types";
-import type { RouterEval } from "@mupt-ai/dari-router";
+import type { RouterEval } from "@mupt-ai/dari-router/policy-engine";
 
 // The SLM policy is trained with public benchmark scorecards in every selector
 // prompt. Serving must present the same evidence: convert the resolve's public

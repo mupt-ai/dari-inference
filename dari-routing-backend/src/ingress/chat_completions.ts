@@ -1,4 +1,4 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";

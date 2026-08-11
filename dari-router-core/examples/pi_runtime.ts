@@ -37,7 +37,7 @@ const policy: RoutingPolicy = ({ request, candidates }) => {
       : "Use the smaller model for the short prompt.",
   };
 };
-const router = createRouter({ models, policy, runtime: pi });
+const router = createRouter({ models, policy, executor: pi });
 
 const response = await router.fetch(new Request(
   "http://router.local/v1/chat/completions",

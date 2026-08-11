@@ -1,4 +1,4 @@
-import { canonicalModelId, isRecord } from "@mupt-ai/dari-router";
+import { canonicalModelId, isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   // The selector is not one of the router's candidate model configs, so it

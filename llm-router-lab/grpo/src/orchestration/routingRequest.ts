@@ -1,11 +1,11 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { compactRoutingHistory } from "@mupt-ai/dari-router";
+import { compactRoutingHistory } from "@mupt-ai/dari-router/policy-engine";
 
 import { getSandboxToolSpecs } from "../sandbox/tools.js";
 import type { SandboxNodeState } from "../agent/types.js";
 import type { JsonObject, JsonValue } from "../types.js";
 
-export { compactRoutingHistory } from "@mupt-ai/dari-router";
+export { compactRoutingHistory } from "@mupt-ai/dari-router/policy-engine";
 
 export function routingRequestForNodeState(
   state: SandboxNodeState,

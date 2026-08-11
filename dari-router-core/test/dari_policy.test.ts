@@ -1,17 +1,21 @@
 import { expect, test } from "bun:test";
 
 import {
-  anthropicRequest,
-  createDariRoutingPolicy,
   createRouter,
-  encodeProviderContinuationState,
-  openAIChatRequest,
   RouterFrameworkError,
+  type RouterModel,
+} from "../src/index.js";
+import {
+  createDariRoutingPolicy,
   type ChatCompletionRequest,
   type DariPolicyDetails,
-  type RouterModel,
   type SelectorInput,
-} from "../src/index.js";
+} from "../src/policy-engine.js";
+import {
+  anthropicRequest,
+  encodeProviderContinuationState,
+  openAIChatRequest,
+} from "../src/protocols.js";
 
 const MINI = "openai/gpt-4.1-mini";
 const SONNET = "anthropic/claude-sonnet-4-6";

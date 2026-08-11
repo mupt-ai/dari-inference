@@ -472,6 +472,43 @@ test("Anthropic streaming preserves queued tool calls that reuse an ended index"
   expect(body.endsWith('event: message_stop\ndata: {"type":"message_stop"}\n\n')).toBe(true);
 });
 
+test("models use the explicit default executor without Pi-specific wiring", async () => {
+  const calls: string[] = [];
+  const router = createRouter({
+    models: [{ ...BASIC_MODEL, executor: undefined }],
+    executor: {
+      execute: () => {
+        calls.push("default");
+        return { type: "complete", output: { content: [{ type: "text", text: "ok" }], finishReason: "stop" } };
+      },
+    },
+    policy: () => ({ model: BASIC }),
+  });
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+    model: "my-router",
+    messages: [{ role: "user", content: "hello" }],
+  }));
+  expect(response.status).toBe(200);
+  expect(calls).toEqual(["default"]);
+});
+
+test("models without an executor require a default executor", () => {
+  expect(() => createRouter({
+    models: [{ ...BASIC_MODEL, executor: undefined }],
+    policy: () => ({ model: BASIC }),
+    executors: {},
+  })).toThrow("no default executor was supplied");
+});
+
+test("the internal default executor name cannot collide with named executors", () => {
+  expect(() => createRouter({
+    models: [{ ...BASIC_MODEL, executor: undefined }],
+    executor: textExecutor("default"),
+    executors: { default: textExecutor("named") },
+    policy: () => ({ model: BASIC }),
+  })).toThrow("executors cannot use the reserved name 'default'");
+});
+
 test("configuration, eligibility, policy, and executor failures are explicit", async () => {
   expect(() => createRouter({
     models: [],

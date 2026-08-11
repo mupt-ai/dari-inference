@@ -4,12 +4,12 @@ import {
   providerIdentityFromModel as coreProviderIdentityFromModel,
   type ProviderContinuationState,
   type ProviderIdentity,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/protocols";
 
 import { rethrowFrameworkErrorAsHttp } from "../http/errors";
 
-export type { ProviderContinuationState, ProviderIdentity } from "@mupt-ai/dari-router";
-export { compatibleProviderContinuation, sameProviderIdentity } from "@mupt-ai/dari-router";
+export type { ProviderContinuationState, ProviderIdentity } from "@mupt-ai/dari-router/protocols";
+export { compatibleProviderContinuation, sameProviderIdentity } from "@mupt-ai/dari-router/protocols";
 
 export function encodeProviderContinuationState(value: ProviderContinuationState): string {
   try {

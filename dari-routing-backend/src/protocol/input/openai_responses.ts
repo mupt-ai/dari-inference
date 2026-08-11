@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari-router";
+import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";

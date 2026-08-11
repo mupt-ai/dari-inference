@@ -1,4 +1,4 @@
-import { isRecord } from "@mupt-ai/dari-router";
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import type {
   InteractionContent,

@@ -9,7 +9,7 @@ import {
   type ChatCompletionRequest,
   type JsonObject,
   type RoutingDecision,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { randomInt } from "node:crypto";
 
 import { HttpError } from "../http/errors";

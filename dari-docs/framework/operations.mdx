@@ -1,51 +1,79 @@
 ---
 title: "Operations"
-description: "Run a self-hosted router with shared leases, lifecycle hooks, and fallback."
+description: "Run a reliable router across requests, replicas, and provider failures."
 icon: "gear"
 ---
 
-`createRouter()` is stateless unless you enable features that need routing history. Production deployments should decide how to store leases, observe requests, and recover from provider failures.
+`createRouter` handles request normalization, eligibility, selection, execution, protocol serialization, and optional fallback. Your host remains responsible for credentials, deployment, durable state, and application telemetry.
 
 ## Leases
 
-The [Auto Router](/framework/auto-router#leases) can commit to a model for several turns. `createRouter()` stores those leases in memory for 30 minutes by default. Pass a `leaseStore` when leases must survive restarts or be shared across replicas.
+A policy can commit a model for later turns:
 
-A lease store is responsible for atomic read-modify-write behavior under concurrent requests. Store failures are non-fatal: failed reads route as if no lease exists, failed writes serve without persisting, and failed deletes rely on turn or TTL expiry.
+```ts
+const policy: RoutingPolicy = ({ candidates }) => ({
+  model: candidates[0]!.id,
+  leaseTurnsRemaining: 3,
+  reason: "Keep this conversation on one model.",
+});
+```
 
-On serverless or replicated deployments, an in-memory store fragments state across instances. Requests still work, but the policy may reselect after a cold start or when the next turn reaches another replica. Use a shared store when that extra selection cost or lost provider-cache affinity matters.
+A lease is used only when the request has a `cacheKey` (OpenAI `prompt_cache_key`). The default in-memory store expires leases after 30 minutes. `router.select()` and `router.fetch()` honor leases; `router.evaluatePolicy()` does not.
 
-## Lifecycle Hooks
+For replicas or restarts, provide a `LeaseStore` backed by your database or cache:
 
-Use `hooks` for telemetry, billing records, and application logging:
+```ts
+import type { LeaseStore } from "@mupt-ai/dari-router";
 
-- `onSelection` observes the policy decision before execution.
-- `onCompletion` observes a completed non-streaming response.
-- `onStreamClose` reports the finish reason and usage without buffering streamed output.
-- `onError` observes framework failures.
+const leaseStore: LeaseStore = {
+  async get(cacheKey) { return database.readLease(cacheKey); },
+  async set(cacheKey, lease) { await database.writeLease(cacheKey, lease); },
+  async delete(cacheKey) { await database.deleteLease(cacheKey); },
+  async pruneExpired(nowMs) { await database.deleteExpiredLeases(nowMs); },
+};
+```
 
-Hooks are isolated from request handling. A hook that throws does not fail the request or stream. Completion hooks report the model that actually served, including a fallback model.
+The store owns atomic read-modify-write behavior under concurrent requests. Store failures are advisory: a failed operation does not fail the request, but a lease may not be honored or persisted.
 
-## Retry And Fallback
+## Hooks
 
-The Pi runtime and custom executors own same-model retries. Enable one cross-model retry at the router boundary with:
+Hooks are fire-and-forget and may return promises. A throwing or rejecting hook does not change the response:
 
 ```ts
 const router = createRouter({
   models,
   policy,
-  runtime: pi,
+  executor,
+  hooks: {
+    onSelection(selection, request) { metrics.selection(selection, request); },
+    onCompletion(completion, selection) { metrics.completed(completion, selection); },
+    onStreamClose(completion, selection, error) { metrics.stream(selection, error); },
+    onError(error, selection) { logger.error(error, selection); },
+  },
+});
+```
+
+`onSelection` observes the selected decision. Completion and error hooks identify the model that actually served, including a fallback.
+
+## Fallback
+
+Enable one cross-model retry at the router boundary:
+
+```ts
+const router = createRouter({
+  models,
+  policy,
+  executor,
   fallback: { enabled: true, requiresDifferentProvider: true },
 });
 ```
 
-When execution fails, the router tries the first other eligible candidate. `requiresDifferentProvider` restricts that candidate to another provider. The response and hooks identify the model that served. A lease pinning the failed model is removed so the next turn can select again.
+The router tries another eligible candidate if execution fails. Same-model retry budgets and provider error classification belong to the executor. A failed leased primary is released before the next turn.
 
-For error classification, retry budgets, or multi-step recovery chains, implement that behavior in your executor or orchestration layer.
+## IDs and deployment
 
-## Deterministic IDs
+Use `generateId` when tests or application tracing require deterministic response IDs. Deploy the `fetch` handler behind your web server or Bun's server. The router itself does not persist conversations or provider-cache observations.
 
-`generateId` overrides the default `crypto.randomUUID()` wire-ID generator. Use it for deterministic tests or to correlate framework IDs with identifiers owned by your application.
+## When to leave `createRouter`
 
-## Advanced Orchestration
-
-`createRouter()` selects before it executes. If your host needs to overlap selection with provider execution, use the [Phased Decision API](/framework/decision-pipeline) and follow the [Speculative Routing](/framework/speculative-routing) guide.
+`createRouter` is selector-first. If you need durable routing state, speculative execution, or custom billing/retry orchestration, use the lower-level `/policy-engine` phases described in [Decision Pipeline](/framework/decision-pipeline) and [Speculative Routing](/framework/speculative-routing).

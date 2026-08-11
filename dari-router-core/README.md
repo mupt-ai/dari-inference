@@ -1,6 +1,14 @@
 # Dari Router Framework
 
-`@mupt-ai/dari-router` is a TypeScript framework for putting multiple LLMs behind one endpoint. Declare candidate models, choose a routing policy, and serve OpenAI Chat Completions or Anthropic Messages through a web-standard handler.
+`@mupt-ai/dari-router` is a pre-1.0 TypeScript framework for serving OpenAI Chat Completions and Anthropic Messages through one endpoint while choosing among multiple models.
+
+It gives you three replaceable pieces:
+
+- **Models** describe candidates and capabilities.
+- **Policies** choose an eligible model.
+- **Executors** call the chosen model.
+
+The root package also includes a Pi AI executor and a hosted Auto Router policy.
 
 ## Install
 
@@ -8,69 +16,73 @@
 npm install @mupt-ai/dari-router
 ```
 
-Or with Bun:
+The package is ESM and requires Node.js 22.19 or later, or Bun.
 
-```bash
-bun add @mupt-ai/dari-router
-```
-
-The package is ESM and requires Node.js 22.19 or later, or Bun. The example below uses Bun; with Node.js, pass the same `router.fetch` handler to a web framework or adapter that supports standard `Request` and `Response` objects.
-
-## Quick Start
-
-Create `server.ts`:
+## Minimal router
 
 ```ts
-import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 
-const apiKey = process.env.OPENAI_API_KEY;
-if (!apiKey) throw new Error("OPENAI_API_KEY is required");
-
-const pi = await createPiRuntime({ apiKey });
-const router = createRouter({
-  runtime: pi,
-  models: [
-    pi.model("openai/gpt-5.4-mini"),
-    pi.model("openai/gpt-5.4"),
-  ],
-  policy: ({ request, candidates }) => {
-    const preferred = JSON.stringify(request.items).length > 500
-      ? "openai/gpt-5.4"
-      : "openai/gpt-5.4-mini";
-    const selected = candidates.find((candidate) => candidate.id === preferred)
-      ?? candidates[0]!;
-    return { model: selected.id, reason: "Use the larger model for longer prompts." };
+const executor: RouterExecutor = {
+  execute({ model }) {
+    return {
+      type: "complete",
+      output: {
+        content: [{ type: "text", text: `Served by ${model.id}` }],
+        finishReason: "stop",
+      },
+    };
   },
+};
+
+const router = createRouter({
+  models: [{ id: "demo/model", executor: "demo" }],
+  executors: { demo: executor },
+  policy: ({ candidates }) => ({
+    model: candidates[0]!.id,
+    reason: "Use the only eligible candidate.",
+  }),
 });
 
 Bun.serve({ port: 3000, fetch: router.fetch });
 ```
 
-```bash
-OPENAI_API_KEY="your-key" bun run server.ts
+Send `POST /v1/chat/completions` or `POST /v1/messages`. The response uses the request's protocol and reports the selected model in routing metadata.
+
+## Pi execution
+
+Use the built-in runtime when your models are in Pi's catalog:
+
+```ts
+import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+
+const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+const router = createRouter({
+  executor: pi,
+  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  policy: ({ candidates }) => ({ model: candidates[0]!.id }),
+});
 ```
 
-Then send a request:
+Credentials are supplied by your application. The runtime does not read environment variables itself. See the [framework documentation](https://docs.dari.dev/framework/overview).
 
-```bash
-curl http://localhost:3000/v1/chat/completions \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"my-router","messages":[{"role":"user","content":"Explain cache locality."}]}'
+## Explicit advanced boundaries
+
+The root API is the end-to-end framework. Deterministic preparation, cache-aware evidence, selector parsing, and anonymous actions are under `/policy-engine`:
+
+```ts
+import { prepareRoute, finalizeRoute } from "@mupt-ai/dari-router/policy-engine";
 ```
 
-The response includes the selected model in `dari_routing` and the `X-Router-Selected-Model` header. The same handler accepts Anthropic Messages requests at `/v1/messages`.
+Pure OpenAI/Anthropic adapters and continuation-state helpers are under `/protocols`:
 
-## Choose How To Route And Execute
+```ts
+import { openAIChatRequest, anthropicRequest } from "@mupt-ai/dari-router/protocols";
+```
 
-A policy receives the normalized request and the models that can satisfy it, then returns the model to use. It can be a synchronous heuristic, an asynchronous service, an LLM selector created with `createDariRoutingPolicy()`, or Dari's hosted policy created with `createAutoRouter()`.
+Most applications should use `createRouter`. Use `router.evaluatePolicy()` for stateless previews and `router.select()` when you need the same lease-aware selection used by `router.fetch()`.
 
-The included Pi runtime is the provider adapter: it turns a selected model into a provider API call using credentials supplied by your application. Custom executors let individual models use another SDK or transport. The framework also supports capability filtering, streaming, lifecycle hooks, multi-turn leases, and opt-in cross-model fallback.
-
-Read the [Dari Router Framework documentation](https://docs.dari.dev/framework/overview) for models, policies, protocols, custom executors, and production operations.
-
-## Contributing From Source
-
-These commands are for contributors working in a source checkout; they are not package scripts available after npm installation.
+## Development
 
 ```bash
 bun install --frozen-lockfile
@@ -78,7 +90,5 @@ bun run typecheck
 bun test
 bun run build
 ```
-
-## License
 
 Apache-2.0. See [LICENSE](LICENSE).

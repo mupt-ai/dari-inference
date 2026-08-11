@@ -4,10 +4,10 @@ import {
   createAutoRouter,
   createRouter,
   RouterFrameworkError,
-  type ChatCompletionRequest,
   type RouterCompletion,
   type RouterModel,
 } from "../src/index.js";
+import type { ChatCompletionRequest } from "../src/policy-engine.js";
 
 const MINI = "openai/gpt-4.1-mini";
 const SONNET = "anthropic/claude-sonnet-4-6";

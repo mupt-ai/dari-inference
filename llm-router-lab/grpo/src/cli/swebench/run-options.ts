@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
-import { FIXED_TURN_COST_PROJECTED_TURNS } from "@mupt-ai/dari-router";
+import { FIXED_TURN_COST_PROJECTED_TURNS } from "@mupt-ai/dari-router/policy-engine";
 
 import { DEFAULT_SWEBENCH_MAX_TURNS } from "../../adapters/swebench/defaults.js";
 import { defaultRunId } from "../../utils/ids.js";

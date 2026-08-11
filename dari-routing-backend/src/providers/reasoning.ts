@@ -1,4 +1,4 @@
-import type { ReasoningEffort } from "@mupt-ai/dari-router";
+import type { ReasoningEffort } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
 

@@ -1,4 +1,5 @@
-import { encodeOpenAIReasoningSignature } from "@mupt-ai/dari-router";
+import { encodeOpenAIReasoningSignature } from "@mupt-ai/dari-router/protocols";
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../http/errors";
 import type {
@@ -375,4 +376,3 @@ function zeroUsage(): Record<string, unknown> {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
 }
-import { isRecord } from "@mupt-ai/dari-router";

@@ -1,4 +1,4 @@
-import type { HardCapability } from "@mupt-ai/dari-router";
+import type { HardCapability } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionItem, InteractionRequest } from "./types";
 
 export function requiredCapabilitiesFor(

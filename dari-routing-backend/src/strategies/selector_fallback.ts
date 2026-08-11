@@ -1,4 +1,4 @@
-import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router";
+import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../http/errors";
 import { scrubSecrets } from "../telemetry/scrub";

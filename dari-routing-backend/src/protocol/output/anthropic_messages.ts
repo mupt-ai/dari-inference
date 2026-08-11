@@ -1,4 +1,4 @@
-import type { RoutingDecision } from "@mupt-ai/dari-router";
+import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";
 
 import type { InteractionOutput, InteractionRequest } from "../../interaction/types";
 import {

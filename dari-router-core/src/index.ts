@@ -1,37 +1,67 @@
-export * from "./types.js";
-export * from "./errors.js";
-export * from "./json.js";
-export * from "./model_ids.js";
-export * from "./cache_behavior.js";
-export * from "./cache_scope.js";
-export * from "./fixed_turn_cost_config.js";
-export * from "./cost.js";
-export * from "./fingerprint.js";
-export * from "./compatibility.js";
-export * from "./cache_switch_decision.js";
-export * from "./candidate_pruning.js";
-export * from "./candidate_resolution.js";
-export * from "./previous_decision.js";
-export * from "./prompts.js";
-export * from "./selector_input.js";
-export * from "./selector_truncation.js";
-export * from "./routing_history.js";
-export * from "./selector_request.js";
-export * from "./selector_wire.js";
-export * from "./selector_parse.js";
-export * from "./anonymous_actions.js";
-export * from "./route.js";
-export * from "./framework_error.js";
-export * from "./framework_types.js";
-export * from "./continuation_state.js";
-export * from "./portable_reasoning_state.js";
-export * from "./framework_models.js";
-export * from "./framework_router.js";
-export * from "./pi_runtime.js";
-export * from "./pi_reasoning_signature.js";
-// The protocol modules' SSE stream writers are framework_router plumbing, not
-// public API; only the request/response codecs are re-exported.
-export { openAIChatRequest, openAIChatResponse } from "./protocol_openai_chat.js";
-export { anthropicRequest, anthropicResponse } from "./protocol_anthropic.js";
-export * from "./dari_policy.js";
-export * from "./auto_router.js";
+// Stable framework API. Advanced policy-engine and protocol helpers live in
+// explicit subpath exports so the root remains discoverable and refactorable.
+export {
+  createRouter,
+} from "./framework_router.js";
+export {
+  createPiRuntime,
+} from "./pi_runtime.js";
+export {
+  createAutoRouter,
+} from "./auto_router.js";
+
+export type {
+  RouterProtocol,
+  RouterTextContent,
+  RouterImageContent,
+  RouterContent,
+  RouterMessageItem,
+  RouterToolCallItem,
+  RouterToolResultItem,
+  RouterHostedToolCallStatus,
+  RouterHostedToolCallItem,
+  RouterReasoningItem,
+  RouterInputItem,
+  RouterTool,
+  RouterToolChoice,
+  RouterResponseFormat,
+  RouterRequest,
+  RouterModelCapabilities,
+  RouterModel,
+  RouterCandidate,
+  RoutingPolicyInput,
+  RoutingPolicyDecision,
+  RoutingPolicy,
+  RouterSelection,
+  RouterUsage,
+  RouterFinishReason,
+  RouterOutputText,
+  RouterOutputToolCall,
+  RouterOutputReasoning,
+  RouterOutputHostedToolCall,
+  RouterOutputItem,
+  RouterCompletion,
+  RouterStreamEvent,
+  RouterExecutorResult,
+  RouterExecutorInput,
+  RouterExecutor,
+  CreateRouterOptions,
+  Router,
+  RouterLease,
+  LeaseStore,
+  RouterHookResult,
+  RouterHooks,
+  RouterFallbackConfig,
+} from "./framework_types.js";
+export type {
+  CreatePiRuntimeOptions,
+  PiApiKey,
+  PiCredentialInput,
+  PiModelRegistry,
+  PiRouterModelOptions,
+  PiRuntime,
+} from "./pi_runtime.js";
+export type { CreateAutoRouterOptions } from "./auto_router.js";
+export type { ReasoningEffort } from "./types.js";
+export { RouterFrameworkError } from "./framework_error.js";
+export type { RouterFrameworkErrorKind } from "./framework_error.js";

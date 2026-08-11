@@ -2,7 +2,7 @@ import type {
   Provider,
   ReasoningEffort,
   RoutingStrategy,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { PostHog, type PostHogOptions } from "posthog-node";
 
 import type { SourceProtocol } from "../interaction/types";

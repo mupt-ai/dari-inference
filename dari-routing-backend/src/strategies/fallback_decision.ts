@@ -2,7 +2,7 @@ import {
   providerForModel,
   type RoutingCandidate,
   type RoutingDecision,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 export function deriveFallbackDecision(args: {
   candidates: RoutingCandidate[];

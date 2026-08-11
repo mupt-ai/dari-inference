@@ -300,11 +300,13 @@ test("onError receives the normalized error and the served selection", async () 
     policy: () => ({ model: RICH, reasoningEffort: "high" }),
     executors: { mock: { execute: () => { throw new Error("upstream unavailable"); } } },
     hooks: {
-      onError: (error, selection) => observed.push({
-        code: error.code,
-        message: error.message,
-        model: selection.decision.selectedModel,
-      }),
+      onError: (error, selection) => {
+        observed.push({
+          code: error.code,
+          message: error.message,
+          model: selection.decision.selectedModel,
+        });
+      },
     },
   });
 

@@ -296,7 +296,9 @@ export type RouterExecutor<Metadata = unknown> = {
 export type CreateRouterOptions<Metadata = unknown> = {
   models: readonly RouterModel<Metadata>[];
   policy: RoutingPolicy<Metadata>;
-  runtime?: RouterExecutor<Metadata>;
+  // Executor used by models that do not name one explicitly.
+  executor?: RouterExecutor<Metadata>;
+  // Named executors for models that need a per-model override.
   executors?: Readonly<Record<string, RouterExecutor<Metadata>>>;
   generateId?: () => string;
   // Pluggable lease store. When omitted, createRouter uses an in-memory
@@ -314,7 +316,11 @@ export type CreateRouterOptions<Metadata = unknown> = {
 
 export type Router<Metadata = unknown> = {
   readonly models: readonly RouterCandidate<Metadata>[];
+  // Authoritative serving selection. Applies and commits leases and fires
+  // onSelection after a successful selection.
   select(request: RouterRequest, signal?: AbortSignal): Promise<RouterSelection<Metadata>>;
+  // Stateless policy inspection. Does not read or mutate leases or fire hooks.
+  evaluatePolicy(request: RouterRequest, signal?: AbortSignal): Promise<RouterSelection<Metadata>>;
   fetch(request: Request): Promise<Response>;
 };
 
@@ -344,12 +350,20 @@ export interface LeaseStore {
 // hooks receive the selection actually served: after a successful fallback
 // its decision names the fallback model, states the fallback in its reason,
 // and carries no leaseTurnsRemaining (the primary's lease was released).
+export type RouterHookResult = void | Promise<void>;
+
 export type RouterHooks<Metadata = unknown> = {
   // Fires after a successful selection (including lease short-circuits).
-  onSelection?(selection: RouterSelection<Metadata>, request: RouterRequest): void;
+  onSelection?(
+    selection: RouterSelection<Metadata>,
+    request: RouterRequest,
+  ): RouterHookResult;
   // Fires after a successful completion (non-streaming). For streaming
   // completions, use onStreamClose which fires when the stream finishes.
-  onCompletion?(completion: RouterCompletion, selection: RouterSelection<Metadata>): void;
+  onCompletion?(
+    completion: RouterCompletion,
+    selection: RouterSelection<Metadata>,
+  ): RouterHookResult;
   // Fires when a stream finishes successfully or with an error. The
   // completion deliberately carries content: [] — the router does not buffer
   // streamed output; only finishReason and usage are populated.
@@ -357,9 +371,12 @@ export type RouterHooks<Metadata = unknown> = {
     completion: RouterCompletion | null,
     selection: RouterSelection<Metadata>,
     error: RouterFrameworkError | null,
-  ): void;
+  ): RouterHookResult;
   // Fires when the executor or stream fails.
-  onError?(error: RouterFrameworkError, selection: RouterSelection<Metadata>): void;
+  onError?(
+    error: RouterFrameworkError,
+    selection: RouterSelection<Metadata>,
+  ): RouterHookResult;
 };
 
 // Executor-failure fallback for createRouter. Distinct from the phased API's

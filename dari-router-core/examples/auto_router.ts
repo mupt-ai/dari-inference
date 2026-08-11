@@ -22,7 +22,7 @@ const router = createRouter({
     pi.model("anthropic/claude-sonnet-5"),
   ],
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
-  runtime: pi,
+  executor: pi,
 });
 
 const response = await router.fetch(

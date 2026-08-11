@@ -336,7 +336,9 @@ test("fallback serves streamed responses and reports its own model and effort", 
     },
     fallback: { enabled: true },
     hooks: {
-      onStreamClose: (_completion, selection) => streamCloseDecisions.push(selection.decision),
+      onStreamClose: (_completion, selection) => {
+        streamCloseDecisions.push(selection.decision);
+      },
     },
   });
 

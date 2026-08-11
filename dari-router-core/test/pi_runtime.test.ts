@@ -9,16 +9,16 @@ import type {
 } from "@mupt-ai/pi-ai";
 
 import {
-  createDariRoutingPolicy,
   createPiRuntime,
   createRouter,
-  encodeProviderContinuationState,
   type PiCredentialInput,
   type PiModelRegistry,
   type PiRuntime,
   type RouterCompletion,
   type RouterRequest,
 } from "../src/index.js";
+import { createDariRoutingPolicy } from "../src/policy-engine.js";
+import { encodeProviderContinuationState } from "../src/protocols.js";
 import { piContext } from "../src/pi_context.js";
 import { piOptions } from "../src/pi_options.js";
 import {
@@ -79,7 +79,7 @@ test("Pi runtime executes a declared model end to end without a custom executor"
   const declared = runtime.model(OPENAI_ID);
   const router = createRouter({
     models: [declared],
-    runtime,
+        executor: runtime,
     policy: ({ candidates }) => ({
       model: candidates[0]!.id,
       reasoningEffort: "high",
@@ -131,7 +131,6 @@ test("Pi runtime executes a declared model end to end without a custom executor"
     choices: [{ message: { content: "done" } }],
   });
   expect(declared).toMatchObject({
-    executor: "pi",
     provider: "openai",
     api: "openai-responses",
     reasoningEfforts: ["off", "minimal", "low", "medium", "high"],
@@ -304,7 +303,7 @@ test("Pi streams reasoning as OpenAI reasoning_content and reasoning_details", a
   const runtime = await createPiRuntime({ registry, apiKey: "test-key" });
   const router = createRouter({
     models: [runtime.model(OPENAI_ID)],
-    runtime,
+        executor: runtime,
     policy: ({ candidates }) => ({ model: candidates[0]!.id, reasoningEffort: "high" }),
   });
 
@@ -426,7 +425,7 @@ test("stream onStreamClose hook fires on successful stream completion", async ()
   let streamCloseError: unknown = null;
   const router = createRouter({
     models: [runtime.model(OPENAI_ID)],
-    runtime,
+        executor: runtime,
     policy: ({ candidates }) => ({ model: candidates[0]!.id }),
     hooks: {
       onStreamClose: (completion, _selection, error) => {
@@ -519,7 +518,7 @@ test("Dari policy uses the same Pi runtime for selector and model execution", as
   const router = createRouter({
     models: [runtime.model(ANTHROPIC_ID)],
     policy,
-    runtime,
+    executor: runtime,
   });
 
   const response = await router.fetch(jsonRequest("/v1/chat/completions", {
@@ -563,12 +562,12 @@ test("Pi replays same-provider continuation and degrades cross-provider reasonin
   });
   const openaiRouter = createRouter({
     models: [runtime.model(OPENAI_ID)],
-    runtime,
+    executor: runtime,
     policy: ({ candidates }) => ({ model: candidates[0]!.id, reasoningEffort: "high", reason: "openai" }),
   });
   const anthropicRouter = createRouter({
     models: [runtime.model(ANTHROPIC_ID)],
-    runtime,
+    executor: runtime,
     policy: ({ candidates }) => ({ model: candidates[0]!.id, reasoningEffort: "off", reason: "anthropic" }),
   });
   const history = {

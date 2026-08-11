@@ -1,107 +1,68 @@
 ---
 title: "Protocols And Streaming"
-description: "The shared OpenAI and Anthropic request, response, and stream contract."
+description: "Use OpenAI Chat Completions and Anthropic Messages with one normalized router."
 icon: "signal"
 ---
 
-`router.fetch()` accepts two HTTP protocols and normalizes both into a `RouterRequest` before the policy or executor sees them.
+`router.fetch()` accepts `POST` requests in either protocol and returns the same protocol in the response.
 
 | Protocol | Paths |
 | --- | --- |
-| OpenAI Chat Completions | `/v1/chat/completions`, `/chat/completions` |
-| Anthropic Messages | `/v1/messages`, `/messages` |
+| OpenAI Chat Completions | `/v1/chat/completions` and `/chat/completions` |
+| Anthropic Messages | `/v1/messages` and `/messages` |
 
-Requests must be `POST` with a JSON body. Responses use the same protocol as the request.
+Unknown paths return not-found errors. Known paths require `POST`.
 
-## Normalized Request
+## Pure request adapters
 
-`RouterRequest.items` is the canonical ordered conversation — messages, tool calls, tool results, prior-turn reasoning, and hosted tool calls. Tools, generation settings, reasoning, response format, metadata, and the stream flag are separate normalized fields.
-
-The shared contract covers system/developer/user/assistant/tool messages, text and image input (image `detail` is `auto`, `low`, or `high`), function tools with choice controls, temperature/top-p/token limits/stop sequences, reasoning controls, text/JSON output formats, metadata, and streaming.
-
-### Pure Adapters
-
-Normalize without HTTP dispatch:
+The `/protocols` subpath exposes adapters without HTTP dispatch:
 
 ```ts
-import { anthropicRequest, openAIChatRequest } from "@mupt-ai/dari-router";
+import { anthropicRequest, openAIChatRequest } from "@mupt-ai/dari-router/protocols";
 
-const openAI = openAIChatRequest({ model: "my-router", messages: [{ role: "user", content: "Hello" }] });
-const anthropic = anthropicRequest({ model: "my-router", max_tokens: 256, messages: [{ role: "user", content: "Hello" }] });
+const openAI = openAIChatRequest({
+  model: "my-router",
+  messages: [{ role: "user", content: "Hello" }],
+});
+const anthropic = anthropicRequest({
+  model: "my-router",
+  max_tokens: 256,
+  messages: [{ role: "user", content: "Hello" }],
+});
 ```
 
-The incoming `model` becomes `request.requestedModel` but doesn't force the policy to choose a matching candidate.
+Both become a `RouterRequest`. Its `items` preserve messages, tool calls, tool results, reasoning, and hosted tool calls; tools, generation controls, reasoning, response format, metadata, cache key, and streaming remain separate fields. The incoming model is `requestedModel`; it does not force the policy's selection.
 
-## Inspect The Selection
+## Responses and routing metadata
 
-<Tabs>
-  <Tab title="OpenAI">
-    ```json
-    {
-      "dari_routing": {
-        "requested_model": "my-router",
-        "selected_model": "openai/gpt-5.4-mini",
-        "reasoning_effort": "off",
-        "reason": "Use the smaller model for plain text."
-      }
-    }
-    ```
-    Headers:
-    ```
-    X-Router-Selected-Model: openai/gpt-5.4-mini
-    X-Router-Reasoning-Effort: off
-    ```
-  </Tab>
-  <Tab title="Anthropic">
-    The same `dari_routing` object appears on the response body, and in streams on the `message` object inside `message_start`.
-  </Tab>
-</Tabs>
-
-`requested_model` echoes the `model` the caller sent; `selected_model` is the model that served. The field matches the [Managed Platform's](/router/send-chat-completions) wire shape, minus the platform-only `conversation_id`. OpenAI streams include `dari_routing` in the first completion chunk.
+The response includes a `dari_routing` object with the requested model, selected model, reasoning effort, and policy reason. Headers include `X-Router-Selected-Model` and, when available, `X-Router-Reasoning-Effort`. Streaming responses include routing metadata in their initial protocol event.
 
 ## Streaming
 
-Set `stream: true` in either protocol. Router Core translates executor events into the caller's SSE format. It primes the stream before committing the HTTP response, so provider connection failures return a normal JSON error.
+Set `stream: true`. Router Core translates normalized executor events into the caller's SSE format and primes the stream before committing headers, so failures before provider output are ordinary JSON errors. After commitment, failures become protocol stream errors. Cancellation aborts the policy/executor signal and closes the executor iterator.
 
-OpenAI `stream_options` is accepted for ecosystem compatibility and ignored — usage is always emitted. Matching OpenAI's shape, streamed usage arrives after the finish chunk in a final chunk with an empty `choices` array, before `data: [DONE]`.
+OpenAI `stream_options` is accepted for compatibility; usage is emitted in the final usage chunk. Anthropic receives its normal message event sequence.
 
-After headers are committed, stream failures are emitted as SSE error events. An empty assistant reply yields a terminal finish event with no content.
+## Tools and images
 
-The policy and executor share one abort signal — request or response-body cancellation aborts both and closes the stream iterator.
+The portable contract supports function tools, tool choice, tool results, images, and structured output. The executor must advertise the relevant capability. Hosted `web_search` items are provider-native and replayable; OpenAI can serialize them, while Anthropic Messages cannot represent them and fails closed if one reaches Anthropic output.
 
-## Tools
+## Reasoning and continuation
 
-Both protocols normalize tool declarations, choice controls, assistant calls, and results. Arguments may be a JSON string or object in the normalized contract.
+Reasoning is normalized across providers. OpenAI responses use `reasoning_content` and `reasoning_details`; Anthropic responses use thinking blocks. Provider continuations are tagged with their source identity and are not replayed across incompatible providers. When readable reasoning has no provider continuation, the router wraps it in a portable `dari-ir-v1` envelope — a versioned, base64 JSON capsule that lets the next request carry prior reasoning without inventing provider-native signatures the provider could not parse.
 
-Stream validation: tool calls must start before their argument deltas and end before `finish`. Anthropic output is serialized into sequential content blocks even when an executor produces overlapping tool calls.
-
-### Hosted Tools
-
-Provider-hosted `web_search` calls are part of the contract on the OpenAI protocol — they serialize as function-style tool calls named `web_search` whose arguments carry the provider's replayable payload. The Anthropic serialization cannot represent them: output containing a hosted tool call on `/v1/messages` fails with a `configuration` error (`hosted_tool_call_unrepresentable`), so route hosted-tool models over the OpenAI protocol.
-
-## Reasoning
-
-Reasoning is part of the shared contract. OpenAI callers receive readable thinking as `reasoning_content` (streamed as deltas) and encrypted continuations as `reasoning_details`; Anthropic callers receive `thinking` blocks. Every Anthropic thinking block gets a signature — the provider continuation when one exists, otherwise a portable `dari-ir-v1` envelope so the block replays through the request parser. Redacted thinking has no streamable text and is emitted as one complete `redacted_thinking` block.
-
-## Unsupported Features
-
-Router Core implements a shared subset, not full parity. OpenAI Responses, audio, logprobs, multiple choices, prediction, MCP servers, and other provider-specific features are outside this HTTP handler.
-
-<Accordion title="Recognized but rejected fields fail with validation errors">
-A custom executor can use provider-specific features outside `router.fetch`, but those features don't become part of the portable request contract.
-</Accordion>
+The `/protocols` entry point exposes protocol and continuation types for custom adapters. Preserve continuation fields when forwarding a request; do not invent provider signatures.
 
 ## Errors
 
-Framework failures use `RouterFrameworkError` with a `kind` identifying the boundary and a `code` for the condition.
+Framework errors are represented by `RouterFrameworkError` and serialized in the caller's protocol shape. Common boundaries are:
 
 | Kind | Meaning |
 | --- | --- |
-| `invalid_request` | Malformed input or no eligible model |
-| `not_found` | Unknown path |
-| `configuration` | Invalid models, executors, selector, or runtime setup |
-| `policy` | Policy failure or invalid selection |
-| `executor` | Provider setup, output, or stream failure |
-| `cancelled` | Work aborted before the response was committed |
+| `invalid_request` | Malformed request or no eligible model |
+| `configuration` | Invalid router, model, executor, or protocol setup |
+| `policy` | Policy failure or invalid decision |
+| `executor` | Provider or output failure |
+| `cancelled` | Work aborted before response commitment |
 
-Config is checked at `createRouter()` time. Input, policy output, and executor output are checked at each boundary. HTTP errors are serialized in the caller's protocol shape. A known route with a non-`POST` method returns `405` with an `Allow: POST` header.
+The framework implements a portable subset rather than every provider-specific feature. Unsupported fields are rejected instead of silently disappearing.

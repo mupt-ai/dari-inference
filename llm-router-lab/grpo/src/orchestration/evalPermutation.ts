@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { jsonRecord, requiredString } from "@mupt-ai/dari-router";
+import { jsonRecord, requiredString } from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
 import {

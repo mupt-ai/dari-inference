@@ -292,4 +292,4 @@ function sendProviderError(
     error: { type: "api_error", message: "Provider request failed." },
   });
 }
-import { isRecord, type RoutingDecision } from "@mupt-ai/dari-router";
+import { isRecord, type RoutingDecision } from "@mupt-ai/dari-router/policy-engine";

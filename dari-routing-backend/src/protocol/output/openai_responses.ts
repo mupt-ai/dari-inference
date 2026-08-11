@@ -27,4 +27,4 @@ export function openAIResponsesResponse(args: {
     dari_routing: openAIResponsesRouting(args.routing, args.conversationId),
   };
 }
-import type { RoutingDecision } from "@mupt-ai/dari-router";
+import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";

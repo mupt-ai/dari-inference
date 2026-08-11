@@ -62,8 +62,9 @@ test("lease short-circuit serves the same model without calling the policy", asy
   expect(servedModel(fourth)).toBe(RICH);
 });
 
-test("select inspection does not consume or commit leases", async () => {
+test("select is the same lease-aware selection primitive used by fetch", async () => {
   let policyCalls = 0;
+  const selectedReasons: string[] = [];
   const router = createRouter({
     models: [RICH_MODEL],
     policy: () => {
@@ -71,19 +72,48 @@ test("select inspection does not consume or commit leases", async () => {
       return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
     },
     executors: { mock: textExecutor("hi") },
+    hooks: {
+      onSelection: (selection) => {
+        selectedReasons.push(selection.decision.reason);
+      },
+    },
+  });
+
+  const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-select" };
+  const request = { ...openAIChatRequest(body), stream: false };
+
+  await router.select(request);
+  await router.select(request);
+  const response = await router.fetch(jsonRequest("/v1/chat/completions", body));
+
+  expect(policyCalls).toBe(1);
+  expect(selectedReasons).toHaveLength(3);
+  expect(selectedReasons.slice(1).every((reason) => reason.startsWith("Serving committed lease"))).toBe(true);
+  expect(servedModel(response)).toBe(RICH);
+});
+
+test("evaluatePolicy inspects policy without leases or hooks", async () => {
+  let policyCalls = 0;
+  let hookCalls = 0;
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: () => {
+      policyCalls += 1;
+      return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 5 };
+    },
+    executors: { mock: textExecutor("hi") },
+    hooks: { onSelection: () => { hookCalls += 1; } },
   });
 
   const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conv-inspect" };
   const request = { ...openAIChatRequest(body), stream: false };
 
-  // Inspecting via select() must not commit a lease...
-  await router.select(request, new AbortController().signal);
-  await router.select(request, new AbortController().signal);
+  await router.evaluatePolicy(request);
+  await router.evaluatePolicy(request);
+  await router.fetch(jsonRequest("/v1/chat/completions", body));
 
-  // ...so a later fetch still calls the policy (no lease short-circuit).
-  const response = await router.fetch(jsonRequest("/v1/chat/completions", body));
   expect(policyCalls).toBe(3);
-  expect(servedModel(response)).toBe(RICH);
+  expect(hookCalls).toBe(1);
 });
 
 test("lease is not applied without a cacheKey", async () => {
@@ -290,9 +320,15 @@ test("hooks fire on selection, completion, and error", async () => {
     policy: () => ({ model: RICH, reasoningEffort: "high" }),
     executors: { mock: textExecutor("result") },
     hooks: {
-      onSelection: (selection) => selections.push(selection.decision.selectedModel),
-      onCompletion: (completion) => completions.push(completion.content[0]?.type === "text" ? completion.content[0].text : ""),
-      onError: (error) => errors.push(error.code),
+      onSelection: (selection) => {
+        selections.push(selection.decision.selectedModel);
+      },
+      onCompletion: (completion) => {
+        completions.push(completion.content[0]?.type === "text" ? completion.content[0].text : "");
+      },
+      onError: (error) => {
+        errors.push(error.code);
+      },
     },
   });
 
@@ -364,8 +400,12 @@ test("fallback reports an honest selection to payloads and hooks", async () => {
     },
     fallback: { enabled: true },
     hooks: {
-      onSelection: (selection) => selectionDecisions.push(selection.decision),
-      onCompletion: (_completion, selection) => completionDecisions.push(selection.decision),
+      onSelection: (selection) => {
+        selectionDecisions.push(selection.decision);
+      },
+      onCompletion: (_completion, selection) => {
+        completionDecisions.push(selection.decision);
+      },
     },
   });
 
@@ -397,6 +437,33 @@ test("fallback reports an honest selection to payloads and hooks", async () => {
     reasoningEffort: "high",
     reason: "Fell back to 'fallback/model' after executor for 'rich/model' failed. Original reason: primary is best",
   }]);
+});
+
+test("rejecting async hooks never affect responses or become unhandled rejections", async () => {
+  let unhandled = 0;
+  const onUnhandled = () => { unhandled += 1; };
+  process.on("unhandledRejection", onUnhandled);
+  const router = createRouter({
+    models: [RICH_MODEL],
+    policy: () => ({ model: RICH, reasoningEffort: "high" }),
+    executors: { mock: textExecutor("still served") },
+    hooks: {
+      onSelection: async () => { throw new Error("onSelection rejected"); },
+      onCompletion: async () => { throw new Error("onCompletion rejected"); },
+    },
+  });
+
+  try {
+    const response = await router.fetch(jsonRequest("/v1/chat/completions", {
+      model: "my-router",
+      messages: [{ role: "user", content: "hello" }],
+    }));
+    expect(response.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(unhandled).toBe(0);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
 });
 
 test("throwing hooks never affect non-streaming responses", async () => {

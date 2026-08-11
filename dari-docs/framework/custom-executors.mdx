@@ -1,23 +1,21 @@
 ---
 title: "Custom Executors"
-description: "Call models or transports outside the built-in Pi runtime."
+description: "Connect models to your own SDK, service, or transport."
 icon: "code"
 ---
 
-A custom executor replaces provider execution for one or more model declarations. Use one when a model isn't in Pi's catalog, needs a private transport, or requires provider-specific behavior outside the shared HTTP contract.
+An executor runs a selected candidate. Use one when your provider is not in Pi's catalog, your application has a private gateway, or you need a specialized SDK.
 
-Policies stay independent — they choose a model, Router Core dispatches to whatever executor that model declares.
-
-## Return A Completion
+## Completion executor
 
 ```ts
 import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 
-const acmeExecutor: RouterExecutor = {
+const acme: RouterExecutor = {
   async execute({ request, model, decision, signal }) {
-    const result = await acme.generate({
+    const result = await acmeSdk.generate({
       model: model.id,
-      input: request.items,
+      items: request.items,
       reasoningEffort: decision.reasoningEffort,
       signal,
     });
@@ -33,52 +31,28 @@ const acmeExecutor: RouterExecutor = {
 };
 
 const router = createRouter({
-  models: [{ id: "acme/private-model", executor: "acme" }],
+  models: [{ id: "acme/private", executor: "acme" }],
   policy: ({ candidates }) => ({ model: candidates[0]!.id }),
-  executors: { acme: acmeExecutor },
+  executors: { acme },
 });
 ```
 
-Completion content can include text, tool calls, reasoning, and hosted `web_search` calls. Finish reason must be `stop`, `length`, or `tool_calls`.
+The executor receives the normalized `RouterRequest`, the selected candidate, the validated decision, and an abort signal. A completion can contain text, tool calls, reasoning, and hosted tool calls. Its finish reason is `stop`, `length`, or `tool_calls`.
 
-## Return A Stream
+## Streaming executor
 
-<Accordion title="Stream event types">
-The normalized stream contract uses seven event types:
-
-```ts
-type RouterStreamEvent =
-  | { type: "text_delta"; index: number; delta: string }
-  | { type: "tool_call_start"; index: number; id: string; name: string }
-  | { type: "tool_call_delta"; index: number; delta: string }
-  | { type: "tool_call_end"; index: number }
-  | { type: "reasoning_delta"; index: number; delta: string }
-  | {
-      type: "reasoning_end";
-      index: number;
-      redacted?: boolean;
-      source?: RouterProviderIdentity;
-      itemId?: string;
-      continuation?: ProviderContinuationState;
-    }
-  | { type: "finish"; finishReason: "stop" | "length" | "tool_calls"; usage?: RouterUsage };
-```
-
-`reasoning_delta` streams readable thinking text; `reasoning_end` closes the block and may carry the provider identity and stable item ID used to sign plain reasoning, or an encrypted `continuation`. Redacted thinking is a bare `reasoning_end` with `redacted: true` and no prior deltas.
-
-Router Core validates ordering: tool calls must start before their deltas end, an index can't mix text, reasoning, and open tool calls, open tools and open reasoning blocks must close before `finish`, and nothing follows `finish`.
-</Accordion>
+Return an async iterable when `request.stream` is true:
 
 ```ts
-const streamingExecutor: RouterExecutor = {
-  execute() {
+const executor: RouterExecutor = {
+  execute({ request }) {
+    if (!request.stream) throw new Error("This example only streams");
     return {
       type: "stream",
       events: {
         async *[Symbol.asyncIterator]() {
           yield { type: "text_delta", index: 0, delta: "Hello" } as const;
-          yield { type: "text_delta", index: 0, delta: " world" } as const;
-          yield { type: "finish", finishReason: "stop", usage: { inputTokens: 10, outputTokens: 2 } } as const;
+          yield { type: "finish", finishReason: "stop" } as const;
         },
       },
     };
@@ -86,45 +60,40 @@ const streamingExecutor: RouterExecutor = {
 };
 ```
 
-## Declare Capabilities
+The event sequence must be valid: start tool calls before their deltas, close tools and reasoning before `finish`, and emit nothing after `finish`. The full event union is exported as `RouterStreamEvent`.
 
-Custom models need explicit capability metadata so Router Core knows which requests they can handle:
+## Model metadata
+
+Custom models should declare the capabilities they genuinely support:
 
 ```ts
-import type { RouterModel } from "@mupt-ai/dari-router";
-
 const model = {
-  id: "acme/private-model",
+  id: "acme/private",
   executor: "acme",
   provider: "acme",
   api: "private-rpc",
-  reasoningEfforts: ["off", "high"],
-  defaultReasoningEffort: "off",
-  capabilities: { imageInput: true, toolUse: true, structuredOutput: true, streaming: true },
-} satisfies RouterModel;
+  reasoningEfforts: ["off"],
+  capabilities: { streaming: true, toolUse: false, imageInput: false, structuredOutput: false },
+} as const;
 ```
 
-The `satisfies RouterModel` ascription matters for standalone declarations: without it, `reasoningEfforts` infers as `string[]` and the object no longer type-checks when passed to `createRouter`. Objects written inline inside `models: [...]` are contextually typed and don't need it.
+Capability metadata controls eligibility. It does not add features to your transport; your executor must implement the contract it advertises.
 
-When omitted: provider defaults to the prefix before `/`, API defaults to the executor name, reasoning efforts default to `["off"]`, all capabilities default to `false`.
+## Cancellation and cleanup
 
-## Cancellation And Cleanup
+Propagate `signal` to the SDK. Request cancellation and response-body cancellation abort it. For streams, release resources in `finally`; Router Core closes an async iterator when a stream ends early.
 
-The executor receives the same `AbortSignal` as the policy. Request cancellation or response-body cancellation abort it. Router Core calls `return()` on the stream iterator when streaming ends early. Release transport resources in a `finally` block.
+## Fallback
 
-## Retry And Fallback
-
-The executor owns same-model retries — Router Core doesn't classify provider errors or decide what's retryable.
-
-Cross-model fallback belongs to `createRouter`: with `fallback: { enabled: true }`, when the selected model's executor call fails, the router retries once on the first other eligible candidate before returning an error. `requiresDifferentProvider: true` restricts the fallback to another provider. The response reports the model that actually served — in `dari_routing` and the `X-Router-Selected-Model` header — and if the fallback model doesn't support the decision's reasoning effort, its own default effort is used. A lease pinning the failed primary is dropped so the next turn selects fresh.
+Same-model retries belong to your executor. To retry once on another eligible candidate:
 
 ```ts
 const router = createRouter({
   models,
   policy,
-  runtime: pi,
+  executors: { acme },
   fallback: { enabled: true, requiresDifferentProvider: true },
 });
 ```
 
-For richer behavior — error classification, retry budgets, billing-aware fallback chains — host the phased API yourself or use the [Managed Platform](/router/overview).
+`requiresDifferentProvider` restricts the retry to another provider. The response, hooks, and routing metadata report the model that actually served. A failed primary's lease is removed. For retry budgets, error classification, or multi-step recovery, own that orchestration outside `createRouter`.

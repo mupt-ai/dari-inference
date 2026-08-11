@@ -19,7 +19,7 @@ import {
   type RoutingCandidate,
   type RoutingDecision,
   type SelectorInput,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { internalBackendFetch } from "../platform/internal_backend";

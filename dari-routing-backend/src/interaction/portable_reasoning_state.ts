@@ -2,11 +2,11 @@ import {
   decodeUntrustedPortableReasoningState as coreDecode,
   encodePortableReasoningState as coreEncode,
   type PortableReasoningState,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/protocols";
 
 import { rethrowFrameworkErrorAsHttp } from "../http/errors";
 
-export type { PortableReasoningState } from "@mupt-ai/dari-router";
+export type { PortableReasoningState } from "@mupt-ai/dari-router/protocols";
 
 export function encodePortableReasoningState(state: PortableReasoningState): string {
   try {

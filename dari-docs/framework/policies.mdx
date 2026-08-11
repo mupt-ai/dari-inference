@@ -1,62 +1,58 @@
 ---
 title: "Policies"
-description: "Write routing policies that choose between eligible models."
+description: "Choose an eligible model with a local function, selector, or hosted service."
 icon: "brain"
 ---
 
-After Router Core filters candidates by capability, your policy picks one.
+A policy receives the normalized request and the candidates that survived capability filtering. It returns a model ID and may choose a reasoning effort.
 
-## Write A Policy
-
-A policy receives the normalized request, eligible candidates, and an abort signal:
+## A local policy
 
 ```ts
 import type { RoutingPolicy } from "@mupt-ai/dari-router";
 
 const policy: RoutingPolicy = ({ request, candidates }) => {
-  const preferred = request.tools.length > 0
-    ? "anthropic/claude-sonnet-4-6"
-    : "openai/gpt-5.4-mini";
-  const selected = candidates.find((c) => c.id === preferred)
+  const wantsTools = request.tools.length > 0;
+  const preferred = wantsTools ? "anthropic/claude-sonnet-4-6" : "openai/gpt-5.4-mini";
+  const selected = candidates.find((candidate) => candidate.id === preferred)
     ?? candidates[0]!;
 
   return {
     model: selected.id,
     reasoningEffort: selected.defaultReasoningEffort,
-    reason: request.tools.length > 0
-      ? "Use the preferred model for tool calls."
-      : "Use the smaller model for plain text.",
+    reason: wantsTools ? "This candidate supports the requested tools." : "Use the fast candidate.",
   };
 };
 ```
 
-Policies can be sync or async. They can use a heuristic, benchmark data, a learned model, a remote service, or another LLM. Router Core validates the result against eligible candidates.
+Policies may be synchronous or asynchronous. Router Core validates the returned model and reasoning effort. Omit `reasoningEffort` to use the candidate's default. The TypeScript field is `reasoningEffort`; wire JSON uses `reasoning_effort`.
 
-`reasoningEffort` is optional — omitting it applies the candidate's default. The field is `reasoningEffort` in TypeScript, `reasoning_effort` in JSON, and `thinking_level` in Dari custom rules.
+## Inspect or serve a selection
 
-## Inspect Without Executing
+`router.evaluatePolicy(request)` is stateless: it runs the policy without reading or writing leases and without firing hooks. Use it for previews, logs, or tests.
 
-Call `router.select()` to see a decision without making a provider call:
+`router.select(request)` is the authoritative serving primitive. It reads an existing lease, applies a new lease returned by the policy, and fires `onSelection`. `router.fetch()` uses the same semantics.
 
 ```ts
-import { openAIChatRequest } from "@mupt-ai/dari-router";
+import { openAIChatRequest } from "@mupt-ai/dari-router/protocols";
 
 const request = openAIChatRequest({
   model: "my-router",
   messages: [{ role: "user", content: "Explain cache locality." }],
 });
-const selection = await router.select(request);
-console.log(selection.decision);
+
+const preview = await router.evaluatePolicy(request);
+const servingSelection = await router.select(request);
+console.log(preview.decision, servingSelection.decision);
 ```
 
-`anthropicRequest(payload)` provides the equivalent normalization for Anthropic Messages.
+## Self-hosted selector policy
 
-## Dari's Selector Policy
-
-`createDariRoutingPolicy()` uses a separate LLM call (the selector) to choose the route. Its answer is validated before execution.
+The advanced `createDariRoutingPolicy` uses a selector model (an LLM that answers routing questions) and the deterministic policy engine to assemble evidence, ask the selector, and validate its answer. It is public from `/policy-engine` because it is more opinionated than the core policy interface.
 
 ```ts
-import { createDariRoutingPolicy, createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createDariRoutingPolicy } from "@mupt-ai/dari-router/policy-engine";
 
 const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
 const policy = createDariRoutingPolicy({
@@ -68,29 +64,20 @@ const policy = createDariRoutingPolicy({
 const router = createRouter({
   models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
   policy,
-  runtime: pi,
+  executor: pi,
 });
 ```
 
-`selectorModel` doesn't need to be a routed candidate. `selectorContextWindowChars` is a character budget for the selector prompt, not a token count.
+`runtime: pi` is valid here: it configures the selector used by `createDariRoutingPolicy`. It is not a `createRouter` option.
 
-Optional callbacks add evidence to the choice:
-- `pricing` — model and cache rates
-- `evals` — benchmark scorecards
-- `state` — observed provider-cache prefixes
-- `metadata` — richer model capabilities
+Pricing, eval scores, cache state, and model metadata are optional inputs to this policy. Unknown pricing remains unknown; it is not treated as free.
 
-None are required to run the policy.
-
-### Custom Rules Strategy
-
-Use `strategy: "custom"` to give the selector natural-language rules:
+## Custom rules
 
 ```ts
 const policy = createDariRoutingPolicy({
   runtime: pi,
   selectorModel: "openai/gpt-5.4-mini",
-  selectorContextWindowChars: 400_000,
   strategy: "custom",
   customConfig: {
     rules: [
@@ -102,4 +89,4 @@ const policy = createDariRoutingPolicy({
 });
 ```
 
-The selector judges each rule's `when` text against the request. Its answer must name an eligible pair or Router Core returns a policy error.
+The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).

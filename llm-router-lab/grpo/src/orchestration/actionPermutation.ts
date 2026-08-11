@@ -15,7 +15,7 @@ import {
   parseAnonymousActionSelection,
   requiredString,
   type AnonymousActionSlot,
-} from "@mupt-ai/dari-router";
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
 import type {
