@@ -216,6 +216,7 @@ async function ingestConversation(
         model: routerId,
         messages: [{ role: "user", content: `hello from ${conversationId}` }],
       }),
+      client_request_format: "chat_projection_v1",
       client_response_json: JSON.stringify({
         choices: [
           { message: { role: "assistant", content: "browser smoke response" } },

@@ -811,11 +811,10 @@ class RoutingRequestIngestPayload(BaseModel):
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:
         if self.attributed_user_id is not None and self.api_key_id is None:
             raise ValueError("api_key_id is required when attributed_user_id is set.")
-        if self.client_request_json is not None and self.client_request_format is None:
-            # Older routing revisions sent the Chat compatibility projection
-            # without a format marker. The API deploys before the new writer,
-            # so this compatibility inference only applies during rollout.
-            self.client_request_format = "chat_projection_v1"
+        if (self.client_request_json is None) != (self.client_request_format is None):
+            raise ValueError(
+                "client_request_json and client_request_format must be provided together."
+            )
         ordinals = [event.ordinal for event in self.tool_skill_events]
         if len(ordinals) != len(set(ordinals)):
             raise ValueError("tool_skill_events ordinals must be unique per request.")

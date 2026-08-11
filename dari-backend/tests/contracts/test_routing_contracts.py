@@ -296,7 +296,7 @@ def test_routing_request_attribution_requires_an_api_key() -> None:
     assert attributed.attributed_user_id == "usr_1"
 
 
-def test_routing_request_blob_format_supports_writer_rollout() -> None:
+def test_routing_request_blob_format_requires_explicit_paired_format() -> None:
     required = {
         "request_id": "request_1",
         "organization_id": "org_1",
@@ -312,13 +312,26 @@ def test_routing_request_blob_format_supports_writer_rollout() -> None:
         "client_request_json": '{"messages":[]}',
     }
 
-    legacy = RoutingRequestIngestPayload.model_validate(required)
     current = RoutingRequestIngestPayload.model_validate(
         required | {"client_request_format": "interaction_request_v1"}
     )
+    without_request = RoutingRequestIngestPayload.model_validate(
+        {key: value for key, value in required.items() if key != "client_request_json"}
+    )
 
-    assert legacy.client_request_format == "chat_projection_v1"
     assert current.client_request_format == "interaction_request_v1"
+    assert without_request.client_request_format is None
+    with pytest.raises(ValidationError, match="must be provided together"):
+        RoutingRequestIngestPayload.model_validate(required)
+    with pytest.raises(ValidationError, match="must be provided together"):
+        RoutingRequestIngestPayload.model_validate(
+            {
+                key: value
+                for key, value in required.items()
+                if key != "client_request_json"
+            }
+            | {"client_request_format": "interaction_request_v1"}
+        )
     with pytest.raises(ValidationError):
         RoutingRequestIngestPayload.model_validate(
             required | {"client_request_format": "unknown_v2"}
