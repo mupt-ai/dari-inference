@@ -63,7 +63,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
+    APEX_AGENTS_SPEC,
     CRITPT_SPEC,
+    extract_apex_agents_results,
     extract_critpt_results,
     extract_artificial_analysis_results,
     extract_gdpval_results,
@@ -1455,6 +1457,67 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert set(by_level) == {"high", "medium"}
     assert by_level["high"].score == 80.0
     assert by_level["medium"].score == 60.0
+
+
+def test_artificial_analysis_apex_agents_uses_current_json_ld_score_shape() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_APEX_AGENTS_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Kimi K3 (max)",
+                "APEX-Agents-AA": 0.412979351032448,
+                "detailsUrl": "/models/kimi-k3",
+            }
+        ],
+    )
+
+    extraction = extract_apex_agents_results(source_text, aliases)
+
+    kimi_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "fireworks/moonshotai/Kimi-K3"
+    ]
+    assert len(kimi_results) == 1
+    assert kimi_results[0].score == pytest.approx(41.2979351032448)
+    assert kimi_results[0].row_name == "Kimi K3 (max)"
+    assert kimi_results[0].thinking_level == "max"
+    assert extraction.unmapped_labels == ()
+
+
+def test_artificial_analysis_apex_agents_prefers_metadata_score() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="kimi-k3",
+                name="Kimi K3 (max)",
+                fields={"apex_agents": 0.412979351032448},
+            )
+        ],
+        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Kimi K3 (max)",
+                "APEX-Agents-AA": 0.1,
+                "detailsUrl": "/models/kimi-k3",
+            }
+        ],
+    )
+
+    extraction = extract_apex_agents_results(
+        source_text,
+        _alias_mapping({"fireworks/moonshotai/Kimi-K3": (("kimi-k3", "max"),)}),
+    )
+
+    assert len(extraction.results) == 1
+    assert extraction.results[0].score == pytest.approx(41.2979351032448)
+    assert extraction.results[0].row_name == "Kimi K3 (max)"
 
 
 def test_artificial_analysis_maps_kimi_k3_efforts() -> None:

@@ -74,7 +74,7 @@ ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="apex_agents",
-    json_ld_field="APEX-Agents-AA Benchmark Leaderboard",
+    json_ld_field="APEX-Agents-AA",
     multiplier=100,
 )
 
