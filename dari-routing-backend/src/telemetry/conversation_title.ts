@@ -13,7 +13,6 @@ import {
   type ConversationTitleContext,
 } from "./conversation_title_context";
 
-const DEFAULT_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
 const TITLE_GENERATION_ATTEMPTS = 2;
 const TITLE_GENERATION_TIMEOUT_MS = 10_000;
 const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
@@ -68,6 +67,7 @@ async function generateConversationTitleFromContext(
     logConversationTitleFailure("missing_api_key");
     return null;
   }
+  const model = conversationTitleModel();
 
   let failure: Extract<
     ConversationTitleFailure,
@@ -76,7 +76,7 @@ async function generateConversationTitleFromContext(
   for (let attempt = 0; attempt < TITLE_GENERATION_ATTEMPTS; attempt += 1) {
     try {
       const completion = await completeModel({
-        model: conversationTitleModel(),
+        model,
         request: titleRequest(context),
         apiKey,
         selectedReasoningEffort: "off",
@@ -184,10 +184,11 @@ async function reportConversationTitle(
 }
 
 function conversationTitleModel(): string {
-  return (
-    process.env.DARI_CONVERSATION_TITLE_MODEL?.trim() ||
-    DEFAULT_CONVERSATION_TITLE_MODEL
-  );
+  const model = process.env.DARI_CONVERSATION_TITLE_MODEL?.trim();
+  if (!model) {
+    throw new Error("DARI_CONVERSATION_TITLE_MODEL is required.");
+  }
+  return model;
 }
 
 function titleRequest(context: ConversationTitleContext): InteractionRequest {

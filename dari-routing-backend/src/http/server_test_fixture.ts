@@ -564,7 +564,7 @@ beforeEach(() => {
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
-  delete process.env.DARI_CONVERSATION_TITLE_MODEL;
+  process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {

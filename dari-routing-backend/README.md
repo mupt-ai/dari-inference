@@ -50,6 +50,6 @@ IDs, model/reasoning slugs, counts, status, usage, cost, and latency. Both
 clients flush during graceful server shutdown.
 
 Conversation-title inference uses the routing service's existing OpenAI
-credential and the independently configured `DARI_CONVERSATION_TITLE_MODEL`
-(default `openai/gpt-5.6-luna`), while retaining its own prompt and direct
+credential and the required, independently configured
+`DARI_CONVERSATION_TITLE_MODEL` while retaining its own prompt and direct
 provider call.

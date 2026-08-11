@@ -43,7 +43,7 @@ async function completeTitleModel(args: {
 
 beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-openai";
-  delete process.env.DARI_CONVERSATION_TITLE_MODEL;
+  process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
   completionCalls = [];
   completionError = null;
   completionMessage = {
@@ -220,6 +220,17 @@ test("uses the independently configured title model", async () => {
     completeTitleModel,
   );
   expect(completionCalls[0].model).toBe("openai/gpt-5.4-mini");
+});
+
+test("requires the conversation title model configuration", async () => {
+  delete process.env.DARI_CONVERSATION_TITLE_MODEL;
+  expect(
+    generateConversationTitle(
+      interaction([message("user", "Name this conversation")]),
+      completeTitleModel,
+    ),
+  ).rejects.toThrow("DARI_CONVERSATION_TITLE_MODEL is required.");
+  expect(completionCalls).toHaveLength(0);
 });
 
 test("requires the routing service OpenAI credential", async () => {
