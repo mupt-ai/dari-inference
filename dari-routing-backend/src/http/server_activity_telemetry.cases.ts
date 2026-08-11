@@ -46,7 +46,7 @@ test("generates and reports a title only for a new retained conversation", async
 
   expect(response.status).toBe(200);
   expect(testState.titleRequests).toHaveLength(1);
-  const titlePrompt = JSON.stringify(testState.titleRequests[0].messages ?? null);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0].items);
   expect(titlePrompt).toContain("Inspect the routing cache implementation.");
   expect(titlePrompt).toContain("Focus on switch-back cache behavior.");
   expect(testState.titleUpdates).toEqual([

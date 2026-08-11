@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   postResponses,
   routerBase,
@@ -108,9 +109,7 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
   expect(ingest.has_tools).toBe(false);
   expect(ingest.request_kind).toBe("user_message");
   expect(ingest.prefix_entry).not.toBeNull();
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -387,7 +386,7 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-stale");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -453,7 +452,7 @@ test("loose-tier hits reuse the conversation when strict chains miss", async () 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-loose");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
     expect(estimate.warm_tokens).toBe(0);
   }

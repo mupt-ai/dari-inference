@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
+import {
+  optionsFingerprints,
+  prefixChain,
+  type ChatCompletionRequest,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type {
   InteractionOutput,
@@ -14,6 +18,10 @@ import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import { piMessageToInteractionOutput } from "../providers/pi_output";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import {
+  chatFingerprintToolChoice,
+  chatFingerprintTools,
+} from "./chat_fingerprint_controls";
+import {
   extendInteractionChain,
   extendInteractionLooseChain,
   interactionLooseChain,
@@ -21,7 +29,6 @@ import {
   interactionPrefixContext,
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import {
   CLAUDE,
   interactionOutput,
@@ -67,7 +74,39 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     },
     stream: false,
   };
-  const projected = interactionToChatCompletions(interaction);
+  const projected: ChatCompletionRequest = {
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "Be concise." },
+      { role: "user", content: "Hello" },
+      { role: "assistant", content: "Hi" },
+      { role: "user", content: "Next" },
+    ],
+    tools: [{
+      type: "function",
+      function: {
+        name: "files__read",
+        description: "Read a file.",
+        parameters: {
+          type: "object",
+          properties: { path: { type: "string" } },
+        },
+        strict: true,
+      },
+    }],
+    tool_choice: { type: "function", function: { name: "files__read" } },
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "answer",
+        schema: {
+          type: "object",
+          properties: { answer: { type: "string" } },
+        },
+        strict: true,
+      },
+    },
+  };
   expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
     prefixChain("rtr_1", projected)
   );
@@ -81,6 +120,56 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     optionsFingerprints(projected),
   );
 });
+
+test("specialized tools retain their established Chat-compatible fingerprints", () => {
+  expect(chatFingerprintTools([
+    {
+      kind: "custom",
+      namespace: "patches",
+      name: "apply_patch",
+      description: "Apply a patch.",
+      format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
+    },
+    {
+      kind: "hosted",
+      type: "web_search",
+      config: { type: "web_search", search_context_size: "low" },
+    },
+    {
+      kind: "server_tool",
+      type: "tool_search_tool_regex_20251119",
+      name: "tool_search_tool_regex",
+    },
+  ])).toEqual([
+    {
+      type: "function",
+      function: {
+        name: "patches__apply_patch",
+        description: "Apply a patch.",
+        parameters: {
+          type: "object",
+          properties: { input: { type: "string" } },
+          required: ["input"],
+          additionalProperties: false,
+        },
+      },
+    },
+    { type: "web_search", search_context_size: "low" },
+    {
+      type: "function",
+      function: { name: "tool_search_tool_regex", description: "" },
+    },
+  ]);
+  expect(chatFingerprintToolChoice({ kind: "hosted", type: "web_search" }))
+    .toEqual({ type: "web_search" });
+});
+
+test.each(["none", "auto", "required", "any"] as const)(
+  "string tool choice '%s' retains its Chat-compatible fingerprint",
+  (toolChoice) => {
+    expect(chatFingerprintToolChoice(toolChoice)).toBe(toolChoice);
+  },
+);
 
 test("Claude Code system reminders keep their prefix when replayed as strings", () => {
   const first = anthropicMessagesToInteraction({
@@ -455,7 +544,19 @@ test("image detail stays aligned with Chat-shaped prefix hashes", () => {
   const high = withDetail("high");
   const highChain = interactionPrefixChain("rtr_1", high, OPENAI);
 
-  expect(highChain).toEqual(prefixChain("rtr_1", interactionToChatCompletions(high)));
+  expect(highChain).toEqual(prefixChain("rtr_1", {
+    model: "dari/routing",
+    messages: [{
+      role: "user",
+      content: [{
+        type: "image_url",
+        image_url: {
+          url: "data:image/png;base64,aW1hZ2U=",
+          detail: "high",
+        },
+      }],
+    }],
+  }));
   expect(highChain).not.toEqual(interactionPrefixChain("rtr_1", withDetail("low"), OPENAI));
 });
 
@@ -771,11 +872,7 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
     ],
   };
   const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
-  const normalizedMessageCount = (interactionToChatCompletions(next).messages ?? [])
-    .filter((message) => message.role !== "system" && message.role !== "developer")
-    .length;
-
   expect(extension).toHaveLength(1);
   expect(nextChain[initialChain.length + extension.length - 1]).toBe(extension.at(-1) ?? "");
-  expect(nextChain).toHaveLength(normalizedMessageCount);
+  expect(nextChain).toHaveLength(3);
 });

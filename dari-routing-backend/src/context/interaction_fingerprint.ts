@@ -9,12 +9,11 @@ import {
   type ChatMessage,
 } from "@mupt-ai/dari-router/policy-engine";
 
-import { appendChatText } from "../protocol/output/chat_completions_request";
 import {
-  interactionResponseFormatToChat,
-  interactionToolChoiceToChat,
-  interactionToolsToChat,
-} from "../protocol/output/chat_request_controls";
+  chatFingerprintResponseFormat,
+  chatFingerprintToolChoice,
+  chatFingerprintTools,
+} from "./chat_fingerprint_controls";
 import { assistantMessagePayload, chatHostedToolReplayPayload } from "../protocol/output/chat_completions";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
@@ -216,9 +215,9 @@ function fingerprintHeadRequest(
     messages: systemParts.length > 0
       ? [{ role: "system", content: systemParts.join("\n\n") }]
       : [],
-    tools: interactionToolsToChat(request.tools),
-    tool_choice: interactionToolChoiceToChat(request.toolChoice),
-    response_format: interactionResponseFormatToChat(request.responseFormat),
+    tools: chatFingerprintTools(request.tools),
+    tool_choice: chatFingerprintToolChoice(request.toolChoice),
+    response_format: chatFingerprintResponseFormat(request.responseFormat),
   };
 }
 
@@ -406,7 +405,7 @@ function fingerprintMessages(
         && (previous.tool_calls?.length || previous.reasoning_items?.length)
       ) {
         previous.item_index = itemIndex;
-        previous.content = appendChatText(previous.content, readable);
+        previous.content = appendFingerprintText(previous.content, readable);
         previous.reasoning_items = [...(previous.reasoning_items ?? []), itemFingerprint];
         continue;
       }
@@ -465,6 +464,16 @@ function fingerprintMessages(
     });
   }
   return messages;
+}
+
+function appendFingerprintText(
+  content: ChatMessage["content"],
+  text: string,
+): ChatMessage["content"] {
+  if (!text) return content ?? null;
+  if (typeof content === "string") return content ? `${content}\n${text}` : text;
+  if (Array.isArray(content)) return [...content, { type: "text", text }];
+  return text;
 }
 
 function reasoningFingerprint(

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   postResponses,
   routerBase,
@@ -293,7 +294,7 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-abc");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -397,9 +398,7 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
 
   const response = await postResponses(payload);
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String(
-    (testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content,
-  ));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const target = {
     provider: "openai",
     api: "openai-responses",
@@ -581,9 +580,10 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   expect(testState.providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(testState.providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
-  const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
-  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.projections");
-  const selectorPayload = JSON.parse(String(selectorMessages[1].content));
+  expect(interactionMessageText(testState.selectorRequests[0], 0)).toContain(
+    "fixed_turn_cost_estimate.projections",
+  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual(
     candidates.map((model) => ({ model, thinking_level: "medium" })),
   );
@@ -756,7 +756,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
 
   // The pruned candidate never reaches the selector prompt — not in the
   // candidate list, cost estimates, or eval scorecards.
-  const selectorUserContent = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
+  const selectorUserContent = interactionMessageText(testState.selectorRequests[0], 1);
   expect(selectorUserContent).not.toContain("gpt-5.2-lite");
   const selectorPayload = JSON.parse(selectorUserContent);
   expect(selectorPayload.candidate_pairs).toEqual([
@@ -901,9 +901,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   expect(response.headers.get("x-dari-selected-model")).toBe(coldSwitch);
   expect(testState.providerCalls[1]).toMatchObject({ model: coldSwitch, apiKey: "sk-fireworks" });
 
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: incumbent, thinking_level: "medium" },
     { model: coldSwitch, thinking_level: "medium" },

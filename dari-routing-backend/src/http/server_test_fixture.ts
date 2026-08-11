@@ -1,8 +1,6 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
 import { HttpError } from "./errors";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
@@ -16,10 +14,10 @@ export const testState: {
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
     selectedReasoningEffort?: string;
-    request?: Record<string, unknown>;
+    request?: InteractionRequest;
   }>;
-  selectorRequests: Array<Record<string, unknown>>;
-  titleRequests: Array<Record<string, unknown>>;
+  selectorRequests: InteractionRequest[];
+  titleRequests: InteractionRequest[];
   selectorResponse: Record<string, unknown>;
   titleResponse: Record<string, unknown>;
   selectorDelayMs: number;
@@ -81,22 +79,15 @@ type ProviderMockArgs = {
   model: string;
   apiKey: string;
   pricing?: Record<string, unknown> | null;
-  request: ChatCompletionRequest | InteractionRequest;
+  request: InteractionRequest;
   sessionId?: string;
   selectedReasoningEffort?: string;
 };
 
-function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
-  return "sourceProtocol" in request ? interactionToChatCompletions(request) : request;
-}
-
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
-  const request = recordedRequest(args.request);
-  const responseFormat = request.response_format;
-  const jsonSchema = responseFormat?.type === "json_schema"
-    ? responseFormat.json_schema
-    : undefined;
-  const isTitleRequest = jsonSchema?.name === "conversation_title";
+  const request = args.request;
+  const isTitleRequest = request.responseFormat?.type === "json_schema"
+    && request.responseFormat.name === "conversation_title";
   if (isTitleRequest) {
     testState.titleRequests.push(request);
     return {
@@ -178,7 +169,7 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     pricing: args.pricing,
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,
-    request: recordedRequest(args.request),
+    request: args.request,
   });
   const providerError = testState.providerThrowOnceByModel[args.model];
   if (providerError) {
@@ -238,6 +229,18 @@ export function handleRequest(request: Request): Promise<Response> {
 
 export function startServer(listenPort: number) {
   return startServerWithBackends(listenPort, selectorBackendsForTest());
+}
+
+export function interactionMessageText(
+  request: InteractionRequest,
+  index: number,
+): string {
+  const message = request.items.filter((item) => item.type === "message")[index];
+  if (!message) throw new Error(`Expected interaction message at index ${index}.`);
+  return message.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
 }
 
 function selectorBackendsForTest(): SelectorBackends {

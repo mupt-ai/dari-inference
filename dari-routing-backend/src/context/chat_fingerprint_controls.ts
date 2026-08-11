@@ -3,33 +3,35 @@ import type {
   ResponseFormat,
 } from "@mupt-ai/dari-router/policy-engine";
 
-import { toolWireName } from "../../interaction/tool_identity";
+import { toolWireName } from "../interaction/tool_identity";
 import type {
   InteractionResponseFormat,
   InteractionTool,
   InteractionToolChoice,
-} from "../../interaction/types";
+} from "../interaction/types";
 
-export function interactionToolsToChat(
+// Prefix and option fingerprints historically use Chat-shaped request heads.
+// These narrow mappings preserve that identity contract; they are not a
+// provider serializer and must stay aligned with router-core fingerprinting.
+
+export function chatFingerprintTools(
   tools: InteractionTool[],
 ): ChatCompletionRequest["tools"] {
-  return tools.length > 0 ? tools.map(interactionToolToChat) : undefined;
+  return tools.length > 0 ? tools.map(chatFingerprintTool) : undefined;
 }
 
-export function interactionToolChoiceToChat(
+export function chatFingerprintToolChoice(
   choice: InteractionToolChoice | undefined,
 ): ChatCompletionRequest["tool_choice"] {
   if (choice === undefined || typeof choice === "string") return choice;
-  if (choice.kind === "hosted") {
-    return { type: choice.type };
-  }
+  if (choice.kind === "hosted") return { type: choice.type };
   return {
     type: "function",
     function: { name: toolWireName(choice.namespace, choice.name) },
   };
 }
 
-export function interactionResponseFormatToChat(
+export function chatFingerprintResponseFormat(
   format: InteractionResponseFormat | undefined,
 ): ResponseFormat | undefined {
   if (format === undefined || format.type !== "json_schema") return format;
@@ -37,12 +39,10 @@ export function interactionResponseFormatToChat(
   return { type: "json_schema", json_schema: jsonSchema };
 }
 
-function interactionToolToChat(
+function chatFingerprintTool(
   tool: InteractionTool,
 ): NonNullable<ChatCompletionRequest["tools"]>[number] {
-  if (tool.kind === "hosted") {
-    return { ...tool.config };
-  }
+  if (tool.kind === "hosted") return { ...tool.config };
   if (tool.kind === "server_tool") {
     return {
       type: "function",

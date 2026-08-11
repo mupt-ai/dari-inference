@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  interactionMessageText,
   originalFetch,
   postChat,
   postResponses,
@@ -572,7 +573,7 @@ test("passes resolved eval scorecards to the selector", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "debug this" }] });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.imported_evals).toEqual([
     {
       id: "evl_swe",
@@ -651,7 +652,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
   ]);
@@ -693,7 +694,7 @@ test("filters text-only candidates before selector routing for image requests", 
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
@@ -748,7 +749,7 @@ test("offers Anthropic and OpenAI structured-output candidates to the selector",
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
     { model: "anthropic/claude-sonnet-4-6", thinking_level: "high" },
@@ -855,7 +856,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
   const response = await postChat(turn2);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
   ]);
@@ -940,7 +941,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
     // never for free.
     pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
   });
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
   expect(estimate.warm_tokens).toBe(2000);
   expect(estimate.est_input_cost_usd).toBeCloseTo(
@@ -1014,7 +1015,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
   const response = await postChat(turn2);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
   expect(estimate.warm_tokens).toBe(2000);
   expect(estimate.est_input_cost_usd).toBeCloseTo(
@@ -1068,7 +1069,7 @@ test("custom routers restrict the selector to rule models ordered most expensive
 
   // The selector sees only rule/default models, most expensive first, plus
   // the cost-ordered rules; the enabled-but-unreferenced model is excluded.
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-5.5", thinking_level: "high" },
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
@@ -1081,7 +1082,7 @@ test("custom routers restrict the selector to rule models ordered most expensive
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
   });
-  const systemPrompt = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
+  const systemPrompt = interactionMessageText(testState.selectorRequests[0], 0);
   expect(systemPrompt).toContain("custom_rules");
 
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -1146,9 +1147,7 @@ test("custom routers honor different enabled thinking levels per model", async (
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
     { model: "openai/gpt-5.5", thinking_level: "high" },
