@@ -18,7 +18,9 @@ const policy: RoutingPolicy = ({ candidates }) => ({
 });
 ```
 
-A lease is used only when the request has a `cacheKey` (OpenAI `prompt_cache_key`). The default in-memory store expires leases after 30 minutes. `router.select()` and `router.fetch()` honor leases; `router.evaluatePolicy()` does not.
+A lease is used only when the request has a `cacheKey` (OpenAI or Anthropic `prompt_cache_key`). The default in-memory store expires leases after 30 minutes. `createRouter` calls `pruneExpired()` before each cacheKey-bearing selection, and every served turn refreshes the TTL, so leases serve while they still have turns and have not expired. `router.select()` and `router.fetch()` honor leases; `router.evaluatePolicy()` does not.
+
+A selection lease and a provider prompt cache are related but different: the lease keeps routing on one model, while the provider decides whether the prompt prefix is cached. See [Prompt Caching](/framework/prompt-caching) for the complete responsibility boundary.
 
 For replicas or restarts, provide a `LeaseStore` backed by your database or cache:
 
@@ -76,4 +78,4 @@ Use `generateId` when tests or application tracing require deterministic respons
 
 ## When to leave `createRouter`
 
-`createRouter` is selector-first. If you need durable routing state, speculative execution, or custom billing/retry orchestration, use the lower-level `/policy-engine` phases described in [Decision Pipeline](/framework/decision-pipeline) and [Speculative Routing](/framework/speculative-routing).
+`createRouter` is selector-first. If you need durable routing state, speculative execution, cache-aware cost estimates, or custom billing/retry orchestration, use the lower-level `/policy-engine` phases described in [Decision Pipeline](/framework/decision-pipeline), [Prompt Caching](/framework/prompt-caching), and [Speculative Routing](/framework/speculative-routing).

@@ -20,6 +20,16 @@ import {
 const MINI = "openai/gpt-4.1-mini";
 const SONNET = "anthropic/claude-sonnet-4-6";
 
+const COST_OPTIONS = {
+  pricing: (model: string) => model === MINI
+    ? { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: 0.4 }
+    : { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  averageOutputTokensByModel: {
+    [MINI]: { high: 800 },
+    [SONNET]: { high: 1_600 },
+  },
+};
+
 const MODELS: RouterModel[] = [
   {
     id: MINI,
@@ -45,10 +55,27 @@ const UNUSED_EXECUTORS = {
   },
 };
 
+test("createDariRoutingPolicy requires host-owned cost estimates", () => {
+  const base = {
+    selector: async () => "",
+    selectorModel: "selector/model",
+    selectorContextWindowChars: 100_000,
+  };
+
+  expect(() => createDariRoutingPolicy(base as never)).toThrow(
+    "requires a pricing lookup supplied by the host",
+  );
+  expect(() => createDariRoutingPolicy({
+    ...base,
+    pricing: () => ({ input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }),
+  } as never)).toThrow("requires host-observed output-token averages");
+});
+
 test("createDariRoutingPolicy is an inspectable, swappable built-in policy", async () => {
   let selectorRequest: ChatCompletionRequest | undefined;
   let selectorSignal: AbortSignal | undefined;
   const policy = createDariRoutingPolicy({
+    ...COST_OPTIONS,
     selector: async (request, signal) => {
       selectorRequest = request;
       selectorSignal = signal;
@@ -60,9 +87,6 @@ test("createDariRoutingPolicy is an inspectable, swappable built-in policy", asy
     },
     selectorModel: "selector/model",
     selectorContextWindowChars: 100_000,
-    pricing: (model) => model === MINI
-      ? { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite: 0.4 }
-      : { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
     state: () => ({ nowMs: Date.parse("2026-07-29T00:00:00Z") }),
   });
   const router = createRouter({
@@ -159,6 +183,7 @@ test("createDariRoutingPolicy is an inspectable, swappable built-in policy", asy
 test("Dari policy keeps interleaved Anthropic assistant blocks in one chat turn", async () => {
   let selectorRequest: ChatCompletionRequest | undefined;
   const policy = createDariRoutingPolicy({
+    ...COST_OPTIONS,
     selector: async (request) => {
       selectorRequest = request;
       return JSON.stringify({
@@ -229,6 +254,7 @@ test("Dari policy classifies Pi selector execution failures as policy failures",
   const router = createRouter({
     models: [MODELS[0]!],
     policy: createDariRoutingPolicy({
+      ...COST_OPTIONS,
       runtime: {
         select: async () => {
           throw new RouterFrameworkError(
@@ -260,6 +286,7 @@ test("Dari policy preserves deterministic core error semantics", async () => {
   const invalidRequestRouter = createRouter({
     models: [MODELS[1]!],
     policy: createDariRoutingPolicy({
+      ...COST_OPTIONS,
       selector: async () => {
         throw new Error("selector must not run");
       },
@@ -287,6 +314,7 @@ test("Dari policy preserves deterministic core error semantics", async () => {
   const invalidSelectorRouter = createRouter({
     models: [MODELS[0]!],
     policy: createDariRoutingPolicy({
+      ...COST_OPTIONS,
       selector: async () => "not JSON",
       selectorModel: "selector/model",
       selectorContextWindowChars: 100_000,
@@ -308,6 +336,7 @@ test("Dari policy preserves deterministic core error semantics", async () => {
 test("Dari policy strips encrypted continuation state from the selector request", async () => {
   let selectorRequest: ChatCompletionRequest | undefined;
   const policy = createDariRoutingPolicy({
+    ...COST_OPTIONS,
     selector: async (request) => {
       selectorRequest = request;
       return JSON.stringify({

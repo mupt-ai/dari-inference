@@ -44,7 +44,8 @@ export type DariRoutingPolicyOptions<Metadata = unknown> = {
   selectorModel: string;
   selectorContextWindowChars: number;
   metadata?: (model: RouterCandidate<Metadata>) => CandidateModelMetadata;
-  pricing?: PricingLookup;
+  pricing: PricingLookup;
+  averageOutputTokensByModel: NonNullable<RouteInput["averageOutputTokensByModel"]>;
   evals?: RouterEval[] | ((input: RoutingPolicyInput<Metadata>) => RouterEval[] | Promise<RouterEval[]>);
   state?: (
     input: RoutingPolicyInput<Metadata>,
@@ -52,7 +53,14 @@ export type DariRoutingPolicyOptions<Metadata = unknown> = {
   strategy?: "slm" | "custom";
   customConfig?: CustomRouterConfig | null;
   modelPrices?: Record<string, RouterModelPrice>;
-  averageOutputTokensByModel?: RouteInput["averageOutputTokensByModel"];
+};
+
+type InternalDariRoutingPolicyOptions<Metadata> = Omit<
+  DariRoutingPolicyOptions<Metadata>,
+  "pricing" | "averageOutputTokensByModel"
+> & {
+  pricing?: DariRoutingPolicyOptions<Metadata>["pricing"];
+  averageOutputTokensByModel?: DariRoutingPolicyOptions<Metadata>["averageOutputTokensByModel"];
 };
 
 export type DariPolicyDetails = {
@@ -63,6 +71,13 @@ export type DariPolicyDetails = {
 export function createDariRoutingPolicy<Metadata = unknown>(
   options: DariRoutingPolicyOptions<Metadata>,
 ): RoutingPolicy<Metadata> {
+  return createDariRoutingPolicyInternal(options, true);
+}
+
+export function createDariRoutingPolicyInternal<Metadata = unknown>(
+  options: InternalDariRoutingPolicyOptions<Metadata>,
+  requireAccounting: boolean,
+): RoutingPolicy<Metadata> {
   const selector = options.selector ?? options.runtime;
   if (selector === undefined) {
     throw new RouterFrameworkError(
@@ -71,8 +86,30 @@ export function createDariRoutingPolicy<Metadata = unknown>(
       "selector_missing",
     );
   }
+  if (requireAccounting && typeof options.pricing !== "function") {
+    throw new RouterFrameworkError(
+      "configuration",
+      "Dari routing requires a pricing lookup supplied by the host.",
+      "pricing_missing",
+      "pricing",
+    );
+  }
+  if (requireAccounting && !options.averageOutputTokensByModel) {
+    throw new RouterFrameworkError(
+      "configuration",
+      "Dari routing requires host-observed output-token averages.",
+      "output_token_estimates_missing",
+      "averageOutputTokensByModel",
+    );
+  }
   return async (input) => {
     const chatRequest = routerRequestToChat(input.request);
+    const pricingByModel = options.pricing === undefined
+      ? new Map<string, NonNullable<ReturnType<PricingLookup>>>()
+      : validatedPricing(input.candidates, options.pricing);
+    if (options.averageOutputTokensByModel !== undefined) {
+      validateOutputTokenEstimates(input.candidates, options.averageOutputTokensByModel);
+    }
     const state = await options.state?.(input) ?? {};
     const evals = typeof options.evals === "function"
       ? await options.evals(input)
@@ -104,7 +141,7 @@ export function createDariRoutingPolicy<Metadata = unknown>(
         strategy: options.strategy ?? "slm",
         ...(options.customConfig === undefined ? {} : { customConfig: options.customConfig }),
         modelPrices: options.modelPrices ?? {},
-        pricing: options.pricing ?? (() => null),
+        pricing: (model) => pricingByModel.get(model) ?? null,
         ...(options.averageOutputTokensByModel === undefined
           ? {}
           : { averageOutputTokensByModel: options.averageOutputTokensByModel }),
@@ -160,6 +197,49 @@ export function createDariRoutingPolicy<Metadata = unknown>(
       details: { prepared, selectorOutput } satisfies DariPolicyDetails,
     };
   };
+}
+
+function validatedPricing<Metadata>(
+  candidates: readonly RouterCandidate<Metadata>[],
+  pricing: PricingLookup,
+): Map<string, NonNullable<ReturnType<PricingLookup>>> {
+  const resolved = new Map<string, NonNullable<ReturnType<PricingLookup>>>();
+  for (const candidate of candidates) {
+    const price = pricing(candidate.id);
+    if (
+      price === null ||
+      Object.values(price).some((value) => !Number.isFinite(value) || value < 0)
+    ) {
+      throw new RouterFrameworkError(
+        "configuration",
+        `Missing or invalid pricing for ${candidate.id}.`,
+        "model_pricing_invalid",
+        `pricing.${candidate.id}`,
+      );
+    }
+    resolved.set(candidate.id, price);
+  }
+  return resolved;
+}
+
+function validateOutputTokenEstimates<Metadata>(
+  candidates: readonly RouterCandidate<Metadata>[],
+  estimates: NonNullable<RouteInput["averageOutputTokensByModel"]>,
+): void {
+  for (const candidate of candidates) {
+    const byEffort = estimates[candidate.id];
+    for (const effort of candidate.reasoningEfforts) {
+      const estimate = byEffort?.[effort];
+      if (estimate === undefined || !Number.isFinite(estimate) || estimate < 0) {
+        throw new RouterFrameworkError(
+          "configuration",
+          `Missing or invalid output-token estimate for ${candidate.id}/${effort}.`,
+          "output_token_estimate_invalid",
+          `averageOutputTokensByModel.${candidate.id}.${effort}`,
+        );
+      }
+    }
+  }
 }
 
 function mapSelectorError(error: unknown): unknown {

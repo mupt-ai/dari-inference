@@ -32,6 +32,10 @@ const policy = createDariRoutingPolicy({
   pricing: (model) => model === FAST
     ? { input: 0.2, output: 0.8, cacheRead: 0.05, cacheWrite: 0.2 }
     : { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 1 },
+  averageOutputTokensByModel: {
+    [FAST]: { off: 300 },
+    [STRONG]: { off: 800, high: 1_600 },
+  },
 });
 
 const router = createRouter({

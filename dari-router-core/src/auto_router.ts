@@ -2,7 +2,10 @@
 // users. Dari bills the calling org per selection call.
 
 import { RouterFrameworkError } from "./framework_error.js";
-import { createDariRoutingPolicy, type DariRoutingPolicyOptions } from "./dari_policy.js";
+import {
+  createDariRoutingPolicyInternal,
+  type DariRoutingPolicyOptions,
+} from "./dari_policy.js";
 import type { RoutingPolicy } from "./framework_types.js";
 
 export const DEFAULT_AUTO_ROUTER_ENDPOINT = "https://routing.dari.dev/v1/auto-router";
@@ -20,7 +23,12 @@ export type CreateAutoRouterOptions<Metadata = unknown> = {
   | "selectorContextWindowChars"
   | "strategy"
   | "customConfig"
->;
+  | "pricing"
+  | "averageOutputTokensByModel"
+> & {
+  pricing?: DariRoutingPolicyOptions<Metadata>["pricing"];
+  averageOutputTokensByModel?: DariRoutingPolicyOptions<Metadata>["averageOutputTokensByModel"];
+};
 
 export function createAutoRouter<Metadata = unknown>(
   options: CreateAutoRouterOptions<Metadata>,
@@ -55,7 +63,7 @@ export function createAutoRouter<Metadata = unknown>(
     ...policyOptions
   } = options;
 
-  return createDariRoutingPolicy<Metadata>({
+  return createDariRoutingPolicyInternal<Metadata>({
     ...policyOptions,
     selectorModel: DEFAULT_AUTO_ROUTER_MODEL,
     selectorContextWindowChars: DEFAULT_AUTO_ROUTER_CONTEXT_WINDOW_CHARS,
@@ -91,5 +99,5 @@ export function createAutoRouter<Metadata = unknown>(
       }
       return await response.text();
     },
-  });
+  }, false);
 }

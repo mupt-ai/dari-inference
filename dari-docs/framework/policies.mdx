@@ -59,6 +59,8 @@ const policy = createDariRoutingPolicy({
   runtime: pi,
   selectorModel: "openai/gpt-5.4-mini",
   selectorContextWindowChars: 400_000,
+  pricing: (model) => myPricing[model] ?? null,
+  averageOutputTokensByModel: myAverageOutputTokensByModel,
 });
 
 const router = createRouter({
@@ -70,7 +72,7 @@ const router = createRouter({
 
 `runtime: pi` is valid here: it configures the selector used by `createDariRoutingPolicy`. It is not a `createRouter` option.
 
-Pricing, eval scores, cache state, and model metadata are optional inputs to this policy. Unknown pricing remains unknown; it is not treated as free.
+For self-hosted `createDariRoutingPolicy`, provide your own pricing and observed output-token averages. Router Core does not ship or infer them. Cache state and model metadata remain optional; unknown cache state means the engine makes no cache-savings claim.
 
 ## Custom rules
 
@@ -78,6 +80,8 @@ Pricing, eval scores, cache state, and model metadata are optional inputs to thi
 const policy = createDariRoutingPolicy({
   runtime: pi,
   selectorModel: "openai/gpt-5.4-mini",
+  pricing: (model) => myPricing[model] ?? null,
+  averageOutputTokensByModel: myAverageOutputTokensByModel,
   strategy: "custom",
   customConfig: {
     rules: [

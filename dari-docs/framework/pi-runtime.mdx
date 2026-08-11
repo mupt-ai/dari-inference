@@ -10,7 +10,7 @@ The runtime uses Pi's model catalog. Supported providers and APIs depend on the 
 
 ## Supply credentials
 
-The host supplies credentials; Router Core does not read environment variables.
+The host supplies credentials; the framework does not read environment variables.
 
 ```ts
 const pi = await createPiRuntime({
@@ -54,7 +54,7 @@ const router = createRouter({
 
 ## What is normalized
 
-The runtime supports the framework's portable messages, images, tools, tool results, reasoning, hosted web-search items, generation controls, response formats, streaming, and cancellation. Provider APIs do not all support every feature. Unsupported combinations fail as request or configuration errors instead of being silently dropped; see [Protocols And Streaming](/framework/protocols-and-streaming).
+The runtime supports the framework's portable messages, images, tools, tool results, reasoning, hosted web-search items, generation controls, response formats, prompt-cache correlation, streaming, and cancellation. Provider APIs do not all support every feature. Unsupported combinations fail as request or configuration errors instead of being silently dropped; see [Protocols And Streaming](/framework/protocols-and-streaming).
 
 Pi may adapt `json_object` to a permissive schema on providers without native JSON-object mode. Remote image URLs are not accepted by the shared image contract; download them in your host or use a custom executor.
 
@@ -71,4 +71,4 @@ const router = createRouter({
 });
 ```
 
-See [Custom Executors](/framework/custom-executors#fallback) for the router-level behavior.
+See [Custom Executors](/framework/custom-executors#fallback) for the router-level behavior and [Prompt Caching](/framework/prompt-caching) for cache keys, provider usage, and cache-aware routing.

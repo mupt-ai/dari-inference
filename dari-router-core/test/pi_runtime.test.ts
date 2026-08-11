@@ -514,6 +514,8 @@ test("Dari policy uses the same Pi runtime for selector and model execution", as
     runtime,
     selectorModel: SELECTOR_ID,
     selectorContextWindowChars: 100_000,
+    pricing: () => ({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }),
+    averageOutputTokensByModel: { [ANTHROPIC_ID]: { off: 800 } },
   });
   const router = createRouter({
     models: [runtime.model(ANTHROPIC_ID)],

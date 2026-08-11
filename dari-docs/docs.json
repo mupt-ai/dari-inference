@@ -94,6 +94,7 @@
               "framework/pi-runtime",
               "framework/custom-executors",
               "framework/protocols-and-streaming",
+              "framework/prompt-caching",
               "framework/auto-router"
             ]
           },

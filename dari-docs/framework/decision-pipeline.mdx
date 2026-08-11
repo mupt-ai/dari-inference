@@ -6,7 +6,7 @@ icon: "book"
 
 Most applications should use `createRouter`. Import `@mupt-ai/dari-router/policy-engine` only when your host must inspect routing evidence, call a selector itself, persist routing state, or coordinate selection with other work.
 
-The policy engine is the advanced deterministic core beneath `createDariRoutingPolicy`. It works with a different vocabulary than the framework: candidates are model/reasoning-level pairs keyed by `model` (not `id`), and inputs use wire-style names like `thinking_level`, `prefix_hits`, and `tool_choice_fp`.
+The policy engine is the advanced deterministic core beneath [`createDariRoutingPolicy`](/framework/policies). It works with a different vocabulary than the framework: candidates are model/reasoning-level pairs keyed by `model` (not `id`), and inputs use wire-style names like `thinking_level`, `prefix_hits`, and `tool_choice_fp`.
 
 ## Prepare, select, finalize
 
@@ -53,7 +53,7 @@ Most fields have straightforward meanings. `chainsByModel` and `prefixHits` desc
 
 The prepared result exposes resolved model/reasoning pairs, cache-aware cost estimates, pruning decisions, recovered decisions, warnings, and the exact selector request. Unknown pricing remains unknown rather than becoming zero.
 
-Hosts can persist and later provide `chainsByModel`, `prefixHits`, and previous decisions. Those values describe provider-cache continuity (whether a provider can read previously seen prompt blocks from cache instead of paying for them again); they are not a replacement for application conversation storage.
+Hosts can persist and later provide `chainsByModel`, `prefixHits`, and previous decisions. Those values describe provider-cache continuity (whether a provider can read previously seen prompt blocks from cache instead of paying for them again); they are not a replacement for application conversation storage. [Prompt Caching](/framework/prompt-caching) explains how this routing evidence differs from provider usage and selection leases.
 
 ## Selector output and fallback
 
