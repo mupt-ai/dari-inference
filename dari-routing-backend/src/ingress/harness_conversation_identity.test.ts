@@ -8,22 +8,34 @@ import {
 
 const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
 const OTHER_THREAD_ID = "019f930c-9394-7ca2-b53b-fde828de11ff";
+const TURN_ID = "019f930c-d1bb-75c3-a04d-5748442c220e";
+const OTHER_TURN_ID = "019f930c-ee08-7490-b06e-8f51fa605e09";
 
 test("Codex identity accepts agreeing canonical, header, and flat thread projections", () => {
   expect(codexConversationIdentity(
     new Headers({
       "thread-id": THREAD_ID,
       "session-id": "session-header",
-      "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+      "x-codex-turn-metadata": JSON.stringify({
+        thread_id: THREAD_ID,
+        turn_id: TURN_ID,
+      }),
     }),
     {
       client_metadata: {
-        "x-codex-turn-metadata": JSON.stringify({ thread_id: THREAD_ID }),
+        "x-codex-turn-metadata": JSON.stringify({
+          thread_id: THREAD_ID,
+          turn_id: TURN_ID,
+        }),
         thread_id: THREAD_ID,
         session_id: "session-metadata",
       },
     },
-  )).toEqual({ kind: "codex_thread", value: THREAD_ID });
+  )).toEqual({
+    kind: "codex_thread",
+    value: THREAD_ID,
+    userTurnId: TURN_ID,
+  });
 });
 
 test("Codex identity accepts individual thread projections", () => {
@@ -86,6 +98,23 @@ test("Codex rejects malformed or conflicting thread projections", () => {
     new Headers(),
     { client_metadata: { "x-codex-turn-metadata": "not-json" } },
   )).toThrow("must contain a JSON object");
+
+  expect(() => codexConversationIdentity(
+    new Headers({
+      "x-codex-turn-metadata": JSON.stringify({
+        thread_id: THREAD_ID,
+        turn_id: TURN_ID,
+      }),
+    }),
+    {
+      client_metadata: {
+        "x-codex-turn-metadata": JSON.stringify({
+          thread_id: THREAD_ID,
+          turn_id: OTHER_TURN_ID,
+        }),
+      },
+    },
+  )).toThrow("Codex turn identity fields must agree");
 });
 
 test("Claude Code identity accepts canonical UUID syntax and normalizes case", () => {

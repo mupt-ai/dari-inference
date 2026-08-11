@@ -43,7 +43,6 @@ from .people_types import (
     RoutingActivityPersonSeriesPoint,
 )
 from .query import (
-    CHAT_COMPLETIONS_SOURCE_PROTOCOL,
     SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
     RoutingActivityApiKeyOption,
     RoutingActivityFilterOptions,
@@ -78,7 +77,6 @@ __all__ = [
     "CONVERSATION_DETAIL_MAX_LIMIT",
     "CONVERSATIONS_DEFAULT_LIMIT",
     "CONVERSATIONS_MAX_LIMIT",
-    "CHAT_COMPLETIONS_SOURCE_PROTOCOL",
     "PEOPLE_COMPARISON_MAX_USERS",
     "PEOPLE_KEYS_DEFAULT_LIMIT",
     "PEOPLE_KEYS_MAX_LIMIT",

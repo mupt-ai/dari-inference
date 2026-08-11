@@ -14,6 +14,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     RoutingRequestLogService,
+    RoutingConversationTitleService,
 )
 from agent_host.contracts import (
     RecordRoutingUsagePayload,
@@ -23,6 +24,8 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RoutingConversationTitleIngestPayload,
     RoutingConversationTitleIngestResponseBody,
+    RoutingConversationTitleEligibilityPayload,
+    RoutingConversationTitleEligibilityResponseBody,
     RoutingPendingLeaseIngestPayload,
     RoutingPendingLeaseIngestResponseBody,
     RoutingPrefixStateIngestPayload,
@@ -38,6 +41,7 @@ from app.dependencies import (
     get_eval_service,
     get_model_router_service,
     get_routing_request_log_service,
+    get_routing_conversation_title_service,
     get_routing_usage_recorder,
 )
 from app.settings import Settings
@@ -375,6 +379,36 @@ async def ingest_routing_pending_lease(
 
 
 @router.post(
+    "/requests/{request_id}/conversation-title/eligibility",
+    response_model=RoutingConversationTitleEligibilityResponseBody,
+)
+async def get_routing_conversation_title_eligibility(
+    request_id: str,
+    payload: RoutingConversationTitleEligibilityPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingConversationTitleService | None = Depends(
+        get_routing_conversation_title_service
+    ),
+) -> RoutingConversationTitleEligibilityResponseBody:
+    _require_internal_token(settings, internal_token)
+    if service is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing log storage is not configured.",
+        )
+    generation = await service.eligible_generation(
+        session,
+        request_id=request_id,
+        trigger=payload.trigger,
+    )
+    return RoutingConversationTitleEligibilityResponseBody(
+        generation=generation,
+    )
+
+
+@router.post(
     "/requests/{request_id}/conversation-title",
     response_model=RoutingConversationTitleIngestResponseBody,
 )
@@ -384,7 +418,9 @@ async def ingest_routing_conversation_title(
     internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
     settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_db_session),
-    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+    service: RoutingConversationTitleService | None = Depends(
+        get_routing_conversation_title_service
+    ),
 ) -> RoutingConversationTitleIngestResponseBody:
     _require_internal_token(settings, internal_token)
     if service is None:
@@ -392,10 +428,10 @@ async def ingest_routing_conversation_title(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Routing log storage is not configured.",
         )
-    updated = await service.record_conversation_title(
+    updated = await service.record_title(
         session,
-        request_id,
-        payload.title,
+        request_id=request_id,
+        title=payload.title,
     )
     return RoutingConversationTitleIngestResponseBody(updated=updated)
 

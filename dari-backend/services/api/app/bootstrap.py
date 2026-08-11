@@ -20,6 +20,7 @@ from agent_host.application import (
     ModelRouterService,
     RoutingActivityService,
     RoutingConversationService,
+    RoutingConversationTitleService,
     RoutingRequestLogService,
     StripeSdkCheckoutClient,
 )
@@ -58,6 +59,7 @@ class ApiDependencies:
     model_router_service: ModelRouterService
     routing_activity_service: RoutingActivityService
     routing_conversation_service: RoutingConversationService
+    routing_conversation_title_service: RoutingConversationTitleService | None
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
     cost_event_service: CostEventService
@@ -122,6 +124,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         routing_conversation_service=RoutingConversationService(
             object_store=object_store,
         ),
+        routing_conversation_title_service=(
+            RoutingConversationTitleService() if settings.routing_log_bucket else None
+        ),
         routing_request_log_service=(
             RoutingRequestLogService(
                 object_store=object_store,
@@ -161,6 +166,9 @@ def apply_app_state(
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_activity_service = dependencies.routing_activity_service
     app.state.routing_conversation_service = dependencies.routing_conversation_service
+    app.state.routing_conversation_title_service = (
+        dependencies.routing_conversation_title_service
+    )
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service
     app.state.cost_event_service = dependencies.cost_event_service

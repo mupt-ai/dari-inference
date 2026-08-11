@@ -10,6 +10,9 @@ import type {
 } from "@mupt-ai/dari-router/protocols";
 
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
+export type InteractionRequestPurpose =
+  | "conversation_title"
+  | "tool_continuation";
 
 export type InteractionResponseFormat =
   | { type: "text" }
@@ -44,6 +47,7 @@ export type InteractionContent = InteractionText | InteractionImage | Interactio
 export type InteractionMessage = {
   type: "message";
   id?: string;
+  clientTurnId?: string;
   role: "system" | "developer" | "user" | "assistant";
   content: InteractionContent[];
   contentShape: "string" | "parts" | "null" | "absent";
@@ -183,6 +187,7 @@ export type ReasoningControls = {
 
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;
+  requestPurpose?: InteractionRequestPurpose;
   model?: string;
   instructions?: string;
   items: InteractionItem[];

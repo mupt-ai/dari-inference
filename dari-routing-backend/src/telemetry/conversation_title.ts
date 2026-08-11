@@ -1,28 +1,43 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import type {
-  InteractionContent,
-  InteractionItem,
-  InteractionRequest,
-} from "../interaction/types";
+import type { InteractionRequest } from "../interaction/types";
+import { internalBackendFetch } from "../platform/internal_backend";
 import { completeInteractionModel } from "../providers/pi";
+import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import {
+  conversationTitleContext,
+  conversationTitleEvidence,
+  sanitizeConversationTitle,
+  TITLE_MAX_GRAPHEMES,
+  type ConversationTitleCandidate,
+  type ConversationTitleContext,
+} from "./conversation_title_context";
 
-const EXCERPT_EDGE_CHARACTERS = 512;
-const TITLE_MAX_GRAPHEMES = 80;
-const CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
-/** Re-run the title classifier on this user turn so the name stays informative
- * as the conversation evolves. The first-run title fires on isNewConversation. */
-const TITLE_RERUN_USER_TURN = 10;
-const BIDI_CONTROL_CHARACTERS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/gu;
+const TITLE_GENERATION_ATTEMPTS = 2;
+const TITLE_GENERATION_TIMEOUT_MS = 10_000;
 const TITLE_SOURCE_PROTOCOLS = new Set<InteractionRequest["sourceProtocol"]>([
   "openai_chat",
+  "openai_responses",
+  "anthropic_messages",
 ]);
+
+export type ConversationTitleTask = {
+  trigger: ConversationTitleCandidate["trigger"];
+  context: ConversationTitleContext;
+};
+
+type ConversationTitleDependencies = {
+  completeModel: typeof completeInteractionModel;
+  eligible: typeof eligibleConversationTitleGeneration;
+  report: typeof reportConversationTitle;
+};
 
 type ConversationTitleFailure =
   | "missing_api_key"
+  | "eligibility_error"
   | "provider_error"
-  | "invalid_structured_output";
+  | "invalid_structured_output"
+  | "ingest_error";
 
 const TITLE_SCHEMA = {
   type: "object",
@@ -38,129 +53,145 @@ export async function generateConversationTitle(
   completeModel = completeInteractionModel,
 ): Promise<string | null> {
   const context = conversationTitleContext(interaction);
-  if (context === null) return null;
+  return context === null
+    ? null
+    : generateConversationTitleFromContext(context, completeModel);
+}
 
+async function generateConversationTitleFromContext(
+  context: ConversationTitleContext,
+  completeModel: typeof completeInteractionModel,
+): Promise<string | null> {
   const apiKey = process.env.DARI_ROUTING_SELECTOR_API_KEY;
   if (!apiKey) {
     logConversationTitleFailure("missing_api_key");
     return null;
   }
+  const model = conversationTitleModel();
 
-  let completion;
-  try {
-    completion = await completeModel({
-      model: CONVERSATION_TITLE_MODEL,
-      request: titleRequest(context),
-      apiKey,
-      selectedReasoningEffort: "off",
-    });
-  } catch {
-    logConversationTitleFailure("provider_error");
-    return null;
-  }
-
-  if (
-    completion.message.stopReason === "error" ||
-    completion.message.stopReason === "aborted"
-  ) {
-    logConversationTitleFailure("provider_error");
-    return null;
-  }
-
-  const title = parseConversationTitle(assistantText(completion.message));
-  if (title === null) logConversationTitleFailure("invalid_structured_output");
-  return title;
-}
-
-export function conversationTitleForRequest(
-  args: {
-    interaction: InteractionRequest;
-    isNewConversation: boolean;
-    zdr: boolean;
-  },
-  completeModel = completeInteractionModel,
-): Promise<string | null> | null {
-  if (
-    args.zdr ||
-    !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol)
-  ) {
-    return null;
-  }
-  // Generate a title on the first turn of a conversation, and re-run the
-  // classifier once the conversation has enough signal to produce a more
-  // informative name than the first-message excerpt.
-  const userTurn = countUserTextTurns(args.interaction);
-  const isFirstTurn = args.isNewConversation;
-  // Only fire the rerun on a genuine new user turn (not a tool-continuation
-  // round that carries the same 10 user messages).
-  const isGenuineUserTurn = lastItemIsUserMessage(args.interaction);
-  const isRerunTurn =
-    !isFirstTurn && userTurn === TITLE_RERUN_USER_TURN && isGenuineUserTurn;
-  if (!isFirstTurn && !isRerunTurn) return null;
-  return generateConversationTitle(args.interaction, completeModel);
-}
-
-function countUserTextTurns(interaction: InteractionRequest): number {
-  let count = 0;
-  for (const item of interaction.items) {
-    if (item.type !== "message" || item.role !== "user") continue;
-    if (contentText(item.content) !== null) count += 1;
-  }
-  return count;
-}
-
-function lastItemIsUserMessage(interaction: InteractionRequest): boolean {
-  const last = interaction.items[interaction.items.length - 1];
-  return last !== undefined && last.type === "message" && last.role === "user";
-}
-
-export function conversationTitleContext(
-  interaction: InteractionRequest,
-): Array<{ source: string; excerpt: string }> | null {
-  const userMessages = interaction.items.flatMap((item) => {
-    if (item.type !== "message" || item.role !== "user") return [];
-    const text = contentText(item.content);
-    return text ? [text] : [];
-  });
-
-  if (userMessages.length === 1) {
-    return [{ source: "user_message", excerpt: excerpt(userMessages[0]) }];
-  }
-  if (userMessages.length >= 2) {
-    return [
-      { source: "first_user_message", excerpt: excerpt(userMessages[0]) },
-      {
-        source: "latest_user_message",
-        excerpt: excerpt(userMessages[userMessages.length - 1]),
-      },
-    ];
-  }
-
-  for (let index = interaction.items.length - 1; index >= 0; index -= 1) {
-    const text = fallbackItemText(interaction.items[index]);
-    if (text) {
-      return [{ source: "latest_text_item", excerpt: excerpt(text) }];
+  let failure: Extract<
+    ConversationTitleFailure,
+    "provider_error" | "invalid_structured_output"
+  > = "provider_error";
+  for (let attempt = 0; attempt < TITLE_GENERATION_ATTEMPTS; attempt += 1) {
+    try {
+      const completion = await completeModel({
+        model,
+        request: titleRequest(context),
+        apiKey,
+        selectedReasoningEffort: "off",
+        timeoutMs: TITLE_GENERATION_TIMEOUT_MS,
+      });
+      if (
+        completion.message.stopReason === "error" ||
+        completion.message.stopReason === "aborted"
+      ) {
+        failure = "provider_error";
+        continue;
+      }
+      const title = parseConversationTitle(assistantText(completion.message));
+      if (title !== null) return title;
+      failure = "invalid_structured_output";
+    } catch {
+      failure = "provider_error";
     }
   }
+  logConversationTitleFailure(failure);
   return null;
 }
 
-export function sanitizeConversationTitle(value: string): string | null {
-  const displayText = normalizeDisplayText(value);
-  if (displayText === null) return null;
-
-  const normalized = removeWrappingQuotes(displayText);
-  if (!normalized) return null;
-
-  const graphemes = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(normalized)]
-    .map((part) => part.segment);
-  if (graphemes.length <= TITLE_MAX_GRAPHEMES) return normalized;
-  return `${graphemes.slice(0, TITLE_MAX_GRAPHEMES - 1).join("")}…`;
+export function conversationTitleTaskForRequest(args: {
+  interaction: InteractionRequest;
+  isNewConversation: boolean;
+  zdr: boolean;
+  harnessConversationIdentity?: HarnessConversationIdentity;
+}): ConversationTitleTask | null {
+  if (
+    args.zdr ||
+    !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol) ||
+    args.interaction.requestPurpose === "conversation_title"
+  ) {
+    return null;
+  }
+  const evidence = conversationTitleEvidence({
+    interaction: args.interaction,
+    isNewConversation: args.isNewConversation,
+    harnessConversationIdentity: args.harnessConversationIdentity,
+  });
+  return evidence === null
+    ? null
+    : { trigger: evidence.candidate.trigger, context: evidence.context };
 }
 
-function titleRequest(
-  context: Array<{ source: string; excerpt: string }>,
-): InteractionRequest {
+export async function processConversationTitleTask(
+  requestRecordId: string,
+  task: ConversationTitleTask,
+  dependencies: Partial<ConversationTitleDependencies> = {},
+): Promise<void> {
+  const eligible = dependencies.eligible ?? eligibleConversationTitleGeneration;
+  const generation = await eligible(requestRecordId, task.trigger);
+  if (generation === null) return;
+
+  const title = await generateConversationTitleFromContext(
+    task.context,
+    dependencies.completeModel ?? completeInteractionModel,
+  );
+  if (title === null) return;
+  await (dependencies.report ?? reportConversationTitle)(requestRecordId, title);
+}
+
+async function eligibleConversationTitleGeneration(
+  requestRecordId: string,
+  trigger: ConversationTitleTask["trigger"],
+): Promise<"initial" | "refresh" | null> {
+  try {
+    const response = await internalBackendFetch(
+      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title/eligibility`,
+      { trigger },
+    );
+    if (!response.ok) {
+      logConversationTitleFailure("eligibility_error");
+      return null;
+    }
+    const body: unknown = await response.json().catch(() => null);
+    if (!isRecord(body)) {
+      logConversationTitleFailure("eligibility_error");
+      return null;
+    }
+    return body.generation === "initial" || body.generation === "refresh"
+      ? body.generation
+      : null;
+  } catch {
+    logConversationTitleFailure("eligibility_error");
+    return null;
+  }
+}
+
+async function reportConversationTitle(
+  requestRecordId: string,
+  title: string,
+): Promise<void> {
+  try {
+    const response = await internalBackendFetch(
+      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
+      { title },
+    );
+    if (response.ok) return;
+  } catch {
+    // The typed log below intentionally excludes request content and IDs.
+  }
+  logConversationTitleFailure("ingest_error");
+}
+
+function conversationTitleModel(): string {
+  const model = process.env.DARI_CONVERSATION_TITLE_MODEL?.trim();
+  if (!model) {
+    throw new Error("DARI_CONVERSATION_TITLE_MODEL is required.");
+  }
+  return model;
+}
+
+function titleRequest(context: ConversationTitleContext): InteractionRequest {
   return {
     sourceProtocol: "openai_chat",
     instructions: [
@@ -221,57 +252,6 @@ function assistantText(message: Record<string, unknown>): string {
         : [],
     )
     .join("");
-}
-
-function fallbackItemText(item: InteractionItem): string | null {
-  if (item.type === "message") return contentText(item.content);
-  if (item.type !== "tool_result") return null;
-  if (typeof item.output === "string") return normalizeDisplayText(item.output);
-  return Array.isArray(item.output) ? contentText(item.output) : null;
-}
-
-function contentText(content: InteractionContent[]): string | null {
-  return normalizeDisplayText(
-    content
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("\n"),
-  );
-}
-
-function normalizeDisplayText(value: string): string | null {
-  const normalized = value
-    .normalize("NFC")
-    .replace(CONTROL_CHARACTERS, " ")
-    .replace(BIDI_CONTROL_CHARACTERS, "")
-    .replace(/\s+/gu, " ")
-    .trim();
-  return normalized || null;
-}
-
-function excerpt(value: string): string {
-  const characters = Array.from(value);
-  const fullExcerptLength = EXCERPT_EDGE_CHARACTERS * 2;
-  if (characters.length <= fullExcerptLength) return value;
-  const omitted = characters.length - fullExcerptLength;
-  return `${characters.slice(0, EXCERPT_EDGE_CHARACTERS).join("")} …[${omitted} characters omitted]… ${characters
-    .slice(-EXCERPT_EDGE_CHARACTERS)
-    .join("")}`;
-}
-
-function removeWrappingQuotes(value: string): string {
-  const quotePairs: Array<[string, string]> = [
-    ['"', '"'],
-    ["'", "'"],
-    ["“", "”"],
-    ["‘", "’"],
-    ["`", "`"],
-  ];
-  for (const [opening, closing] of quotePairs) {
-    if (value.length >= 2 && value.startsWith(opening) && value.endsWith(closing)) {
-      return value.slice(opening.length, -closing.length).trim();
-    }
-  }
-  return value;
 }
 
 function logConversationTitleFailure(category: ConversationTitleFailure): void {

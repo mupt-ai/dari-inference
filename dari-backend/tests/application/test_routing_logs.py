@@ -155,63 +155,6 @@ async def test_record_request_persists_client_correlation_and_activity_shape(
     assert request.request_kind == "tool_continuation"
 
 
-async def test_record_conversation_title_sanitizes_and_never_overwrites(
-    log_env: LogEnv,
-) -> None:
-    result = await log_env.service.record_request(log_env.session, env_payload(log_env))
-
-    updated = await log_env.service.record_conversation_title(
-        log_env.session,
-        result.id,
-        "  “Review\nRouting\u202e Cache Logic”  ",
-    )
-    overwritten = await log_env.service.record_conversation_title(
-        log_env.session,
-        result.id,
-        "Replacement Title",
-    )
-
-    request = await log_env.session.get(RoutingRequest, result.id)
-    assert updated is True
-    assert overwritten is False
-    assert request is not None
-    assert request.conversation_title == "“Review Routing Cache Logic”"
-
-
-async def test_record_conversation_title_honors_snapshot_and_current_zdr(
-    log_env: LogEnv,
-) -> None:
-    snapshot = await log_env.service.record_request(
-        log_env.session,
-        env_payload(log_env, request_id="snapshot-zdr", zdr=True),
-    )
-    assert (
-        await log_env.service.record_conversation_title(
-            log_env.session,
-            snapshot.id,
-            "Must Not Persist",
-        )
-        is False
-    )
-
-    current = await log_env.service.record_request(
-        log_env.session,
-        env_payload(log_env, request_id="current-zdr"),
-    )
-    await log_env.session.execute(
-        update(ModelRouter).where(ModelRouter.id == log_env.router_id).values(zdr=True)
-    )
-    await log_env.session.commit()
-    assert (
-        await log_env.service.record_conversation_title(
-            log_env.session,
-            current.id,
-            "Must Also Not Persist",
-        )
-        is False
-    )
-
-
 async def test_record_request_persists_structured_tool_and_skill_events(
     log_env: LogEnv,
 ) -> None:

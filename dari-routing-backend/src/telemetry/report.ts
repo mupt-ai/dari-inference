@@ -35,6 +35,10 @@ import {
 import type { ResolvedRouter } from "../types";
 import { trackBackgroundTelemetry } from "./background";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
+import {
+  processConversationTitleTask,
+  type ConversationTitleTask,
+} from "./conversation_title";
 import { extractInteractionObservability } from "./interaction_observability";
 import {
   costString,
@@ -115,7 +119,7 @@ export class RequestReporter {
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
   private prefixStatePromise: Promise<unknown> | null = null;
-  private conversationTitlePromise: Promise<string | null> | null = null;
+  private conversationTitleTask: ConversationTitleTask | null = null;
 
   constructor(
     private readonly args: {
@@ -183,8 +187,8 @@ export class RequestReporter {
     this.decision = decision;
   }
 
-  attachConversationTitle(title: Promise<string | null>): void {
-    this.conversationTitlePromise ??= title;
+  attachConversationTitle(task: ConversationTitleTask): void {
+    this.conversationTitleTask ??= task;
   }
 
   recordProviderAttempt(attempt: ProviderAttemptReport): void {
@@ -602,12 +606,13 @@ export class RequestReporter {
       });
       const requestReport = reportRoutingRequest(ingestPayload);
       trackBackgroundTelemetry(requestReport);
-      if (this.conversationTitlePromise) {
+      if (this.conversationTitleTask) {
+        const task = this.conversationTitleTask;
         trackBackgroundTelemetry(
-          Promise.all([requestReport, this.conversationTitlePromise])
-            .then(([requestRecordId, title]) =>
-              requestRecordId && title
-                ? reportConversationTitle(requestRecordId, title)
+          requestReport
+            .then((requestRecordId) =>
+              requestRecordId
+                ? processConversationTitleTask(requestRecordId, task)
                 : undefined,
             )
             .catch(() => {
@@ -715,22 +720,6 @@ function reportRoutingRequest(payload: Record<string, unknown>): Promise<string 
     .catch((error) => {
       console.error("routing log ingest failed", error);
       return null;
-    });
-}
-
-
-function reportConversationTitle(requestRecordId: string, title: string): Promise<void> {
-  return internalBackendFetch(
-    `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
-    { title },
-  )
-    .then((response) => {
-      if (!response.ok) {
-        console.error(`conversation title ingest failed with status ${response.status}`);
-      }
-    })
-    .catch(() => {
-      console.error("conversation title ingest failed");
     });
 }
 

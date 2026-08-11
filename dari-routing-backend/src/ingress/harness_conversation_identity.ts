@@ -62,7 +62,26 @@ export function codexConversationIdentity(
       "thread-id",
     );
   }
-  return { kind: "codex_thread", value: threadId };
+  const userTurnIds = turnMetadata
+    .map((metadata) => uuidIdentity(
+      metadata.turn_id,
+      "x-codex-turn-metadata.turn_id",
+    ))
+    .filter((value): value is string => value !== undefined);
+  const [userTurnId] = userTurnIds;
+  if (userTurnIds.some((candidate) => candidate !== userTurnId)) {
+    throw new HttpError(
+      400,
+      "Codex turn identity fields must agree.",
+      "invalid_request_error",
+      "x-codex-turn-metadata.turn_id",
+    );
+  }
+  return {
+    kind: "codex_thread",
+    value: threadId,
+    ...(userTurnId === undefined ? {} : { userTurnId }),
+  };
 }
 
 export function claudeCodeConversationIdentity(

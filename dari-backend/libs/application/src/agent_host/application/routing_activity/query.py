@@ -22,7 +22,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import RoutingSourceProtocol
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
-CHAT_COMPLETIONS_SOURCE_PROTOCOL: RoutingSourceProtocol = "openai_chat"
 SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS: tuple[RoutingSourceProtocol, ...] = (
     "openai_chat",
     "openai_responses",

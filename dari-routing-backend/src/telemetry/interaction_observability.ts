@@ -185,6 +185,11 @@ function interactionObservabilityMetadata(
 function interactionRequestKind(
   request: InteractionRequest,
 ): InteractionRequestKind {
+  if (request.requestPurpose === "conversation_title") return "other";
+  if (request.requestPurpose === "tool_continuation") {
+    return "tool_continuation";
+  }
+
   let hasTrailingToolResult = false;
   for (let index = request.items.length - 1; index >= 0; index -= 1) {
     const item = request.items[index];
@@ -210,7 +215,7 @@ function interactionRequestKind(
   return hasTrailingToolResult ? "tool_continuation" : "other";
 }
 
-function hasMeaningfulUserContent(
+export function hasMeaningfulUserContent(
   content: InteractionContent[] | string | null,
 ): boolean {
   if (typeof content === "string") return content.trim().length > 0;

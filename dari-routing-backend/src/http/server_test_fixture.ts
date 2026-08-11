@@ -42,6 +42,12 @@ export const testState: {
   prefixStateDelayMs: number;
   grpoPolicyBackend: SelectorBackend | null;
   titleUpdates: Array<{ requestId: string; title: string }>;
+  titleEligibilityRequests: Array<{
+    requestId: string;
+    trigger: string;
+  }>;
+  titleEligibilityResponse: { generation: "initial" | "refresh" | null };
+  titleUpdateStatus: number;
 } = {
   providerCalls: [],
   selectorRequests: [],
@@ -64,6 +70,9 @@ export const testState: {
   prefixStateDelayMs: 0,
   grpoPolicyBackend: null,
   titleUpdates: [],
+  titleEligibilityRequests: [],
+  titleEligibilityResponse: { generation: "initial" },
+  titleUpdateStatus: 200,
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -272,6 +281,17 @@ export function routerFetchMock(args: {
       testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ applied: true }, { status: 202 });
     }
+    const eligibilityMatch = url.match(
+      /\/internal\/routing\/requests\/([^/]+)\/conversation-title\/eligibility$/,
+    );
+    if (eligibilityMatch) {
+      const body = JSON.parse(String(init?.body));
+      testState.titleEligibilityRequests.push({
+        requestId: decodeURIComponent(eligibilityMatch[1]),
+        trigger: String(body.trigger),
+      });
+      return Response.json(testState.titleEligibilityResponse);
+    }
     const titleMatch = url.match(/\/internal\/routing\/requests\/([^/]+)\/conversation-title$/);
     if (titleMatch) {
       const body = JSON.parse(String(init?.body));
@@ -279,6 +299,12 @@ export function routerFetchMock(args: {
         requestId: decodeURIComponent(titleMatch[1]),
         title: String(body.title),
       });
+      if (testState.titleUpdateStatus !== 200) {
+        return Response.json(
+          { detail: "title update unavailable" },
+          { status: testState.titleUpdateStatus },
+        );
+      }
       return Response.json({ updated: true });
     }
     if (url.endsWith("/internal/routing/usage")) {
@@ -496,6 +522,9 @@ beforeEach(() => {
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
   testState.titleUpdates = [];
+  testState.titleEligibilityRequests = [];
+  testState.titleEligibilityResponse = { generation: "initial" };
+  testState.titleUpdateStatus = 200;
   testState.usageCalls = [];
   testState.streamEvents = null;
   testState.completionResponseOverride = null;
@@ -535,6 +564,7 @@ beforeEach(() => {
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {

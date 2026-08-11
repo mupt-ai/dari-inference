@@ -6,6 +6,7 @@ import { encodeRetainedInteractionRequest } from "./retained_interaction_request
 test("serializes the normalized interaction without projecting it through Chat", () => {
   const request: InteractionRequest = {
     sourceProtocol: "openai_responses",
+    requestPurpose: "conversation_title",
     model: "dari/routing",
     instructions: "Use the repository tools.",
     items: [

@@ -23,6 +23,7 @@ DARI_BACKEND_INTERNAL_URL=http://localhost:8080
 DARI_ROUTING_INTERNAL_TOKEN=...
 DARI_ROUTING_SELECTOR_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_SELECTOR_API_KEY=...
+DARI_CONVERSATION_TITLE_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
@@ -49,5 +50,6 @@ IDs, model/reasoning slugs, counts, status, usage, cost, and latency. Both
 clients flush during graceful server shutdown.
 
 Conversation-title inference uses the routing service's existing OpenAI
-credential and the code-owned `openai/gpt-5-nano` model, while retaining its
-own prompt and direct provider call.
+credential and the required, independently configured
+`DARI_CONVERSATION_TITLE_MODEL` while retaining its own prompt and direct
+provider call.

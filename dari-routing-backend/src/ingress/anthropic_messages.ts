@@ -6,7 +6,10 @@ import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { claudeCodeConversationIdentity } from "./harness_conversation_identity";
+import { claudeCodeRequestPurpose } from "./claude_code_request";
+import {
+  claudeCodeConversationIdentity,
+} from "./harness_conversation_identity";
 import { parseJsonRequest } from "./json";
 
 type AnthropicErrorType =
@@ -17,6 +20,8 @@ type AnthropicErrorType =
   | "api_error"
   | "invalid_request_error";
 
+const LEGACY_CLAUDE_CODE_BETA = "claude-code-20250219";
+
 export async function handleAnthropicMessages(
   request: Request,
   routerId: string,
@@ -25,8 +30,14 @@ export async function handleAnthropicMessages(
   try {
     const apiKey = anthropicToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
-    const payload = anthropicMessagesToInteraction(rawPayload);
+    const interaction = anthropicMessagesToInteraction(rawPayload);
     const isClaudeCode = isClaudeCodeRequest(request.headers);
+    const requestPurpose = isClaudeCode
+      ? claudeCodeRequestPurpose(rawPayload)
+      : undefined;
+    const payload = requestPurpose === undefined
+      ? interaction
+      : { ...interaction, requestPurpose };
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -67,16 +78,20 @@ function isClaudeCodeRequest(headers: Headers): boolean {
   return (
     userAgent.startsWith("claude-cli/") &&
     app === "cli" &&
-    betas.has("claude-code-20250219")
+    (
+      Boolean(headers.get("x-claude-code-session-id")?.trim()) ||
+      betas.has(LEGACY_CLAUDE_CODE_BETA)
+    )
   );
 }
 
 export function anthropicErrorResponse(error: unknown): Response {
   const status = error instanceof HttpError ? error.status : 500;
-  const message = error instanceof Error ? error.message : "Internal server error";
+  const message =
+    error instanceof Error ? error.message : "Internal server error";
   return Response.json(
     { type: "error", error: { type: anthropicErrorType(status), message } },
-    { status }
+    { status },
   );
 }
 

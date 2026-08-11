@@ -21,7 +21,6 @@ from agent_host.contracts import (
 )
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import (
-    clip_optional_display_string,
     clip_optional_string,
 )
 from agent_host.db import (
@@ -58,7 +57,6 @@ ROUTING_PREFIX_CLEANUP_PROBABILITY = 0.01
 # A 512-token thinking trace is ~3k chars; the cap only guards against a
 # runaway completion being fanned across every recent prefix row.
 PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS = 20_000
-CONVERSATION_TITLE_MAX_CHARS = 80
 REASONING_BUCKET_MAX_CHARS = 32
 
 
@@ -336,34 +334,6 @@ class RoutingRequestLogService:
         )
         await session.commit()
         return int(result.rowcount or 0)
-
-    async def record_conversation_title(
-        self,
-        session: AsyncSession,
-        request_id: str,
-        title: str,
-    ) -> bool:
-        """Store one sanitized title unless retention policy forbids it."""
-        normalized = clip_optional_display_string(
-            title,
-            max_chars=CONVERSATION_TITLE_MAX_CHARS,
-        )
-        if normalized is None:
-            return False
-        result = await session.execute(
-            update(RoutingRequest)
-            .where(
-                RoutingRequest.id == request_id,
-                RoutingRequest.conversation_title.is_(None),
-                RoutingRequest.zdr.is_(False),
-                RoutingRequest.router_id.in_(
-                    select(ModelRouter.id).where(ModelRouter.zdr.is_(False))
-                ),
-            )
-            .values(conversation_title=normalized)
-        )
-        await session.commit()
-        return result.rowcount == 1
 
     async def _write_blobs(
         self,

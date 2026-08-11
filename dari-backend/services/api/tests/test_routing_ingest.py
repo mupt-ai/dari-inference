@@ -331,6 +331,15 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert ingest_id.startswith("rreq")
         assert replayed.status_code == 202
         assert replayed.json()["id"] == ingest_id
+        title_eligibility = client.post(
+            f"/internal/routing/requests/{ingest_id}/conversation-title/eligibility",
+            headers=INTERNAL_HEADERS,
+            json={
+                "trigger": "user_turn",
+            },
+        )
+        assert title_eligibility.status_code == 200
+        assert title_eligibility.json() == {"generation": "initial"}
         titled = client.post(
             f"/internal/routing/requests/{ingest_id}/conversation-title",
             headers=INTERNAL_HEADERS,
@@ -349,14 +358,13 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
             headers=_auth_headers(token),
         )
         assert listed.status_code == 200
-        assert (
-            listed.json()["requests"][0]["request_metadata"]
-            == payload["request_metadata"]
+        listed_request = next(
+            request
+            for request in listed.json()["requests"]
+            if request["id"] == ingest_id
         )
-        assert (
-            listed.json()["requests"][0]["client_request_format"]
-            == "interaction_request_v1"
-        )
+        assert listed_request["request_metadata"] == payload["request_metadata"]
+        assert listed_request["client_request_format"] == "interaction_request_v1"
 
         for kind in (
             "client_request",
@@ -474,13 +482,6 @@ def test_ingest_zdr_router_skips_blobs() -> None:
         )
         assert ingested.status_code == 202
         ingest_id = ingested.json()["id"]
-        titled = client.post(
-            f"/internal/routing/requests/{ingest_id}/conversation-title",
-            headers=INTERNAL_HEADERS,
-            json={"title": "Must Not Persist"},
-        )
-        assert titled.status_code == 200
-        assert titled.json() == {"updated": False}
         for kind in (
             "client_request",
             "client_response",

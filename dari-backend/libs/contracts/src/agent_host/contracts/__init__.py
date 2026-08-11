@@ -152,8 +152,6 @@ from .routing_api import (
     RoutingPrefixStateIngestPayload,
     RoutingPrefixStateIngestResponseBody,
     RoutingProviderCallIngest,
-    RoutingConversationTitleIngestPayload,
-    RoutingConversationTitleIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
     RoutingRequestBlobFormat,
@@ -166,6 +164,12 @@ from .routing_api import (
     RoutingStrategy,
     RoutingUsageIngest,
     UpdateRouterPayload,
+)
+from .routing_conversation_title_api import (
+    RoutingConversationTitleEligibilityPayload,
+    RoutingConversationTitleEligibilityResponseBody,
+    RoutingConversationTitleIngestPayload,
+    RoutingConversationTitleIngestResponseBody,
 )
 from .routing_tool_skill_api import (
     RoutingToolSkillActivityResponseBody,
@@ -320,6 +324,8 @@ __all__ = [
     "RoutingPrefixStateIngestPayload",
     "RoutingPrefixStateIngestResponseBody",
     "RoutingProviderCallIngest",
+    "RoutingConversationTitleEligibilityPayload",
+    "RoutingConversationTitleEligibilityResponseBody",
     "RoutingConversationTitleIngestPayload",
     "RoutingConversationTitleIngestResponseBody",
     "RoutingRequestIngestPayload",
