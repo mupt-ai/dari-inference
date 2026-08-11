@@ -4,6 +4,7 @@ import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ActivityFilterScroller } from "@/routes/observability/ActivityFilterScroller";
 import { ActivityTabs } from "@/routes/observability/ActivityTabs";
 import {
   Filters,
@@ -102,7 +103,7 @@ export function ActivityHeader({
 
       <div className="mt-5">
         <ActivityTabs />
-        <div className="overflow-x-auto border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <ActivityFilterScroller>
           <Filters
             value={filters}
             onChange={onFiltersChange}
@@ -110,7 +111,7 @@ export function ActivityHeader({
             placement="tab-line"
             showSourceProtocols={showSourceProtocols}
           />
-        </div>
+        </ActivityFilterScroller>
       </div>
     </>
   );
