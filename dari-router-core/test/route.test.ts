@@ -65,7 +65,6 @@ function routeInput(overrides: Partial<RouteInput> = {}): RouteInput {
         next_model: MINI,
         next_reasoning_effort: "medium",
         message_depth: 1,
-        block_depth: 1,
         prompt_tokens: 2048,
         input_tokens: 2048,
         cache_read_tokens: 0,

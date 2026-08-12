@@ -263,7 +263,6 @@ async def resolve_model_router(
                 next_model=hit.next_model,
                 next_reasoning_effort=hit.next_reasoning_effort,
                 message_depth=hit.message_depth,
-                block_depth=hit.block_depth,
                 provider_block_depth=hit.provider_block_depth,
                 prompt_anchor_depth=hit.prompt_anchor_depth,
                 prompt_tokens=hit.prompt_tokens,

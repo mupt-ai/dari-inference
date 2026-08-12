@@ -654,7 +654,6 @@ function prefixEntry(
     model: "openai/gpt-4.1-mini",
     reasoning_bucket: "off",
     message_depth: 2,
-    block_depth: 1,
     prompt_tokens: 2000,
     input_tokens: 0,
     cache_read_tokens: 1500,

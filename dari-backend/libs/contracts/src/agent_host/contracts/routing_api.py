@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AliasChoices,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -534,9 +535,6 @@ class ResolveRouterPrefixHitBody(BaseModel):
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
-    # Deprecated rollout depth; provider cache lookback uses
-    # provider_block_depth.
-    block_depth: int
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
     prompt_tokens: int
@@ -685,8 +683,11 @@ class RoutingPrefixEntryIngest(BaseModel):
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
-    # Deprecated rollout depth retained for the lease-generation fence.
-    block_depth: int
+    # block_depth remains an accepted input only while pre-contract routing
+    # revisions drain after the API-first deployment.
+    lease_depth: int = Field(
+        validation_alias=AliasChoices("lease_depth", "block_depth")
+    )
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
     input_tokens: int

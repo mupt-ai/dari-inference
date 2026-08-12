@@ -34,7 +34,6 @@ function priorHit(args: {
       next_model: null,
       next_reasoning_effort: null,
       message_depth: 2,
-      block_depth: 1,
       prompt_tokens: args.promptTokens,
       ...(args.depth === undefined
         ? {}

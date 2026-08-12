@@ -404,7 +404,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert hit["model"] == "openai/gpt-4.1-mini"
         assert hit["next_model"] == "openai/gpt-5.4-mini"
         assert hit["prompt_tokens"] == 2510
-        assert hit["block_depth"] == 3
+        assert "block_depth" not in hit
         assert hit["provider_block_depth"] == 5
         assert hit["prompt_anchor_depth"] == 3
         assert hit["tool_choice_fp"] == "t" * 64

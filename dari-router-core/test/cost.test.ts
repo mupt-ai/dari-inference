@@ -52,7 +52,6 @@ function hit(overrides: Partial<RouterPrefixHit> = {}): RouterPrefixHit {
     conversation_id: "c-1",
     model: "anthropic/claude-sonnet-4-6",
     message_depth: 2,
-    block_depth: 2,
     provider_block_depth: 2,
     prompt_tokens: 2000,
     input_tokens: 0,
@@ -457,7 +456,6 @@ test("switch-back uses per-model deepest hits", () => {
     hash: "h4",
     model: "openai/gpt-5.2",
     message_depth: 4,
-    block_depth: 4,
     prompt_tokens: 2600,
   });
   const [sonnet, gpt] = estimates({
@@ -497,7 +495,7 @@ test("switch-back reuses the candidate's own bucket entry (A -> B -> A)", () => 
   // its own partition's depth.
   const hits = [
     hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "off" }),
-    hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: "high" }),
+    hit({ hash: "h4", message_depth: 4, prompt_tokens: 5000, reasoning_bucket: "high" }),
   ];
   const [offEstimate] = estimates({
     candidates: ["anthropic/claude-sonnet-4-6"],
@@ -525,7 +523,7 @@ test("exact reasoning bucket beats deeper legacy bucketless entries", () => {
     candidates: ["anthropic/claude-sonnet-4-6"],
     hits: [
       hit({ hash: "h2", message_depth: 2, prompt_tokens: 2000, reasoning_bucket: "high" }),
-      hit({ hash: "h4", message_depth: 4, block_depth: 4, prompt_tokens: 5000, reasoning_bucket: null }),
+      hit({ hash: "h4", message_depth: 4, prompt_tokens: 5000, reasoning_bucket: null }),
     ],
     chain: ["h1", "h2", "h3", "h4", "h5"],
     incomingProviderBlockCount: 5,
@@ -577,21 +575,18 @@ test("three-provider switch history keeps fixed-turn estimates provider-scoped",
         hash: "h2",
         model: "openai/gpt-5.2",
         message_depth: 2,
-        block_depth: 2,
         prompt_tokens: 2048,
       }),
       hit({
         hash: "h4",
         model: "anthropic/claude-sonnet-4-6",
         message_depth: 4,
-        block_depth: 4,
         prompt_tokens: 5000,
       }),
       hit({
         hash: "h6",
         model: "fireworks/zai-org/GLM-5.2",
         message_depth: 6,
-        block_depth: 6,
         prompt_tokens: 1200,
       }),
     ],
@@ -634,7 +629,6 @@ test("foreign-tokenizer history adds a margin to the provider's full prompt esti
         hash: "h2",
         model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
         message_depth: 2,
-        block_depth: 2,
         prompt_tokens: 2000,
       }),
     ],
@@ -651,13 +645,13 @@ test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () 
   // Docs: 20 positions are checked counting the breakpoint itself, so an old
   // breakpoint exactly 20 blocks back misses and 19 back hits.
   const [stillWarm] = estimates({
-    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    hits: [hit({ provider_block_depth: 2 })],
     incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
   });
   expect(stillWarm.warm_tokens).toBe(2000);
 
   const [cold] = estimates({
-    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    hits: [hit({ provider_block_depth: 2 })],
     incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS + 1,
   });
   expect(cold.warm_tokens).toBe(0);
@@ -666,7 +660,7 @@ test("anthropic lookback cap cools stale switch-backs at exactly 20 blocks", () 
 
 test("anthropic lookback uses the candidate's provider-visible block depth", () => {
   const results = estimates({
-    hits: [hit({ block_depth: 2, provider_block_depth: 2 })],
+    hits: [hit({ provider_block_depth: 2 })],
     incomingProviderBlockCount: 3,
     incomingProviderBlockCountFor: (model) =>
       model.startsWith("anthropic/")
@@ -680,7 +674,7 @@ test("anthropic lookback uses the candidate's provider-visible block depth", () 
 
 test("anthropic lookback fails cold for legacy entries without provider depth", () => {
   const [result] = estimates({
-    hits: [hit({ block_depth: 2, provider_block_depth: null })],
+    hits: [hit({ provider_block_depth: null })],
     incomingProviderBlockCount: 2 + ANTHROPIC_LOOKBACK_BLOCKS,
   });
 

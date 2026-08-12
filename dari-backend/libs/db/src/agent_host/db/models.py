@@ -1289,8 +1289,8 @@ class RoutingPrefixEntry(Base):
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Deprecated target-independent depth retained during the rolling contract
-    # window and used only to fence asynchronous lease writes.
+    # Legacy physical name retained while the lease-depth contract rolls out.
+    # New code must not read it; writers temporarily dual-write the fence.
     block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Exact serving-provider-visible block depth used for provider-cache
     # lookback. NULL on entries written before provider-aware accounting.
