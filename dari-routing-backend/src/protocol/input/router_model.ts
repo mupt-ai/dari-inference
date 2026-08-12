@@ -18,6 +18,13 @@ export const ANTHROPIC_ROUTER_MODEL_TIERS = ["mythos", "opus", "fable", "sonnet"
 
 const ANTHROPIC_ROUTER_MODELS = new Set<string>([CANONICAL_ROUTER_MODEL, ...ANTHROPIC_ROUTER_MODEL_TIERS]);
 
+/* Claude Code's subagent bootstrap resolves tiers to concrete ids before the
+   request leaves the client (wire-captured live: Task spawns emit
+   `claude-opus-5` even when the session model is dari/routing), so concrete
+   Claude-family ids are synonyms too — both bare (`claude-opus-5`) and
+   provider-prefixed (`anthropic/claude-opus-5`) forms. */
+const ANTHROPIC_MODEL_ID_PATTERN = /^(anthropic\/)?claude-[a-z0-9][a-z0-9.-]*$/i;
+
 export function isAnthropicRouterModel(model: string): boolean {
-  return ANTHROPIC_ROUTER_MODELS.has(model);
+  return ANTHROPIC_ROUTER_MODELS.has(model) || ANTHROPIC_MODEL_ID_PATTERN.test(model);
 }
