@@ -84,12 +84,15 @@ export function RouterEvalChecklist({
       ),
     [evals],
   );
+  // Learn thinking-level ratios from every loaded eval, not just selected
+  // ones, so toggling Impute Missing Scores previews interpolated values
+  // immediately instead of waiting for a selection to provide a basis.
   const thinkingLevelRatios = useMemo(() => {
-    const importedCoverage = Object.fromEntries(
-      [...selected].map((evalId) => [evalId, scoreCoverage?.[evalId] ?? []]),
+    const allCoverage = Object.fromEntries(
+      evalIds.map((evalId) => [evalId, scoreCoverage?.[evalId] ?? []]),
     );
-    return createThinkingLevelRatios(importedCoverage, scoreRanges);
-  }, [scoreCoverage, scoreRanges, selected]);
+    return createThinkingLevelRatios(allCoverage, scoreRanges);
+  }, [scoreCoverage, scoreRanges, evalIds]);
   const columns = useMemo(
     () =>
       buildScoreColumns(
