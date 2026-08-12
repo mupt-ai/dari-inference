@@ -6,7 +6,7 @@
    is rejected, bare tier names classify). Fixed created_at keeps the response
    byte-stable. */
 
-import { ROUTER_MODEL_TIERS } from "../protocol/input/router_model";
+import { ANTHROPIC_ROUTER_MODEL_TIERS } from "../protocol/input/router_model";
 
 const ROUTER_MODEL_CREATED_AT = "2026-01-01T00:00:00Z";
 
@@ -15,14 +15,14 @@ const tierLabel = (tier: string) =>
 
 export function anthropicModelsResponse(): Record<string, unknown> {
   return {
-    data: ROUTER_MODEL_TIERS.map((tier) => ({
+    data: ANTHROPIC_ROUTER_MODEL_TIERS.map((tier) => ({
       type: "model",
       id: tier,
       display_name: tierLabel(tier),
       created_at: ROUTER_MODEL_CREATED_AT,
     })),
-    first_id: ROUTER_MODEL_TIERS[0],
-    last_id: ROUTER_MODEL_TIERS[ROUTER_MODEL_TIERS.length - 1],
+    first_id: ANTHROPIC_ROUTER_MODEL_TIERS[0],
+    last_id: ANTHROPIC_ROUTER_MODEL_TIERS[ANTHROPIC_ROUTER_MODEL_TIERS.length - 1],
     has_more: false,
   };
 }

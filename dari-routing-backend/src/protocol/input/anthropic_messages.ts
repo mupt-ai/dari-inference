@@ -5,7 +5,7 @@ import { parseDataImageUrl } from "../../interaction/image";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
 import { decodeUntrustedPortableReasoningState } from "../../interaction/portable_reasoning_state";
 import { toolsByWireName } from "../../interaction/tool_identity";
-import { CANONICAL_ROUTER_MODEL, isRouterModel } from "./router_model";
+import { CANONICAL_ROUTER_MODEL, isAnthropicRouterModel } from "./router_model";
 import type {
   InteractionContent,
   InteractionItem,
@@ -34,7 +34,7 @@ export function anthropicMessagesToInteraction(
   payload: Record<string, unknown>,
 ): InteractionRequest {
   const model = requiredString(payload.model, "model");
-  if (!isRouterModel(model)) {
+  if (!isAnthropicRouterModel(model)) {
     throw invalidRequest(`Only model '${CANONICAL_ROUTER_MODEL}' is supported.`, "model");
   }
 
