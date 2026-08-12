@@ -194,12 +194,12 @@ jobs:
       - name: build
         run: bun run build -- --base=/cache-cost-curve/
 
-  router-core:
-    name: dari-router-core
+  dari-router:
+    name: dari-router
     runs-on: blacksmith-4vcpu-ubuntu-2404
     defaults:
       run:
-        working-directory: dari-router-core
+        working-directory: dari-router
 
     steps:
       - name: Check out repository
@@ -233,7 +233,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
 
       - name: build router core
-        working-directory: dari-router-core
+        working-directory: dari-router
         run: bun install --frozen-lockfile && bun run build
 
       - name: bun install
@@ -268,7 +268,7 @@ jobs:
           bun-version: 1.3.13
 
       - name: build router core
-        working-directory: dari-router-core
+        working-directory: dari-router
         run: bun install --frozen-lockfile && bun run build
 
       # Dari Training imports @dari/routing-backend source in-process, which

@@ -67,16 +67,16 @@ The session-affinity headers keep turns from one coding session grouped together
 
 ## Managed router examples
 
-The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-router-core/examples/managed/`](dari-router-core/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
+The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-router/examples/managed/`](dari-router/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 dari auth login
-dari router create dari-router-core/examples/managed/slm-router/router.yml
+dari router create dari-router/examples/managed/slm-router/router.yml
 dari router get <router-id>
 ```
 
-Use a routing API key with the returned endpoint to send OpenAI-compatible requests. For self-hosted routing, see [`dari-router-core/examples/`](dari-router-core/examples/).
+Use a routing API key with the returned endpoint to send OpenAI-compatible requests. For self-hosted routing, see [`dari-router/examples/`](dari-router/examples/).
 
 See the [Dari CLI README](dari-cli/README.md) for router commands and YAML manifest fields.
 
@@ -87,7 +87,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | Path | Purpose | Distribution |
 | --- | --- | --- |
 | `dari-cli/` | Go CLI for router, credential, and organization workflows, including agent instructions exposed by `dari --skill` | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
-| `dari-router-core/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package consumed from this monorepo; not yet registry-published |
+| `dari-router/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package consumed from this monorepo; not yet registry-published |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |
@@ -131,7 +131,7 @@ Run checks from the relevant project:
 (cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
 
 # Routing core
-(cd dari-router-core && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
+(cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
 
 # Routing runtime
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
@@ -149,4 +149,4 @@ Never commit API keys, provider credentials, source conversations, benchmark dat
 
 ## Licensing
 
-This monorepo does not currently declare one repository-wide license. `dari-router-core/` is licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.
+This monorepo does not currently declare one repository-wide license. `dari-router/` is licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.

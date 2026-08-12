@@ -5,11 +5,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mupt-ai/dari-router-core.git"
+    "url": "git+https://github.com/mupt-ai/dari-router.git"
   },
   "homepage": "https://docs.dari.dev/framework/overview",
   "bugs": {
-    "url": "https://github.com/mupt-ai/dari-router-core/issues"
+    "url": "https://github.com/mupt-ai/dari-router/issues"
   },
   "keywords": [
     "llm",

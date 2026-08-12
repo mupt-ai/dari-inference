@@ -101,7 +101,7 @@ export function missingEvalScoreCoverage(
   });
 }
 
-/** Resolves measured scores before applying router-core's pairwise ratios. */
+/** Resolves measured scores before applying Router Core's pairwise ratios. */
 export function resolveEvalScore(
   rows: readonly EvalScoreValueRow[],
   modelId: string,
@@ -189,7 +189,7 @@ function pairwiseRatioScore(
   }
   if (estimates.length === 0) return null;
   const normalized = mean(estimates);
-  // Match router core: omit implausible ratio estimates rather than clamping
+  // Match Router Core: omit implausible ratio estimates rather than clamping
   // them to an endpoint and making a missing score look measured.
   if (normalized < 0 || normalized > 1) return null;
   return Math.round((range.minScore + normalized * width) * 100) / 100;

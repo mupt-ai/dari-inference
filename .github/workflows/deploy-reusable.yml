@@ -79,7 +79,7 @@ jobs:
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
       - name: Run router core checks
-        working-directory: dari-router-core
+        working-directory: dari-router
         run: |
           bun install --frozen-lockfile
           bun run typecheck

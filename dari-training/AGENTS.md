@@ -20,16 +20,16 @@ This is the private research and evaluation project for collecting router outcom
 Dari Training imports `@dari/routing-backend` source in-process, which depends on the built `@mupt-ai/dari-router` package resolved from the backend's own `node_modules`. Prepare the siblings once per checkout:
 
 ```bash
-(cd ../dari-router-core && bun install --frozen-lockfile && bun run build)
+(cd ../dari-router && bun install --frozen-lockfile && bun run build)
 (cd ../dari-routing-backend && bun install --frozen-lockfile)
 ```
 
-Whenever `dari-router-core` changes after that, re-sync the backend's copy
+Whenever `dari-router` changes after that, re-sync the backend's copy
 before running anything here. The `file:` dependency is a **copy**, not a
 symlink, and `bun install` alone will not refresh it:
 
 ```bash
-(cd ../dari-router-core && bun run build)
+(cd ../dari-router && bun run build)
 (cd ../dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)
 ```
 
