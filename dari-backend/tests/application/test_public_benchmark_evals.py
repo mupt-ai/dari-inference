@@ -65,6 +65,13 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
     APEX_AGENTS_SPEC,
     CRITPT_SPEC,
+    HLE_SPEC,
+    IFBENCH_SPEC,
+    LONG_CONTEXT_REASONING_SPEC,
+    SCICODE_SPEC,
+    TAU2_TELECOM_SPEC,
+    TERMINALBENCH_HARD_SPEC,
+    ArtificialAnalysisBenchmarkSpec,
     extract_apex_agents_results,
     extract_critpt_results,
     extract_artificial_analysis_results,
@@ -1457,6 +1464,45 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert set(by_level) == {"high", "medium"}
     assert by_level["high"].score == 80.0
     assert by_level["medium"].score == 60.0
+
+
+@pytest.mark.parametrize(
+    ("spec", "json_ld_field"),
+    (
+        (APEX_AGENTS_SPEC, "APEX-Agents-AA"),
+        (CRITPT_SPEC, "CritPt"),
+        (HLE_SPEC, "Humanity's Last Exam"),
+        (IFBENCH_SPEC, "IFBench"),
+        (LONG_CONTEXT_REASONING_SPEC, "AA-LCR"),
+        (SCICODE_SPEC, "SciCode"),
+        (TAU2_TELECOM_SPEC, "𝜏²-Bench Telecom"),
+        (TERMINALBENCH_HARD_SPEC, "Terminal-Bench Hard"),
+    ),
+)
+def test_artificial_analysis_uses_current_json_ld_score_keys(
+    spec: ArtificialAnalysisBenchmarkSpec, json_ld_field: str
+) -> None:
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Test model",
+                json_ld_field: 0.25,
+                "detailsUrl": "/models/test-model",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(
+        source_text,
+        spec,
+        _alias_mapping({"test/model": ("test-model",)}),
+    )
+
+    assert extraction.results[0].score == 25.0
+    assert extraction.results[0].row_name == "Test model"
+    assert extraction.unmapped_labels == ()
 
 
 def test_artificial_analysis_apex_agents_uses_current_json_ld_score_shape() -> None:
