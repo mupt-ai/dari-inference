@@ -21,7 +21,7 @@ export function Brand({
 }
 
 export function DemoLink({
-  children = "Book A Demo",
+  children = "Book A Call",
   className = "",
   ...props
 }: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
@@ -51,7 +51,10 @@ export function SiteFooter({ className = "" }: { className?: string }) {
           <Brand className="site-footer-logo" href={DEV_SITE_HREF} label="Dari.dev" />
           <p>Efficient model routing, bounded by your quality bar.</p>
         </div>
-        <DemoLink>Book A Call</DemoLink>
+        <div className="site-footer-links">
+          <a href={DEV_SITE_HREF} target="_blank" rel="noreferrer">dari.dev</a>
+          <a href={DEMO_HREF} target="_blank" rel="noreferrer">Book A Call</a>
+        </div>
       </div>
       <div className="site-footer-bottom">© 2026 Mupt, Inc. All rights reserved.</div>
     </footer>

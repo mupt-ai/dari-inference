@@ -1,6 +1,55 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
 import { Brand, DemoLink, SiteFooter } from "../shared";
 import "./threshold.css";
+
+function Reveal({
+  children,
+  className = "",
+  delay = 0,
+  style,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  children: ReactNode;
+  delay?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const revealStyle = delay
+    ? ({ ...style, "--tm-reveal-delay": `${delay}ms` } as CSSProperties)
+    : style;
+
+  return (
+    <div
+      {...props}
+      ref={ref}
+      className={`tm-reveal${visible ? " is-visible" : ""}${className ? ` ${className}` : ""}`}
+      style={revealStyle}
+    >
+      {children}
+    </div>
+  );
+}
 
 function useVisibleMotion<T extends Element>() {
   const ref = useRef<T>(null);
@@ -71,8 +120,8 @@ function TechnicalHeroCurrent() {
 
 function BenchmarkProof() {
   const highlights = [
-    ["2.6×", "Cheaper", "Than the $200 lowest-cost full-suite comparison."],
-    ["4.7%", "Higher Accuracy", "Than that same $200 comparison run."],
+    ["2.6×", "Cheaper", "Than the lowest-cost comparison run on the full suite."],
+    ["4.7%", "Higher Accuracy", "Than that lower-performing, higher-cost comparison run."],
     ["7×", "Cheaper", "Than Fable 5 + Claude Code, within roughly four accuracy points."],
   ] as const;
 
@@ -83,7 +132,7 @@ function BenchmarkProof() {
   ] as const;
 
   return (
-    <div className="tm-benchmark">
+    <Reveal className="tm-benchmark" delay={80}>
       <h3 className="tm-benchmark-title">Terminal-Bench 2.1 <span>(89-Task Suite)</span></h3>
       <div className="tm-benchmark-main">
         <div className="tm-benchmark-results">
@@ -96,7 +145,7 @@ function BenchmarkProof() {
       <div className="tm-benchmark-note">
         <p>Comparisons are calculated from the published Terminal-Bench 2.1 runs shown in our methodology. Cost ratios are rounded. <a href="https://dari.dev/blog/auto-routing-models" target="_blank" rel="noreferrer">Read The Benchmark Methodology <span aria-hidden="true">→</span></a></p>
       </div>
-    </div>
+    </Reveal>
   );
 }
 
@@ -174,14 +223,14 @@ function PracticeSpread() {
   const teams = ["Partnerships", "Customer Success", "Marketing", "Regional Sales"];
 
   return (
-    <div className="tm-spread-graphic" role="img" aria-label="A team member in Enterprise Sales creates a skill that is added by team members in Partnerships, Customer Success, Marketing, and Regional Sales.">
+    <Reveal className="tm-spread-graphic" delay={80} role="img" aria-label="A team member in Enterprise Sales creates a skill that is added by team members in Partnerships, Customer Success, Marketing, and Regional Sales.">
       <SpreadLinks />
       <SpreadLinks mobile />
       <div className="tm-spread-hub"><GroupGlyph /><strong>Enterprise Sales</strong><span><i aria-hidden="true">✓</i>Skill Created</span></div>
       {teams.map((team, index) => (
         <div className={`tm-spread-team tm-spread-team-${index + 1}`} key={team}><GroupGlyph /><strong>{team}</strong><span><i aria-hidden="true">+</i>Added Skill</span></div>
       ))}
-    </div>
+    </Reveal>
   );
 }
 
@@ -221,7 +270,7 @@ export default function Threshold() {
 
       <section className="tm-hero" id="workflows">
         <div className="tm-shell tm-hero-inner">
-          <div className="tm-hero-copy">
+          <Reveal className="tm-hero-copy">
             <h1 aria-label="Scale AI Across Teams. Control The Cost.">
               <span className="tm-title-pair" aria-hidden="true">
                 <span>Scale AI Across</span>
@@ -234,54 +283,49 @@ export default function Threshold() {
               <span className="tm-routing-payoff">With <strong className="tm-dari-emphasis">Dari</strong>, routine work moves to less expensive models<br />when it clears the quality bar you set.</span>
             </p>
             <div className="tm-actions"><DemoLink className="tm-demo-primary tm-demo-hero" /></div>
-          </div>
+          </Reveal>
           <TechnicalHeroCurrent />
         </div>
       </section>
 
       <section className="tm-economics" id="proof">
         <div className="tm-shell">
-          <div className="tm-economics-copy"><h2>More Agent Work For The Same Budget.</h2><p>Dari achieved scores comparable to frontier models across benchmarks<br /><span className="tm-cost-emphasis">at a fraction of the cost.</span></p></div>
+          <Reveal className="tm-economics-copy"><h2>More Agent Work For The Same Budget.</h2><p>Dari achieved scores comparable to frontier models across benchmarks<br /><span className="tm-cost-emphasis">at a fraction of the cost.</span></p></Reveal>
           <BenchmarkProof />
         </div>
       </section>
 
       <section className="tm-visibility tm-shell" id="spread">
-        <div className="tm-section-copy">
+        <Reveal className="tm-section-copy">
           <h2>When One Team Finds A Better Way, Make It Spread.</h2>
           <p className="tm-adoption-highlight"><span className="tm-adoption-lead">See which skills are effective and often used</span><br />then spread them to other team members and<br />accelerate adoption.</p>
-        </div>
+        </Reveal>
         <PracticeSpread />
       </section>
 
       <section className="tm-tools" id="tools">
         <div className="tm-shell">
-          <div><h2><span>Keep The Tools.</span><span>Add Control.</span></h2><p><mark>Change one base URL or profile entry.</mark><span className="tm-payoff-emphasis">Your teams keep working.</span></p></div>
-          <ul>{connectedTools.map(([tool, icon]) => <li key={tool}><strong><ToolIcon type={icon} />{tool}</strong><span><i aria-hidden="true">✓</i>Works Unchanged</span></li>)}</ul>
+          <Reveal className="tm-tools-copy"><h2><span>Keep The Tools.</span><span>Add Control.</span></h2><p><mark>Change one base URL or profile entry.</mark><span className="tm-payoff-emphasis">Your teams keep working.</span></p></Reveal>
+          <Reveal className="tm-reveal-fill" delay={80}><ul>{connectedTools.map(([tool, icon]) => <li key={tool}><strong><ToolIcon type={icon} />{tool}</strong><span><i aria-hidden="true">✓</i>Works Unchanged</span></li>)}</ul></Reveal>
         </div>
       </section>
 
       <section className="tm-policy tm-shell" id="policy">
-        <div className="tm-section-copy"><h2>Set Rules Once.</h2><p>Control quality, budgets, providers, and retention across every tool.</p></div>
-        <div className="tm-policy-cards">
+        <Reveal className="tm-section-copy"><h2>Set Rules Once.</h2><p>Control quality, budgets, providers, and retention across every tool.</p></Reveal>
+        <Reveal className="tm-policy-cards" delay={80}>
           {policies.map(([type, title, description]) => <article key={type}><div className="tm-policy-visual"><PolicyGraphic type={type} /></div><div className="tm-policy-copy"><h3>{title}</h3><p>{description}</p></div></article>)}
-        </div>
+        </Reveal>
       </section>
 
       <section className="tm-close" id="close">
         <div className="tm-shell tm-close-inner">
-          <div className="tm-close-copy"><h2>Spend Less. Spread What Works.</h2><p>Keep the rollout moving. We’ll show where routine work can move off frontier models.</p><DemoLink className="tm-demo-primary">Book A Demo</DemoLink></div>
-          <div className="tm-close-graphic" role="img" aria-label="Dari lowers model cost, shows which workflows get reused, and applies one set of company controls across every AI tool.">
-            <ul>
-              <li><strong>Route Routine Work</strong><i>Reserve frontier models for the hard steps.</i></li>
-              <li><strong>See What Gets Reused</strong><i>Find the skills other teams should adopt.</i></li>
-              <li><strong>Set One Company Policy</strong><i>Apply quality, budgets, providers, and retention.</i></li>
-            </ul>
-            <div className="tm-close-checks">
-              <p><i aria-hidden="true">✓</i><span><strong>Same Tools</strong><small>Nothing changes for your teams.</small></span></p>
-              <p><i aria-hidden="true">✓</i><span><strong>One Quality Bar</strong><small>Applied across every route.</small></span></p>
+          <Reveal className="tm-close-copy">
+            <h2>Spend Less. Spread What Works.</h2>
+            <div>
+              <p>Keep the rollout moving. We’ll show where routine work can move off frontier models.</p>
+              <DemoLink className="tm-demo-primary">Get Your Savings Estimate</DemoLink>
             </div>
-          </div>
+          </Reveal>
         </div>
       </section>
       <SiteFooter className="tm-footer" />
