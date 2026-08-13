@@ -156,6 +156,20 @@ PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do
   `routing_load_balancer_ip_address` output before Google-managed certificates
   can become active.
 
+## Static marketing sites
+
+- `dari.dev` and `www.dari.dev` use the existing `landing_page` bucket and backend bucket.
+- `usedari.com` and `www.usedari.com` use a separate `business_landing_page` bucket and backend
+  bucket so deploys cannot overwrite the developer site.
+- Both sites share the production global load balancer IP and HTTPS proxy. Host rules select the
+  appropriate backend bucket, and Google-managed certificates terminate TLS for each hostname.
+- After the production Terraform apply creates the `usedari.com` resources, replace the current
+  redirect-provider DNS records for both hostnames with records pointing to
+  `business_landing_page_load_balancer_ip_address`. Google-managed certificates cannot become
+  active until those DNS records resolve to the shared load balancer.
+- The deployment workflow builds and syncs the business site only for production. Unknown
+  paths use the bucket's `404.html` error page.
+
 ## Database migrations
 
 - Alembic migrations live in `libs/db/alembic`.
