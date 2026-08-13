@@ -9,6 +9,7 @@ Top-level projects are intentionally side-by-side. Each has its own build, tooli
 - `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Contains the FastAPI API, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
 - `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
 - `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
+- `dari-business-landing-page/` — standalone Vite/React marketing site for `usedari.com` / `www.usedari.com`, aimed at business and enterprise decision-makers. Keep it separate from the developer landing page and authenticated app routing.
 - `dari-router/` — public Apache-2.0 TypeScript package (`@mupt-ai/dari-router`) holding the create-your-router framework, deterministic routing policy, and managed-router YAML examples under `examples/managed/`. Mirrored to `mupt-ai/dari-router` on GitHub release publish and published to npm as `@mupt-ai/dari-router`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `dari-training`, so build it (`bun run build`) before their checks.
 - `dari-routing-backend/` — Bun TypeScript routing runtime. Executes `@mupt-ai/dari-router` for routing decisions and owns everything hosted around it (auth, resolution, provider execution, billing, telemetry). Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
 - `dari-training/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on training code. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `dari-training/AGENTS.md` before touching anything under this path.
@@ -61,6 +62,9 @@ Run commands from the relevant subproject unless shown otherwise.
 
 # Landing page
 (cd dari-landing-page && bun install && bun run build)
+
+# Business landing page
+(cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 
 # Router core (build first: routing backend and dari-training consume its dist/)
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
