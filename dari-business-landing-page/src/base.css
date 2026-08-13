@@ -43,6 +43,7 @@ img, svg { display: block; max-width: 100%; }
 .site-footer-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; padding-block: 48px; }
 .site-footer-brand > p { max-width: 310px; margin-top: 14px; opacity: .68; }
 .site-footer-logo { width: max-content; }
+.site-footer-links { display: grid; grid-template-columns: repeat(2, auto); gap: 18px 46px; align-content: start; }
 .site-footer-bottom { padding-block: 18px; border-top: 1px solid currentColor; opacity: .58; font: 500 9px "DM Mono", monospace; text-transform: uppercase; }
 .site-footer a { text-decoration: none; }
 
@@ -75,6 +76,7 @@ img, svg { display: block; max-width: 100%; }
 @media (max-width: 600px) {
   .site-footer-main { align-items: flex-start; flex-direction: column; padding-block: 36px; }
   .site-footer-main .demo-link { min-height: 42px; }
+  .site-footer-links { grid-template-columns: 1fr; gap: 12px; }
 }
 
 .not-found {
