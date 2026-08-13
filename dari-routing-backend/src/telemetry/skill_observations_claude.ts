@@ -18,6 +18,12 @@ const SKILL_NAME = new RegExp(
   + "(?::[A-Za-z0-9][A-Za-z0-9_.@-]*"
   + "|(?:/[A-Za-z0-9][A-Za-z0-9_.@-]*)+:[A-Za-z0-9][A-Za-z0-9_.@-]*)?$",
 );
+const AVAILABLE_SKILLS_HEADING = "The following skills are available for use with the Skill tool:";
+const REMINDER_SKILLS_HEADER = `<system-reminder>\n${AVAILABLE_SKILLS_HEADING}\n`;
+const BARE_SKILLS_HEADER = `${AVAILABLE_SKILLS_HEADING}\n`;
+const SYSTEM_REMINDER_END = "\n</system-reminder>";
+const BUDGET_REMINDER_PREFIX = "\n\n<system-reminder>\nUSD budget: ";
+const BUDGET_REMINDER_SUFFIX = "\n</system-reminder>";
 
 export function claudeSkillObservations(
   request: InteractionRequest,
@@ -36,18 +42,10 @@ function directSkillObservations(
 ): SkillObservation[] {
   const message = latestUserMessage(request);
   if (message === undefined) return [];
-  const observations: SkillObservation[] = [];
-  for (let index = 0; index + 1 < message.content.length; index += 1) {
-    const command = message.content[index];
-    const expansion = message.content[index + 1];
-    if (command.type !== "text" || expansion.type !== "text") continue;
-    const name = commandName(command.text);
-    if (name === undefined || !isSkillExpansion(expansion.text)) continue;
-    observations.push(observation(name, null));
-    if (observations.length === limit) break;
-    index += 1;
-  }
-  return observations;
+  const availableSkills = availableSkillNames(request);
+  return directSkillNames(message, availableSkills)
+    .slice(0, limit)
+    .map((name) => observation(name, null));
 }
 
 function confirmedSkillObservations(
@@ -57,8 +55,11 @@ function confirmedSkillObservations(
   const confirmedGroups: SkillObservation[][] = [];
   let confirmedCount = 0;
   const skillCallsByResultIndex = callsByResultIndex(request);
+  const availableSkills = availableSkillNames(request);
   let index = request.items.length - 1;
   while (index >= 0) {
+    while (index >= 0 && isBudgetStatusMessage(request.items[index])) index -= 1;
+    if (index < 0) break;
     const expansionEvidence = skillExpansionEvidence(request.items[index]);
     let resultStart = expansionEvidence === undefined ? index + 1 : index;
     while (resultStart > 0) {
@@ -79,13 +80,20 @@ function confirmedSkillObservations(
       const call = skillCallsByResultIndex.get(resultIndex);
       const output = toolResultText(item);
       if (call === undefined || item.isError === true || output === undefined) continue;
-      if (output === `Launching skill: ${call.name}`) {
+      if (isInlineSkillResult(output, call.name)) {
         if (expansionEvidence !== undefined) {
           const evidence = expansionEvidence[inlineCount];
           if (evidence?.name !== undefined && evidence.name !== call.name) {
             return orderedGroups(confirmedGroups);
           }
-          if (group.length < remaining) {
+          const redundantDirectInvocation = evidence?.name !== undefined
+            && latestUserBeforeCallIncludesDirectSkill(
+              request,
+              call.callIndex,
+              call.name,
+              availableSkills,
+            );
+          if (!redundantDirectInvocation && group.length < remaining) {
             group.push(observation(call.name, item.callId));
           }
         }
@@ -111,6 +119,25 @@ function confirmedSkillObservations(
     index = resultStart - 1;
   }
   return orderedGroups(confirmedGroups);
+}
+
+function isBudgetStatusMessage(
+  item: InteractionRequest["items"][number],
+): boolean {
+  if (
+    item.type !== "message"
+    || (item.role !== "system" && item.role !== "developer")
+    || item.content.length !== 1
+    || item.content[0].type !== "text"
+  ) {
+    return false;
+  }
+  const lines = item.content[0].text.split("\n\n");
+  return lines.length > 0 && lines.every((line) => {
+    if (!line.startsWith("USD budget: ")) return false;
+    const value = line.slice("USD budget: ".length);
+    return value.length > 0 && value.length <= 256 && !/[\n<>]/u.test(value);
+  });
 }
 
 function orderedGroups(groups: SkillObservation[][]): SkillObservation[] {
@@ -141,14 +168,14 @@ function skillCallName(item: InteractionToolCall): string | undefined {
 
 function callsByResultIndex(
   request: InteractionRequest,
-): Map<number, { name: string }> {
-  const latestCalls = new Map<string, { name: string } | null>();
-  const resultCalls = new Map<number, { name: string }>();
+): Map<number, { name: string; callIndex: number }> {
+  const latestCalls = new Map<string, { name: string; callIndex: number } | null>();
+  const resultCalls = new Map<number, { name: string; callIndex: number }>();
   for (let index = 0; index < request.items.length; index += 1) {
     const item = request.items[index];
     if (item.type === "tool_call") {
       const name = skillCallName(item);
-      latestCalls.set(item.callId, name === undefined ? null : { name });
+      latestCalls.set(item.callId, name === undefined ? null : { name, callIndex: index });
       continue;
     }
     if (item.type !== "tool_result") continue;
@@ -179,12 +206,54 @@ function skillExpansionEvidence(
 }
 
 function isForkedSkillResult(output: string, name: string): boolean {
-  if (output === `Skill "${name}" launched (forked execution, running in the background).`) {
+  const normalized = withoutBudgetReminders(output);
+  if (normalized === undefined) return false;
+  const launched = `Skill "${name}" launched (forked execution, running in the background).`;
+  if (
+    normalized === launched
+    || normalized === `${launched}\n\nRunning in the background as @${name}`
+  ) {
     return true;
   }
   const completed = `Skill "${name}" completed (forked execution).\n\nResult:\n`;
-  return output.startsWith(completed)
-    && output.slice(completed.length).trim().length > 0;
+  return normalized.startsWith(completed)
+    && normalized.slice(completed.length).trim().length > 0;
+}
+
+function isInlineSkillResult(output: string, name: string): boolean {
+  return withoutBudgetReminders(output) === `Launching skill: ${name}`;
+}
+
+function withoutBudgetReminders(output: string): string | undefined {
+  const firstReminder = output.indexOf(BUDGET_REMINDER_PREFIX);
+  if (firstReminder < 0) return output;
+  let cursor = firstReminder;
+  while (cursor < output.length) {
+    if (!output.startsWith(BUDGET_REMINDER_PREFIX, cursor)) return undefined;
+    const valueStart = cursor + BUDGET_REMINDER_PREFIX.length;
+    const valueEnd = output.indexOf(BUDGET_REMINDER_SUFFIX, valueStart);
+    if (valueEnd < 0) return undefined;
+    const value = output.slice(valueStart, valueEnd);
+    if (value.length === 0 || value.length > 256 || /[\n<>]/u.test(value)) {
+      return undefined;
+    }
+    cursor = valueEnd + BUDGET_REMINDER_SUFFIX.length;
+  }
+  return output.slice(0, firstReminder);
+}
+
+function latestUserBeforeCallIncludesDirectSkill(
+  request: InteractionRequest,
+  callIndex: number,
+  name: string,
+  availableSkills: Set<string>,
+): boolean {
+  for (let index = callIndex - 1; index >= 0; index -= 1) {
+    const item = request.items[index];
+    if (item.type !== "message" || item.role !== "user") continue;
+    return directSkillNames(item, availableSkills).includes(name);
+  }
+  return false;
 }
 
 function alreadyLoadedSkillName(text: string): string | undefined {
@@ -196,6 +265,154 @@ function alreadyLoadedSkillName(text: string): string | undefined {
   const suffix = text.slice(markerIndex + marker.length);
   if (suffix !== "" && !suffix.startsWith(" Arguments:")) return undefined;
   return normalizedSkillName(text.slice(prefix.length, markerIndex));
+}
+
+function directSkillNames(
+  message: InteractionMessage,
+  availableSkills: Set<string>,
+): string[] {
+  const names: string[] = [];
+  for (let index = 0; index < message.content.length; index += 1) {
+    const command = message.content[index];
+    const expansion = message.content[index + 1];
+    if (command.type === "text" && expansion?.type === "text") {
+      const name = commandName(command.text);
+      if (
+        name !== undefined
+        && (
+          isSkillExpansion(expansion.text)
+          || (availableSkills.has(name) && isLegacyCommandBody(expansion.text))
+        )
+      ) {
+        names.push(name);
+        index += 1;
+        continue;
+      }
+    }
+
+    const backgroundName = directBackgroundSkillName(message, index, availableSkills);
+    if (backgroundName !== undefined) names.push(backgroundName);
+  }
+  return names;
+}
+
+function availableSkillNames(request: InteractionRequest): Set<string> {
+  let latestNames = new Set<string>();
+  for (const item of request.items) {
+    if (
+      item.type !== "message"
+      || (item.role !== "user" && item.role !== "system" && item.role !== "developer")
+    ) continue;
+    for (const part of item.content) {
+      if (part.type !== "text") continue;
+      for (const section of availableSkillsSections(part.text, item.role)) {
+        const names = new Set<string>();
+        let foundSkill = false;
+        for (const line of section.split("\n")) {
+          if (line === "" && !foundSkill) continue;
+          if (!line.startsWith("- ")) break;
+          const separator = line.indexOf(": ", 2);
+          if (separator < 0) break;
+          const name = normalizedSkillName(line.slice(2, separator));
+          if (name === undefined) break;
+          names.add(name);
+          foundSkill = true;
+        }
+        latestNames = names;
+      }
+    }
+  }
+  return latestNames;
+}
+
+function availableSkillsSections(
+  text: string,
+  role: InteractionMessage["role"],
+): string[] {
+  const sections: string[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(REMINDER_SKILLS_HEADER, cursor);
+    if (start < 0) break;
+    const sectionStart = start + REMINDER_SKILLS_HEADER.length;
+    const sectionEnd = text.indexOf(SYSTEM_REMINDER_END, sectionStart);
+    if (sectionEnd < 0) break;
+    sections.push(text.slice(sectionStart, sectionEnd));
+    cursor = sectionEnd + SYSTEM_REMINDER_END.length;
+  }
+  if (
+    sections.length === 0
+    && role !== "user"
+    && text.startsWith(BARE_SKILLS_HEADER)
+  ) {
+    sections.push(text.slice(BARE_SKILLS_HEADER.length));
+  }
+  return sections;
+}
+
+function isLegacyCommandBody(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0
+    && !trimmed.startsWith("<system-reminder>")
+    && !trimmed.startsWith("<local-command-")
+    && !trimmed.startsWith("<command-");
+}
+
+function directBackgroundSkillName(
+  message: InteractionMessage,
+  index: number,
+  availableSkills: Set<string>,
+): string | undefined {
+  const current = message.content[index];
+  const previous = message.content[index - 1];
+  if (current?.type !== "text" || previous?.type !== "text") return undefined;
+
+  const lines = current.text.trimEnd().split("\n");
+  if (lines.length !== 2) return undefined;
+  const stdoutPrefix = "<local-command-stdout>Running in the background as @";
+  const stdoutSuffix = "</local-command-stdout>";
+  if (!lines[0]?.startsWith(stdoutPrefix) || !lines[0].endsWith(stdoutSuffix)) {
+    return undefined;
+  }
+  const stdoutName = normalizedSkillName(
+    lines[0].slice(stdoutPrefix.length, -stdoutSuffix.length),
+  );
+
+  const launchPrefix = "<forked-skill-launch>";
+  const launchSuffix = "</forked-skill-launch>";
+  const launchLine = lines[1];
+  if (!launchLine?.startsWith(launchPrefix) || !launchLine.endsWith(launchSuffix)) {
+    return undefined;
+  }
+
+  let launch: unknown;
+  try {
+    launch = JSON.parse(launchLine.slice(launchPrefix.length, -launchSuffix.length));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(launch) || Object.keys(launch).some(
+    (key) => key !== "agentId" && key !== "skillName" && key !== "description",
+  )) {
+    return undefined;
+  }
+  const name = normalizedSkillName(launch.skillName);
+  if (
+    name === undefined
+    || stdoutName !== name
+    || !availableSkills.has(name)
+    || typeof launch.agentId !== "string"
+    || !/^[a-f0-9]{16,64}$/u.test(launch.agentId)
+    || typeof launch.description !== "string"
+    || (launch.description !== `/${name}` && !launch.description.startsWith(`/${name} `))
+  ) {
+    return undefined;
+  }
+
+  const command = previous.text.trimEnd();
+  return command === `/${name}` || command.startsWith(`/${name} `)
+    ? name
+    : undefined;
 }
 
 function toolResultText(result: InteractionToolResult): string | undefined {

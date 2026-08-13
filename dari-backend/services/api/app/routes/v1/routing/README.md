@@ -410,25 +410,36 @@ Skill use is recorded only from explicit current-turn harness evidence:
   harness-scoped identity derived from the invoked skill name. The injected
   path is validated as evidence, but neither it nor the skill body is copied
   into the structured skill-event row. Existing retained-request policy is
-  unchanged.
+  unchanged. Repeated wrappers for the same name and path are deduplicated;
+  two explicitly selected same-name skills at distinct paths remain two use
+  rows while sharing the stable name-based capability identity.
 - Claude Code direct `/skill` invocation is counted from its adjacent
   command and loaded-skill blocks. Plugin-qualified and discovered
   directory-scoped names (for example, `plugin:skill` and
-  `apps/web:deploy`) remain distinct skill identities.
+  `apps/web:deploy`) remain distinct skill identities. Backward-compatible
+  `.claude/commands` invocations are counted only when Claude's own
+  latest available-skills catalog snapshot corroborates the exact command
+  envelope; a superseded catalog cannot keep a removed command eligible.
 - Claude Code automatic activation is counted on the continuation request
   only after an exact `Skill` call ID has a non-error `Launching skill: ...`
   result and the harness supplies the corresponding loaded-skill block. The
   initial model-emitted `Skill` call remains an ordinary tool-call event, but
-  is not counted as a skill use until the harness confirms activation.
+  is not counted as a skill use until the harness confirms activation. Exact
+  Claude Code budget reminders appended to that result do not obscure the
+  confirmation, and an already-loaded result immediately following the same
+  direct command is not counted a second time.
 - Claude Code model-selected fork-context activation is counted from its exact
-  correlated launched or completed result. Direct fork-context preload has no
-  equally reliable name marker and remains excluded.
+  correlated launched or completed result. An interactive direct background
+  launch is also counted from Claude's exact command, status, catalog, and
+  structured `<forked-skill-launch>` evidence. Print-mode direct fork-context
+  preload has no equally reliable name marker and remains excluded.
 
 Availability catalogs, declared tools, prompt-text mentions, skill-like tool
 names, failed activation attempts, historical full-context replay, and generic
 Responses or Messages clients are not counted. Codex automatic filesystem
-skill loading and direct Claude Code fork-context skill preload currently have
-no unambiguous provider-visible current-turn marker, so they remain excluded.
+skill loading and print-mode direct Claude Code fork-context skill preload
+currently have no unambiguous provider-visible current-turn marker, so they
+remain excluded.
 Chat Completions has no built-in harness skill signal and remains excluded.
 All skill rows retain the evidence source that proved the use; neither harness
 currently supplies a reliable skill version, so `skill_version` remains null.

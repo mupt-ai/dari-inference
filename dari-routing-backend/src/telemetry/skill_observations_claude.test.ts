@@ -3,139 +3,19 @@ import { expect, test } from "bun:test";
 import type {
   InteractionContent,
   InteractionItem,
-  InteractionOutput,
   InteractionRequest,
-  ProviderIdentity,
 } from "../interaction/types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
 import { claudeSkillObservations } from "./skill_observations_claude";
-import { toolSkillEvents } from "./tool_observations";
-
-const ANTHROPIC: ProviderIdentity = {
-  provider: "anthropic",
-  api: "anthropic-messages",
-  model: "claude-sonnet-4-6",
-};
-const CLAUDE: HarnessConversationIdentity = {
-  kind: "claude_code_session",
-  value: "11111111-2222-4333-8444-555555555555",
-};
-
-test("records exact Claude Code direct skill command envelopes", () => {
-  const emitted = events({
-    request: request("anthropic_messages", [
-      message("user", [
-        { type: "text", text: "<system-reminder>context</system-reminder>" },
-        { type: "text", text: claudeCommand("plugin:review", "check this") },
-        { type: "text", text: claudeExpansion("/repo/.claude/skills/plugin-review", "instructions") },
-      ]),
-      message("system", [{ type: "text", text: "Available agents" }]),
-    ]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  });
-
-  expect(emitted).toEqual([
-    skillEvent(
-      "plugin:review",
-      "claude:name:plugin:review",
-      "anthropic_skill_activation",
-      0,
-    ),
-  ]);
-});
-
-test("records Claude Code direct skills when the harness omits empty arguments", () => {
-  const emitted = events({
-    request: request("anthropic_messages", [
-      message("user", [
-        { type: "text", text: "<system-reminder>context</system-reminder>\n\n" },
-        {
-          type: "text",
-          text: "<command-message>probe</command-message>\n<command-name>/probe</command-name>\n",
-        },
-        { type: "text", text: claudeExpansion("/repo/.claude/skills/probe", "instructions") },
-      ]),
-      message("system", [{ type: "text", text: "Available agents" }]),
-    ]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  });
-
-  expect(emitted).toEqual([
-    skillEvent("probe", "claude:name:probe", "anthropic_skill_activation", 0),
-  ]);
-});
-
-test("Claude command arguments are not split into extra skill uses", () => {
-  const emitted = events({
-    request: request("anthropic_messages", [message("user", [
-      { type: "text", text: claudeCommand("first", "/second answer now") },
-      { type: "text", text: claudeExpansion("/repo/first", "instructions") },
-    ])]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  });
-
-  expect(emitted.map((event) => event.observed_name)).toEqual(["first"]);
-});
-
-test("records multiple adjacent Claude direct skill activations", () => {
-  const emitted = events({
-    request: request("anthropic_messages", [message("user", [
-      { type: "text", text: claudeCommand("first", "") },
-      { type: "text", text: claudeExpansion("/repo/first", "first instructions") },
-      { type: "text", text: claudeCommand("second", "review") },
-      { type: "text", text: claudeExpansion("/repo/second", "second instructions") },
-    ])]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  });
-
-  expect(emitted.map((event) => event.observed_name)).toEqual(["first", "second"]);
-  expect(emitted.map((event) => event.ordinal)).toEqual([0, 1]);
-});
-
-test("Claude direct-skill prose is not evidence without separate harness blocks", () => {
-  expect(events({
-    request: request("anthropic_messages", [message("user", [{
-      type: "text",
-      text: `${claudeCommand("probe", "")}\n${claudeExpansion("/tmp/probe", "body")}`,
-    }])]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  })).toEqual([]);
-});
-
-test("historical Claude direct commands are not replayed on continuations", () => {
-  expect(events({
-    request: {
-      ...request("anthropic_messages", [
-        message("user", [
-          { type: "text", text: claudeCommand("probe", "") },
-          { type: "text", text: claudeExpansion("/repo/probe", "body") },
-        ]),
-        {
-          type: "tool_call",
-          callId: "toolu_1",
-          kind: "function",
-          name: "Read",
-          input: {},
-        },
-        {
-          type: "tool_result",
-          callId: "toolu_1",
-          kind: "function",
-          output: "contents",
-          outputShape: "string",
-        },
-      ]),
-      requestPurpose: "tool_continuation",
-    },
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  })).toEqual([]);
-});
+import {
+  ANTHROPIC,
+  CLAUDE,
+  claudeCommand,
+  claudeExpansion,
+  events,
+  message,
+  output,
+  request,
+} from "./skill_observations_claude_test_support";
 
 test("Claude Code Skill attempts remain ordinary tool calls until activation", () => {
   const emitted = events({
@@ -203,6 +83,150 @@ test("successful Claude Code Skill results become correlated skill uses", () => 
     evidence_source: "anthropic_skill_activation",
     ordinal: 0,
   }]);
+});
+
+test("accepts Claude Skill confirmations with exact budget reminders", () => {
+  const emitted = events({
+    request: {
+      ...request("anthropic_messages", [
+        message("user", [{ type: "text", text: "Use model-probe" }]),
+        {
+          type: "tool_call",
+          callId: "toolu_budget",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "model-probe" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_budget",
+          kind: "function",
+          output: "Launching skill: model-probe\n\n"
+            + "<system-reminder>\nUSD budget: $0/$1; $1 remaining\n</system-reminder>\n\n"
+            + "<system-reminder>\nUSD budget: $0.008185/$1; $0.991815 remaining\n</system-reminder>",
+          outputShape: "string",
+        },
+        message("user", [{
+          type: "text",
+          text: claudeExpansion("/repo/model-probe", "instructions"),
+        }]),
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toHaveLength(1);
+  expect(emitted[0]).toMatchObject({
+    capability_id: "claude:name:model-probe",
+    tool_call_id: "toolu_budget",
+  });
+});
+
+test("accepts Claude Skill confirmations followed by a budget status message", () => {
+  const emitted = events({
+    request: {
+      ...request("anthropic_messages", [
+        {
+          type: "tool_call",
+          callId: "toolu_budget_message",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "model-probe", args: "live-budget" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_budget_message",
+          kind: "function",
+          output: "Launching skill: model-probe",
+          outputShape: "string",
+        },
+        message("user", [{
+          type: "text",
+          text: claudeExpansion("/repo/model-probe", "instructions"),
+        }]),
+        message("system", [{
+          type: "text",
+          text: "USD budget: $0/$1; $1 remaining\n\n"
+            + "USD budget: $0.00305/$1; $0.99695 remaining",
+        }]),
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([expect.objectContaining({
+    event_type: "skill_use",
+    capability_id: "claude:name:model-probe",
+    tool_call_id: "toolu_budget_message",
+  })]);
+});
+
+test("rejects Claude Skill confirmations followed by arbitrary system text", () => {
+  const emitted = events({
+    request: {
+      ...request("anthropic_messages", [
+        {
+          type: "tool_call",
+          callId: "toolu_system_suffix",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "model-probe" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_system_suffix",
+          kind: "function",
+          output: "Launching skill: model-probe",
+          outputShape: "string",
+        },
+        message("user", [{
+          type: "text",
+          text: claudeExpansion("/repo/model-probe", "instructions"),
+        }]),
+        message("system", [{ type: "text", text: "Unrelated system status" }]),
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([]);
+});
+
+test("rejects non-budget suffixes on Claude Skill confirmations", () => {
+  expect(events({
+    request: {
+      ...request("anthropic_messages", [
+        message("user", [{ type: "text", text: "Use model-probe" }]),
+        {
+          type: "tool_call",
+          callId: "toolu_suffix",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "model-probe" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_suffix",
+          kind: "function",
+          output: "Launching skill: model-probe\n\nnot harness evidence",
+          outputShape: "string",
+        },
+        message("user", [{
+          type: "text",
+          text: claudeExpansion("/repo/model-probe", "instructions"),
+        }]),
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  })).toEqual([]);
 });
 
 test("mixed inline and forked Claude Skill results are both recorded", () => {
@@ -350,29 +374,6 @@ test("Claude skill names accept plugin and directory-scoped namespaces", () => {
   expect(confirmed("apps//web:deploy")).toEqual([]);
 });
 
-test("records direct Claude directory-scoped skill activations", () => {
-  const emitted = events({
-    request: request("anthropic_messages", [message("user", [
-      { type: "text", text: claudeCommand("apps/web:deploy", "staging") },
-      {
-        type: "text",
-        text: claudeExpansion("/repo/apps/web/.claude/skills/deploy", "Deploy safely."),
-      },
-    ])]),
-    output: output(ANTHROPIC),
-    identity: CLAUDE,
-  });
-
-  expect(emitted).toEqual([
-    skillEvent(
-      "apps/web:deploy",
-      "claude:name:apps/web:deploy",
-      "anthropic_skill_activation",
-      0,
-    ),
-  ]);
-});
-
 test("records a correlated completed Claude fork-context skill", () => {
   const emitted = events({
     request: {
@@ -442,6 +443,40 @@ test("records a correlated background Claude fork-context skill launch", () => {
     event_type: "skill_use",
     tool_call_id: "toolu_fork",
     capability_id: "claude:name:dari-fork-probe",
+  });
+});
+
+test("records Claude's live background launch result with status text", () => {
+  const emitted = events({
+    request: {
+      ...request("anthropic_messages", [
+        message("user", [{ type: "text", text: "Run fork-probe" }]),
+        {
+          type: "tool_call",
+          callId: "toolu_background",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "fork-probe", args: "background-review" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_background",
+          kind: "function",
+          output: "Skill \"fork-probe\" launched (forked execution, running in the background).\n\n"
+            + "Running in the background as @fork-probe",
+          outputShape: "string",
+        },
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toHaveLength(1);
+  expect(emitted[0]).toMatchObject({
+    capability_id: "claude:name:fork-probe",
+    tool_call_id: "toolu_background",
   });
 });
 
@@ -562,6 +597,42 @@ test("Claude already-loaded confirmation may omit an arguments suffix", () => {
     tool_call_id: "toolu_review",
     capability_id: "claude:name:review",
   });
+});
+
+test("does not double-count Claude's redundant Skill call after a direct command", () => {
+  const emitted = events({
+    request: {
+      ...request("anthropic_messages", [
+        message("user", [
+          { type: "text", text: claudeCommand("parent-probe", "no-budget") },
+          { type: "text", text: claudeExpansion("/repo/parent-probe", "body") },
+        ]),
+        {
+          type: "tool_call",
+          callId: "toolu_redundant",
+          kind: "function",
+          name: "Skill",
+          input: { skill: "parent-probe", args: "no-budget" },
+        },
+        {
+          type: "tool_result",
+          callId: "toolu_redundant",
+          kind: "function",
+          output: "Launching skill: parent-probe",
+          outputShape: "string",
+        },
+        message("user", [{
+          type: "text",
+          text: "Skill /parent-probe is already loaded above; instructions unchanged. Arguments: no-budget",
+        }]),
+      ]),
+      requestPurpose: "tool_continuation",
+    },
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([]);
 });
 
 test("grouped parallel Claude Skill confirmations retain each exact call id", () => {
@@ -781,93 +852,3 @@ test("ZDR suppresses named skill events", () => {
     zdr: true,
   })).toEqual([]);
 });
-
-function events(args: {
-  request: InteractionRequest;
-  output: InteractionOutput;
-  identity?: HarnessConversationIdentity;
-  zdr?: boolean;
-}) {
-  return toolSkillEvents({
-    routerId: "rtr_1",
-    request: args.request,
-    output: args.output,
-    harnessConversationIdentity: args.identity,
-    zdr: args.zdr ?? false,
-  });
-}
-
-function request(
-  sourceProtocol: InteractionRequest["sourceProtocol"],
-  items: InteractionItem[],
-): InteractionRequest {
-  return {
-    sourceProtocol,
-    items,
-    tools: [],
-    generation: {},
-    stream: true,
-  };
-}
-
-function output(
-  source: ProviderIdentity,
-  items: InteractionOutput["items"] = [
-    message("assistant", [{ type: "text", text: "done" }]),
-  ],
-): InteractionOutput {
-  return {
-    source,
-    items,
-    createdAtMs: 1,
-    usage: {
-      input: 1,
-      output: 1,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 2,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
-    stopReason: "stop",
-  };
-}
-
-function message(
-  role: "system" | "developer" | "user" | "assistant",
-  content: InteractionContent[],
-  clientTurnId?: string,
-): Extract<InteractionItem, { type: "message" }> {
-  return {
-    type: "message",
-    role,
-    content,
-    contentShape: "parts",
-    ...(clientTurnId === undefined ? {} : { clientTurnId }),
-  };
-}
-
-function claudeCommand(name: string, args: string): string {
-  return `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>\n`;
-}
-
-function claudeExpansion(path: string, body: string): string {
-  return `Base directory for this skill: ${path}\n\n${body}`;
-}
-
-function skillEvent(
-  name: string,
-  capabilityId: string,
-  evidenceSource: "codex_explicit_injection" | "anthropic_skill_activation",
-  ordinal: number,
-) {
-  return {
-    event_type: "skill_use" as const,
-    tool_call_id: null,
-    exchange_context_hash: null,
-    capability_id: capabilityId,
-    observed_name: name,
-    skill_version: null,
-    evidence_source: evidenceSource,
-    ordinal,
-  };
-}

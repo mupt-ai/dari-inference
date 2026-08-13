@@ -25,7 +25,7 @@ export function codexExplicitSkillObservations(
   }
   const parsed: Array<{
     message: InteractionMessage;
-    skill?: { name: string };
+    skill?: { name: string; path: string };
   }> = [];
   for (let index = currentUserStart; index < request.items.length; index += 1) {
     const message = request.items[index];
@@ -33,32 +33,23 @@ export function codexExplicitSkillObservations(
     parsed.push({ message, skill: parseCodexSkillMessage(message) });
   }
 
-  const tagged: SkillObservation[] = [];
-  const taggedNames = new Set<string>();
-  for (const { message, skill } of parsed) {
-    if (
-      message.clientTurnId === currentTurnId
-      && skill !== undefined
-      && !taggedNames.has(skill.name)
-    ) {
-      taggedNames.add(skill.name);
-      tagged.push(observation(skill.name));
-      if (tagged.length === limit) break;
-    }
-  }
-  if (tagged.length > 0) return tagged;
-
   const mentionedNames = new Set<string>();
   const observed: SkillObservation[] = [];
-  const observedNames = new Set<string>();
+  const observedInjections = new Set<string>();
   for (const { message, skill } of parsed) {
     if (skill !== undefined) {
+      const injection = skillInjectionKey(skill);
       if (
-        message.clientTurnId === undefined
-        && mentionedNames.has(skill.name)
-        && !observedNames.has(skill.name)
+        (
+          message.clientTurnId === currentTurnId
+          || (
+            message.clientTurnId === undefined
+            && mentionedNames.has(skill.name)
+          )
+        )
+        && !observedInjections.has(injection)
       ) {
-        observedNames.add(skill.name);
+        observedInjections.add(injection);
         observed.push(observation(skill.name));
         if (observed.length === limit) break;
       }
@@ -82,7 +73,7 @@ function observation(name: string): SkillObservation {
 
 function parseCodexSkillMessage(
   message: InteractionMessage,
-): { name: string } | undefined {
+): { name: string; path: string } | undefined {
   if (message.content.length !== 1 || message.content[0].type !== "text") {
     return undefined;
   }
@@ -103,7 +94,11 @@ function parseCodexSkillMessage(
 
   const name = normalizedSkillName(text.slice(prefix.length, nameEnd));
   const path = normalizedSkillPath(text.slice(pathStart, pathEnd));
-  return name === undefined || path === undefined ? undefined : { name };
+  return name === undefined || path === undefined ? undefined : { name, path };
+}
+
+function skillInjectionKey(skill: { name: string; path: string }): string {
+  return `${skill.name}\u0000${skill.path}`;
 }
 
 function normalizedSkillName(value: unknown): string | undefined {

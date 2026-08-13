@@ -57,6 +57,28 @@ test("Codex accepts current-turn tagged skill wrappers without prompt syntax", (
   expect(emitted).toEqual([skillEvent("review", 0)]);
 });
 
+test("Codex reconciles mixed tagged and mention-correlated wrappers in wire order", () => {
+  const emitted = events({
+    request: request([
+      message("user", [{ type: "text", text: "$fallback then review" }]),
+      codexSkill("fallback", "/repo/fallback/SKILL.md"),
+      codexSkill(
+        "review",
+        "/repo/review/SKILL.md",
+        "Instructions",
+        CODEX.userTurnId,
+      ),
+    ]),
+    output: output(),
+    identity: CODEX,
+  });
+
+  expect(emitted).toEqual([
+    skillEvent("fallback", 0),
+    skillEvent("review", 1),
+  ]);
+});
+
 test("Codex rejects a skill wrapper tagged for another turn", () => {
   expect(events({
     request: request([
@@ -108,12 +130,12 @@ test("Codex name identity is stable across installation paths", () => {
   expect(after[0]?.skill_version).toBeNull();
 });
 
-test("Codex deduplicates repeated wrappers for the same invoked skill", () => {
+test("Codex deduplicates repeated wrappers for the same injected skill", () => {
   const emitted = events({
     request: request([
       message("user", [{ type: "text", text: "$review" }]),
       codexSkill("review", "/repo/.agents/skills/review/SKILL.md"),
-      codexSkill("review", "/Users/alex/.codex/skills/review/SKILL.md"),
+      codexSkill("review", "/repo/.agents/skills/review/SKILL.md"),
     ]),
     output: output(),
     identity: CODEX,
@@ -121,6 +143,27 @@ test("Codex deduplicates repeated wrappers for the same invoked skill", () => {
 
   expect(emitted).toHaveLength(1);
   expect(emitted[0]?.capability_id).toBe("codex:name:review");
+});
+
+test("Codex retains separate same-name invocations from distinct skill paths", () => {
+  const emitted = events({
+    request: request([
+      message("user", [{
+        type: "text",
+        text: "$review /repo/.agents/skills/review/SKILL.md /Users/alex/.agents/skills/review/SKILL.md",
+      }]),
+      codexSkill("review", "/repo/.agents/skills/review/SKILL.md"),
+      codexSkill("review", "/Users/alex/.agents/skills/review/SKILL.md"),
+    ]),
+    output: output(),
+    identity: CODEX,
+  });
+
+  expect(emitted.map((event) => event.capability_id)).toEqual([
+    "codex:name:review",
+    "codex:name:review",
+  ]);
+  expect(emitted.map((event) => event.ordinal)).toEqual([0, 1]);
 });
 
 test("Codex injection detection fails closed without validated current-turn identity", () => {
