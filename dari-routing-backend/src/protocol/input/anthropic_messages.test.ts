@@ -383,3 +383,40 @@ test("Anthropic Messages ingress ignores a metadata user_id carrying no session"
     expect(request.promptCacheKey).toBeUndefined();
   }
 });
+
+// —— Router model synonyms ————————————————————————————————————————————
+// Anthropic-SDK clients (Claude Desktop / Cowork) only treat tier-shaped ids
+// as usable, so the Messages gate accepts every Claude family tier as a
+// synonym for dari/routing. The alias carries no routing meaning.
+
+const MINIMAL_MESSAGES_PAYLOAD = {
+  max_tokens: 64,
+  messages: [{ role: "user", content: "ping" }],
+};
+
+test("Messages gate accepts dari/routing and every Claude family tier as synonyms", () => {
+  for (const model of ["dari/routing", "mythos", "opus", "fable", "sonnet", "haiku"]) {
+    const request = anthropicMessagesToInteraction({ ...MINIMAL_MESSAGES_PAYLOAD, model });
+    expect(request.model).toBe(model);
+  }
+});
+
+test("Messages gate accepts concrete Claude-family ids as synonyms", () => {
+  for (const model of [
+    "claude-opus-5",
+    "claude-sonnet-4-5",
+    "claude-haiku-4-5-20251001",
+    "anthropic/claude-fable-5",
+  ]) {
+    const request = anthropicMessagesToInteraction({ ...MINIMAL_MESSAGES_PAYLOAD, model });
+    expect(request.model).toBe(model);
+  }
+});
+
+test("Messages gate still rejects models that are neither canonical, a tier, nor Claude-family", () => {
+  for (const model of ["gpt-4o", "dari-routing", "Sonnet", "claudius-1", "claude-", "openai/claude-opus-5", ""]) {
+    expect(() => anthropicMessagesToInteraction({ ...MINIMAL_MESSAGES_PAYLOAD, model })).toThrow(
+      /Only model 'dari\/routing' is supported|model/
+    );
+  }
+});

@@ -770,16 +770,14 @@ async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterab
 // shape, while bare-bearer Codex discovery keeps the Codex catalog shape.
 
 const ANTHROPIC_MODELS_BODY = {
-  data: [
-    {
-      type: "model",
-      id: "dari/routing",
-      display_name: "Dari Routing",
-      created_at: "2026-01-01T00:00:00Z",
-    },
-  ],
-  first_id: "dari/routing",
-  last_id: "dari/routing",
+  data: ["Mythos", "Opus", "Fable", "Sonnet", "Haiku"].map((tier) => ({
+    type: "model",
+    id: tier.toLowerCase(),
+    display_name: `Dari Routing (${tier} tier)`,
+    created_at: "2026-01-01T00:00:00Z",
+  })),
+  first_id: "mythos",
+  last_id: "haiku",
   has_more: false,
 };
 
