@@ -276,6 +276,24 @@ variable "landing_page_ssl_certificate_ids" {
   default     = []
 }
 
+variable "business_landing_page_hostnames" {
+  description = "Public hostnames routed to the standalone business landing page."
+  type        = list(string)
+  default     = []
+}
+
+variable "business_landing_page_backend_bucket_id" {
+  description = "Backend bucket resource ID serving business_landing_page_hostnames."
+  type        = string
+  default     = null
+}
+
+variable "business_landing_page_ssl_certificate_ids" {
+  description = "Managed SSL certificate resource IDs for business_landing_page_hostnames."
+  type        = list(string)
+  default     = []
+}
+
 variable "additional_cors_allow_origins" {
   description = "Extra origins to add to the API's CORS allowlist beyond the web frontend. Use for local dev hosts like http://localhost:5173."
   type        = list(string)

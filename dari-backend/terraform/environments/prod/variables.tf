@@ -140,6 +140,12 @@ variable "landing_page_ssl_certificate_name_prefix" {
   default     = "agent-host-web-prod-lb"
 }
 
+variable "business_landing_page_hostnames" {
+  description = "Public prod hostnames served by the usedari.com landing page bucket."
+  type        = list(string)
+  default     = ["usedari.com", "www.usedari.com"]
+}
+
 variable "web_ssl_certificate_name" {
   description = "Managed SSL certificate resource name for the prod web frontend. Change this when changing web_hostname so Terraform can create the replacement certificate before detaching and deleting the previous certificate."
   type        = string
