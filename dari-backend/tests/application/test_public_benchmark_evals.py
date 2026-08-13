@@ -1034,6 +1034,46 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert "openai/gpt-5.4-mini" not in by_model
 
 
+def test_vals_ai_extractor_skips_compact_header_island() -> None:
+    # Live Vals AI pages render a compact chart-header BenchmarkView island
+    # before the full leaderboard. It also carries `benchmarkView`, but without
+    # the `default` view and without per-row reasoning fields; extraction must
+    # read the full island behind it.
+    compact_props = {
+        "benchmarkView": [
+            0,
+            {
+                "metadata": [0, {"updated": [0, "2026-08-12"]}],
+                "tasks": [
+                    0,
+                    {
+                        "overall": [
+                            0,
+                            {"openai/gpt-5.5": [0, {"accuracy": [0, 12.3]}]},
+                        ]
+                    },
+                ],
+            },
+        ],
+        "chart": [0, "pareto"],
+        "compactHeader": [0, True],
+    }
+    compact_island = (
+        '<astro-island component-url="/_astro/BenchmarkView.js" props="'
+        + html.escape(json.dumps(compact_props), quote=True)
+        + '"></astro-island>'
+    )
+
+    extraction = extract_vals_ai_results(
+        compact_island + VALS_SOURCE_TEXT, VALS_TEST_ALIASES
+    )
+
+    by_model = {result.model_id: result for result in extraction.results}
+    assert by_model["openai/gpt-5.5"].score == 91.1
+    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
+    assert by_model["openai/gpt-5.5"].date == "2026-06-09"
+
+
 def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> None:
     index = load_model_mapping_index()
     terminal_aliases = resolve_model_mapping(
