@@ -81,36 +81,37 @@ function TechnicalHeroCurrent() {
 
   return (
     <div className={`tm-hero-current${running ? " is-running" : ""}`} ref={ref} aria-hidden="true">
-      <svg viewBox="0 0 825 360" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="tm-current-fade" x1="0" x2="1">
-            <stop offset="0" stopColor="#1f6946" stopOpacity="0" />
-            <stop offset=".18" stopColor="#0d4e31" stopOpacity=".32" />
-            <stop offset=".72" stopColor="#0d4e31" stopOpacity=".44" />
-            <stop offset="1" stopColor="#1f6946" stopOpacity="0" />
-          </linearGradient>
-        </defs>
+      <div className="tm-hero-current-art">
+        <svg viewBox="0 0 825 360" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="tm-current-fade" x1="0" x2="1">
+              <stop offset="0" stopColor="#1f6946" stopOpacity="0" />
+              <stop offset=".18" stopColor="#0d4e31" stopOpacity=".32" />
+              <stop offset=".72" stopColor="#0d4e31" stopOpacity=".44" />
+              <stop offset="1" stopColor="#1f6946" stopOpacity="0" />
+            </linearGradient>
+          </defs>
 
-        <g className="tm-token-guides" transform="translate(0 180) scale(1 1.24) translate(0 -180)">
-          <path d="M-20 62 H510 C650 62 675 174 800 174" />
-          <path d="M-20 108 H520 C650 108 680 176 800 176" />
-          <path d="M-20 152 H545 C650 152 690 178 800 178" />
-          <path d="M-20 208 H545 C650 208 690 182 800 182" />
-          <path d="M-20 252 H520 C650 252 680 184 800 184" />
-          <path d="M-20 298 H510 C650 298 675 186 800 186" />
-        </g>
+          <g className="tm-token-guides" transform="translate(0 180) scale(1 1.24) translate(0 -180)">
+            <path d="M-20 62 H510 C650 62 675 174 800 174" />
+            <path d="M-20 108 H520 C650 108 680 176 800 176" />
+            <path d="M-20 152 H545 C650 152 690 178 800 178" />
+            <path d="M-20 208 H545 C650 208 690 182 800 182" />
+            <path d="M-20 252 H520 C650 252 680 184 800 184" />
+            <path d="M-20 298 H510 C650 298 675 186 800 186" />
+          </g>
 
-        <g className="tm-token-streams" transform="translate(0 180) scale(1 1.24) translate(0 -180)">
-          <path className="tm-token-stream tm-token-stream-a" d="M-20 62 H510 C650 62 675 174 800 174" />
-          <path className="tm-token-stream tm-token-stream-b" d="M-20 108 H520 C650 108 680 176 800 176" />
-          <path className="tm-token-stream tm-token-stream-c" d="M-20 152 H545 C650 152 690 178 800 178" />
-          <path className="tm-token-stream tm-token-stream-d" d="M-20 208 H545 C650 208 690 182 800 182" />
-          <path className="tm-token-stream tm-token-stream-e" d="M-20 252 H520 C650 252 680 184 800 184" />
-          <path className="tm-token-stream tm-token-stream-f" d="M-20 298 H510 C650 298 675 186 800 186" />
-        </g>
-
-        <circle className="tm-merge-point" cx="785" cy="180" r="3" />
-      </svg>
+          <g className="tm-token-streams" transform="translate(0 180) scale(1 1.24) translate(0 -180)">
+            <path className="tm-token-stream tm-token-stream-a" d="M-20 62 H510 C650 62 675 174 800 174" />
+            <path className="tm-token-stream tm-token-stream-b" d="M-20 108 H520 C650 108 680 176 800 176" />
+            <path className="tm-token-stream tm-token-stream-c" d="M-20 152 H545 C650 152 690 178 800 178" />
+            <path className="tm-token-stream tm-token-stream-d" d="M-20 208 H545 C650 208 690 182 800 182" />
+            <path className="tm-token-stream tm-token-stream-e" d="M-20 252 H520 C650 252 680 184 800 184" />
+            <path className="tm-token-stream tm-token-stream-f" d="M-20 298 H510 C650 298 675 186 800 186" />
+          </g>
+        </svg>
+        <span className="tm-merge-point" />
+      </div>
     </div>
   );
 }
