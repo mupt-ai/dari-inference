@@ -81,17 +81,14 @@ function TechnicalHeroCurrent() {
 
   return (
     <div className={`tm-hero-current${running ? " is-running" : ""}`} ref={ref} aria-hidden="true">
-      <svg viewBox="0 0 1200 360" preserveAspectRatio="xMidYMid slice">
+      <svg viewBox="0 0 825 360" preserveAspectRatio="none">
         <defs>
           <linearGradient id="tm-current-fade" x1="0" x2="1">
             <stop offset="0" stopColor="#1f6946" stopOpacity="0" />
-            <stop offset=".18" stopColor="#0d4e31" stopOpacity=".8316" />
-            <stop offset=".72" stopColor="#0d4e31" stopOpacity=".945" />
+            <stop offset=".18" stopColor="#0d4e31" stopOpacity=".32" />
+            <stop offset=".72" stopColor="#0d4e31" stopOpacity=".44" />
             <stop offset="1" stopColor="#1f6946" stopOpacity="0" />
           </linearGradient>
-          <filter id="tm-current-glow" x="-40%" y="-300%" width="180%" height="700%">
-            <feGaussianBlur stdDeviation="4" />
-          </filter>
         </defs>
 
         <g className="tm-token-guides" transform="translate(0 180) scale(1 1.24) translate(0 -180)">
@@ -169,51 +166,16 @@ const mobileSpreadRoutes = [
 
 function SpreadLinks({ mobile = false }: { mobile?: boolean }) {
   const routes = mobile ? mobileSpreadRoutes : desktopSpreadRoutes;
-  const svgRef = useRef<SVGSVGElement>(null);
-
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let visible = false;
-    const update = () => {
-      svg.classList.toggle("is-running", visible && !motion.matches);
-      if (visible && !motion.matches) svg.unpauseAnimations();
-      else svg.pauseAnimations();
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
-      update();
-    }, { threshold: 0.08 });
-    observer.observe(svg);
-    motion.addEventListener("change", update);
-    return () => {
-      observer.disconnect();
-      motion.removeEventListener("change", update);
-    };
-  }, []);
 
   return (
-    <svg ref={svgRef} className={`tm-spread-links${mobile ? " tm-spread-links-mobile" : ""}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <svg className={`tm-spread-links${mobile ? " tm-spread-links-mobile" : ""}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <marker id={`tm-spread-arrow-${mobile ? "mobile" : "desktop"}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1L7 4L1 7" /></marker>
-        {mobile ? (
-          <clipPath id="tm-spread-current-clip-mobile"><rect x="0" y="0" width="46.1" height="100" /></clipPath>
-        ) : (
-          <>
-            <clipPath id="tm-spread-current-clip-left"><rect x="29" y="0" width="71" height="100" /></clipPath>
-            <clipPath id="tm-spread-current-clip-right"><rect x="0" y="0" width="71" height="100" /></clipPath>
-          </>
-        )}
       </defs>
       {routes.map((route, index) => {
         const routeId = `tm-spread-${mobile ? "mobile" : "desktop"}-${index + 1}`;
         const markerId = `tm-spread-arrow-${mobile ? "mobile" : "desktop"}`;
-        const currentClip = mobile ? "tm-spread-current-clip-mobile" : `tm-spread-current-clip-${index % 2 === 0 ? "left" : "right"}`;
-        return <g key={routeId}>
-          <path id={routeId} className="tm-spread-route" d={route} markerEnd={`url(#${markerId})`} />
-          <path className={`tm-spread-current tm-spread-current-${index + 1}`} d={route} pathLength="100" clipPath={`url(#${currentClip})`} />
-        </g>;
+        return <path key={routeId} id={routeId} className="tm-spread-route" d={route} markerEnd={`url(#${markerId})`} />;
       })}
     </svg>
   );
@@ -272,10 +234,8 @@ export default function Threshold() {
         <div className="tm-shell tm-hero-inner">
           <Reveal className="tm-hero-copy">
             <h1 aria-label="Scale AI Across Teams. Control The Cost.">
-              <span className="tm-title-pair" aria-hidden="true">
-                <span>Scale AI Across</span>
-                <span>Teams. Control</span>
-              </span>
+              <span className="tm-title-line" aria-hidden="true">Scale AI Across</span>
+              <span className="tm-title-line" aria-hidden="true">Teams. Control</span>
               <span className="tm-title-line" aria-hidden="true">The Cost.</span>
             </h1>
             <p>
@@ -298,7 +258,7 @@ export default function Threshold() {
       <section className="tm-visibility tm-shell" id="spread">
         <Reveal className="tm-section-copy">
           <h2>When One Team Finds A Better Way, Make It Spread.</h2>
-          <p className="tm-adoption-highlight"><span className="tm-adoption-lead">See which skills are effective and often used</span><br />then spread them to other team members and<br />accelerate adoption.</p>
+          <p>See which skills are effective and often used<br />then spread them to other team members and<br />accelerate adoption.</p>
         </Reveal>
         <PracticeSpread />
       </section>
