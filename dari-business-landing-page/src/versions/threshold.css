@@ -344,13 +344,9 @@
   .tm-tools > .tm-shell { grid-template-columns: minmax(0, 1fr); gap: 38px; }
   .tm-tools-copy { max-width: 540px; }
   .tm-policy-cards { grid-template-columns: repeat(2, 1fr); }
-}
-
-@media (max-width: 600px) {
-  .tm-nav { grid-template-columns: 1fr auto; }
-  .tm-nav > div { display: none; }
-  .tm-hero-inner { display: block; min-height: auto; position: relative; }
-  .tm-hero-copy { grid-column: 1; grid-row: 1; max-width: 720px; justify-self: end; }
+  /* Once the visible current is narrower than the headline, use it as a backdrop. */
+  .tm-hero-inner { display: block; min-height: 660px; position: relative; }
+  .tm-hero-copy { width: min(720px, 100%); margin-left: auto; }
   .tm-hero-current {
     width: 100vw;
     height: 100%;
@@ -363,6 +359,11 @@
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 9%, #000 88%, transparent 100%);
   }
   .tm-hero-current-art { transform: translateX(-20%); }
+}
+
+@media (max-width: 600px) {
+  .tm-nav { grid-template-columns: 1fr auto; }
+  .tm-nav > div { display: none; }
 }
 
 @media (max-width: 880px) {
@@ -420,15 +421,6 @@
 }
 
 @media (min-width: 601px) and (max-width: 1180px) {
-  .tm-hero-inner {
-    --tm-hero-gap: clamp(24px, 3.2vw, 42px);
-    grid-template-columns: minmax(0, 1fr) minmax(400px, 1.94fr);
-    gap: var(--tm-hero-gap);
-    min-height: 660px;
-  }
-  .tm-hero-current {
-    height: clamp(300px, 36vw, 410px);
-  }
   .tm-hero h1 { font-size: clamp(46px, 5.8vw, 66px); }
   .tm-hero-copy > p { font-size: 17px; }
 }
