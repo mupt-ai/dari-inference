@@ -345,7 +345,7 @@
   .tm-tools-copy { max-width: 540px; }
   .tm-policy-cards { grid-template-columns: repeat(2, 1fr); }
   /* Once the visible current is narrower than the headline, use it as a backdrop. */
-  .tm-hero-inner { display: block; min-height: 660px; position: relative; }
+  .tm-hero-inner { display: block; min-height: 0; position: relative; }
   .tm-hero-copy { width: min(720px, 100%); margin-left: auto; }
   .tm-hero-current {
     width: 100vw;
