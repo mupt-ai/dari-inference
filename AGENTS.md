@@ -81,7 +81,7 @@ Run commands from the relevant subproject unless shown otherwise.
 
 ## Local Compose
 
-Use the root `compose.yml` from the monorepo root. When asked to start the frontend/web app, use Docker Compose instead of running Vite/Bun directly from `dari-frontend/`. Include the routing backend when the UI needs router endpoints, and set `VITE_ROUTING_URL` to the browser-facing routing URL (for example, with `ROUTING_HOST_PORT=<port>` and `VITE_ROUTING_URL=http://mac-mini.tailf3cee5.ts.net:<port>`).
+Use the root `compose.yml` from the monorepo root. When asked to start the frontend/web app, use Docker Compose instead of running Vite/Bun directly from `dari-frontend/`. Include the routing backend when the UI needs router endpoints. When `VITE_ROUTING_URL` is unset, the frontend uses its same-origin `/_routing` Vite proxy to reach the Compose routing service while preserving random host ports; set `VITE_ROUTING_URL` only when the browser needs a different routing origin.
 
 ```bash
 docker compose up -d --build postgres db-migrate api web routing
@@ -93,6 +93,13 @@ Ports default to Docker-assigned localhost ports so multiple worktrees can run i
 docker compose port api 8080
 docker compose port web 5173
 docker compose port routing 8080
+```
+
+Public benchmark evals are not fetched during normal startup. Sync them into
+local Postgres explicitly when needed:
+
+```bash
+docker compose --profile public-evals run --rm public-evals
 ```
 
 ## Local managed-router example validation

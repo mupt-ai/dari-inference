@@ -39,6 +39,7 @@ import {
   validateCustomForm,
 } from "@/lib/routerCustomRules";
 import { ROUTING_URL } from "@/lib/env";
+import { routerChatCompletionsEndpoint } from "@/lib/routingEndpoints";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import {
   outputTokenOverridesEqual,
@@ -196,10 +197,9 @@ export default function RouterDetail() {
   });
   const missingUserProviderKeys =
     modelGroups === null || missingUserKeyProviders.length > 0;
-  const endpoint =
-    router && ROUTING_URL
-      ? `${ROUTING_URL}/${router.is_default ? "v1" : router.id}/chat/completions`
-      : "";
+  const endpoint = router
+    ? routerChatCompletionsEndpoint(ROUTING_URL, router.id, router.is_default)
+    : "";
   const curlExample = endpoint
     ? `curl -X POST "${endpoint}" \\
   -H "Authorization: Bearer <ROUTING_API_KEY>" \\

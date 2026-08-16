@@ -121,6 +121,22 @@ docker compose port routing 8080
 docker compose port web 5173
 ```
 
+When `VITE_ROUTING_URL` is unset, the web app sends routing requests through its
+same-origin `/_routing` Vite proxy, so the routing service can keep its random
+host port. Set `VITE_ROUTING_URL` only when the browser needs a different
+routing origin.
+
+To fetch the current public benchmark evals into local Postgres, run the
+opt-in one-shot Compose service:
+
+```bash
+docker compose --profile public-evals run --rm public-evals
+```
+
+This waits for the database migration service, syncs evals from their public
+upstream sources, and exits. It requires network access; normal Compose startup
+does not fetch benchmark data.
+
 Run checks from the relevant project:
 
 ```bash
