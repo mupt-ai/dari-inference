@@ -516,6 +516,19 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
             kind="client_request",
         )
 
+    # A retained blob whose format was never stamped (pre-format rollout
+    # writers) must be rejected the same way, not silently defaulted.
+    records[2].request_blob_format = None
+    await conversation_env.session.commit()
+    with pytest.raises(RuntimeError, match="unsupported request blob format"):
+        await conversation_env.service.get_request_payload(
+            conversation_env.session,
+            conversation_env.organization_id,
+            records[2].id,
+            user_id=conversation_env.user_id,
+            kind="client_request",
+        )
+
     anthropic_only = await conversation_env.service.list_conversations(
         conversation_env.session,
         conversation_env.organization_id,
