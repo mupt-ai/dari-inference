@@ -1,0 +1,87 @@
+"""Provider identity, labels, and built-in execution defaults."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from types import MappingProxyType
+from collections.abc import Mapping
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderDefaults:
+    label: str
+    base_url: str | None
+    api: str
+
+
+_PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
+    {
+        "openai": ProviderDefaults(
+            label="OpenAI",
+            base_url="https://api.openai.com/v1",
+            api="openai-responses",
+        ),
+        "anthropic": ProviderDefaults(
+            label="Anthropic",
+            base_url="https://api.anthropic.com",
+            api="anthropic-messages",
+        ),
+        "fireworks": ProviderDefaults(
+            label="Fireworks",
+            base_url="https://api.fireworks.ai/inference/v1",
+            api="openai-completions",
+        ),
+        "meta": ProviderDefaults(label="Meta", base_url=None, api="openai-completions"),
+        "openrouter": ProviderDefaults(
+            label="OpenRouter",
+            base_url="https://openrouter.ai/api/v1",
+            api="openai-completions",
+        ),
+        "xai": ProviderDefaults(
+            label="xAI",
+            base_url="https://api.x.ai/v1",
+            api="openai-responses",
+        ),
+    }
+)
+
+_PROVIDER_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,119}$")
+
+
+def provider_label(provider: str) -> str:
+    normalized = provider.strip().lower()
+    defaults = _PROVIDER_DEFAULTS.get(normalized)
+    if defaults is not None:
+        return defaults.label
+    return (
+        " ".join(part.capitalize() for part in re.split(r"[-_.]+", normalized) if part)
+        or normalized
+    )
+
+
+def is_builtin_provider(provider: str) -> bool:
+    return provider.strip().lower() in _PROVIDER_DEFAULTS
+
+
+def normalize_provider_name(provider: str) -> str:
+    name = provider.strip().lower()
+    validate_provider_name(name, label="Routing provider")
+    return name
+
+
+def validate_provider_name(value: str, *, label: str) -> None:
+    if not _PROVIDER_PATTERN.fullmatch(value):
+        raise ValueError(
+            f"{label} must start with a lowercase letter and contain only lowercase letters, numbers, '.', '_', or '-'."
+        )
+
+
+def default_api(provider: str) -> str:
+    defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
+    return defaults.api if defaults is not None else "openai-completions"
+
+
+def default_base_url(provider: str) -> str | None:
+    defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
+    return defaults.base_url if defaults is not None else None

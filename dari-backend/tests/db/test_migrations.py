@@ -111,6 +111,27 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "fk_router_enabled_models_model_id_catalog" in sql
     assert "jsonb_array_elements_text" in sql
     assert "ALTER TABLE model_routers DROP COLUMN enabled_models" in sql
+    assert "ALTER TABLE model_router_enabled_models ADD COLUMN provider TEXT" in sql
+    assert "ELSE split_part(model_id, '/', 1) END WHERE provider IS NULL" in sql
+    assert (
+        "WHEN model_id IN ('deepseek-ai/DeepSeek-V4-Pro-0813', "
+        "'deepseek-ai/DeepSeek-V4-Flash-0731', 'moonshotai/Kimi-K3', "
+        "'zai-org/GLM-5.2') THEN 'fireworks'" in sql
+    )
+    assert "SET fast_mode = new_row.fast_mode OR old_row.fast_mode" in sql
+    assert (
+        "SET native_model_id = CASE "
+        "WHEN position('/' in id) > 0 THEN substr(id, position('/' in id) + 1) "
+        "ELSE id END "
+        "WHERE native_model_id IS NULL"
+    ) in sql
+    assert "UPDATE router_templates SET config_json = jsonb_set" in sql
+    assert "jsonb_build_object('zai-org/GLM-5.2', 'fireworks')" in sql
+    assert "ALTER TABLE routing_prefix_entries ADD COLUMN provider TEXT" in sql
+    assert (
+        "ALTER TABLE model_router_enabled_models ALTER COLUMN provider SET NOT NULL"
+        in sql
+    )
     assert "UPDATE model_routers AS router" in sql
     assert "FROM model_router_enabled_models AS enabled" in sql
     assert "AND enabled.model_id LIKE 'baseten/%'" in sql
@@ -127,9 +148,7 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     )
     assert "DELETE FROM routing_model_catalog_entries WHERE provider = 'baseten'" in sql
     assert "CREATE TABLE organization_billing_subscriptions" in sql
-    assert (
-        "ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT"
-    ) in sql
+    assert ("ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT") in sql
     assert (
         "UPDATE routing_requests SET request_blob_format = 'chat_projection_v1' "
         "WHERE request_blob_key IS NOT NULL"

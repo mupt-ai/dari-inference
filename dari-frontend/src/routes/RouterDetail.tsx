@@ -73,6 +73,7 @@ export default function RouterDetail() {
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
+  const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
@@ -120,6 +121,7 @@ export default function RouterDetail() {
         setName(item.name);
         setModelThinkingLevels(item.model_thinking_levels);
         setFastModels(item.fast_models);
+        setModelProviders(item.model_providers);
         setPrimaryRetries(item.primary_retries);
         setModelFallbackEnabled(item.model_fallback_enabled);
         setFallbackRequiresDifferentProvider(
@@ -193,6 +195,7 @@ export default function RouterDetail() {
     organizationId: ctx.currentOrg.id,
     models,
     modelGroups,
+    modelProviders,
     router,
   });
   const missingUserProviderKeys =
@@ -230,6 +233,7 @@ export default function RouterDetail() {
         router.model_thinking_levels,
       ) ||
       !sameIdSet(fastModels, router.fast_models) ||
+      JSON.stringify(modelProviders) !== JSON.stringify(router.model_providers) ||
       primaryRetries !== router.primary_retries ||
       modelFallbackEnabled !== router.model_fallback_enabled ||
       fallbackRequiresDifferentProvider !==
@@ -301,6 +305,7 @@ export default function RouterDetail() {
       const updated = await updateRouter(ctx.currentOrg.id, router.id, {
         name: name.trim(),
         enabled_models: models,
+        model_providers: modelProviders,
         provider_keys: providerKeyUpdates,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
@@ -327,6 +332,7 @@ export default function RouterDetail() {
       setName(updated.name);
       setModelThinkingLevels(updated.model_thinking_levels);
       setFastModels(updated.fast_models);
+      setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
@@ -559,6 +565,8 @@ export default function RouterDetail() {
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           fastModels={fastModels}
           onFastModelsChange={setFastModels}
+          modelProviders={modelProviders}
+          onModelProvidersChange={setModelProviders}
           providers={providers}
           credentials={credentials}
           credentialsError={credentialsError}

@@ -71,7 +71,7 @@ beforeEach(() => {
   selectorError = null;
   selectorContextWindows = {
     "openai/gpt-5.6-luna": 128_000,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": 131_000,
+    "deepseek-ai/DeepSeek-V4-Pro-0813": 131_000,
   };
   selectorMessage = {
     stopReason: "stop",
@@ -328,6 +328,47 @@ test("runtime fallback skips same-provider candidates when a different provider 
     fallbackRequiresDifferentProvider: true,
   });
 
+  expect(run.fallbackDecision).toEqual({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "medium",
+    reason: "Runtime-selected fallback for the routed primary decision.",
+  });
+});
+
+test("runtime fallback uses resolved execution provider, not canonical prefix", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "xai/grok-4.5",
+          reasoning_effort: "medium",
+          reason: "best",
+        }),
+      },
+    ],
+  };
+
+  const run = await selectModel({
+    messages: [{ role: "user", content: "hello" }],
+    candidates: mediumCandidates(
+      "xai/grok-4.5",
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+    executionProviderForModel: (model) =>
+      ({
+        "xai/grok-4.5": "openrouter",
+        "openai/gpt-4.1-mini": "openrouter",
+        "anthropic/claude-sonnet-4-6": "openai",
+      })[model] ?? model.split("/", 1)[0],
+  });
+
+  // grok-4.5 and gpt-4.1-mini are both served by openrouter, so the fallback
+  // must skip the same-provider candidate and land on the different provider.
   expect(run.fallbackDecision).toEqual({
     selectedModel: "anthropic/claude-sonnet-4-6",
     reasoningEffort: "medium",

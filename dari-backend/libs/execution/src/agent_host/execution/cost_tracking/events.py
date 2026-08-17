@@ -17,6 +17,9 @@ class CostEventProvider(StrEnum):
     FIREWORKS = "fireworks"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
+    META = "meta"
+    OPENROUTER = "openrouter"
+    XAI = "xai"
     DARI = "dari"
 
 

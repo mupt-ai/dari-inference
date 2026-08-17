@@ -16,6 +16,8 @@ on:
       - "dari-backend/Dockerfile.db-migrate"
       - "dari-backend/.dockerignore"
       - "dari-backend/config/router-model-catalog.json"
+      - "dari-backend/config/provider-model-mappings.json"
+      - "dari-backend/config/initial-router.json"
       - "dari-router/**"
       - "dari-routing-backend/**"
       - "dari-frontend/**"

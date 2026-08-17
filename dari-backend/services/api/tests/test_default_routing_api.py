@@ -83,7 +83,7 @@ def test_default_router_resolves_and_can_be_switched() -> None:
             headers=auth_headers(token_b),
             json={
                 "name": "Second Router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-second"},
             },
         )
@@ -145,13 +145,13 @@ def test_default_router_resolves_and_can_be_switched() -> None:
 
     expected_models = [
         "openai/gpt-5.6-sol",
-        "fireworks/zai-org/GLM-5.2",
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "zai-org/GLM-5.2",
+        "deepseek-ai/DeepSeek-V4-Flash-0731",
     ]
     expected_levels = {
         "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
-        "fireworks/zai-org/GLM-5.2": ["high"],
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ["off", "high", "max"],
+        "zai-org/GLM-5.2": ["high"],
+        "deepseek-ai/DeepSeek-V4-Flash-0731": ["off", "high", "max"],
     }
     assert resolved_a.status_code == resolved_b.status_code == 200
     assert resolved_a.json()["organization_id"] == organization_a

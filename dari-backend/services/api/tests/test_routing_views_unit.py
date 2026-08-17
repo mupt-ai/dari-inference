@@ -92,7 +92,8 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         id="rtr_123",
         name="Router",
         is_default=False,
-        enabled_models=("openai/gpt-4.1-mini",),
+        enabled_models=("openai/gpt-5.6-sol",),
+        model_providers={"openai/gpt-5.6-sol": "openai"},
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
         provider_credential_ids={},
@@ -143,7 +144,7 @@ def _request_summary(
         message_count=1,
         has_tools=False,
         request_metadata={},
-        selected_model="openai/gpt-4.1-mini",
+        selected_model="openai/gpt-5.6-sol",
         selected_reasoning_effort="off",
         selected_provider="openai",
         provider_key_source="managed",
@@ -293,12 +294,12 @@ async def test_router_views_translate_successes_and_errors() -> None:
     summary = _router_summary()
     payload = CreateRouterPayload(
         name="Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_key_sources={"openai": "managed"},
     )
     update_payload = UpdateRouterPayload(
         name="Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_key_sources={"openai": "managed"},
     )
 
@@ -490,7 +491,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         organization_id="org_123",
         api_key_id="oak_123",
         attributed_user_id="usr_attributed",
-        enabled_models=("openai/gpt-4.1-mini",),
+        enabled_models=("openai/gpt-5.6-sol",),
         provider_keys={"openai": "sk-managed"},
         provider_key_sources={"openai": "managed"},
         zdr=False,
@@ -498,9 +499,9 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         model_fallback_enabled=False,
         fallback_requires_different_provider=False,
         routing_strategy="slm",
-        model_prices={"openai/gpt-4.1-mini": RouterModelCost(input=0.4, output=1.6)},
+        model_prices={"openai/gpt-5.6-sol": RouterModelCost(input=0.4, output=1.6)},
         model_configs={
-            "openai/gpt-4.1-mini": RouterModelExecutionConfig(
+            "openai/gpt-5.6-sol": RouterModelExecutionConfig(
                 provider="openai",
                 native_model_id="gpt-4.1-mini",
                 api="openai-responses",
@@ -521,7 +522,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 max_score=100,
                 scores=(
                     ResolvedRouterEvalScore(
-                        model_id="openai/gpt-4.1-mini",
+                        model_id="openai/gpt-5.6-sol",
                         score=87.0,
                         notes="strong run",
                     ),
@@ -631,7 +632,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 updated_at=NOW,
                 scores=(
                     PublicEvalCatalogScore(
-                        model_id="openai/gpt-4.1-mini",
+                        model_id="openai/gpt-5.6-sol",
                         score=80,
                         notes="upstream row",
                         thinking_level="off",
@@ -657,7 +658,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         eval_service=catalog_service,
         cost_event_service=FakeCostEventService(),
     )
-    assert catalog_service.model_ids == ("openai/gpt-4.1-mini",)
+    assert catalog_service.model_ids == ("openai/gpt-5.6-sol",)
     assert experiment_resolve.public_eval_catalog is not None
     assert experiment_resolve.public_eval_catalog[0].description == (
         "Routing benchmark description."
@@ -667,9 +668,9 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert response.evals[0].scores[0].score == 87.0
     assert response.routing_strategy == "slm"
-    assert response.model_prices["openai/gpt-4.1-mini"].input == 0.4
-    assert response.model_prices["openai/gpt-4.1-mini"].output == 1.6
-    assert response.model_configs["openai/gpt-4.1-mini"].average_output_tokens == {
+    assert response.model_prices["openai/gpt-5.6-sol"].input == 0.4
+    assert response.model_prices["openai/gpt-5.6-sol"].output == 1.6
+    assert response.model_configs["openai/gpt-5.6-sol"].average_output_tokens == {
         "off": 1200
     }
 

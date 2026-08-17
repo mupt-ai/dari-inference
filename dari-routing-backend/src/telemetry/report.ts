@@ -4,7 +4,6 @@
 // Reporting failures are always logged and swallowed.
 
 import {
-  providerForModel,
   selectPrefixHit,
   type CandidateCostEstimate,
   type CandidatePruningAudit,
@@ -15,6 +14,7 @@ import {
   type RoutingStrategy,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError, errorCode } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
 import type {
   InteractionOutput,
   InteractionRequest,
@@ -333,7 +333,9 @@ export class RequestReporter {
       const nextReasoningEffort = fallbackServed
         ? reasoningBucket
         : this.nextDecision?.reasoningEffort ?? reasoningBucket;
-      const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
+      const selectedProvider = selectedModel
+        ? executionProviderForModel(a.credentials, selectedModel)
+        : null;
       const keySource = selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
         : null;
@@ -371,6 +373,7 @@ export class RequestReporter {
       const benchmarkReplay = estimateBenchmarkReplay({
         enabledModels: a.credentials.enabled_models,
         modelPrices: a.credentials.model_prices ?? {},
+        executionProvider: (model) => executionProviderForModel(a.credentials, model),
         priorHit: a.identityHit,
         receivedAtMs: a.receivedAt.getTime(),
         promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,

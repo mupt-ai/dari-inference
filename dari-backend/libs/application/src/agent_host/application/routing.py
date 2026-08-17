@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import json
@@ -62,6 +62,7 @@ from .routing_model_catalog import (
     list_router_model_catalog,
     normalize_router_model_thinking_level,
     normalize_provider_name,
+    normalize_model_provider_bindings,
     provider_for_model,
     provider_label,
     router_model_thinking_level_alias_rank,
@@ -137,6 +138,7 @@ class ModelRouterSummary:
     name: str
     is_default: bool
     enabled_models: tuple[str, ...]
+    model_providers: dict[str, str]
     providers: tuple[str, ...]
     provider_key_sources: dict[str, ProviderKeySource]
     provider_credential_ids: dict[str, str]
@@ -167,6 +169,7 @@ async def normalize_router_template_configuration(
     *,
     enabled_models: list[str],
     eval_ids: list[str] | None = None,
+    model_providers: dict[str, str] | None = None,
     routing_strategy: str | None = None,
     custom_config: dict[str, object] | None = None,
     model_thinking_levels: dict[str, list[str]] | None = None,
@@ -184,6 +187,12 @@ async def normalize_router_template_configuration(
         enabled_models,
         catalog_model_ids=await router_model_ids(session),
     )
+    normalized_model_providers = await normalize_model_provider_bindings(
+        session,
+        normalized_models,
+        organization_id=None,
+        model_providers=model_providers,
+    )
     normalized_eval_ids = _normalize_eval_ids(eval_ids)
     if normalized_eval_ids:
         result = await session.execute(
@@ -199,7 +208,11 @@ async def normalize_router_template_configuration(
                 raise EvalNotFoundError(
                     f"Router templates can only use public evals; unknown public eval {eval_id!r}."
                 )
-    model_configs = await router_model_execution_configs(session, normalized_models)
+    model_configs = await router_model_execution_configs(
+        session,
+        normalized_models,
+        model_providers=normalized_model_providers,
+    )
     if _custom_provider_credential_ids(model_configs):
         raise ValueError("Router templates cannot use custom models.")
     normalized_model_thinking_levels = _normalize_model_thinking_levels(
@@ -222,10 +235,11 @@ async def normalize_router_template_configuration(
     managed_key_support = _provider_managed_key_support(model_configs)
     provider_key_sources: dict[str, ProviderKeySource] = {
         provider: "managed" if managed_key_support.get(provider, False) else "user"
-        for provider in sorted(_providers_for_models(normalized_models))
+        for provider in sorted(set(normalized_model_providers.values()))
     }
     return RouterTemplateStoredConfigBody(
         enabled_models=list(normalized_models),
+        model_providers=normalized_model_providers,
         provider_key_sources=provider_key_sources,
         eval_ids=list(normalized_eval_ids),
         routing_strategy=strategy,
@@ -292,6 +306,7 @@ class ResolvedRoutingPrefixHit:
     pending_lease_output_text: str | None
     reason: str | None
     updated_at: datetime
+    provider: str | None = None
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
 
@@ -647,9 +662,7 @@ class ModelRouterService:
             content_type=content_type,
             chunks=_prepend_chunk(first_chunk, chunks),
             request_format=(
-                routing_request_blob_format(record)
-                if include_request_format
-                else None
+                routing_request_blob_format(record) if include_request_format else None
             ),
         )
 
@@ -665,6 +678,7 @@ class ModelRouterService:
         provider_credential_ids: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
         eval_ids: list[str] | None = None,
+        model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
@@ -690,10 +704,17 @@ class ModelRouterService:
             catalog_model_ids=catalog_model_ids,
         )
         normalized_eval_ids = _normalize_eval_ids(eval_ids)
+        normalized_model_providers = await normalize_model_provider_bindings(
+            session,
+            normalized_models,
+            organization_id=organization_id,
+            model_providers=model_providers,
+        )
         model_configs = await router_model_execution_configs(
             session,
             normalized_models,
             organization_id=organization_id,
+            model_providers=normalized_model_providers,
         )
         normalized_model_thinking_levels = _normalize_model_thinking_levels(
             model_thinking_levels,
@@ -728,7 +749,7 @@ class ModelRouterService:
             provider_credential_ids=provider_credential_ids,
         )
         provider_credentials = self._build_provider_credentials(
-            normalized_models,
+            tuple(normalized_model_providers.values()),
             direct_provider_keys,
             provider_key_sources,
             provider_credential_updates=selected_provider_credentials,
@@ -742,7 +763,7 @@ class ModelRouterService:
             organization_id=organization_id,
             name=normalized_name,
             is_default=False,
-            provider_names=sorted(_providers_for_models(normalized_models)),
+            provider_names=sorted(set(normalized_model_providers.values())),
             provider_keys_ciphertext=await self._encrypt_provider_credentials(
                 provider_credentials
             ),
@@ -789,6 +810,7 @@ class ModelRouterService:
             session,
             router_id=record.id,
             model_ids=normalized_models,
+            model_providers=normalized_model_providers,
             fast_model_ids=normalized_fast_models,
         )
         await self._replace_router_eval_imports(
@@ -841,6 +863,7 @@ class ModelRouterService:
         provider_credential_ids: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
         eval_ids: list[str] | None = None,
+        model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
@@ -862,9 +885,12 @@ class ModelRouterService:
             session, organization_id=organization_id
         )
         current_model_settings = await _router_model_settings_for(session, record.id)
-        current_models = tuple(model for model, _ in current_model_settings)
+        current_models = tuple(model for model, _, _ in current_model_settings)
+        current_model_providers = {
+            model: provider for model, provider, _ in current_model_settings
+        }
         current_fast_models = tuple(
-            model for model, fast_mode in current_model_settings if fast_mode
+            model for model, _, fast_mode in current_model_settings if fast_mode
         )
         normalized_models = _normalize_models(
             enabled_models,
@@ -877,10 +903,31 @@ class ModelRouterService:
             else await self._current_router_eval_ids(session, record.id)
         )
         current_provider_credentials = await self._provider_credentials(record)
+        requested_model_providers = model_providers
+        if requested_model_providers is None:
+            default_model_providers = await normalize_model_provider_bindings(
+                session,
+                normalized_models,
+                organization_id=organization_id,
+                model_providers=None,
+            )
+            requested_model_providers = {
+                model: current_model_providers.get(
+                    model, default_model_providers[model]
+                )
+                for model in normalized_models
+            }
+        normalized_model_providers = await normalize_model_provider_bindings(
+            session,
+            normalized_models,
+            organization_id=organization_id,
+            model_providers=requested_model_providers,
+        )
         model_configs = await router_model_execution_configs(
             session,
             normalized_models,
             organization_id=organization_id,
+            model_providers=normalized_model_providers,
         )
         normalized_model_thinking_levels = _normalize_model_thinking_levels(
             model_thinking_levels,
@@ -921,7 +968,7 @@ class ModelRouterService:
             provider_credential_ids=provider_credential_ids,
         )
         provider_credentials = self._build_provider_credentials(
-            normalized_models,
+            tuple(normalized_model_providers.values()),
             direct_provider_keys,
             provider_key_sources,
             provider_credential_updates=selected_provider_credentials,
@@ -934,9 +981,10 @@ class ModelRouterService:
             session,
             router_id=record.id,
             model_ids=normalized_models,
+            model_providers=normalized_model_providers,
             fast_model_ids=normalized_fast_models,
         )
-        record.provider_names = sorted(_providers_for_models(normalized_models))
+        record.provider_names = sorted(set(normalized_model_providers.values()))
         record.provider_keys_ciphertext = await self._encrypt_provider_credentials(
             provider_credentials
         )
@@ -1092,14 +1140,16 @@ class ModelRouterService:
     ) -> ResolvedModelRouter:
         credentials = await self._provider_credentials(router)
         model_settings = await _router_model_settings_for(session, router.id)
-        enabled_models = tuple(model for model, _ in model_settings)
+        enabled_models = tuple(model for model, _, _ in model_settings)
+        model_providers = {model: provider for model, provider, _ in model_settings}
         stored_fast_models = tuple(
-            model for model, fast_mode in model_settings if fast_mode
+            model for model, _, fast_mode in model_settings if fast_mode
         )
         model_configs = await router_model_execution_configs(
             session,
             enabled_models,
             organization_id=router.organization_id,
+            model_providers=model_providers,
         )
         routable_models = tuple(
             model for model in enabled_models if model in model_configs
@@ -1120,14 +1170,19 @@ class ModelRouterService:
             for model_provider, oauth_provider in oauth_providers.items():
                 credential = await self._resolve_attributed_user_oauth_credential(
                     credential_user_id=credential_user_id,
-                    routable_models=routable_models,
+                    execution_providers={
+                        model_configs[model].provider for model in routable_models
+                    },
                     model_provider=model_provider,
                     oauth_provider=oauth_provider,
                     fallback_enabled=router.personal_oauth_fallback_enabled,
                 )
                 if credential is not None:
                     credentials[model_provider] = credential
-        active_credentials = _credentials_for_models(credentials, routable_models)
+        active_credentials = _credentials_for_providers(
+            credentials,
+            (model_configs[model].provider for model in routable_models),
+        )
         _validate_managed_key_sources_supported(active_credentials, model_configs)
         active_credentials = await self._resolve_referenced_provider_credentials(
             organization_id=router.organization_id,
@@ -1249,6 +1304,7 @@ class ModelRouterService:
                 loose_hash=entry.loose_prefix_hash,
                 conversation_id=entry.conversation_id,
                 model=entry.model,
+                provider=entry.provider,
                 next_model=entry.next_model,
                 next_reasoning_effort=normalize_router_model_thinking_level(
                     entry.next_reasoning_effort,
@@ -1347,14 +1403,16 @@ class ModelRouterService:
     ) -> ModelRouterSummary:
         credentials = await self._provider_credentials(record)
         model_settings = await _router_model_settings_for(session, record.id)
-        enabled_models = tuple(model for model, _ in model_settings)
+        enabled_models = tuple(model for model, _, _ in model_settings)
+        model_providers = {model: provider for model, provider, _ in model_settings}
         stored_fast_models = tuple(
-            model for model, fast_mode in model_settings if fast_mode
+            model for model, _, fast_mode in model_settings if fast_mode
         )
         model_configs = await router_model_execution_configs(
             session,
             enabled_models,
             organization_id=record.organization_id,
+            model_providers=model_providers,
         )
         custom_credentials = {
             provider: _StoredProviderCredential(source="user")
@@ -1365,7 +1423,7 @@ class ModelRouterService:
         # enabled models; only resolve enforces that every provider has a key.
         active_credentials = {
             provider: all_credentials[provider]
-            for provider in sorted(_providers_for_models(enabled_models))
+            for provider in sorted(set(model_providers.values()))
             if provider in all_credentials
         }
         model_thinking_levels = _normalize_model_thinking_levels(
@@ -1391,6 +1449,7 @@ class ModelRouterService:
             name=record.name,
             is_default=record.is_default,
             enabled_models=enabled_models,
+            model_providers=model_providers,
             providers=tuple(sorted(active_credentials)),
             provider_key_sources=_provider_key_sources(active_credentials),
             provider_credential_ids=_provider_credential_ids(active_credentials),
@@ -1614,7 +1673,7 @@ class ModelRouterService:
 
     def _build_provider_credentials(
         self,
-        models: tuple[str, ...],
+        providers: tuple[str, ...],
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None,
         *,
@@ -1625,7 +1684,7 @@ class ModelRouterService:
     ) -> dict[str, _StoredProviderCredential]:
         provider_key_updates = _normalize_provider_key_updates(provider_keys)
         source_updates = _normalize_provider_key_sources(provider_key_sources)
-        required_providers = _providers_for_models(models) - custom_key_providers
+        required_providers = set(providers) - custom_key_providers
         if (
             required_providers
             and current_credentials is None
@@ -1731,12 +1790,12 @@ class ModelRouterService:
         self,
         *,
         credential_user_id: str | None,
-        routable_models: tuple[str, ...],
+        execution_providers: set[str],
         model_provider: str,
         oauth_provider: SubscriptionOAuthProvider,
         fallback_enabled: bool,
     ) -> _StoredProviderCredential | None:
-        if model_provider not in _providers_for_models(routable_models):
+        if model_provider not in execution_providers:
             return None
         provider_name = provider_label(model_provider)
         if credential_user_id is None:
@@ -2464,10 +2523,11 @@ def _normalize_name(value: str) -> str:
 
 async def _router_model_settings_for(
     session: AsyncSession, router_id: str
-) -> tuple[tuple[str, bool], ...]:
+) -> tuple[tuple[str, str, bool], ...]:
     result = await session.execute(
         select(
             ModelRouterEnabledModel.model_id,
+            ModelRouterEnabledModel.provider,
             ModelRouterEnabledModel.fast_mode,
         )
         .where(ModelRouterEnabledModel.router_id == router_id)
@@ -2476,7 +2536,9 @@ async def _router_model_settings_for(
             ModelRouterEnabledModel.model_id.asc(),
         )
     )
-    return tuple((model_id, fast_mode) for model_id, fast_mode in result)
+    return tuple(
+        (model_id, provider, fast_mode) for model_id, provider, fast_mode in result
+    )
 
 
 async def _replace_router_enabled_models(
@@ -2484,6 +2546,7 @@ async def _replace_router_enabled_models(
     *,
     router_id: str,
     model_ids: tuple[str, ...],
+    model_providers: Mapping[str, str],
     fast_model_ids: tuple[str, ...],
 ) -> None:
     await session.execute(
@@ -2497,6 +2560,7 @@ async def _replace_router_enabled_models(
             ModelRouterEnabledModel(
                 router_id=router_id,
                 model_id=model_id,
+                provider=model_providers[model_id],
                 row_index=index,
                 fast_mode=model_id in fast_models,
             )
@@ -2736,10 +2800,10 @@ def _provider_credential_ids(
     }
 
 
-def _credentials_for_models(
-    credentials: dict[str, _StoredProviderCredential], models: tuple[str, ...]
+def _credentials_for_providers(
+    credentials: dict[str, _StoredProviderCredential], providers: Iterable[str]
 ) -> dict[str, _StoredProviderCredential]:
-    required_providers = _providers_for_models(models)
+    required_providers = set(providers)
     missing = required_providers - set(credentials)
     if missing:
         provider = sorted(missing)[0]
@@ -2861,7 +2925,3 @@ def _model_config_for_oauth(
             fast_mode_cost=None,
         )
     return config
-
-
-def _providers_for_models(models: tuple[str, ...]) -> set[str]:
-    return {provider_for_model(model) for model in models}

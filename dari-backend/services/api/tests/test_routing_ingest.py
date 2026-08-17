@@ -43,7 +43,7 @@ def _create_router(
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "name": "Ingest Router",
-        "enabled_models": ["openai/gpt-4.1-mini"],
+        "enabled_models": ["openai/gpt-5.6-sol"],
         "provider_keys": {"openai": "sk-openai"},
     }
     created = client.post(
@@ -109,7 +109,7 @@ def _ingest_payload(
         "prefix_warm_tokens": 2000,
         "message_count": 3,
         "has_tools": False,
-        "selected_model": "openai/gpt-4.1-mini",
+        "selected_model": "openai/gpt-5.6-sol",
         "selected_provider": "openai",
         "provider_key_source": "user",
         "selector_latency_ms": 120,
@@ -137,19 +137,19 @@ def _ingest_payload(
         "client_response_json": '{"object":"chat.completion"}',
         "selector": {
             "selector_model": "openai/gpt-5.4-nano",
-            "candidate_models": ["openai/gpt-4.1-mini"],
+            "candidate_models": ["openai/gpt-5.6-sol"],
             "evals": [{"id": "evl_1", "name": "Benchmark"}],
             "cost_estimates": [
                 {
-                    "model": "openai/gpt-4.1-mini",
+                    "model": "openai/gpt-5.6-sol",
                     "warm_tokens": 2000,
                     "pricing_known": True,
                 }
             ],
-            "previous_model": "openai/gpt-4.1-mini",
+            "previous_model": "openai/gpt-5.6-sol",
             "reason": "warm cache",
             "prompt_json": '{"messages":[]}',
-            "output_text": '{"selected_model":"openai/gpt-4.1-mini"}',
+            "output_text": '{"selected_model":"openai/gpt-5.6-sol"}',
             "usage": usage,
         },
         "provider_call": {
@@ -159,7 +159,7 @@ def _ingest_payload(
         "prefix_entry": {
             "prefix_hash": PREFIX_HASH,
             "conversation_id": "c-123",
-            "model": "openai/gpt-4.1-mini",
+            "model": "openai/gpt-5.6-sol",
             "next_model": "openai/gpt-5.4-mini",
             "message_depth": 4,
             "block_depth": 3,
@@ -401,7 +401,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         hit = body["prefix_hits"][0]
         assert hit["hash"] == PREFIX_HASH
         assert hit["conversation_id"] == "c-123"
-        assert hit["model"] == "openai/gpt-4.1-mini"
+        assert hit["model"] == "openai/gpt-5.6-sol"
         assert hit["next_model"] == "openai/gpt-5.4-mini"
         assert hit["prompt_tokens"] == 2510
         assert "block_depth" not in hit
@@ -521,7 +521,7 @@ def test_router_zdr_is_admin_managed() -> None:
         )
         create_payload = {
             "name": "Ingest Router",
-            "enabled_models": ["openai/gpt-4.1-mini"],
+            "enabled_models": ["openai/gpt-5.6-sol"],
             "provider_keys": {"openai": "sk-openai"},
         }
         rejected_create = client.post(
@@ -532,7 +532,7 @@ def test_router_zdr_is_admin_managed() -> None:
         created = _create_router(client, token=token, organization_id=organization_id)
         update_payload = {
             "name": "Ingest Router",
-            "enabled_models": ["openai/gpt-4.1-mini"],
+            "enabled_models": ["openai/gpt-5.6-sol"],
             "provider_keys": {},
         }
         rejected_update = client.put(

@@ -86,12 +86,12 @@ describe("SWE-bench GRPO options", () => {
         "--preference-bonus-weight",
         "0.15",
         "--preferred-models",
-        "fireworks/zai-org/GLM-5.2,fireworks/deepseek-ai/DeepSeek-V4-Flash",
+        "zai-org/GLM-5.2,fireworks/deepseek-ai/DeepSeek-V4-Flash",
       ),
     ).toMatchObject({
       preferenceBonusWeight: 0.15,
       preferredModels: [
-        "fireworks/zai-org/GLM-5.2",
+        "zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash",
       ],
     });

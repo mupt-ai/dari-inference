@@ -40,6 +40,7 @@ from agent_host.db import build_async_engine, build_async_session_factory
 @dataclass(frozen=True, slots=True)
 class BenchmarkChoice:
     model_id: str
+    provider: str
     cost: RouterModelCost
 
 
@@ -66,6 +67,7 @@ async def most_expensive_enabled_model_per_router(
                 ModelRouterEnabledModel.router_id,
                 ModelRouter.organization_id,
                 ModelRouterEnabledModel.model_id,
+                ModelRouterEnabledModel.provider,
                 ModelRouterEnabledModel.fast_mode,
             )
             .join(ModelRouter, ModelRouter.id == ModelRouterEnabledModel.router_id)
@@ -75,40 +77,44 @@ async def most_expensive_enabled_model_per_router(
     if not links:
         return {}
 
-    model_ids_by_org: dict[str, set[str]] = {}
+    # Resolve execution configs per router with that router's stored provider
+    # bindings; two routers in one org may bind the same model to different
+    # providers, and the binding decides the replay pricing.
+    rows_by_router: dict[str, list[Any]] = {}
     for row in links:
-        model_ids_by_org.setdefault(str(row.organization_id), set()).add(
-            str(row.model_id)
-        )
-
-    configs_by_org: dict[str, dict[str, RouterModelExecutionConfig]] = {}
-    for organization_id, model_ids in model_ids_by_org.items():
-        configs_by_org[organization_id] = await router_model_execution_configs(
-            session,
-            tuple(sorted(model_ids)),
-            organization_id=organization_id,
-        )
+        rows_by_router.setdefault(str(row.router_id), []).append(row)
 
     benchmarks: dict[str, BenchmarkChoice] = {}
-    for row in links:
-        router_id = str(row.router_id)
-        organization_id = str(row.organization_id)
-        model_id = str(row.model_id)
-        config = configs_by_org[organization_id].get(model_id)
-        if config is None:
-            continue
-        cost = (
-            config.fast_mode_cost
-            if row.fast_mode and config.fast_mode_cost is not None
-            else config.cost
+    for router_id, rows in rows_by_router.items():
+        organization_id = str(rows[0].organization_id)
+        bindings = {str(row.model_id): str(row.provider) for row in rows}
+        configs: dict[
+            str, RouterModelExecutionConfig
+        ] = await router_model_execution_configs(
+            session,
+            tuple(sorted(bindings)),
+            organization_id=organization_id,
+            model_providers=bindings,
         )
-        current = benchmarks.get(router_id)
-        if current is None or (cost.output, cost.input, model_id) > (
-            current.cost.output,
-            current.cost.input,
-            current.model_id,
-        ):
-            benchmarks[router_id] = BenchmarkChoice(model_id=model_id, cost=cost)
+        for row in rows:
+            model_id = str(row.model_id)
+            config = configs.get(model_id)
+            if config is None:
+                continue
+            cost = (
+                config.fast_mode_cost
+                if row.fast_mode and config.fast_mode_cost is not None
+                else config.cost
+            )
+            current = benchmarks.get(router_id)
+            if current is None or (cost.output, cost.input, model_id) > (
+                current.cost.output,
+                current.cost.input,
+                current.model_id,
+            ):
+                benchmarks[router_id] = BenchmarkChoice(
+                    model_id=model_id, provider=config.provider, cost=cost
+                )
     return benchmarks
 
 
@@ -193,6 +199,7 @@ def _target_costs(
     cost_expr = benchmark_replay_cost_expression(
         cost=benchmark.cost,
         model_id=benchmark.model_id,
+        provider=benchmark.provider,
         warm_tokens_expr=warm_tokens,
         prompt_tokens_expr=turns.c.prompt_tokens,
         output_tokens_expr=turns.c.output_tokens,

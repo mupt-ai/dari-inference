@@ -620,7 +620,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
@@ -631,7 +631,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: {
         openai: "sk-managed-openai",
         fireworks: "sk-fireworks",
@@ -653,10 +653,10 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(selectorPayload.candidate_pairs).toEqual([
-    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+    { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
   expect(testState.providerCalls[1]).toMatchObject({
-    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
     apiKey: "sk-fireworks",
   });
 });
@@ -674,7 +674,7 @@ test("filters text-only candidates before selector routing for image requests", 
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
       provider_key_sources: { openai: "managed", fireworks: "user" },
       evals: [],
@@ -704,7 +704,7 @@ test("rejects image requests when no enabled model accepts image input", async (
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { fireworks: "sk-fireworks" },
       provider_key_sources: { fireworks: "user" },
       evals: [],
@@ -811,7 +811,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
@@ -822,7 +822,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: {
         openai: "sk-managed-openai",
         fireworks: "sk-fireworks",
@@ -856,11 +856,11 @@ test("drops previous decision when reasoning filter removes its model", async ()
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
   expect(selectorPayload.candidate_pairs).toEqual([
-    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+    { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
   expect(selectorPayload.previous_decision).toBeNull();
   expect(testState.providerCalls[1]).toMatchObject({
-    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
     apiKey: "sk-fireworks",
     sessionId: "c-openai",
   });

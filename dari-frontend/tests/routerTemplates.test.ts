@@ -15,6 +15,10 @@ function templateFixture(
     name: "Coding Router",
     description: "Optimized for coding tasks.",
     enabled_models: ["openai/gpt-5", "anthropic/claude-sonnet-4"],
+    model_providers: {
+      "openai/gpt-5": "openai",
+      "anthropic/claude-sonnet-4": "anthropic",
+    },
     provider_key_sources: { openai: "managed", anthropic: "managed" },
     eval_ids: ["eval_swebench"],
     routing_strategy: "custom",
@@ -89,6 +93,38 @@ test("detects when one-click use must fall back to credential setup", () => {
   ).toBe(true);
 });
 
+test("uses the exact provider offering when checking managed-key availability", () => {
+  const modelGroups = managedModelGroups();
+  modelGroups.push({
+    provider: "openrouter",
+    provider_label: "OpenRouter",
+    models: [
+      {
+        id: "openai/gpt-5",
+        provider: "openrouter",
+        display_name: "GPT-5",
+        cost: { input: 1, output: 2 },
+        supports_managed_key: false,
+      },
+    ],
+  });
+
+  expect(templateRequiresCredentials(templateFixture(), modelGroups)).toBe(
+    false,
+  );
+  expect(
+    templateRequiresCredentials(
+      templateFixture({
+        model_providers: {
+          "openai/gpt-5": "openrouter",
+          "anthropic/claude-sonnet-4": "anthropic",
+        },
+      }),
+      modelGroups,
+    ),
+  ).toBe(true);
+});
+
 test("uses the live model catalog when checking managed-key availability", () => {
   const modelGroups = managedModelGroups();
   const anthropic = modelGroups[1]?.models[0];
@@ -137,6 +173,10 @@ test("builds an exact independent router payload from a template", () => {
   expect(input).toEqual({
     name: "Coding Router",
     enabled_models: ["openai/gpt-5", "anthropic/claude-sonnet-4"],
+    model_providers: {
+      "openai/gpt-5": "openai",
+      "anthropic/claude-sonnet-4": "anthropic",
+    },
     provider_keys: {},
     provider_key_sources: { openai: "managed", anthropic: "managed" },
     eval_ids: ["eval_swebench"],
@@ -155,6 +195,7 @@ test("builds an exact independent router payload from a template", () => {
     personal_oauth_fallback_enabled: false,
   });
   expect(input.enabled_models).not.toBe(template.enabled_models);
+  expect(input.model_providers).not.toBe(template.model_providers);
   expect(input.provider_key_sources).not.toBe(template.provider_key_sources);
   expect(input.eval_ids).not.toBe(template.eval_ids);
   expect(input.model_thinking_levels).not.toBe(template.model_thinking_levels);

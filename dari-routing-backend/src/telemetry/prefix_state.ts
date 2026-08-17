@@ -59,6 +59,7 @@ export function buildCompletedPrefixHit(args: {
     loose_hash: looseOutputHash(args.looseChain, args.output, args.request.sourceProtocol),
     conversation_id: args.conversationId,
     model: args.model,
+    provider: args.target.provider,
     next_model: args.nextModel,
     next_reasoning_effort: args.nextReasoningEffort,
     message_depth: args.chain.length + outputExtension.length,

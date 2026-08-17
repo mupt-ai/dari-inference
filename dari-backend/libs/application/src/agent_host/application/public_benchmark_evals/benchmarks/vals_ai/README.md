@@ -83,6 +83,8 @@ Caveats:
   intentionally skipped until Vals publishes an exact effort.
 - Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
   Vals model ID on every other current Vals benchmark.
+- Vals' direct `grok/grok-4.6` rows report `reasoning_effort: high` and map
+  source-wide to `xai/grok-4.6`. Grok 4.6 is currently absent from MMMU Pro.
 - GPT-5.5 Codex harness rows remain unmapped because an unpinned Codex run can
   choose task-dependent reasoning settings and Vals does not publish the
   selected effort.

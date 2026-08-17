@@ -134,7 +134,7 @@ def _activity_query(*, filtered: bool = True) -> ActivityQuery:
         router_id="rtr_123" if filtered else None,
         api_key_ids=("oak_123",) if filtered else (),
         user_ids=("usr_123",) if filtered else (),
-        models=("openai/gpt-4.1-mini",) if filtered else (),
+        models=("openai/gpt-5.6-sol",) if filtered else (),
         provider="openai" if filtered else None,
         status="completed" if filtered else None,
         key_source="subscription" if filtered else None,
@@ -163,7 +163,7 @@ def _overview() -> RoutingActivityOverview:
         series=(
             RoutingActivitySeriesPoint(
                 bucket_start=NOW,
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 messages_sent=2,
                 model_steps=3,
@@ -181,7 +181,7 @@ def _overview() -> RoutingActivityOverview:
         ),
         model_mix=(
             RoutingActivityModelMix(
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 model_steps=3,
             ),
@@ -277,7 +277,7 @@ def _filter_options() -> RoutingActivityFilterOptions:
         ),
         models=(
             RoutingActivityModelOption(
-                id="openai/gpt-4.1-mini",
+                id="openai/gpt-5.6-sol",
                 providers=("openai",),
             ),
         ),
@@ -299,7 +299,7 @@ def _models() -> RoutingActivityModels:
         ),
         models=(
             RoutingActivityModel(
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 model_steps=3,
                 provider_input_tokens=100,
@@ -317,9 +317,9 @@ def _models() -> RoutingActivityModels:
         ),
         transitions=(
             RoutingActivityModelTransition(
-                from_model="openai/gpt-4.1-mini",
+                from_model="openai/gpt-5.6-sol",
                 from_provider="openai",
-                to_model="anthropic/claude-sonnet-4-6",
+                to_model="anthropic/claude-fable-5",
                 to_provider="anthropic",
                 occurrences=2,
                 conversations=1,
@@ -363,7 +363,7 @@ def _people_keys() -> RoutingActivityPeopleKeys:
                 latest_at=NOW,
                 model_mix=(
                     RoutingActivityIdentityModelMix(
-                        model="openai/gpt-4.1-mini",
+                        model="openai/gpt-5.6-sol",
                         provider="openai",
                         model_steps=3,
                     ),
@@ -569,7 +569,7 @@ async def test_activity_overview_maps_filters_and_response() -> None:
     )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert filters.key_source == "subscription"
     assert response.summary.messages_sent == 2
     assert response.summary.provider_spend_usd == "0.00125"
@@ -595,7 +595,7 @@ async def test_activity_series_maps_filters_without_overview_only_data() -> None
         "openai_responses",
         "anthropic_messages",
     )
-    assert service.calls[0]["filters"].models == ("openai/gpt-4.1-mini",)
+    assert service.calls[0]["filters"].models == ("openai/gpt-5.6-sol",)
     assert response.summary.messages_sent == 2
     assert response.series[0].provider_cache_write_tokens == 50
 
@@ -660,7 +660,7 @@ async def test_activity_models_maps_filters_and_response() -> None:
     )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert response.summary.model_switches == 2
     assert response.summary.switched_conversation_rate == 0.5
     assert response.summary.cross_provider_switch_rate == 0.5
@@ -705,7 +705,7 @@ async def test_activity_people_keys_maps_range_and_response() -> None:
     assert filters.router_id == "rtr_123"
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert filters.source_protocols == (
         "openai_chat",
         "openai_responses",

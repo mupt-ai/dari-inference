@@ -121,7 +121,7 @@ async def bootstrap_org_and_router(
         organization_id,
         user_id=bootstrapped.user_id,
         name="Log Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_keys={"openai": "sk-openai"},
     )
     api_key = await organization_service.create_api_key(
@@ -232,7 +232,7 @@ def routing_log_payload(
         message_count=3,
         has_tools=False,
         request_metadata=IR_REQUEST_METADATA,
-        selected_model="anthropic/claude-sonnet-4-6",
+        selected_model="anthropic/claude-fable-5",
         selected_provider="anthropic",
         provider_key_source="user",
         selector_latency_ms=120,
@@ -245,24 +245,24 @@ def routing_log_payload(
             selector_model="openai/gpt-5.4-nano",
             candidate_models=[
                 RoutingSelectorCandidateIngest(
-                    model="anthropic/claude-sonnet-4-6", thinking_level="high"
+                    model="anthropic/claude-fable-5", thinking_level="high"
                 ),
                 RoutingSelectorCandidateIngest(
-                    model="openai/gpt-4.1-mini", thinking_level="off"
+                    model="openai/gpt-5.6-sol", thinking_level="off"
                 ),
             ],
             evals=[RoutingSelectorIngestEval(id="evl_1", name="Benchmark")],
             cost_estimates=[
                 {
-                    "model": "anthropic/claude-sonnet-4-6",
+                    "model": "anthropic/claude-fable-5",
                     "warm_tokens": 2000,
                     "pricing_known": True,
                 }
             ],
-            previous_model="anthropic/claude-sonnet-4-6",
+            previous_model="anthropic/claude-fable-5",
             reason="warm cache",
             prompt_json='{"messages":[]}',
-            output_text='{"selected_model":"anthropic/claude-sonnet-4-6"}',
+            output_text='{"selected_model":"anthropic/claude-fable-5"}',
             usage=usage,
         ),
         provider_call=RoutingProviderCallIngest(
@@ -280,7 +280,7 @@ def routing_log_payload(
         prefix_entry=RoutingPrefixEntryIngest(
             prefix_hash=prefix_hash,
             conversation_id="c-123",
-            model="anthropic/claude-sonnet-4-6",
+            model="anthropic/claude-fable-5",
             message_depth=4,
             lease_depth=3,
             provider_block_depth=5,

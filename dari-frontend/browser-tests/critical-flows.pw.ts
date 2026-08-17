@@ -31,8 +31,10 @@ test("creates and edits a router", async ({ page, request }) => {
   await page.goto("/routers/new");
   await expect(page.getByRole("heading", { name: "Create Router" })).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Filter Models" }).fill("Kimi K3");
-  await page.getByRole("checkbox", { name: "Add Kimi K3" }).check();
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("Kimi K3");
+  await page.getByRole("checkbox", { name: "Select Kimi K3" }).check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 2 of 4: Evals")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
@@ -75,7 +77,8 @@ test("filters conversations and opens conversation detail", async ({
     router.id,
     "browser-smoke-distractor",
   );
-  await signIn(page, session);
+  // The extra router keeps this org above the onboarding threshold.
+  await signIn(page, session, { expectOnboarding: false });
 
   await page.goto("/activity/conversations");
   const target = page.getByRole("button", {
@@ -134,7 +137,11 @@ async function bootstrapUser(
   return (await response.json()) as BootstrappedUser;
 }
 
-async function signIn(page: Page, session: BrowserSession): Promise<void> {
+async function signIn(
+  page: Page,
+  session: BrowserSession,
+  { expectOnboarding = true }: { expectOnboarding?: boolean } = {},
+): Promise<void> {
   const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
   await page.addInitScript(
     ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
@@ -142,6 +149,12 @@ async function signIn(page: Page, session: BrowserSession): Promise<void> {
   );
   await page.goto("/routers");
   await expect(page).toHaveURL(/\/routers$/);
+  if (expectOnboarding) {
+    // An org with at most one router opens the onboarding wizard once its
+    // routers load; dismiss it so flows start from the routers page instead
+    // of racing the dialog.
+    await page.getByRole("button", { name: "Skip Setup" }).click();
+  }
   await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
 }
 

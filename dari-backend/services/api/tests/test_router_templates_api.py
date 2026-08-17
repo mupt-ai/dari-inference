@@ -37,8 +37,8 @@ def test_admin_publishes_template_and_customer_copies_independent_router() -> No
         payload = {
             "name": "Coding Router",
             "description": "A published starting point.",
-            "enabled_models": ["openai/gpt-4.1-mini"],
-            "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+            "enabled_models": ["openai/gpt-5.6-sol"],
+            "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
             "primary_retries": 3,
             "model_fallback_enabled": True,
             "fallback_requires_different_provider": False,
@@ -162,8 +162,8 @@ def test_admin_router_template_errors_are_translated() -> None:
         payload = {
             "name": "Error Test Router",
             "description": None,
-            "enabled_models": ["openai/gpt-4.1-mini"],
-            "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+            "enabled_models": ["openai/gpt-5.6-sol"],
+            "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
         }
         created = client.post(
             "/v1/admin/router-templates",

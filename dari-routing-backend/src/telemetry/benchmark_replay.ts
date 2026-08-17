@@ -23,6 +23,9 @@ export type BenchmarkReplayEstimate = {
 export function estimateBenchmarkReplay(args: {
   enabledModels: readonly string[];
   modelPrices: Readonly<Record<string, RouterModelPrice>>;
+  /** Serving provider per canonical model; owner-namespace ids (deepseek-ai/…)
+   * cannot self-identify their provider, so the resolved router supplies it. */
+  executionProvider: (model: string) => string;
   priorHit?: PrefixHit;
   receivedAtMs: number;
   promptTokens: number;
@@ -49,7 +52,7 @@ export function estimateBenchmarkReplay(args: {
   const freshRate =
     cacheWriteRate !== null &&
     cacheWriteRate > 0 &&
-    promptTokens >= providerMinCacheTokens(model)
+    promptTokens >= providerMinCacheTokens(model, args.executionProvider(model))
       ? cacheWriteRate
       : price.input;
 

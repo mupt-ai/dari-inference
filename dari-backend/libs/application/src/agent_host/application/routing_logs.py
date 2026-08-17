@@ -385,6 +385,9 @@ class RoutingRequestLogService:
                 "model": clip_optional_string(
                     entry.model, max_chars=MODEL_NAME_MAX_CHARS
                 ),
+                "provider": clip_optional_string(
+                    entry.provider, max_chars=MODEL_NAME_MAX_CHARS
+                ),
                 "next_model": clip_optional_string(
                     entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
                 ),

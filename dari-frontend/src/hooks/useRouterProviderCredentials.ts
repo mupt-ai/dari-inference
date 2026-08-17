@@ -14,7 +14,6 @@ import {
 import { errorMessage } from "@/lib/utils";
 import {
   providerRequiresRouterKey,
-  providersForModels,
 } from "@/routes/routerModels";
 
 type RouterCredentialSnapshot = Pick<
@@ -26,11 +25,13 @@ export function useRouterProviderCredentials({
   organizationId,
   models,
   modelGroups,
+  modelProviders,
   router = null,
 }: {
   organizationId: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
+  modelProviders: Record<string, string>;
   router?: RouterCredentialSnapshot | null;
 }) {
   const [credentials, setCredentials] = useState<OrganizationCredential[] | null>(
@@ -79,8 +80,15 @@ export function useRouterProviderCredentials({
   }, [organizationId, router?.id, router?.updated_at]);
 
   const providers = useMemo(
-    () => providersForModels(models, modelGroups),
-    [models, modelGroups]
+    () =>
+      [
+        ...new Set(
+          models.flatMap((model) =>
+            modelProviders[model] ? [modelProviders[model]] : [],
+          ),
+        ),
+      ],
+    [models, modelProviders]
   );
   const routerKeyProviders = providers.filter((provider) =>
     providerRequiresRouterKey(provider, modelGroups, models)

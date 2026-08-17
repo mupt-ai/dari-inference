@@ -1,3 +1,4 @@
+import providerModelMappings from "../../../../dari-backend/config/provider-model-mappings.json";
 import routerModelCatalog from "../../../../dari-backend/config/router-model-catalog.json";
 
 import type { CachePolicy, ModelPreset, ModelPricing, Provider, ThinkingLevel } from "./types";
@@ -11,12 +12,17 @@ type CatalogCost = {
 
 type CatalogModel = {
   id: string;
-  provider: string;
   display_name: string;
+  default_provider: string;
+  average_output_tokens: Record<string, number | undefined>;
+};
+
+type CatalogProviderMapping = {
+  model_id: string;
+  provider: string;
   context_window: number;
   supported_thinking_levels: string[];
   default_thinking_level: string;
-  average_output_tokens: Record<string, number | undefined>;
   supports_fast_mode?: boolean;
   cost: CatalogCost;
   fast_mode_cost?: CatalogCost;
@@ -24,6 +30,10 @@ type CatalogModel = {
 
 type Catalog = {
   models: CatalogModel[];
+};
+
+type ProviderModelMappings = {
+  provider_model_mappings: CatalogProviderMapping[];
 };
 
 const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
@@ -37,8 +47,8 @@ const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
 const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
   openai: "openai/gpt-5.6-sol",
   anthropic: "anthropic/claude-fable-5",
-  fireworks: "fireworks/zai-org/GLM-5.2",
-  meta: "meta/muse-spark-1.1"
+  fireworks: "zai-org/GLM-5.2",
+  meta: "meta/muse-spark-1.2"
 };
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -57,16 +67,17 @@ const CACHE_POLICY_BY_PROVIDER: Record<Provider, CachePolicy> = {
 
 const ANTHROPIC_CACHE_MINIMUMS: Record<string, number> = {
   "anthropic/claude-fable-5": 512,
-  "anthropic/claude-opus-4-8": 1024,
   "anthropic/claude-sonnet-4-6": 1024,
   "anthropic/claude-haiku-4-5": 4096
 };
 
-// Preserve model IDs published by the embed before the router catalog adopted canonical Fireworks IDs.
+// Preserve model IDs published by the embed before the router catalog adopted current canonical IDs.
 const LEGACY_MODEL_IDS: Record<string, string> = {
-  "fireworks/glm-5p2": "fireworks/zai-org/GLM-5.2",
-  "fireworks/deepseek-v4-pro": "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-  "fireworks/deepseek-v4-flash": "fireworks/deepseek-ai/DeepSeek-V4-Flash"
+  "fireworks/glm-5p2": "zai-org/GLM-5.2",
+  "fireworks/deepseek-v4-pro": "deepseek-ai/DeepSeek-V4-Pro-0813",
+  "fireworks/deepseek-ai/DeepSeek-V4-Pro": "deepseek-ai/DeepSeek-V4-Pro-0813",
+  "fireworks/deepseek-v4-flash": "deepseek-ai/DeepSeek-V4-Flash-0731",
+  "meta/muse-spark-1.1": "meta/muse-spark-1.2"
 };
 
 // Model label without its leading provider name (e.g. "OpenAI GPT-5.6 Sol" → "GPT-5.6 Sol").
@@ -76,7 +87,20 @@ export function shortModelLabel(model: ModelPreset): string {
 }
 
 const catalog: Catalog = routerModelCatalog;
-const CATALOG_PRESETS = catalog.models.map(catalogModelToPreset);
+const mappings: ProviderModelMappings = providerModelMappings;
+const CATALOG_PRESETS = catalog.models.flatMap((model) => {
+  const provider = supportedCatalogProvider(model.default_provider, model.id);
+  if (!provider) return [];
+  const defaultMappings = mappings.provider_model_mappings.filter(
+    (mapping) => mapping.model_id === model.id && mapping.provider === model.default_provider
+  );
+  if (defaultMappings.length !== 1) {
+    throw new Error(
+      `Catalog model ${model.id} must have exactly one mapping for default provider ${model.default_provider}; found ${defaultMappings.length}.`
+    );
+  }
+  return [catalogModelToPreset(model, defaultMappings[0], provider)];
+});
 
 const CUSTOM_PRESETS: ModelPreset[] = [
   {
@@ -166,19 +190,22 @@ export function thinkingLevelLabel(level: ThinkingLevel): string {
   return level.charAt(0).toUpperCase() + level.slice(1);
 }
 
-function catalogModelToPreset(model: CatalogModel): ModelPreset {
-  const provider = catalogProvider(model.provider, model.id);
-  const supportedThinkingLevels = model.supported_thinking_levels.map((level) => catalogThinkingLevel(level, model.id));
+function catalogModelToPreset(
+  model: CatalogModel,
+  mapping: CatalogProviderMapping,
+  provider: Provider
+): ModelPreset {
+  const supportedThinkingLevels = mapping.supported_thinking_levels.map((level) => catalogThinkingLevel(level, model.id));
   if (supportedThinkingLevels.length === 0) {
     throw new Error(`Catalog model ${model.id} has no supported thinking levels.`);
   }
 
-  const defaultThinkingLevel = catalogThinkingLevel(model.default_thinking_level, model.id);
+  const defaultThinkingLevel = catalogThinkingLevel(mapping.default_thinking_level, model.id);
   if (!supportedThinkingLevels.includes(defaultThinkingLevel)) {
     throw new Error(`Catalog model ${model.id} does not support its default thinking level.`);
   }
-  const supportsFastMode = model.supports_fast_mode === true;
-  if (supportsFastMode !== Boolean(model.fast_mode_cost)) {
+  const supportsFastMode = mapping.supports_fast_mode === true;
+  if (supportsFastMode !== Boolean(mapping.fast_mode_cost)) {
     throw new Error(`Catalog model ${model.id} has inconsistent fast-mode metadata.`);
   }
 
@@ -187,14 +214,14 @@ function catalogModelToPreset(model: CatalogModel): ModelPreset {
     label: `${PROVIDER_LABELS[provider]} ${model.display_name}`,
     provider,
     policy: CACHE_POLICY_BY_PROVIDER[provider],
-    pricing: catalogPricing(model.cost, provider),
+    pricing: catalogPricing(mapping.cost, provider),
     supportsFastMode,
-    fastModePricing: model.fast_mode_cost ? catalogPricing(model.fast_mode_cost, provider) : undefined,
+    fastModePricing: mapping.fast_mode_cost ? catalogPricing(mapping.fast_mode_cost, provider) : undefined,
     supportedThinkingLevels,
     defaultThinkingLevel,
     averageOutputTokens: catalogOutputTokens(model.average_output_tokens, model.id),
     minCacheTokens: cacheMinimum(model.id, provider),
-    contextWindow: model.context_window,
+    contextWindow: mapping.context_window,
     sourceNote: "Dari router model catalog; cache mechanics follow the provider assumptions documented in CACHING.md."
   };
 }
@@ -228,11 +255,12 @@ function catalogOutputTokens(
   );
 }
 
-function catalogProvider(provider: string, modelId: string): Provider {
+function supportedCatalogProvider(provider: string, modelId: string): Provider | undefined {
   if (provider === "openai" || provider === "anthropic" || provider === "fireworks" || provider === "meta") {
     return provider;
   }
-  throw new Error(`Catalog model ${modelId} uses unsupported provider ${provider}.`);
+  if (provider === "openrouter" || provider === "xai") return undefined;
+  throw new Error(`Catalog model ${modelId} uses unsupported default provider ${provider}.`);
 }
 
 export function isThinkingLevel(level: string): level is ThinkingLevel {

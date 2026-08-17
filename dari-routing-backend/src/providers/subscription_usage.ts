@@ -57,8 +57,9 @@ export function subscriptionCacheWriteUsage(
   // A reported write means this backend did account for the bucket; leave it.
   if (cacheWrite > 0 || input <= 0) return usage;
   // Prompts under the provider minimum are never cached, so their fresh tokens
-  // are genuinely plain input.
-  if (input + cacheRead < providerMinCacheTokens(context.model)) return usage;
+  // are genuinely plain input. This path is gated to the OpenAI subscription
+  // API above, so the execution provider is openai by construction.
+  if (input + cacheRead < providerMinCacheTokens(context.model, "openai")) return usage;
 
   const cost = isRecord(usage.cost) ? usage.cost : {};
   const outputCost = finiteNumber(cost.output) ?? 0;

@@ -83,9 +83,9 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
         start + timedelta(hours=2),
     ]
     assert [(item.model, item.model_steps) for item in overview.model_mix] == [
-        ("openai/gpt-4.1-mini", 2),
+        ("openai/gpt-5.6-sol", 2),
+        ("anthropic/claude-fable-5", 1),
         ("anthropic/claude-haiku-4-5", 1),
-        ("anthropic/claude-sonnet-4-6", 1),
         ("openai/gpt-5.5", 1),
         ("selector-unresolved", 1),
     ]
@@ -106,8 +106,8 @@ async def test_overview_aggregates_provider_activity_without_selector_cost(
     assert series.summary.provider_total_tokens == 2870
     assert Decimal(series.summary.provider_spend_usd or "0") == Decimal("0.0018")
     assert {point.model for point in series.series} == {
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-sonnet-4-6",
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-fable-5",
         "selector-unresolved",
     }
 
@@ -179,7 +179,7 @@ async def test_router_activity_aggregates_health_costs_and_hourly_volume(
         activity_env.organization_id,
         user_id=activity_env.user_id,
         name="Second Activity Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_keys={"openai": "sk-openai"},
     )
     third_router = await activity_env.router_service.create_router(
@@ -187,7 +187,7 @@ async def test_router_activity_aggregates_health_costs_and_hourly_volume(
         activity_env.organization_id,
         user_id=activity_env.user_id,
         name="Unestimated Activity Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_keys={"openai": "sk-openai"},
     )
     activity_env.session.add_all(
@@ -405,7 +405,7 @@ async def test_people_keys_aggregates_request_time_identities_and_series(
     assert person.provider_cache_read_tokens == 1875
     assert Decimal(person.provider_spend_usd or "0") == Decimal("0.0018")
     assert [(item.model, item.model_steps) for item in person.model_mix] == [
-        ("openai/gpt-4.1-mini", 2)
+        ("openai/gpt-5.6-sol", 2)
     ]
 
     shared = identities[f"key:{activity_env.shared_key_id}"]
@@ -757,7 +757,7 @@ async def test_people_keys_applies_shared_activity_dimensions(
             source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
             api_key_ids=(activity_env.shared_key_id,),
-            models=("anthropic/claude-sonnet-4-6",),
+            models=("anthropic/claude-fable-5",),
             provider="anthropic",
             status="completed",
         ),
@@ -771,7 +771,7 @@ async def test_people_keys_applies_shared_activity_dimensions(
     assert identity.model_steps == 1
     assert identity.provider_total_tokens == 800
     assert [(item.model, item.model_steps) for item in identity.model_mix] == [
-        ("anthropic/claude-sonnet-4-6", 1)
+        ("anthropic/claude-fable-5", 1)
     ]
 
 
@@ -791,7 +791,7 @@ async def test_overview_applies_model_identity_provider_and_status_filters(
             bucket_seconds=1800,
             source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             user_ids=(activity_env.user_id,),
-            models=("openai/gpt-4.1-mini",),
+            models=("openai/gpt-5.6-sol",),
             provider="openai",
             status="completed",
         ),

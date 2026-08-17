@@ -107,11 +107,11 @@ test("codex models endpoint advertises text-only input for text-only routers", a
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { fireworks: "sk-fireworks" },
       provider_key_sources: { fireworks: "user" },
       model_configs: {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+        "deepseek-ai/DeepSeek-V4-Pro-0813": {
           provider: "fireworks",
           native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
           api: "openai-completions",
@@ -456,7 +456,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
       ...routerBase,
       evals: [],
       enabled_models: [
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "deepseek-ai/DeepSeek-V4-Pro-0813",
         "anthropic/claude-sonnet-4-6",
         "openai/gpt-4.1-mini",
       ],
@@ -466,7 +466,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
         openai: "sk-openai",
       },
       model_configs: {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+        "deepseek-ai/DeepSeek-V4-Pro-0813": {
           provider: "fireworks",
           native_model_id: "deepseek-ai/DeepSeek-V4-Pro",
           api: "openai-completions",

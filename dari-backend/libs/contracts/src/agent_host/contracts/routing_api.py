@@ -139,6 +139,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
+    model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] = Field(
         default_factory=list,
@@ -171,6 +172,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
+    model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] | None = Field(
         default=None,
@@ -214,6 +216,7 @@ class RouterModelResponseBody(BaseModel):
     provider: str
     display_name: str
     cost: RouterModelCostResponseBody
+    default_provider: str | None = None
     deprecated: bool = False
     provider_label: str | None = None
     native_model_id: str | None = None
@@ -301,6 +304,7 @@ class RouterResponseBody(BaseModel):
     name: str
     is_default: bool
     enabled_models: list[str]
+    model_providers: dict[str, str]
     providers: list[str]
     provider_key_sources: ProviderKeySources
     provider_credential_ids: ProviderCredentialIds
@@ -532,6 +536,7 @@ class ResolveRouterPrefixHitBody(BaseModel):
     loose_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
+    provider: str | None = None
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
@@ -680,6 +685,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     loose_prefix_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
+    provider: str | None = None
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
@@ -916,7 +922,12 @@ class RecordRoutingUsagePayload(BaseModel):
 
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
-    provider: Literal["fireworks", "openai", "anthropic", "dari"]
+    # Every built-in execution provider is accepted so a provider gaining
+    # managed-key support cannot silently drop spend records; openrouter and
+    # xai are BYOK-only today.
+    provider: Literal[
+        "fireworks", "openai", "anthropic", "meta", "openrouter", "xai", "dari"
+    ]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)
     input_tokens: int = Field(ge=0)

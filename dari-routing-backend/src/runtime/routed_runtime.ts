@@ -40,6 +40,7 @@ import {
   type SelectorBackends,
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
+import { executionProviderForModel } from "../models/execution_provider";
 import { trackBackgroundTelemetry } from "../telemetry/background";
 import { estimateBenchmarkReplay } from "../telemetry/benchmark_replay";
 import { buildCompletedPrefixHit } from "../telemetry/prefix_state";
@@ -676,6 +677,7 @@ function runtimeResult(
   const benchmarkReplay = estimateBenchmarkReplay({
     enabledModels: prepared.credentials.enabled_models,
     modelPrices: prepared.credentials.model_prices ?? {},
+    executionProvider: (model) => executionProviderForModel(prepared.credentials, model),
     priorHit: prepared.routing.identityHit,
     receivedAtMs: prepared.receivedAt.getTime(),
     promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,

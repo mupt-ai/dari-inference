@@ -47,7 +47,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
                         "score": 87,
                         "notes": "Strong public run.",
                     },
-                    {"model_id": "anthropic/claude-sonnet-4-6", "score": 81},
+                    {"model_id": "anthropic/claude-fable-5", "score": 81},
                 ],
             },
         )
@@ -99,7 +99,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert created.json()["max_score"] == 100
     assert [row["model_id"] for row in created.json()["scores"]] == [
         "openai/gpt-5.5",
-        "anthropic/claude-sonnet-4-6",
+        "anthropic/claude-fable-5",
     ]
     assert listed.status_code == 200
     assert listed.json()["evals"][0]["id"] == eval_id

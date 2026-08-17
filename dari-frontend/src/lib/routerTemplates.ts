@@ -18,12 +18,17 @@ export function templateRequiresCredentials(
 
   const liveModels = new Map(
     modelGroups.flatMap((group) =>
-      group.models.map((model) => [model.id, model] as const),
+      group.models.map(
+        (model) => [`${model.id}\u0000${model.provider}`, model] as const,
+      ),
     ),
   );
-  return template.enabled_models.some(
-    (modelId) => liveModels.get(modelId)?.supports_managed_key !== true,
-  );
+  return template.enabled_models.some((modelId) => {
+    const provider = template.model_providers[modelId];
+    return (
+      liveModels.get(`${modelId}\u0000${provider}`)?.supports_managed_key !== true
+    );
+  });
 }
 
 export function templateMatchesQuery(
@@ -59,6 +64,7 @@ export function createRouterInputFromTemplate(
   return {
     name: template.name,
     enabled_models: [...template.enabled_models],
+    model_providers: { ...template.model_providers },
     provider_keys: {},
     provider_key_sources: { ...template.provider_key_sources },
     eval_ids: [...template.eval_ids],

@@ -102,7 +102,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 organization_id,
                 user_id=user_id,
                 name="Second Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-second"},
             )
             assert not second.is_default
@@ -138,7 +138,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 second.id,
                 user_id=user_id,
                 name="Edited Default",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
             )
             assert edited.name == "Edited Default"

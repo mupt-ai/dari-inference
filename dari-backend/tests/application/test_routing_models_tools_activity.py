@@ -61,7 +61,7 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
                 received_at=start + timedelta(seconds=2),
                 conversation_id="conversation-a",
                 request_kind="tool_continuation",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 provider_latency_ms=300,
                 **common,
@@ -88,7 +88,7 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
                 suffix="model-b-2",
                 received_at=start + timedelta(minutes=1, seconds=1),
                 conversation_id="conversation-b",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 provider_latency_ms=325,
                 **common,
@@ -150,13 +150,13 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
     assert activity.summary.cross_provider_switches == 3
 
     models = {(item.provider, item.model): item for item in activity.models}
-    openai = models[("openai", "openai/gpt-4.1-mini")]
+    openai = models[("openai", "openai/gpt-5.6-sol")]
     assert openai.model_steps == 5
     assert openai.provider_total_tokens == 500
     assert Decimal(openai.provider_spend_usd or "0") == Decimal("0.005")
     assert openai.provider_latency_p95_ms == 400
     assert openai.non_completed_steps == 1
-    anthropic = models[("anthropic", "anthropic/claude-sonnet-4-6")]
+    anthropic = models[("anthropic", "anthropic/claude-fable-5")]
     assert anthropic.model_steps == 2
     assert anthropic.provider_latency_p95_ms == 325
     assert models[(None, "selector-unresolved")].non_completed_steps == 1
@@ -164,13 +164,12 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
     transitions = {
         (item.from_model, item.to_model): item for item in activity.transitions
     }
-    upshift = transitions[("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6")]
+    upshift = transitions[("openai/gpt-5.6-sol", "anthropic/claude-fable-5")]
     assert upshift.occurrences == 2
     assert upshift.conversations == 2
     assert upshift.tool_continuations == 1
     assert (
-        transitions[("anthropic/claude-sonnet-4-6", "openai/gpt-4.1-mini")].occurrences
-        == 1
+        transitions[("anthropic/claude-fable-5", "openai/gpt-5.6-sol")].occurrences == 1
     )
 
     anthropic_only = await activity_env.service.models(
@@ -181,7 +180,7 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
             start=start,
             end=start + timedelta(hours=1),
             source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
-            models=("anthropic/claude-sonnet-4-6",),
+            models=("anthropic/claude-fable-5",),
         ),
     )
     assert anthropic_only.summary.model_steps == 2
@@ -215,7 +214,7 @@ async def test_models_separate_shared_conversation_ids_by_attributed_user(
                 suffix="person-b-first",
                 received_at=start + timedelta(seconds=1),
                 attributed_user_id=activity_env.other_user_id,
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 **common,
             ),
@@ -231,7 +230,7 @@ async def test_models_separate_shared_conversation_ids_by_attributed_user(
                 suffix="person-b-second",
                 received_at=start + timedelta(seconds=3),
                 attributed_user_id=activity_env.other_user_id,
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 **common,
             ),
@@ -272,7 +271,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
 
@@ -284,7 +283,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 suffix="cheap-1",
                 received_at=start,
                 conversation_id="conversation-1",
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 input_tokens=100_000,
                 cache_read_tokens=0,
@@ -299,7 +298,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 suffix="expensive-1",
                 received_at=start + timedelta(seconds=1),
                 conversation_id="conversation-1",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 input_tokens=100_000,
                 cache_read_tokens=0,
@@ -313,7 +312,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 activity_env,
                 suffix="cheap-unpriced",
                 received_at=start + timedelta(seconds=2),
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 input_tokens=1_000_000,
                 output_tokens=100_000,
@@ -338,8 +337,8 @@ async def test_models_activity_savings_vs_most_expensive_model(
     )
     models = {item.model: item for item in activity.models}
 
-    cheap = models["openai/gpt-4.1-mini"]
-    expensive = models["anthropic/claude-sonnet-4-6"]
+    cheap = models["openai/gpt-5.6-sol"]
+    expensive = models["anthropic/claude-fable-5"]
 
     # Turn 1 is a cold conversation start: a sticky sonnet would have written
     # all 100k prompt tokens at its cache-write rate ($3.75/MTok) and produced
@@ -387,7 +386,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
 
@@ -399,7 +398,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
                 suffix="cheap-1",
                 received_at=start,
                 conversation_id="conversation-1",
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 input_tokens=100_000,
                 output_tokens=10_000,
@@ -411,7 +410,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
                 activity_env,
                 suffix="expensive-unpriced",
                 received_at=start + timedelta(seconds=1),
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 input_tokens=100_000,
                 output_tokens=10_000,
@@ -450,7 +449,7 @@ async def test_models_activity_savings_unpriced_row_reports_none(
         ),
     )
     models = {item.model: item for item in activity.models}
-    assert models["anthropic/claude-sonnet-4-6"].savings_vs_most_expensive_usd is None
+    assert models["anthropic/claude-fable-5"].savings_vs_most_expensive_usd is None
     assert models["selector-unresolved"].savings_vs_most_expensive_usd is None
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
         "0.469"
@@ -467,7 +466,7 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
     cheap_only_router = await activity_env.router_service.create_router(
@@ -475,13 +474,13 @@ async def test_activity_savings_uses_each_requests_router_benchmark(
         activity_env.organization_id,
         user_id=activity_env.user_id,
         name="Cheap Only Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_keys={"openai": "sk-openai"},
     )
 
     start = datetime(2026, 7, 14, tzinfo=UTC)
     usage = {
-        "model": "openai/gpt-4.1-mini",
+        "model": "openai/gpt-5.6-sol",
         "provider": "openai",
         "input_tokens": 100_000,
         "output_tokens": 10_000,
@@ -543,8 +542,8 @@ async def test_activity_savings_benchmark_uses_highest_output_rate(
         user_id=activity_env.user_id,
         name="Activity Router",
         enabled_models=[
-            "fireworks/deepseek-ai/DeepSeek-V4-Pro",
-            "fireworks/zai-org/GLM-5.2",
+            "deepseek-ai/DeepSeek-V4-Pro-0813",
+            "zai-org/GLM-5.2",
         ],
         provider_keys={"fireworks": "sk-fireworks"},
     )
@@ -555,7 +554,7 @@ async def test_activity_savings_benchmark_uses_highest_output_rate(
             activity_env,
             suffix="highest-output-rate-benchmark",
             received_at=start,
-            model="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            model="deepseek-ai/DeepSeek-V4-Pro-0813",
             provider="fireworks",
             input_tokens=1_000,
             output_tokens=100_000,
@@ -597,9 +596,9 @@ async def test_activity_savings_breaks_output_rate_ties_by_input_rate(
         user_id=activity_env.user_id,
         name="Activity Router",
         enabled_models=[
-            "openai/gpt-4.1-mini",
+            "openai/gpt-5.6-sol",
             "openai/gpt-5.6-terra",
-            "anthropic/claude-sonnet-4-6",
+            "anthropic/claude-fable-5",
         ],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
@@ -610,7 +609,7 @@ async def test_activity_savings_breaks_output_rate_ties_by_input_rate(
             activity_env,
             suffix="output-rate-tie",
             received_at=start,
-            model="openai/gpt-4.1-mini",
+            model="openai/gpt-5.6-sol",
             provider="openai",
             input_tokens=100_000,
             output_tokens=10_000,
@@ -650,7 +649,7 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "openai/gpt-5.6-terra"],
+        enabled_models=["openai/gpt-5.6-sol", "openai/gpt-5.6-terra"],
         provider_keys={"openai": "sk-openai"},
         fast_models=["openai/gpt-5.6-terra"],
     )
@@ -661,7 +660,7 @@ async def test_activity_savings_uses_fast_mode_benchmark_pricing(
             activity_env,
             suffix="fast-mode-benchmark",
             received_at=start,
-            model="openai/gpt-4.1-mini",
+            model="openai/gpt-5.6-sol",
             provider="openai",
             input_tokens=100_000,
             output_tokens=10_000,
@@ -705,14 +704,14 @@ async def test_activity_savings_replays_conversation_cache_warmth(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
 
     start = datetime(2026, 7, 14, tzinfo=UTC)
     common = {
         "conversation_id": "conversation-replay",
-        "model": "openai/gpt-4.1-mini",
+        "model": "openai/gpt-5.6-sol",
         "provider": "openai",
         "output_tokens": 10_000,
     }
@@ -779,7 +778,7 @@ async def test_activity_savings_replays_conversation_cache_warmth(
     )
 
     models = {item.model: item for item in activity.models}
-    cheap = models["openai/gpt-4.1-mini"]
+    cheap = models["openai/gpt-5.6-sol"]
     assert cheap.savings_vs_most_expensive_usd is not None
     assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("1.193")
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
@@ -798,7 +797,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
         activity_env.router_id,
         user_id=activity_env.user_id,
         name="Activity Router",
-        enabled_models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
         provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
     )
 
@@ -813,7 +812,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
                 activity_env,
                 suffix="filtered-replay-1",
                 received_at=start,
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 input_tokens=100_000,
                 total_tokens=110_000,
@@ -825,7 +824,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
                 activity_env,
                 suffix="filtered-replay-2",
                 received_at=start + timedelta(minutes=4),
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 input_tokens=110_000,
                 total_tokens=120_000,
@@ -837,7 +836,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
                 activity_env,
                 suffix="filtered-replay-3",
                 received_at=start + timedelta(minutes=6),
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 input_tokens=120_000,
                 total_tokens=130_000,
@@ -858,13 +857,13 @@ async def test_activity_savings_route_filter_preserves_replay_context(
             end=start + timedelta(hours=1),
             source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
-            models=("openai/gpt-4.1-mini",),
+            models=("openai/gpt-5.6-sol",),
         ),
     )
 
     assert len(activity.models) == 1
     cheap = activity.models[0]
-    assert cheap.model == "openai/gpt-4.1-mini"
+    assert cheap.model == "openai/gpt-5.6-sol"
     assert cheap.savings_vs_most_expensive_usd is not None
     # The filtered-out sonnet turn keeps turn 3 warm: 110k cached + 10k fresh.
     assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("0.6255")
@@ -882,7 +881,7 @@ async def test_activity_savings_route_filter_preserves_replay_context(
             bucket_seconds=1800,
             source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
             router_id=activity_env.router_id,
-            models=("openai/gpt-4.1-mini",),
+            models=("openai/gpt-5.6-sol",),
         ),
     )
     assert Decimal(overview.summary.savings_vs_most_expensive_usd or "0") == Decimal(

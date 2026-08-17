@@ -260,6 +260,7 @@ async def resolve_model_router(
                 loose_hash=hit.loose_hash,
                 conversation_id=hit.conversation_id,
                 model=hit.model,
+                provider=hit.provider,
                 next_model=hit.next_model,
                 next_reasoning_effort=hit.next_reasoning_effort,
                 message_depth=hit.message_depth,

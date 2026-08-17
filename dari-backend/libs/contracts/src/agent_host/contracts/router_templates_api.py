@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .reasoning_api import ReasoningEffort
 from .routing_api import (
@@ -31,6 +31,7 @@ class RouterTemplateConfigBody(BaseModel):
         min_length=1,
         max_length=ROUTER_ENABLED_MODELS_MAX_COUNT,
     )
+    model_providers: dict[str, str] | None = None
     eval_ids: list[str] = Field(
         default_factory=list,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
@@ -65,7 +66,37 @@ class RouterTemplateMutationPayload(RouterTemplateConfigBody):
 class RouterTemplateStoredConfigBody(RouterTemplateConfigBody):
     """Normalized template configuration persisted as JSON."""
 
+    model_providers: dict[str, str]
     provider_key_sources: ProviderKeySources
+
+    @model_validator(mode="before")
+    @classmethod
+    def add_legacy_native_provider_bindings(cls, value: Any) -> Any:
+        """Backfill model_providers for templates persisted before the field existed.
+
+        Legacy rows have no model_providers key, and migration 2d7cd679e9ae
+        only binds renamed owner-namespace models, so provider-prefixed
+        enabled models that were never renamed stay unbound. Derive a binding
+        from each missing enabled model's first path segment so the stored
+        map always covers enabled_models.
+        """
+        if not isinstance(value, dict):
+            return value
+        enabled_models = value.get("enabled_models")
+        if not isinstance(enabled_models, list):
+            return value
+        existing = value.get("model_providers")
+        if not isinstance(existing, dict):
+            existing = {}
+        derived = {
+            model_id: model_id.split("/", 1)[0]
+            for model_id in enabled_models
+            if isinstance(model_id, str)
+            and "/" in model_id
+            and model_id not in existing
+        }
+        model_providers = {**derived, **existing}
+        return {**value, "model_providers": model_providers}
 
 
 class RouterTemplateResponseBody(RouterTemplateStoredConfigBody):

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 
-import { leasedRoutingDecision } from "./routing_lease.js";
 import type {
   ChatMessage,
   PreviousDecision,
   ReasoningEffort,
 } from "@mupt-ai/dari-router/policy-engine";
+
+import type { ResolvedRouter } from "../types";
+import { leasedRoutingDecision, leaseFallbackDecision } from "./routing_lease";
 
 function msg(role: string): ChatMessage {
   return { role, content: "test" };
@@ -15,7 +17,7 @@ const DEFAULT_EFFORT: ReasoningEffort = "off";
 
 function prev(overrides?: Partial<PreviousDecision>): PreviousDecision {
   return {
-    model: overrides?.model ?? "openai/gpt-4.1-mini",
+    model: overrides?.model ?? "openai/gpt-5.6-sol",
     reasoningEffort: overrides?.reasoningEffort ?? DEFAULT_EFFORT,
     reason: overrides?.reason ?? "prior turn",
   };
@@ -40,7 +42,7 @@ test("leasedRoutingDecision returns null without a previous decision", () => {
   ).toBeNull();
 });
 
-test("leasedRoutingDecision returns null on every 10th completed turn (lease boundary)", () => {
+test("leasedRoutingDecision returns null on every 10th completed turn", () => {
   const assistants = Array.from({ length: 20 }, () => msg("assistant"));
   for (const count of [0, 10]) {
     expect(
@@ -62,14 +64,14 @@ test("leasedRoutingDecision returns the previous model on intervening turns", ()
       previousDecision: prev(),
     });
     expect(result).not.toBeNull();
-    expect(result!.decision.selectedModel).toBe("openai/gpt-4.1-mini");
+    expect(result!.decision.selectedModel).toBe("openai/gpt-5.6-sol");
     expect(result!.decision.reasoningEffort).toBe("off");
     expect(result!.completedTurns).toBe(count);
     expect(result!.turnInLease).toBe((count % 10) + 1);
   }
 });
 
-test("leasedRoutingDecision preserves the previous decision's reason", () => {
+test("leasedRoutingDecision preserves the previous decision reason", () => {
   const result = leasedRoutingDecision({
     strategy: "slm",
     messages: [msg("user"), msg("assistant")],
@@ -78,26 +80,67 @@ test("leasedRoutingDecision preserves the previous decision's reason", () => {
   expect(result!.decision.reason).toBe("staying warm");
 });
 
-test("leasedRoutingDecision fills in a lease reason when the previous decision has none", () => {
+test("leasedRoutingDecision fills in a lease reason when none is stored", () => {
   const result = leasedRoutingDecision({
     strategy: "slm",
     messages: [msg("user"), msg("assistant")],
-    previousDecision: { model: "m", reasoningEffort: "off" as const, reason: "" },
+    previousDecision: { model: "model/test", reasoningEffort: "off", reason: "" },
   });
   expect(result!.decision.reason).toContain("Continuing");
   expect(result!.decision.reason).toContain("10-turn");
 });
 
-test("leasedRoutingDecision ignores tool messages when counting assistant turns", () => {
+test("leasedRoutingDecision ignores tool-result turns and non-assistant roles", () => {
   const result = leasedRoutingDecision({
     strategy: "slm",
-    messages: [msg("user"), msg("assistant"), msg("tool"), msg("tool"), msg("user")],
+    messages: [
+      msg("system"),
+      msg("user"),
+      msg("assistant"),
+      { role: "tool", tool_call_id: "call_1", content: "result" },
+      msg("developer"),
+      msg("user"),
+    ],
     previousDecision: prev(),
   });
-  expect(result).not.toBeNull();
+  expect(result!.completedTurns).toBe(1);
+  expect(result!.turnInLease).toBe(2);
 });
 
-test("leasedRoutingDecision reports turnInLease counting from 1", () => {
+test("leasedRoutingDecision counts assistant messages without tool calls", () => {
+  const result = leasedRoutingDecision({
+    strategy: "slm",
+    messages: [msg("user"), { role: "assistant", content: "done" }],
+    previousDecision: prev(),
+  });
+  expect(result!.completedTurns).toBe(1);
+});
+
+test("leasedRoutingDecision counts assistant messages with named tool calls", () => {
+  const result = leasedRoutingDecision({
+    strategy: "slm",
+    messages: [
+      msg("user"),
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "read_file", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "result" },
+    ],
+    previousDecision: prev(),
+  });
+  expect(result!.completedTurns).toBe(1);
+  expect(result!.turnInLease).toBe(2);
+});
+
+test("leasedRoutingDecision reports lease metadata counting from one", () => {
   const result = leasedRoutingDecision({
     strategy: "slm",
     messages: Array.from({ length: 4 }, () => msg("assistant")),
@@ -105,4 +148,57 @@ test("leasedRoutingDecision reports turnInLease counting from 1", () => {
   });
   expect(result!.completedTurns).toBe(4);
   expect(result!.turnInLease).toBe(5);
+});
+
+const credentials: ResolvedRouter = {
+  router_id: "rtr_lease",
+  organization_id: "org_1",
+  api_key_id: "key_1",
+  attributed_user_id: null,
+  enabled_models: [
+    "xai/grok-4.6",
+    "openai/gpt-5.6-sol",
+    "anthropic/claude-opus-5",
+  ],
+  provider_keys: { openrouter: "or-key", anthropic: "an-key" },
+  model_fallback_enabled: true,
+  fallback_requires_different_provider: true,
+  model_configs: {
+    "xai/grok-4.6": {
+      provider: "openrouter",
+      native_model_id: "x-ai/grok-4.6",
+      api: "openai-completions",
+      cost: { input: 2, output: 6 },
+    },
+    "openai/gpt-5.6-sol": {
+      provider: "openrouter",
+      native_model_id: "openai/gpt-5.6-sol",
+      api: "openai-responses",
+      cost: { input: 1.75, output: 14 },
+    },
+    "anthropic/claude-opus-5": {
+      provider: "anthropic",
+      native_model_id: "claude-opus-5",
+      api: "anthropic-messages",
+      cost: { input: 5, output: 25 },
+    },
+  },
+};
+
+test("lease fallback compares resolved providers instead of canonical prefixes", () => {
+  const fallback = leaseFallbackDecision({
+    candidates: [
+      { model: "xai/grok-4.6", reasoningEffort: "high" },
+      { model: "openai/gpt-5.6-sol", reasoningEffort: "off" },
+      { model: "anthropic/claude-opus-5", reasoningEffort: "high" },
+    ],
+    decision: {
+      selectedModel: "xai/grok-4.6",
+      reasoningEffort: "high",
+      reason: "leased",
+    },
+    credentials,
+  });
+
+  expect(fallback?.selectedModel).toBe("anthropic/claude-opus-5");
 });

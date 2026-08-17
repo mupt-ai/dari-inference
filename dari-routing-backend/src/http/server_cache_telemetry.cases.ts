@@ -484,7 +484,7 @@ test("completed cache miss does not refresh a touched prefix hash", async () => 
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
   const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
-  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "fireworks/zai-org/GLM-5.2"];
+  const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "zai-org/GLM-5.2"];
   const turn = {
     model: "dari/routing",
     messages: [
@@ -504,6 +504,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     hash,
     conversation_id: "c-three-provider",
     model,
+    provider: model === "zai-org/GLM-5.2" ? "fireworks" : model.slice(0, model.indexOf("/")),
     message_depth: depth,
     provider_block_depth: depth,
     prompt_anchor_depth: depth,
@@ -519,7 +520,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   });
   testState.selectorResponse = {
     stopReason: "stop",
-    content: [{ type: "text", text: JSON.stringify({ selected_model: "fireworks/zai-org/GLM-5.2", reasoning_effort: "medium", reason: "best fit" }) }],
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "zai-org/GLM-5.2", reasoning_effort: "medium", reason: "best fit" }) }],
   };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -541,7 +542,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       model_prices: {
         "openai/gpt-5.2": { input: 1.75, output: 14, cached_input: 0.175, cache_write: 0 },
         "anthropic/claude-sonnet-4-6": { input: 3, output: 15, cached_input: 0.3, cache_write: 3.75 },
-        "fireworks/zai-org/GLM-5.2": { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
+        "zai-org/GLM-5.2": { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
       },
       model_configs: {
         "openai/gpt-5.2": testModelConfig("openai/gpt-5.2", {
@@ -556,7 +557,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
           cached_input: 0.3,
           cache_write: 3.75,
         }),
-        "fireworks/zai-org/GLM-5.2": testModelConfig("fireworks/zai-org/GLM-5.2", {
+        "zai-org/GLM-5.2": testModelConfig("zai-org/GLM-5.2", {
           input: 1.4,
           output: 4.4,
           cached_input: 0.14,
@@ -566,7 +567,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       prefix_hits: [
         prefixHit(chain[1], "openai/gpt-5.2", 2, 2048),
         prefixHit(chain[3], "anthropic/claude-sonnet-4-6", 4, 5000),
-        prefixHit(chain[5], "fireworks/zai-org/GLM-5.2", 6, 1200),
+        prefixHit(chain[5], "zai-org/GLM-5.2", 6, 1200),
       ],
       evals: [],
     },
@@ -577,7 +578,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
 
   expect(response.status).toBe(200);
   expect(testState.providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
-  expect(testState.providerCalls[1]).toMatchObject({ model: "fireworks/zai-org/GLM-5.2", apiKey: "sk-fireworks" });
+  expect(testState.providerCalls[1]).toMatchObject({ model: "zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
   const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
   expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.projections");
@@ -586,9 +587,9 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     candidates.map((model) => ({ model, thinking_level: "medium" })),
   );
   expect(selectorPayload.previous_decision).toEqual({
-    model: "fireworks/zai-org/GLM-5.2",
+    model: "zai-org/GLM-5.2",
     thinking_level: "medium",
-    reason: "prior fireworks/zai-org/GLM-5.2",
+    reason: "prior zai-org/GLM-5.2",
   });
 
   const interaction = chatCompletionsToInteraction(turn);
@@ -638,10 +639,10 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       assumed_reasoning_effort: "medium",
     },
   });
-  expect(byModel.get("fireworks/zai-org/GLM-5.2")).toMatchObject({
+  expect(byModel.get("zai-org/GLM-5.2")).toMatchObject({
     warm_tokens: 1200,
     est_prompt_tokens:
-      1200 + newTailTokens("fireworks/zai-org/GLM-5.2", 6),
+      1200 + newTailTokens("zai-org/GLM-5.2", 6),
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
@@ -810,7 +811,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
 test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixed-turn savings clear threshold", async () => {
   const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "anthropic/claude-fable-5";
-  const coldSwitch = "fireworks/zai-org/GLM-5.2";
+  const coldSwitch = "zai-org/GLM-5.2";
   const turn2 = {
     model: "dari/routing",
     messages: [

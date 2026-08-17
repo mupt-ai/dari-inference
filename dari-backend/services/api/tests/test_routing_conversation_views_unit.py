@@ -69,7 +69,7 @@ def _activity_query(*, filtered: bool = True) -> ActivityQuery:
         router_id="rtr_123" if filtered else None,
         api_key_ids=("oak_123",) if filtered else (),
         user_ids=("usr_123",) if filtered else (),
-        models=("openai/gpt-4.1-mini",) if filtered else (),
+        models=("openai/gpt-5.6-sol",) if filtered else (),
         provider="openai" if filtered else None,
         status="completed" if filtered else None,
         key_source="subscription" if filtered else None,
@@ -95,7 +95,7 @@ def _summary() -> RoutingConversationSummary:
         messages_sent=1,
         model_steps=2,
         model_switches=1,
-        model_path=("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+        model_path=("openai/gpt-5.6-sol", "anthropic/claude-fable-5"),
         provider_path=("openai", "anthropic"),
         provider_total_tokens=500,
         provider_spend_usd="0.004",
@@ -116,7 +116,7 @@ def _step() -> RoutingConversationStep:
         status="completed",
         error_code=None,
         error_message=None,
-        selected_model="openai/gpt-4.1-mini",
+        selected_model="openai/gpt-5.6-sol",
         selected_provider="openai",
         provider_input_tokens=100,
         provider_cache_read_tokens=300,
@@ -134,7 +134,7 @@ def _step() -> RoutingConversationStep:
         completed_at=NOW + timedelta(milliseconds=110),
         zdr=False,
         decision_source="selector",
-        selector_reason="Policy leased openai/gpt-4.1-mini/medium for 5 turns.",
+        selector_reason="Policy leased openai/gpt-5.6-sol/medium for 5 turns.",
         client_request_available=True,
         client_response_available=True,
         selector_output_available=True,
@@ -177,7 +177,7 @@ async def test_conversation_list_maps_filters_and_search() -> None:
     )
     assert filters.user_ids == ("usr_123",)
     assert filters.api_key_ids == ("oak_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert filters.provider == "openai"
     assert filters.status == "completed"
     assert filters.search == "Ada"

@@ -48,6 +48,10 @@ export type ResolvedRouterModelConfig = {
   supports_managed_key?: boolean;
   fast_mode?: boolean;
   fast_mode_cost?: RouterModelPrice | null;
+  openrouter_routing?: {
+    data_collection: "deny";
+    zdr: true;
+  };
 };
 
 export type ResolvedRouter = {

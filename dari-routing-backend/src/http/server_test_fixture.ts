@@ -215,12 +215,18 @@ function mockProviderSource(model: string): ProviderIdentity {
 mock.module("../providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
-  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
-  modelMetadataLookup: async () => (modelId: string) => {
+  modelContextWindow: async (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
+  modelMetadataLookup: async (configs?: Record<string, Record<string, unknown>>) => (modelId: string) => {
     const source = mockProviderSource(modelId);
+    const config = configs?.[modelId];
+    const provider = typeof config?.provider === "string" ? config.provider : source.provider;
+    const api = typeof config?.api === "string" ? config.api : source.api;
+    const configuredLevels = config?.supported_thinking_levels;
     return testState.modelMetadataById[modelId] ?? {
-      model: { id: source.model, provider: source.provider, api: source.api, reasoning: false },
-      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+      model: { id: source.model, provider, api, reasoning: false },
+      supportedThinkingLevels: Array.isArray(configuredLevels)
+        ? configuredLevels
+        : ["off", "minimal", "low", "medium", "high", "xhigh"],
     };
   },
 }));
@@ -317,12 +323,23 @@ export function routerFetchMock(args: {
     );
     expect(init?.method).toBe("POST");
     args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
+    const enabledModels = args.resolveResponse.enabled_models;
+    const providedConfigs = args.resolveResponse.model_configs;
+    const model_configs = Array.isArray(enabledModels)
+      ? Object.fromEntries(
+          enabledModels.map((model: string) => {
+            const existing = (providedConfigs as Record<string, unknown> | undefined)?.[model];
+            return [model, existing ?? synthesizedModelConfig(model)];
+          }),
+        )
+      : providedConfigs;
     return Response.json({
       router_id: args.expectedRouterId ?? "rtr_managed",
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
       ...args.resolveResponse,
+      model_configs,
     });
   }) as unknown as typeof fetch;
 }
@@ -364,12 +381,13 @@ export function testModelConfig(
     "medium",
     "high",
   ],
+  overrides: { provider?: string; api?: string } = {},
 ) {
-  const provider = model.slice(0, model.indexOf("/"));
+  const provider = overrides.provider ?? inferredTestProvider(model);
   return {
     provider,
     native_model_id: model.slice(model.indexOf("/") + 1),
-    api: provider === "anthropic" ? "anthropic-messages" : "openai-completions",
+    api: overrides.api ?? (provider === "anthropic" ? "anthropic-messages" : "openai-completions"),
     base_url: `https://${provider}.example.test`,
     context_window: 128_000,
     supported_thinking_levels: supportedThinkingLevels,
@@ -378,6 +396,22 @@ export function testModelConfig(
     ),
     cost,
   };
+}
+
+function inferredTestProvider(model: string): string {
+  // Canonical built-ins served through Fireworks keep an owner namespace id.
+  if (
+    model === "zai-org/GLM-5.2" ||
+    model === "moonshotai/Kimi-K3" ||
+    model.startsWith("deepseek-ai/")
+  ) {
+    return "fireworks";
+  }
+  return model.slice(0, model.indexOf("/"));
+}
+
+function synthesizedModelConfig(model: string) {
+  return testModelConfig(model, { input: 0, output: 0 });
 }
 
 export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
@@ -539,7 +573,7 @@ beforeEach(() => {
       },
       supportedThinkingLevels: ["off"],
     },
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    "deepseek-ai/DeepSeek-V4-Pro-0813": {
       model: {
         id: "deepseek-ai/DeepSeek-V4-Pro",
         provider: "fireworks",

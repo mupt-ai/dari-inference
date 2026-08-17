@@ -204,6 +204,7 @@ type RouterModelCost = {
 export type RouterModel = {
   id: string;
   provider: string;
+  default_provider?: string | null;
   provider_label?: string | null;
   display_name: string;
   cost: RouterModelCost;
@@ -259,6 +260,7 @@ export type Router = {
   name: string;
   is_default: boolean;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;
@@ -290,6 +292,7 @@ export type RouterTemplate = {
   name: string;
   description: string | null;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   provider_key_sources: Record<string, ProviderKeySource>;
   eval_ids: string[];
   routing_strategy: RoutingStrategy;
@@ -647,6 +650,7 @@ export async function deleteCustomRouterModel(
 export type CreateRouterInput = {
   name: string;
   enabled_models: string[];
+  model_providers?: Record<string, string>;
   provider_keys: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
   provider_key_sources?: Record<string, ProviderKeySource>;
@@ -684,6 +688,7 @@ export async function updateRouter(
   payload: {
     name: string;
     enabled_models: string[];
+    model_providers?: Record<string, string>;
     provider_keys: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;

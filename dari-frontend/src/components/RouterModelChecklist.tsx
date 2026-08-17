@@ -1,37 +1,37 @@
-import { useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Minus, Search } from "lucide-react";
+import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Search, Trash2, X } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownSelect } from "@/components/ui/dropdown-select";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-import type { RouterModel, RouterModelGroup } from "@/lib/auth";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { RouterModelGroup } from "@/lib/auth";
+import {
+  addCanonicalModels,
+  canonicalModelRows,
+  deselectCanonicalModel,
+  selectedOffering,
+  selectModelProvider,
+  type CanonicalModelRow,
+  type ProviderSelectionState,
+} from "@/lib/routerModelProviderSelection";
 import {
   THINKING_LEVEL_OPTIONS,
+  thinkingLevelLabel,
   type ReasoningEffort,
 } from "@/lib/reasoning";
-import {
-  effectiveRouterContextWindow,
-  formatContextWindow,
-  formatCost,
-  modelCostLabel,
-  modelDisplayName,
-  modelThinkingLevelsLabel,
-} from "@/routes/routerModels";
-
-type ModelRow = {
-  model: RouterModel;
-  providerLabel: string;
-  unavailable: boolean;
-};
-
-type ModelSection = {
-  key: string;
-  label: string;
-  provider: string;
-  rows: ModelRow[];
-  deprecated: boolean;
-};
+import { cn } from "@/lib/utils";
+import { formatCost } from "@/routes/routerModels";
 
 export function RouterModelChecklist({
   groups,
@@ -39,624 +39,319 @@ export function RouterModelChecklist({
   onChange,
   fastModels,
   onFastModelsChange,
+  modelProviders,
+  onModelProvidersChange,
   disabled,
   readonly,
   modelHref,
-  autoExpandDeprecated,
 }: {
   groups: RouterModelGroup[];
   value?: Record<string, ReasoningEffort[]>;
   onChange?: (next: Record<string, ReasoningEffort[]>) => void;
   fastModels?: string[];
   onFastModelsChange?: (next: string[]) => void;
+  modelProviders?: Record<string, string>;
+  onModelProvidersChange?: (next: Record<string, string>) => void;
   disabled?: boolean;
   readonly?: boolean;
   modelHref?: (modelId: string) => string;
-  autoExpandDeprecated?: boolean;
 }) {
+  const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [visibilityFilter, setVisibilityFilter] = useState("all");
-  const [collapsedSections, setCollapsedSections] = useState<
-    Record<string, boolean>
-  >({ deprecated: true });
+  const [pendingModels, setPendingModels] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState<string | null>(null);
+  const rows = useMemo(() => canonicalModelRows(groups), [groups]);
   const selected = useMemo(
-    () =>
-      new Set(
-        Object.entries(value ?? {})
-          .filter(([, levels]) => levels.length > 0)
-          .map(([modelId]) => modelId),
-      ),
+    () => new Set(Object.keys(value ?? {}).filter((id) => (value?.[id]?.length ?? 0) > 0)),
     [value],
   );
-  const fast = useMemo(() => new Set(fastModels ?? []), [fastModels]);
-
-  const contextWindow = useMemo(
-    () => effectiveRouterContextWindow([...selected], groups),
-    [groups, selected],
+  const state = {
+    modelProviders: modelProviders ?? {},
+    modelThinkingLevels: value ?? {},
+    fastModels: fastModels ?? [],
+  };
+  const catalogReadOnly = readonly && value === undefined;
+  const rowsById = new Map(rows.map((row) => [row.id, row]));
+  const selectedRows = catalogReadOnly
+    ? rows
+    : [...selected].map((modelId) => rowsById.get(modelId) ?? missingCatalogRow(modelId));
+  const normalizedQuery = query.trim().toLowerCase();
+  const availableRows = rows.filter((row) =>
+    !normalizedQuery || [row.id, row.displayName, ...row.offerings.map((item) => item.providerLabel)]
+      .some((term) => term.toLowerCase().includes(normalizedQuery)),
   );
+  const groupedAvailableRows = availableRows.reduce((groupsByProvider, row) => {
+    const group = modelFamilyLabel(row.id);
+    const groupRows = groupsByProvider.get(group) ?? [];
+    groupRows.push(row);
+    groupsByProvider.set(group, groupRows);
+    return groupsByProvider;
+  }, new Map<string, CanonicalModelRow[]>());
 
-  const rows = useMemo<ModelRow[]>(() => {
-    const catalogIds = new Set(
-      groups.flatMap((group) => group.models.map((model) => model.id)),
-    );
-    const catalogRows = groups.flatMap((group) =>
-      group.models.map((model) => ({
-        model,
-        providerLabel: group.provider_label,
-        unavailable: false,
-      })),
-    );
-    const unavailableRows = Object.keys(value ?? {})
-      .filter((modelId) => !catalogIds.has(modelId))
-      .map((modelId) => ({
-        model: {
-          id: modelId,
-          provider: "unavailable",
-          display_name: modelId,
-          cost: { input: 0, output: 0 },
-          supported_thinking_levels: null,
-          supports_fast_mode: false,
-        },
-        providerLabel: "Unavailable",
-        unavailable: true,
-      }));
-    return [...catalogRows, ...unavailableRows];
-  }, [groups, value]);
-
-  // The Fireworks-hosted section is labeled "Open Source" in the picker as a
-  // display convention; the backend provider identity stays "fireworks".
-  const SECTION_LABEL_OVERRIDES: Record<string, string> = {
-    fireworks: "Open Source",
-  };
-  const SECTION_ORDER: Record<string, number> = {
-    fireworks: 0,
-    openai: 1,
-    anthropic: 2,
-    meta: 3,
-  };
-  const sectionRank = (key: string) => SECTION_ORDER[key] ?? 99;
-
-  const filteredRows = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return rows.filter(({ model, providerLabel }) => {
-      if (visibilityFilter === "selected" && !selected.has(model.id)) {
-        return false;
-      }
-      if (!normalizedQuery) return true;
-      // Include the display section label (e.g. "Open Source" for Fireworks)
-      // so searching by the visible section name finds those models.
-      const displayLabel = SECTION_LABEL_OVERRIDES[model.provider] ?? providerLabel;
-      return [
-        model.id,
-        modelDisplayName(model),
-        providerLabel,
-        displayLabel,
-        modelCostLabel(model),
-        modelThinkingLevelsLabel(model),
-      ].some((term) => term.toLowerCase().includes(normalizedQuery));
-    });
-  }, [query, rows, selected, visibilityFilter]);
-
-  const sections = useMemo<ModelSection[]>(() => {
-    const byProvider = new Map<string, ModelRow[]>();
-    const deprecated: ModelRow[] = [];
-    for (const row of filteredRows) {
-      if (row.unavailable) {
-        const list = byProvider.get("unavailable") ?? [];
-        list.push(row);
-        byProvider.set("unavailable", list);
-        continue;
-      }
-      if (row.model.deprecated) {
-        deprecated.push(row);
-        continue;
-      }
-      const list = byProvider.get(row.model.provider) ?? [];
-      list.push(row);
-      byProvider.set(row.model.provider, list);
-    }
-    // Sort models within each bucket by output token cost descending.
-    for (const [, list] of byProvider) {
-      list.sort((a, b) => b.model.cost.output - a.model.cost.output);
-    }
-    deprecated.sort((a, b) => b.model.cost.output - a.model.cost.output);
-    const providerSections: ModelSection[] = [];
-    for (const group of groups) {
-      const list = byProvider.get(group.provider);
-      if (list && list.length > 0) {
-        providerSections.push({
-          key: group.provider,
-          label: SECTION_LABEL_OVERRIDES[group.provider] ?? group.provider_label,
-          provider: group.provider,
-          rows: list,
-          deprecated: false,
-        });
-      }
-    }
-    // Any provider bucket that is not a known catalog group (e.g. custom
-    // providers) still needs to render.
-    for (const [provider, list] of byProvider) {
-      if (provider === "unavailable") continue;
-      if (groups.some((group) => group.provider === provider)) continue;
-      if (list.length > 0) {
-        providerSections.push({
-          key: provider,
-          label: list[0]?.providerLabel ?? provider,
-          provider,
-          rows: list,
-          deprecated: false,
-        });
-      }
-    }
-    if (byProvider.has("unavailable")) {
-      const list = byProvider.get("unavailable")!;
-      if (list.length > 0) {
-        providerSections.push({
-          key: "unavailable",
-          label: "Unavailable",
-          provider: "unavailable",
-          rows: list,
-          deprecated: false,
-        });
-      }
-    }
-    if (deprecated.length > 0) {
-      providerSections.push({
-        key: "deprecated",
-        label: "Deprecated",
-        provider: "deprecated",
-        rows: deprecated,
-        deprecated: true,
-      });
-    }
-    return providerSections.sort(
-      (a, b) => sectionRank(a.key) - sectionRank(b.key),
-    );
-  }, [filteredRows, groups]);
-
-  // "Select Shown" should only operate on visible, non-deprecated rows —
-  // deprecated models live in a collapsed section and silently selecting
-  // them would be surprising.
-  const selectableShownRows = filteredRows.filter(
-    ({ model, unavailable }) =>
-      !model.deprecated &&
-      (selected.has(model.id) ||
-        (!unavailable &&
-          (model.supported_thinking_levels == null ||
-            Boolean(model.supported_thinking_levels.length)))),
-  );
-  const shownIds = selectableShownRows.map(({ model }) => model.id);
-  const shownSelectedCount = shownIds.filter((modelId) =>
-    selected.has(modelId),
-  ).length;
-  const allShownSelected =
-    shownIds.length > 0 && shownSelectedCount === shownIds.length;
-
-  const toggle = (model: RouterModel) => {
-    if (readonly || !value || !onChange || !onFastModelsChange) return;
-    const next = { ...value };
-    if (selected.has(model.id)) {
-      delete next[model.id];
-      onFastModelsChange((fastModels ?? []).filter((modelId) => modelId !== model.id));
-    } else if (model.supported_thinking_levels == null) {
-      next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
-    } else if (model.supported_thinking_levels.length) {
-      next[model.id] = [...model.supported_thinking_levels];
-    }
-    onChange(next);
+  const applyState = (next: ProviderSelectionState) => {
+    onChange?.(next.modelThinkingLevels);
+    onModelProvidersChange?.(next.modelProviders);
+    onFastModelsChange?.(next.fastModels);
   };
 
-  const toggleFast = (model: RouterModel) => {
-    if (readonly || !onFastModelsChange || !fastModels) return;
-    if (!selected.has(model.id) || !model.supports_fast_mode) return;
-    onFastModelsChange(
-      fast.has(model.id)
-        ? fastModels.filter((modelId) => modelId !== model.id)
-        : [...fastModels, model.id],
-    );
+  const openAddModels = () => {
+    setPendingModels(new Set());
+    setQuery("");
+    setAddOpen(true);
   };
 
-  const toggleLevel = (model: RouterModel, level: ReasoningEffort) => {
-    if (readonly || !value || !onChange || !onFastModelsChange) return;
-    if (
-      model.supported_thinking_levels != null &&
-      !model.supported_thinking_levels.includes(level)
-    ) {
-      return;
-    }
-    const enabled = new Set(value[model.id] ?? []);
-    if (enabled.has(level)) enabled.delete(level);
-    else enabled.add(level);
-    const next = { ...value };
-    if (enabled.size === 0) {
-      delete next[model.id];
-      onFastModelsChange((fastModels ?? []).filter((modelId) => modelId !== model.id));
-    } else {
-      next[model.id] = THINKING_LEVEL_OPTIONS.map((option) => option.value).filter(
-        (candidate) => enabled.has(candidate),
-      );
-    }
-    onChange(next);
+  const addModels = () => {
+    const result = addCanonicalModels(state, rows, pendingModels);
+    applyState(result);
+    setAddOpen(false);
+    setNotice(`${result.added} model${result.added === 1 ? "" : "s"} added with native providers.`);
   };
 
-  const toggleShown = () => {
-    if (readonly || !value || !onChange || !onFastModelsChange) return;
-    const next = { ...value };
-    const nextFast = new Set(fastModels ?? []);
-    for (const { model, unavailable } of selectableShownRows) {
-      if (allShownSelected) {
-        delete next[model.id];
-        nextFast.delete(model.id);
-      } else if (!unavailable && model.supported_thinking_levels == null) {
-        next[model.id] = THINKING_LEVEL_OPTIONS.map((level) => level.value);
-      } else if (model.supported_thinking_levels?.length) {
-        next[model.id] = [...model.supported_thinking_levels];
-      }
-    }
-    onChange(next);
-    onFastModelsChange((fastModels ?? []).filter((modelId) => nextFast.has(modelId)));
-  };
-
-  // Auto-expand the Deprecated section when a search query is active so
-  // matches are visible instead of trapped in a collapsed bucket.
-  const hasSearchQuery = query.trim().length > 0 || autoExpandDeprecated;
-  const sectionCollapsed = (key: string) => {
-    if (key === "deprecated" && hasSearchQuery) return false;
-    return collapsedSections[key] ?? false;
-  };
-
-  const toggleSection = (key: string) => {
-    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  const switchProvider = (row: (typeof rows)[number], provider: string) => {
+    const beforeLevels = state.modelThinkingLevels[row.id] ?? [];
+    const hadFastMode = state.fastModels.includes(row.id);
+    const next = selectModelProvider(state, row, provider);
+    applyState(next);
+    const removedLevels = beforeLevels.filter((level) => !next.modelThinkingLevels[row.id]?.includes(level));
+    const changes = [];
+    if (removedLevels.length) changes.push(`${removedLevels.length} unsupported thinking level${removedLevels.length === 1 ? " was" : "s were"} removed`);
+    if (hadFastMode && !next.fastModels.includes(row.id)) changes.push("Fast Mode was disabled");
+    setNotice(changes.length ? `${row.displayName}: ${changes.join(" and ")}.` : null);
   };
 
   return (
-    <div className="space-y-3">
-      {readonly ? null : (
-        <div className="grid gap-2 lg:grid-cols-[minmax(16rem,1fr)_11rem]">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter Models…"
-              aria-label="Filter Models"
-              className="pl-9"
-              disabled={disabled}
-            />
-          </div>
-          <DropdownSelect
-            value={visibilityFilter}
-            onValueChange={setVisibilityFilter}
-            options={[
-              { value: "all", label: "All Models" },
-              { value: "selected", label: "Selected Models" },
-            ]}
-            ariaLabel="Filter By Selection"
-            disabled={disabled}
-            className="w-full"
-          />
-        </div>
-      )}
-
-      {readonly ? null : (
-        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span>
-              {selected.size} Selected · {filteredRows.length} Shown
-            </span>
-            <span title="Minimum context window across routable selected models">
-              <span className="uppercase tracking-widest">Context Window</span>{" "}
-              <span className="text-foreground">
-                {contextWindow === null ? "—" : formatContextWindow(contextWindow)}
-              </span>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={toggleShown}
-            disabled={disabled || shownIds.length === 0}
-            className="text-muted-foreground hover:text-foreground disabled:opacity-50"
-          >
-            {allShownSelected ? "Clear Shown" : "Select Shown"}
-          </button>
-        </div>
-      )}
-
+    <TooltipProvider>
       <div className="space-y-3">
-        {sections.map((section) => (
-          <ModelSectionTable
-            key={section.key}
-            section={section}
-            value={value}
-            selected={selected}
-            fast={fast}
-            collapsed={sectionCollapsed(section.key)}
-            onToggleCollapsed={() => toggleSection(section.key)}
-            onToggle={toggle}
-            onToggleFast={toggleFast}
-            onToggleLevel={toggleLevel}
-            disabled={disabled}
-            readonly={readonly}
-            modelHref={modelHref}
-          />
-        ))}
-        {filteredRows.length === 0 ? (
-          <div className="border border-border py-8 text-center text-sm text-muted-foreground">
-            No Models Match These Filters.
+        {readonly ? null : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs text-muted-foreground">
+              {selected.size} Model{selected.size === 1 ? "" : "s"} Selected
+            </div>
+            <Button type="button" size="sm" onClick={openAddModels} disabled={disabled}>Add Models</Button>
           </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function ModelSectionTable({
-  section,
-  value,
-  selected,
-  fast,
-  collapsed,
-  onToggleCollapsed,
-  onToggle,
-  onToggleFast,
-  onToggleLevel,
-  disabled,
-  readonly,
-  modelHref,
-}: {
-  section: ModelSection;
-  value?: Record<string, ReasoningEffort[]>;
-  selected: Set<string>;
-  fast: Set<string>;
-  collapsed: boolean;
-  onToggleCollapsed: () => void;
-  onToggle: (model: RouterModel) => void;
-  onToggleFast: (model: RouterModel) => void;
-  onToggleLevel: (model: RouterModel, level: ReasoningEffort) => void;
-  disabled?: boolean;
-  readonly?: boolean;
-  modelHref?: (modelId: string) => string;
-}) {
-  const sectionSelectedCount = section.rows.filter((row) =>
-    selected.has(row.model.id),
-  ).length;
-  const ChevronIcon = collapsed ? ChevronRight : ChevronDown;
-
-  return (
-    <div
-      className={cn(
-        "overflow-hidden border border-border",
-        section.deprecated && "border-dashed",
-      )}
-    >
-      <button
-        type="button"
-        onClick={onToggleCollapsed}
-        className={cn(
-          "flex w-full items-center justify-between gap-3 border-b bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/40",
-          section.deprecated ? "border-dashed border-border" : "border-border",
         )}
-        aria-expanded={!collapsed}
-      >
-        <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <ChevronIcon className="h-4 w-4 text-muted-foreground" />
-          {section.label}
-          <span className="text-xs font-normal text-muted-foreground">
-            {readonly
-              ? `${section.rows.length} Models`
-              : `${sectionSelectedCount}/${section.rows.length} Selected`}
-          </span>
-          {section.deprecated ? (
-            <span className="border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
-              Deprecated
-            </span>
-          ) : null}
-        </span>
-      </button>
-      {collapsed ? null : (
-        <div className="overflow-x-auto">
-          <table
-            className={cn(
-              "w-full border-collapse text-left text-sm",
-              readonly ? "min-w-[80rem]" : "min-w-[94rem]",
-            )}
-          >
-            <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
-              <tr>
-                {readonly ? null : <th className="w-10 px-3 py-2 font-medium" />}
-                <th className="min-w-64 px-3 py-2 font-medium">Model</th>
-                {readonly ? null : (
-                  <th className="w-20 px-2 py-2 text-center font-medium">Fast</th>
-                )}
-                {THINKING_LEVEL_OPTIONS.map((level) => (
-                  <th
-                    key={level.value}
-                    className="w-24 px-2 py-2 text-center font-medium"
-                  >
-                    {level.label}
-                  </th>
-                ))}
-                <th className="w-24 border-l border-border px-4 py-2 font-medium whitespace-nowrap">Input /M</th>
-                <th className="w-32 px-3 py-2 font-medium whitespace-nowrap">Cached Input /M</th>
-                <th className="w-24 px-3 py-2 font-medium whitespace-nowrap">Output /M</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {section.rows.map(({ model, unavailable }) => {
-                const modelSelected = selected.has(model.id);
-                const displayName = modelDisplayName(model);
-                const fastEnabled = fast.has(model.id);
-                const displayedCost =
-                  fastEnabled && model.fast_mode_cost
-                    ? model.fast_mode_cost
-                    : model.cost;
-                const supported = new Set(
-                  model.supported_thinking_levels ??
-                    (unavailable
-                      ? []
-                      : THINKING_LEVEL_OPTIONS.map((level) => level.value)),
-                );
-                const modelCellContent = (
-                  <>
-                    <span className="block truncate text-foreground">
-                      {displayName}
-                    </span>
-                    <code className="block truncate text-xs text-muted-foreground">
-                      {model.id}
-                    </code>
-                  </>
-                );
-                return (
-                  <tr
-                    key={model.id}
-                    className={cn(
-                      "transition-colors hover:bg-muted/20",
-                      modelSelected && "bg-muted/20",
-                    )}
-                  >
-                    {readonly ? null : (
-                      <td className="px-3 py-2">
-                        <Checkbox
-                          checked={modelSelected}
-                          onChange={() => onToggle(model)}
-                          disabled={
-                            disabled ||
-                            (!modelSelected &&
-                              (unavailable ||
-                                model.supported_thinking_levels?.length === 0))
-                          }
-                          aria-label={`${modelSelected ? "Remove" : "Add"} ${displayName}`}
-                        />
-                      </td>
-                    )}
-                    <td className="px-3 py-2" title={model.id}>
-                      {readonly ? (
-                        modelHref ? (
-                          <a
-                            href={modelHref(model.id)}
-                            className="block w-full text-left"
-                          >
-                            {modelCellContent}
-                          </a>
-                        ) : (
-                          <span className="block w-full">
-                            {modelCellContent}
-                          </span>
-                        )
+
+        {notice ? <div role="status" className="border border-brand/40 bg-brand/10 px-3 py-2 text-xs text-brand">{notice}</div> : null}
+
+        {selectedRows.length ? (
+          <div className="flex flex-col gap-3">
+            {selectedRows.map((row) => {
+              const requestedProvider = modelProviders?.[row.id];
+              const offering = selectedOffering(row, requestedProvider);
+              const unavailable = row.offerings.length === 0 || (requestedProvider !== undefined && !offering);
+              const displayOffering = offering ?? row.offerings[0];
+              const model = displayOffering?.model;
+              const fastEnabled = (fastModels ?? []).includes(row.id);
+              const displayedCost = fastEnabled && model?.fast_mode_cost ? model.fast_mode_cost : model?.cost;
+              const supportedLevels = THINKING_LEVEL_OPTIONS.filter((level) =>
+                model?.supported_thinking_levels == null || model.supported_thinking_levels.includes(level.value),
+              );
+              return (
+                <div key={row.id} className="border border-border bg-card px-3 pb-1 pt-3 sm:px-4 sm:pt-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      {readonly && modelHref ? (
+                        <a href={modelHref(row.id)} className="hover:text-brand">
+                          <span className="block text-sm font-medium">{row.displayName}</span>
+                          <code className="block truncate text-xs text-muted-foreground">{row.id}</code>
+                        </a>
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => onToggle(model)}
-                          disabled={
-                            disabled ||
-                            (!modelSelected &&
-                              (unavailable ||
-                                model.supported_thinking_levels?.length === 0))
-                          }
-                          className="block w-full text-left disabled:cursor-not-allowed"
-                        >
-                          {modelCellContent}
-                        </button>
+                        <>
+                          <span className="block text-sm font-medium">{row.displayName}</span>
+                          <code className="block truncate text-xs text-muted-foreground">{row.id}</code>
+                        </>
                       )}
-                    </td>
-                    {readonly ? null : (
-                      <td className="px-2 py-2 text-center">
-                        {!unavailable && model.supports_fast_mode ? (
-                          <Checkbox
-                            checked={fastEnabled}
-                            onChange={() => onToggleFast(model)}
-                            disabled={disabled || !modelSelected}
-                            aria-label={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${displayName}`}
-                            title={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${displayName}`}
-                          />
-                        ) : (
-                          <span
-                            aria-label={`${displayName} does not support Fast Mode`}
-                            title={`${displayName} does not support Fast Mode`}
-                            className="text-muted-foreground/30"
-                          >
-                            —
-                          </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      {displayedCost ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Pricing Details for ${row.displayName}`}
+                              className="inline-flex h-7 cursor-help items-center border border-border px-2 text-[11px] text-muted-foreground transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                            >
+                              {formatCost(displayedCost.input)}<span className="mx-1 text-muted-foreground/60">·</span>{formatCost(displayedCost.output)}<span className="ml-1 text-muted-foreground/60">/M</span>
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent className="rounded-none shadow-none">
+                            Cached Input: {displayedCost.cached_input == null ? "Input Rate" : `${formatCost(displayedCost.cached_input)} /M`}
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : null}
+                      {readonly ? null : (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${row.displayName}`}
+                              className="inline-flex h-7 w-7 items-center justify-center border border-transparent text-muted-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                              onClick={() => applyState(deselectCanonicalModel(state, row.id))}
+                              disabled={disabled}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent className="rounded-none shadow-none">Remove Model</TooltipContent>
+                        </Tooltip>
+                      )}
+                    </div>
+                  </div>
+
+                  {unavailable ? (
+                    <div className="mt-3 border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
+                      {row.offerings.length
+                        ? <>Saved provider “{requestedProvider}” is unavailable. Choose an available provider below to repair this model.</>
+                        : <>This saved model is no longer available in the catalog. {readonly ? "Its saved configuration is shown for reference." : "Remove it or add a currently available model."}</>}
+                    </div>
+                  ) : null}
+
+                  <div className="mt-3 border-t border-border text-xs">
+                    <ControlGroup label="Provider">
+                      {readonly || (!unavailable && row.offerings.length === 1) ? (
+                        <span className="text-foreground">{unavailable ? `Unavailable: ${requestedProvider ?? "Model"}` : displayOffering?.providerLabel}</span>
+                      ) : row.offerings.length ? (
+                        <SegmentedControl ariaLabel={`Provider for ${row.displayName}`}>
+                          {row.offerings.map((item) => (
+                            <SegmentButton key={item.model.provider} selected={offering?.model.provider === item.model.provider} onClick={() => switchProvider(row, item.model.provider)} disabled={disabled}>
+                              {item.providerLabel}
+                            </SegmentButton>
+                          ))}
+                        </SegmentedControl>
+                      ) : (
+                        <span className="text-foreground">Unavailable: {requestedProvider ?? "Model"}</span>
+                      )}
+                    </ControlGroup>
+
+                    <ControlGroup label="Thinking">
+                      {catalogReadOnly ? (
+                        <span className="text-foreground">{supportedLevels.map((level) => level.label).join(", ") || "Unsupported"}</span>
+                      ) : readonly || !model ? (
+                        <span className="text-foreground">{(value?.[row.id] ?? []).map(thinkingLevelLabel).join(", ") || "None"}</span>
+                      ) : (
+                        <SegmentedControl ariaLabel={`Thinking Levels for ${row.displayName}`}>
+                          {supportedLevels.map((level) => {
+                            const active = value?.[row.id]?.includes(level.value) ?? false;
+                            return (
+                              <SegmentButton key={level.value} selected={active} disabled={disabled} onClick={() => {
+                                const current = new Set(value?.[row.id] ?? []);
+                                if (active) current.delete(level.value); else current.add(level.value);
+                                if (!current.size) return;
+                                onChange?.({ ...(value ?? {}), [row.id]: THINKING_LEVEL_OPTIONS.map((item) => item.value).filter((item) => current.has(item)) });
+                              }}>{level.label}</SegmentButton>
+                            );
+                          })}
+                        </SegmentedControl>
+                      )}
+                    </ControlGroup>
+
+                    {model?.supports_fast_mode ? (
+                      <ControlGroup label="Fast Mode">
+                        {readonly ? <span className="text-foreground">{catalogReadOnly ? "Supported" : fastEnabled ? "Enabled" : "Disabled"}</span> : (
+                          <label className="flex items-center gap-2 text-foreground">
+                            <Checkbox checked={fastEnabled} onChange={() => onFastModelsChange?.(fastEnabled ? (fastModels ?? []).filter((id) => id !== row.id) : [...(fastModels ?? []), row.id])} disabled={disabled} aria-label={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${row.displayName}`} />
+                            Enabled
+                          </label>
                         )}
-                      </td>
-                    )}
-                    {!unavailable ? (
-                      THINKING_LEVEL_OPTIONS.map((level) => {
-                        const levelSupported = supported.has(level.value);
-                        const levelEnabled = readonly
-                          ? false
-                          : (value ?? {})[model.id]?.includes(level.value) ?? false;
-                        const capabilityLabel = `${displayName} ${
-                          levelSupported ? "supports" : "does not support"
-                        } ${level.label}`;
+                      </ControlGroup>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="border border-border bg-muted/20 px-4 py-8 text-center">
+            <p className="text-sm font-medium">No Models Selected</p>
+            <p className="mt-1 text-xs text-muted-foreground">Add models that this router can choose from.</p>
+            {readonly ? null : <Button type="button" variant="outline" size="sm" className="mt-4" onClick={openAddModels} disabled={disabled}>Add Models</Button>}
+          </div>
+        )}
+
+        <DialogPrimitive.Root open={addOpen} onOpenChange={setAddOpen}>
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+            <DialogPrimitive.Content className={cn(DIALOG_CONTENT_CLASS, "flex max-h-[85vh] max-w-2xl flex-col border border-border p-0 shadow-none")}>
+              <div className="border-b border-border p-4 pr-12">
+                <DialogPrimitive.Title className="text-base font-medium">Add Models</DialogPrimitive.Title>
+                <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">Select one or more models. New models start with their native provider.</DialogPrimitive.Description>
+                <DialogPrimitive.Close className="absolute right-4 top-4 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /><span className="sr-only">Close</span></DialogPrimitive.Close>
+              </div>
+              <div className="border-b border-border p-4">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input autoFocus type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search Models…" aria-label="Search Models" className="pl-9" />
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                {[...groupedAvailableRows].map(([group, groupRows]) => (
+                  <section key={group} className="mb-5 last:mb-0">
+                    <h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">{group}</h3>
+                    <div className="divide-y divide-border border border-border">
+                      {groupRows.map((row) => {
+                        const isSelected = selected.has(row.id);
+                        const pending = pendingModels.has(row.id);
+                        const native = row.offerings[0]?.model;
                         return (
-                          <td key={level.value} className="px-2 py-2 text-center">
-                            {readonly ? (
-                              levelSupported ? (
-                                <Check className="mx-auto h-4 w-4 text-foreground" />
-                              ) : (
-                                <Minus className="mx-auto h-4 w-4 text-muted-foreground/30" />
-                              )
-                            ) : levelSupported ? (
-                              <Checkbox
-                                checked={levelEnabled}
-                                onChange={() => onToggleLevel(model, level.value)}
-                                disabled={disabled}
-                                aria-label={`${levelEnabled ? "Disable" : "Enable"} ${level.label} for ${displayName}`}
-                                title={`${levelEnabled ? "Disable" : "Enable"} ${level.label} for ${displayName}`}
-                              />
-                            ) : (
-                              <span
-                                aria-label={capabilityLabel}
-                                title={capabilityLabel}
-                                className="text-muted-foreground/30"
-                              >
-                                —
-                              </span>
-                            )}
-                          </td>
+                          <label key={row.id} className={cn("flex items-center gap-3 px-3 py-2", isSelected ? "bg-muted/20 text-muted-foreground" : "cursor-pointer hover:bg-accent")}>
+                            <Checkbox checked={isSelected || pending} disabled={isSelected} aria-label={`${isSelected ? "Already Selected" : pending ? "Deselect" : "Select"} ${row.displayName}`} onChange={() => setPendingModels((current) => {
+                              const next = new Set(current);
+                              if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+                              return next;
+                            })} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-sm text-foreground">{row.displayName}</span>
+                              <code className="block truncate text-xs text-muted-foreground">{row.id}</code>
+                            </span>
+                            <span className="text-right text-xs text-muted-foreground">
+                              {isSelected ? "Already Selected" : native?.cost ? `${formatCost(native.cost.input)} · ${formatCost(native.cost.output)} /M` : ""}
+                            </span>
+                          </label>
                         );
-                      })
-                    ) : (
-                      <td
-                        colSpan={THINKING_LEVEL_OPTIONS.length}
-                        className="px-3 py-2 text-center text-xs text-muted-foreground"
-                      >
-                        Not Configured
-                      </td>
-                    )}
-                    {unavailable ? (
-                      <td
-                        colSpan={3}
-                        className="whitespace-nowrap border-l border-border px-4 py-2 text-xs text-muted-foreground"
-                      >
-                        Unavailable
-                      </td>
-                    ) : (
-                      <>
-                        <td className="whitespace-nowrap border-l border-border px-4 py-2 text-xs tabular-nums text-foreground">
-                          {formatCost(displayedCost.input)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
-                          {displayedCost.cached_input == null ? (
-                            <span className="text-muted-foreground">Input Rate</span>
-                          ) : (
-                            formatCost(displayedCost.cached_input)
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-foreground">
-                          {formatCost(displayedCost.output)}
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+                      })}
+                    </div>
+                  </section>
+                ))}
+                {!availableRows.length ? <div className="py-8 text-center text-sm text-muted-foreground">No models match this search.</div> : null}
+              </div>
+              <div className="flex items-center justify-between border-t border-border p-4">
+                <span className="text-xs text-muted-foreground">{pendingModels.size} Selected</span>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
+                  <Button type="button" size="sm" disabled={!pendingModels.size} onClick={addModels}>Add Selected Models</Button>
+                </div>
+              </div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+
+      </div>
+    </TooltipProvider>
   );
 }
+
+function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex min-h-10 items-center justify-between gap-4 border-b border-border py-1.5 last:border-b-0"><span className="uppercase tracking-widest text-muted-foreground">{label}</span><div className="flex min-w-0 items-center justify-end">{children}</div></div>;
+}
+
+function SegmentedControl({ children, ariaLabel }: { children: ReactNode; ariaLabel: string }) {
+  return <div className="inline-flex border border-border divide-x divide-border" role="group" aria-label={ariaLabel}>{children}</div>;
+}
+
+function SegmentButton({ selected, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { selected: boolean }) {
+  return <button type="button" aria-pressed={selected} className={cn("px-2.5 py-1 transition-colors", selected ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")} {...props}>{children}</button>;
+}
+
+function missingCatalogRow(modelId: string): CanonicalModelRow {
+  return {
+    id: modelId,
+    displayName: modelId.split("/").at(-1) ?? modelId,
+    offerings: [],
+  };
+}
+
+function modelFamilyLabel(modelId: string) {
+  const family = modelId.split("/", 1)[0];
+  return ({ openai: "OpenAI", anthropic: "Anthropic", xai: "xAI", meta: "Meta", fireworks: "Fireworks" } as Record<string, string>)[family] ?? family;
+}
+

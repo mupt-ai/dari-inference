@@ -346,6 +346,8 @@ export function RouterModelsKeysSection({
   onModelThinkingLevelsChange,
   fastModels,
   onFastModelsChange,
+  modelProviders,
+  onModelProvidersChange,
   providers,
   credentials,
   credentialsError,
@@ -369,6 +371,8 @@ export function RouterModelsKeysSection({
   ) => void;
   fastModels: string[];
   onFastModelsChange: (next: string[]) => void;
+  modelProviders: Record<string, string>;
+  onModelProvidersChange: (next: Record<string, string>) => void;
   providers: string[];
   credentials: OrganizationCredential[] | null;
   credentialsError: string | null;
@@ -402,6 +406,8 @@ export function RouterModelsKeysSection({
           onChange={onModelThinkingLevelsChange}
           fastModels={fastModels}
           onFastModelsChange={onFastModelsChange}
+          modelProviders={modelProviders}
+          onModelProvidersChange={onModelProvidersChange}
           disabled={disabled}
         />
       )}

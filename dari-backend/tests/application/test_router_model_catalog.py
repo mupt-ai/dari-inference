@@ -1,8 +1,11 @@
 import dataclasses
+from pathlib import Path
 
 import pytest
 
-import agent_host.application.routing_model_catalog as routing_model_catalog_module
+from agent_host.application.routing_model_catalog import (
+    loader as routing_model_catalog_loader,
+)
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     initial_router_configuration,
@@ -15,23 +18,20 @@ def test_default_router_model_catalog_has_context_windows() -> None:
 
     assert all(entry.context_window is not None for entry in entries)
     assert {
-        "openai/gpt-5.5": 1_050_000,
-        "openai/gpt-4.1-mini": 1_047_576,
-        "anthropic/claude-opus-4-8": 1_000_000,
+        "openai/gpt-5.6-sol": 1_050_000,
+        "openai/gpt-5.6-terra": 1_050_000,
+        "openai/gpt-5.6-luna": 1_050_000,
         "anthropic/claude-sonnet-5": 1_000_000,
         "anthropic/claude-opus-5": 1_000_000,
-        "anthropic/claude-sonnet-4-6": 1_000_000,
         "anthropic/claude-haiku-4-5": 200_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
-        "fireworks/zai-org/GLM-5.2": 1_048_575,
-        "fireworks/moonshotai/Kimi-K3": 1_048_576,
+        "deepseek-ai/DeepSeek-V4-Pro-0813": 1_048_576,
+        "deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
+        "zai-org/GLM-5.2": 1_048_575,
+        "moonshotai/Kimi-K3": 1_048_576,
+        "xai/grok-4.6": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
-    kimi_k3 = next(
-        entry for entry in entries if entry.id == "fireworks/moonshotai/Kimi-K3"
-    )
+    kimi_k3 = next(entry for entry in entries if entry.id == "moonshotai/Kimi-K3")
     assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
     assert kimi_k3.max_output_tokens == 131_072
     assert kimi_k3.supported_thinking_levels == ("low", "high", "max")
@@ -54,6 +54,50 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert kimi_k3.cost.cache_write == 0.0
 
 
+def test_provider_mappings_reject_unknown_catalog_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = routing_model_catalog_loader.provider_model_mappings_document()
+    first = document.provider_model_mappings[0]
+    invalid_document = document.model_copy(
+        update={
+            "provider_model_mappings": (
+                first.model_copy(update={"model_id": "unknown/model"}),
+                *document.provider_model_mappings[1:],
+            )
+        }
+    )
+    monkeypatch.setattr(
+        routing_model_catalog_loader,
+        "provider_model_mappings_document",
+        lambda: invalid_document,
+    )
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+    with pytest.raises(ValueError, match="references unknown router model"):
+        routing_model_catalog_loader.built_in_router_model_offerings()
+
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+
+def test_initial_router_config_wraps_invalid_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    invalid_path = tmp_path / "initial-router.json"
+    invalid_path.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(
+        routing_model_catalog_loader,
+        "INITIAL_ROUTER_PATH",
+        invalid_path,
+    )
+    routing_model_catalog_loader.initial_router_config.cache_clear()
+
+    with pytest.raises(RuntimeError, match="Invalid initial router configuration"):
+        routing_model_catalog_loader.initial_router_config()
+
+    routing_model_catalog_loader.initial_router_config.cache_clear()
+
+
 def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> None:
     config = initial_router_configuration()
 
@@ -72,13 +116,13 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
     )
     assert config.enabled_models == (
         "openai/gpt-5.6-sol",
-        "fireworks/zai-org/GLM-5.2",
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "zai-org/GLM-5.2",
+        "deepseek-ai/DeepSeek-V4-Flash-0731",
     )
     assert config.model_thinking_levels == {
         "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
-        "fireworks/zai-org/GLM-5.2": ("high",),
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),
+        "zai-org/GLM-5.2": ("high",),
+        "deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),
     }
     assert config.speculative_routing is True
     assert config.model_fallback_enabled is False
@@ -89,9 +133,8 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
 def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    document = routing_model_catalog_module._catalog_document()
     entries = built_in_router_model_catalog_entries()
-    base = document.initial_router
+    base = routing_model_catalog_loader.initial_router_config()
 
     def assert_invalid(
         update: dict[str, object],
@@ -99,17 +142,15 @@ def test_initial_router_configuration_rejects_invalid_policy_catalogs(
         *,
         catalog_entries: tuple[RouterModelCatalogEntry, ...] = entries,
     ) -> None:
-        invalid_document = document.model_copy(
-            update={"initial_router": base.model_copy(update=update)}
+        invalid_config = base.model_copy(update=update)
+        monkeypatch.setattr(
+            routing_model_catalog_loader,
+            "initial_router_config",
+            lambda: invalid_config,
         )
         monkeypatch.setattr(
-            routing_model_catalog_module,
-            "_catalog_document",
-            lambda: invalid_document,
-        )
-        monkeypatch.setattr(
-            routing_model_catalog_module,
-            "built_in_router_model_catalog_entries",
+            routing_model_catalog_loader,
+            "built_in_router_model_offerings",
             lambda: catalog_entries,
         )
         initial_router_configuration.cache_clear()

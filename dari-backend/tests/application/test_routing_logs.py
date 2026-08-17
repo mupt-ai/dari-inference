@@ -62,7 +62,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.attributed_user_id == log_env.user_id
     assert row.selector_model == "openai/gpt-5.4-nano"
     assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
-    assert row.selector_previous_model == "anthropic/claude-sonnet-4-6"
+    assert row.selector_previous_model == "anthropic/claude-fable-5"
     assert row.selector_pricing_known is True
     assert row.selector_cache_read_tokens == 2000
 
@@ -607,7 +607,7 @@ async def test_record_request_touches_and_cleans_prefix_entries(
             prefix_hash="c" * 64,
             router_id=log_env.router_id,
             conversation_id="c-old",
-            model="openai/gpt-4.1-mini",
+            model="openai/gpt-5.6-sol",
             message_depth=2,
             input_tokens=1,
             cache_read_tokens=0,

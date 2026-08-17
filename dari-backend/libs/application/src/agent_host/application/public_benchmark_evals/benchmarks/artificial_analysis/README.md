@@ -73,6 +73,8 @@ Caveats:
 - Claude Opus 5 has distinct reviewed slugs for adaptive-thinking efforts from
   `low` through `max`; Artificial Analysis currently publishes no
   non-reasoning row. The dateless `claude-opus-5` row is the `max` variant.
+- Grok 4.6 maps through the exact `grok-4-6` row, which Artificial Analysis
+  labels `Grok 4.6 (high)`.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded

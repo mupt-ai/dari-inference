@@ -691,6 +691,7 @@ class ModelRouterEnabledModel(Base):
         primary_key=True,
     )
     model_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
     fast_mode: Mapped[bool] = mapped_column(
         Boolean,
@@ -1284,6 +1285,8 @@ class RoutingPrefixEntry(Base):
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    # Execution provider that wrote the cache entry; nullable for legacy rows.
+    provider: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Selector recommendation for the next request. ``model`` remains the
     # provider that actually served this turn and owns the cache metadata.
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)

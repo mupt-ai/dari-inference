@@ -16,7 +16,7 @@ from agent_host.db import (
 from agent_host.domain import generate_prefixed_id
 
 from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
-from .routing_model_catalog import initial_router_configuration, provider_for_model
+from .routing_model_catalog import initial_router_configuration
 
 
 async def create_initial_router(
@@ -32,9 +32,7 @@ async def create_initial_router(
         organization_id=organization_id,
         name=config.name,
         is_default=True,
-        provider_names=sorted(
-            {provider_for_model(model) for model in config.enabled_models}
-        ),
+        provider_names=sorted(set(config.model_providers.values())),
         provider_keys_ciphertext=None,
         provider_keys_kms_key_name=None,
         routing_strategy="slm",
@@ -64,6 +62,7 @@ async def create_initial_router(
         ModelRouterEnabledModel(
             router_id=router.id,
             model_id=model_id,
+            provider=config.model_providers[model_id],
             row_index=index,
             fast_mode=False,
         )

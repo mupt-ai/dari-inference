@@ -29,7 +29,7 @@ https://dari.dev/cache-cost-curve/
 
 Inputs are deliberately explicit. The branch prefix is shared because both the current path and switched path send the same prior conversation at the branch point; the current model may read it from cache, while the switch candidate pays it cold on turn 1. The current cached model and switch candidate still have their own new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps model-specific reasoning-token billing and hidden-vs-serialized thinking assumptions visible without implying a separate candidate cache exists before the switch.
 
-Built-in model IDs, labels, context windows, pricing, fast-mode pricing, supported thinking levels, defaults, and average output-token estimates come from [`dari-backend/config/router-model-catalog.json`](../../dari-backend/config/router-model-catalog.json) at build time. Selecting a model or thinking level applies its catalog output-token estimate to `Billed Output Tokens Per Turn`; that field remains editable. Selecting Fast Mode applies the catalog's fast-mode rates. Custom-rate presets remain available for OpenAI and Anthropic.
+Built-in model IDs, labels, defaults, and average output-token estimates come from [`dari-backend/config/router-model-catalog.json`](../../dari-backend/config/router-model-catalog.json) at build time. Provider-specific context windows, pricing, Fast Mode pricing, and supported thinking levels come from [`dari-backend/config/provider-model-mappings.json`](../../dari-backend/config/provider-model-mappings.json). Selecting a model or thinking level applies its catalog output-token estimate to `Billed Output Tokens Per Turn`; that field remains editable. Selecting Fast Mode applies the provider mapping's Fast Mode rates. Custom-rate presets remain available for OpenAI and Anthropic.
 
 The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the branch-prefix input and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting branch-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
 
@@ -111,7 +111,7 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
 <script type="module" src="/assets/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve
   current-model="openai/gpt-5.6-sol"
-  candidate-model="fireworks/zai-org/GLM-5.2"
+  candidate-model="zai-org/GLM-5.2"
   current-thinking-level="medium"
   candidate-thinking-level="max"
   current-fast-mode="false"

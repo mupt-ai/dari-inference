@@ -363,7 +363,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         id="evr_catalog_visible",
                         eval_id=config.id,
                         row_index=0,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=72.0,
                         notes="DeepSeek V4 Pro, 2026-07-01",
                         metadata_json={
@@ -381,7 +381,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         id="evr_catalog_medium_alias",
                         eval_id=config.id,
                         row_index=1,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=74.0,
                         notes="DeepSeek V4 Pro Medium",
                         metadata_json={
@@ -396,7 +396,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         id="evr_catalog_canonical_high",
                         eval_id=config.id,
                         row_index=2,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=76.0,
                         notes="DeepSeek V4 Pro High",
                         metadata_json={
@@ -449,7 +449,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
             await session.commit()
             model_configs = await router_model_execution_configs(
                 session,
-                ("fireworks/deepseek-ai/DeepSeek-V4-Pro",),
+                ("deepseek-ai/DeepSeek-V4-Pro-0813",),
             )
             catalog = await eval_service.resolve_public_catalog(
                 session,
@@ -465,7 +465,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
     assert card.source_url == HIL_SOURCE_URL
     assert card.updated_at == NOW.replace(tzinfo=None)
     assert len(card.scores) == 1
-    assert card.scores[0].model_id == "fireworks/deepseek-ai/DeepSeek-V4-Pro"
+    assert card.scores[0].model_id == "deepseek-ai/DeepSeek-V4-Pro-0813"
     assert card.scores[0].score == 76.0
     assert card.scores[0].thinking_level == "high"
     assert card.scores[0].source_row_name == "DeepSeek V4 Pro High"
