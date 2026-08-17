@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { isHarborRow } from "../../adapters/harbor/harbor_rows.js";
+import {
+  interleaveTaskRows,
+  selectHarborTaskRows,
+} from "../../adapters/harbor/harbor_tasks.js";
 import {
   DEFAULT_CONFIG,
   DEFAULT_DATASET,
@@ -16,6 +21,7 @@ import {
   createEvalPermutation,
   type GrpoEvalCatalogSnapshot,
   type GrpoEvalPermutation,
+  type GrpoEvalStrata,
 } from "../../orchestration/evalPermutation.js";
 import { readCompletedGroup } from "../../orchestration/groupArtifacts.js";
 import type { GrpoGroupResult } from "../../orchestration/groupTypes.js";
@@ -28,6 +34,7 @@ import {
   readJsonl,
   writeTextAtomically,
 } from "../../storage/json.js";
+import { createRng, sampleWithoutReplacement } from "../../utils/random.js";
 import { nowIso } from "../../utils/time.js";
 import { stringValueFlag, type Flags } from "../args.js";
 import { rowSelectionForFlags } from "./flags.js";
@@ -71,6 +78,20 @@ interface GrpoRunManifest {
   dataset: string;
   config: string;
   split: string;
+  // Present only on mixed-source runs so pure SWE-bench manifests stay
+  // byte-compatible with earlier runs.
+  harborTaskCount?: number;
+  harborDataset?: string;
+  harborRevision?: string;
+  // Present only on multi-candidate-set runs.
+  candidateSets?: Array<{ key: string; sha256: string }>;
+  setsPerTask?: number;
+  // Present only when the run draws from a frozen relevant/distractor pool.
+  evalPoolSha256?: string;
+  evalPoolRelevantIds?: string[];
+  evalPoolDistractorIds?: string[];
+  evalPoolRelevantRange?: [number, number];
+  evalPoolDistractorRange?: [number, number];
   policyAtLaunch: GrpoPolicyHealth;
   createdAt: string;
 }
@@ -88,24 +109,50 @@ export async function loadOrCreateRunState(
 
   const policyAtLaunch = await policyClient.health();
   assertPolicyAtLaunch(options, policyAtLaunch);
-  const rows = await selectTaskRows(flags, options.taskCount);
-  if (rows.length !== options.taskCount) {
-    throw new Error(`Requested ${options.taskCount} SWE-bench tasks but selected ${rows.length}`);
+  const swebenchRows = await selectTaskRows(flags, options.taskCount);
+  if (swebenchRows.length !== options.taskCount) {
+    throw new Error(
+      `Requested ${options.taskCount} SWE-bench tasks but selected ${swebenchRows.length}`,
+    );
+  }
+  const harborRows = options.harborTaskCount === 0
+    ? []
+    : await selectHarborTaskRows({
+        dataset: options.harborDataset,
+        count: options.harborTaskCount,
+        seed: options.seed,
+      });
+  const baseRows = interleaveTaskRows(swebenchRows, harborRows);
+  const rows = expandRowsAcrossCandidateSets(baseRows, options);
+  if (rows.length !== options.totalTaskCount) {
+    throw new Error(
+      `Selected ${rows.length} task groups but the run expects ${options.totalTaskCount}`,
+    );
   }
 
   const evalSnapshot = createEvalCatalogSnapshot({
     routerId: options.routerId,
     capturedAt: nowIso(),
-    catalog: experiment.publicEvalCatalog,
+    catalog: poolFilteredCatalog(experiment.publicEvalCatalog, options),
   });
+  const strata = evalStrataForOptions(options);
   const evalPermutations = rows.map((_, index) => {
     const groupSeed = options.groupSeeds[index];
     if (groupSeed === undefined) {
       throw new Error(`Missing group seed for task index ${index}`);
     }
-    return createEvalPermutation({ snapshot: evalSnapshot, seed: groupSeed });
+    return createEvalPermutation({
+      snapshot: evalSnapshot,
+      seed: groupSeed,
+      ...(strata === undefined ? {} : { strata }),
+    });
   });
-  const manifest = createRunManifest(options, experiment, policyAtLaunch);
+  const manifest = createRunManifest(
+    options,
+    experiment,
+    policyAtLaunch,
+    harborRevisionOfRows(harborRows),
+  );
   await writeNewRunArtifacts(paths, rows, evalSnapshot, evalPermutations, manifest);
   return { rows, evalPermutations, policyAtLaunch };
 }
@@ -120,9 +167,10 @@ async function loadRunState(
   assertPolicyAtLaunch(options, manifest.policyAtLaunch);
   const rows = await readJson<SwebenchTaskRow[]>(paths.rows);
   const evalPermutations = await readJsonl<GrpoEvalPermutation>(paths.evalGroups);
-  if (rows.length !== options.taskCount || evalPermutations.length !== rows.length) {
+  if (rows.length !== options.totalTaskCount || evalPermutations.length !== rows.length) {
     throw new Error("Frozen GRPO task/eval artifacts do not match the run manifest");
   }
+  assertFrozenTaskSources(rows, options, manifest.harborRevision);
   const mismatchedSeedIndex = evalPermutations.findIndex(
     (permutation, index) => permutation.seed !== manifest.groupSeeds[index],
   );
@@ -164,7 +212,11 @@ function createRunManifest(
   options: RunGrpoOptions,
   experiment: ProductionRoutingExperiment,
   policyAtLaunch: GrpoPolicyHealth,
+  harborRevision: string | undefined,
 ): GrpoRunManifest {
+  if (options.harborTaskCount > 0 && harborRevision === undefined) {
+    throw new Error("Mixed-source GRPO runs require a pinned Harbor dataset revision");
+  }
   return {
     schemaVersion: 3,
     kind: "swebench_grpo_run",
@@ -196,9 +248,130 @@ function createRunManifest(
     dataset: DEFAULT_DATASET,
     config: DEFAULT_CONFIG,
     split: DEFAULT_SPLIT,
+    ...(options.harborTaskCount === 0
+      ? {}
+      : {
+          harborTaskCount: options.harborTaskCount,
+          harborDataset: options.harborDataset,
+          ...(harborRevision === undefined ? {} : { harborRevision }),
+        }),
+    ...(options.candidateSets === undefined
+      ? {}
+      : {
+          candidateSets: options.candidateSets.map((set) => ({ key: set.key, sha256: set.sha256 })),
+          setsPerTask: options.setsPerTask,
+        }),
+    ...(options.evalPool === undefined
+      ? {}
+      : {
+          evalPoolSha256: options.evalPool.sha256,
+          evalPoolRelevantIds: options.evalPool.relevantIds,
+          evalPoolDistractorIds: options.evalPool.distractorIds,
+          evalPoolRelevantRange: options.evalPool.relevantRange,
+          evalPoolDistractorRange: options.evalPool.distractorRange,
+        }),
     policyAtLaunch,
     createdAt: nowIso(),
   };
+}
+
+/**
+ * Expands each base task into one group per assigned candidate set, epoch-major:
+ * every task runs once (each under its first assigned set) before any task
+ * repeats, so early policy updates see the whole task distribution. Assignment
+ * is a seeded draw of `setsPerTask` distinct sets per base task.
+ */
+export function expandRowsAcrossCandidateSets(
+  baseRows: SwebenchTaskRow[],
+  options: Pick<RunGrpoOptions, "candidateSets" | "setsPerTask" | "seed">,
+): SwebenchTaskRow[] {
+  if (options.candidateSets === undefined) return baseRows;
+  const keys = options.candidateSets.map((set) => set.key);
+  const assignments = baseRows.map((_, index) =>
+    sampleWithoutReplacement(keys, options.setsPerTask, createRng(options.seed * 1_000_003 + index)),
+  );
+  const rows: SwebenchTaskRow[] = [];
+  for (let epoch = 0; epoch < options.setsPerTask; epoch += 1) {
+    for (const [index, row] of baseRows.entries()) {
+      rows.push({ ...row, _candidate_set: assignments[index]![epoch] });
+    }
+  }
+  return rows;
+}
+
+/** Directory/continuity key: the task id, set-suffixed on multi-set runs. */
+export function rowTaskKey(row: SwebenchTaskRow): string {
+  const instanceId = requiredRowString(row, "instance_id");
+  const set = row["_candidate_set"];
+  return typeof set === "string" && set.length > 0 ? `${instanceId}--${set}` : instanceId;
+}
+
+/**
+ * Restricts the snapshot to the frozen pool so an eval outside it can never
+ * be sampled, and fails loudly when a pool id is not in the catalog.
+ */
+function poolFilteredCatalog(
+  catalog: ProductionRoutingExperiment["publicEvalCatalog"],
+  options: RunGrpoOptions,
+): ProductionRoutingExperiment["publicEvalCatalog"] {
+  if (options.evalPool === undefined) return catalog;
+  const poolIds = new Set([...options.evalPool.relevantIds, ...options.evalPool.distractorIds]);
+  const filtered = catalog.filter((card) => typeof card["id"] === "string" && poolIds.has(card["id"] as string));
+  const found = new Set(filtered.map((card) => card["id"] as string));
+  const missing = [...poolIds].filter((id) => !found.has(id));
+  if (missing.length > 0) {
+    throw new Error(`Eval pool ids are not in the public eval catalog: ${missing.join(", ")}`);
+  }
+  return filtered;
+}
+
+function evalStrataForOptions(options: RunGrpoOptions): GrpoEvalStrata | undefined {
+  if (options.evalPool === undefined) return undefined;
+  return {
+    relevantIds: options.evalPool.relevantIds,
+    distractorIds: options.evalPool.distractorIds,
+    relevantRange: options.evalPool.relevantRange,
+    distractorRange: options.evalPool.distractorRange,
+  };
+}
+
+function harborRevisionOfRows(rows: SwebenchTaskRow[]): string | undefined {
+  const revision = rows[0]?.["_harbor_revision"];
+  return typeof revision === "string" ? revision : undefined;
+}
+
+/**
+ * A resumed run's frozen rows must carry exactly the source mix the manifest
+ * and options describe: matching lengths alone would let a rewritten
+ * selected-rows.json resume with the wrong task sources, dataset, or revision.
+ */
+export function assertFrozenTaskSources(
+  rows: SwebenchTaskRow[],
+  options: RunGrpoOptions,
+  harborRevision: string | undefined,
+): void {
+  const harborRows = rows.filter(isHarborRow);
+  const expectedHarborRows = options.harborTaskCount * options.setsPerTask;
+  if (harborRows.length !== expectedHarborRows) {
+    throw new Error(
+      `Frozen GRPO rows contain ${harborRows.length} Harbor task groups but the run ` +
+        `expects ${expectedHarborRows}`,
+    );
+  }
+  for (const row of harborRows) {
+    if (row._harbor_dataset !== options.harborDataset) {
+      throw new Error(
+        `Frozen Harbor task ${row.instance_id} comes from ${row._harbor_dataset}, ` +
+          `not the requested ${options.harborDataset}`,
+      );
+    }
+    if (harborRevision !== undefined && row._harbor_revision !== harborRevision) {
+      throw new Error(
+        `Frozen Harbor task ${row.instance_id} is pinned to revision ` +
+          `${row._harbor_revision}, but the run manifest pinned ${harborRevision}`,
+      );
+    }
+  }
 }
 
 function assertRunManifest(
@@ -209,7 +382,12 @@ function assertRunManifest(
   if (![1, 2, 3].includes(manifest.schemaVersion)) {
     throw new Error("Existing GRPO run manifest has an unsupported schema version");
   }
-  const expected = createRunManifest(options, experiment, manifest.policyAtLaunch);
+  const expected = createRunManifest(
+    options,
+    experiment,
+    manifest.policyAtLaunch,
+    manifest.harborRevision,
+  );
   const stableExpected = {
     ...expected,
     schemaVersion: manifest.schemaVersion,
@@ -259,6 +437,10 @@ async function writeNewRunArtifacts(
         rows.map((row, index) => ({
           index,
           instanceId: requiredRowString(row, "instance_id"),
+          taskKey: rowTaskKey(row),
+          ...(typeof row["_candidate_set"] === "string"
+            ? { candidateSet: row["_candidate_set"] }
+            : {}),
         })),
         null,
         2,
@@ -362,7 +544,7 @@ export async function assertPolicyContinuity(
   const completed: GrpoGroupResult[] = [];
   let sawGap = false;
   for (const [index, row] of rows.entries()) {
-    const taskId = requiredRowString(row, "instance_id");
+    const taskId = rowTaskKey(row);
     const group = await readCompletedGroup(
       join(options.outDir, "tasks", taskId, "grpo"),
       taskGroupId(options.runId, index),
@@ -399,7 +581,7 @@ export async function assertPolicyContinuity(
   const nextRow = rows[completed.length];
   const nextGroupDir = nextRow === undefined
     ? undefined
-    : join(options.outDir, "tasks", requiredRowString(nextRow, "instance_id"), "grpo");
+    : join(options.outDir, "tasks", rowTaskKey(nextRow), "grpo");
   const updateMayBeAhead =
     health.policyVersion === expectedVersion + 1 &&
     nextGroupDir !== undefined &&

@@ -34,6 +34,11 @@ export function auditCandidateEvalCoverage(args: {
   cards: readonly PublicEvalCatalogCard[];
   candidates: readonly ProductionRoutingCandidate[];
   minimumScoreCount?: number;
+  // When the router imputes eval scores, any measured row for the candidate's
+  // model makes the card scorable for every thinking level: pairwise-ratio
+  // imputation transfers across levels within a model on the same card, so
+  // exact-level counting would wrongly disqualify imputed-only candidates.
+  imputeEvalScores?: boolean;
 }): GrpoCandidateCoverageAudit {
   const minimumScoreCount =
     args.minimumScoreCount ?? DEFAULT_MINIMUM_CANDIDATE_EVAL_SCORE_COUNT;
@@ -49,7 +54,7 @@ export function auditCandidateEvalCoverage(args: {
 
   const candidates = args.candidates.map((candidate) => {
     const scoredUsableCardCount = usableCards.filter((card) =>
-      hasMatchingScore(card, candidate)
+      hasMatchingScore(card, candidate, args.imputeEvalScores ?? false)
     ).length;
     const coverageFraction = scoredUsableCardCount / usableCards.length;
     return {
@@ -108,8 +113,10 @@ export function constrainProductionRoutingExperiment(
 function hasMatchingScore(
   card: PublicEvalCatalogCard,
   candidate: ProductionRoutingCandidate,
+  imputeEvalScores: boolean,
 ): boolean {
   const modelScores = card.scores.filter((score) => score.model_id === candidate.model);
+  if (imputeEvalScores) return modelScores.length > 0;
   return (
     modelScores.some((score) => score.thinking_level === candidate.reasoningEffort) ||
     modelScores.some((score) => score.thinking_level === null)

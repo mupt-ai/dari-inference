@@ -8,7 +8,7 @@
     "dari-training-grpo": "./dist/cli/swebench/run-grpo.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && mkdir -p dist/adapters/swebench && cp grpo/src/adapters/swebench/swebench_harness_bridge.py dist/adapters/swebench/swebench_harness_bridge.py",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/adapters/swebench dist/adapters/harbor && cp grpo/src/adapters/swebench/swebench_harness_bridge.py dist/adapters/swebench/swebench_harness_bridge.py && cp grpo/src/adapters/harbor/harbor_image_bridge.py dist/adapters/harbor/harbor_image_bridge.py",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest --run",
     "test:coverage": "vitest --run --coverage",

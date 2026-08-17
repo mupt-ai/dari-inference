@@ -14,6 +14,7 @@ from typing import Any
 
 import torch
 
+from model_family import model_family_for
 from policy_requests import SampleRequest, UpdateDecision, UpdateRequest
 from router_grpo import (
     ActionSampleRequest,
@@ -22,16 +23,16 @@ from router_grpo import (
     clipped_grpo_loss,
     constrained_choices,
     constrained_completion_logprobs,
-    prompt_token_ids,
     sample_constrained_actions,
 )
-from router_model import load_router_model
 
 
 @dataclass(frozen=True)
 class GrpoPolicyConfig:
     output_dir: Path
     model_name: str = "Qwen/Qwen3.6-35B-A3B"
+    # Chat-template reasoning level; required for Muse models, rejected for Qwen.
+    reasoning_strength: str | None = None
     resume_checkpoint: Path | None = None
     learning_rate: float = 1e-5
     lora_r: int = 32
@@ -101,7 +102,8 @@ class GrpoPolicyRuntime:
         # Quantized deployments serve a pinned checkpoint: no optimizer, no
         # /update. Training stays bf16.
         self.inference_only = os.environ.get("GRPO_QUANT", "bf16") != "bf16"
-        self.tokenizer, self.model = load_router_model(
+        self.family = model_family_for(config.model_name, config.reasoning_strength)
+        self.tokenizer, self.model = self.family.load(
             config.model_name,
             adapter,
             trainable=not self.inference_only,
@@ -202,6 +204,7 @@ class GrpoPolicyRuntime:
                 samples = sample_constrained_actions(
                     self.model,
                     self.tokenizer,
+                    self.family,
                     [
                         ActionSampleRequest(
                             pending.request.messages,
@@ -384,10 +387,10 @@ class GrpoPolicyRuntime:
         prepared: list[PreparedDecision] = []
         skipped_count = 0
         for decision in decisions:
-            prompt_ids = prompt_token_ids(
+            prompt_ids = self.family.prompt_token_ids(
                 self.tokenizer,
                 decision.messages,
-                enable_thinking=self.config.max_thinking_tokens > 0,
+                self.config.max_thinking_tokens > 0,
             )
             if len(prompt_ids) > self.config.max_update_prompt_tokens:
                 skipped_count += 1
@@ -483,6 +486,8 @@ class GrpoPolicyRuntime:
                 {
                     "schemaVersion": 1,
                     "baseModel": self.config.model_name,
+                    "modelFamily": self.family.name,
+                    "reasoningStrength": self.config.reasoning_strength,
                     "initialization": "base_model",
                     "objective": {
                         "kind": "episodic_group_relative_policy_optimization",
@@ -503,6 +508,23 @@ class GrpoPolicyRuntime:
             shutil.rmtree(staging, ignore_errors=True)
 
     def _load_training_state(self, checkpoint: Path) -> None:
+        config_path = checkpoint / "grpo_config.json"
+        if config_path.is_file():
+            recorded = json.loads(config_path.read_text())
+            # A checkpoint sampled under one family/reasoning level is a
+            # different policy under another; resuming across the mismatch
+            # would silently change every logprob the update recomputes.
+            for key, current in (
+                ("baseModel", self.config.model_name),
+                ("modelFamily", self.family.name),
+                ("reasoningStrength", self.config.reasoning_strength),
+            ):
+                if key in recorded and recorded[key] != current:
+                    raise ValueError(
+                        f"checkpoint {checkpoint} was trained with {key}="
+                        f"{recorded[key]!r}, but this runtime is configured"
+                        f" with {current!r}"
+                    )
         state = torch.load(
             checkpoint / "training_state.pt",
             map_location="cpu",

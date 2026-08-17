@@ -243,6 +243,60 @@ describe("GRPO eval permutations", () => {
     });
     expect(sampled.every((score) => score.score >= 0 && score.score <= 100)).toBe(true);
   });
+});
+
+describe("stratified eval permutations", () => {
+  const ids = (start: number, count: number) =>
+    Array.from({ length: count }, (_, i) => `evl_public_${String(start + i).padStart(2, "0")}`);
+  const strata = {
+    relevantIds: ids(0, 12),
+    distractorIds: ids(12, 8),
+    relevantRange: [5, 7] as [number, number],
+    distractorRange: [3, 5] as [number, number],
+  };
+
+  it("draws bounded counts from each stratum and stays inside the pool", () => {
+    const source = snapshot(20);
+    const relevant = new Set(strata.relevantIds);
+    const distractors = new Set(strata.distractorIds);
+    for (const seed of [7, 42, 99, 1234]) {
+      const permutation = createEvalPermutation({ snapshot: source, seed, strata });
+      const drawnRelevant = permutation.evals.filter((card) => relevant.has(card.id));
+      const drawnDistractors = permutation.evals.filter((card) => distractors.has(card.id));
+      expect(drawnRelevant.length).toBeGreaterThanOrEqual(5);
+      expect(drawnRelevant.length).toBeLessThanOrEqual(7);
+      expect(drawnDistractors.length).toBeGreaterThanOrEqual(3);
+      expect(drawnDistractors.length).toBeLessThanOrEqual(5);
+      expect(drawnRelevant.length + drawnDistractors.length).toBe(permutation.evals.length);
+      expect(permutation.minCardCount).toBe(8);
+      expect(permutation.maxCardCount).toBe(12);
+    }
+  });
+
+  it("is deterministic per seed", () => {
+    const source = snapshot(20);
+    const first = createEvalPermutation({ snapshot: source, seed: 42, strata });
+    const repeated = createEvalPermutation({ snapshot: source, seed: 42, strata });
+    expect(repeated.evals.map((card) => card.id)).toEqual(first.evals.map((card) => card.id));
+  });
+
+  it("rejects overlapping strata and starved strata", () => {
+    const source = snapshot(20);
+    expect(() =>
+      createEvalPermutation({
+        snapshot: source,
+        seed: 1,
+        strata: { ...strata, distractorIds: [strata.relevantIds[0]!] },
+      }),
+    ).toThrow("cannot be both relevant and a distractor");
+    expect(() =>
+      createEvalPermutation({
+        snapshot: source,
+        seed: 1,
+        strata: { ...strata, distractorIds: ["evl_public_98", "evl_public_99", "evl_public_97"] },
+      }),
+    ).toThrow("at least 3 usable distractor eval cards");
+  });
 
   it("fails explicitly when the candidate universe has fewer than five usable cards", () => {
     expect(() => createEvalPermutation({ snapshot: snapshot(4), seed: 1 })).toThrow(

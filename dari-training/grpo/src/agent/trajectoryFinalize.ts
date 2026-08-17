@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { dirname as sandboxDirname, isAbsolute as isAbsoluteSandboxPath, normalize as normalizeSandboxPath } from "node:path/posix";
 import { serializeError } from "../utils/errors.js";
 import { elapsedMs } from "../utils/time.js";
-import { minPositiveTimeoutMs, TimeoutError, withTimeout } from "../utils/concurrency.js";
+import { TimeoutError, withTimeout } from "../utils/concurrency.js";
 import type { SandboxHandle } from "../sandbox/runtime.js";
 import type { SandboxPolicy, SandboxTestFile, SandboxTestResult, SandboxRunOptions } from "./types.js";
 import type { TrajectorySandboxManager } from "./trajectoryTypes.js";
@@ -177,8 +177,11 @@ async function runTestAttempt(
         snapshotId,
       },
     );
+    // The wait must honor the full test budget: verifiers (e.g. Harbor's
+    // official test.sh) legitimately run far past the infra operation timeout,
+    // which only bounds start/read/upload steps.
     const waitTimeoutMs = timeoutMs === undefined ? undefined : timeoutMs + 30_000;
-    await withTimeout(process.wait(), minPositiveTimeoutMs([waitTimeoutMs, operationTimeoutMs]), "Sandbox test command wrapper timed out", {
+    await withTimeout(process.wait(), waitTimeoutMs ?? operationTimeoutMs, "Sandbox test command wrapper timed out", {
       snapshotId,
     });
     const [stdout, stderr, exitCodeText] = await withTimeout(

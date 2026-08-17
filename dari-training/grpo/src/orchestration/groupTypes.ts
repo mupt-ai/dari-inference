@@ -13,6 +13,9 @@ export interface RunGrpoTaskGroupOptions {
   run: SandboxRunOptions;
   manager: TrajectoryRunManager;
   experiment: ProductionRoutingExperiment;
+  // Whether the router imputes eval scores; widens candidate coverage
+  // eligibility to any measured row for the candidate's model.
+  imputeEvalScores?: boolean;
   evalPermutation: GrpoEvalPermutation;
   policyClient: GrpoPolicyClient;
   trajectoryCount: number;

@@ -3,6 +3,9 @@ import unittest
 
 import torch
 
+from model_family import model_family_for, template_token_ids
+from meta import MetaFamily
+from qwen import QwenFamily
 from router_grpo import (
     CompletionLogprobRequest,
     ConstrainedChoices,
@@ -10,13 +13,11 @@ from router_grpo import (
     batched_constrained_completion_logprobs,
     clipped_grpo_loss,
     constrained_completion_logprobs,
-    prompt_token_ids,
-    thinking_end_token_id,
 )
 
 
 class RouterGrpoTest(unittest.TestCase):
-    def test_prompt_token_ids_accepts_dict_like_batch_encoding(self) -> None:
+    def test_template_token_ids_accepts_dict_like_batch_encoding(self) -> None:
         class BatchEncodingLike:
             def keys(self):
                 return ["input_ids"]
@@ -33,7 +34,7 @@ class RouterGrpoTest(unittest.TestCase):
             def apply_chat_template(self, *args, **kwargs):
                 return BatchEncodingLike()
 
-        self.assertEqual(prompt_token_ids(Tokenizer(), [{"role": "user"}]), [11, 12, 13])
+        self.assertEqual(template_token_ids(Tokenizer(), [{"role": "user"}]), [11, 12, 13])
 
     def test_action_completion_is_minimal_json(self) -> None:
         self.assertEqual(action_completion("A"), '{"action":"A"}')
@@ -151,7 +152,7 @@ class RouterGrpoTest(unittest.TestCase):
                 return 0
 
         with self.assertRaises(ValueError):
-            thinking_end_token_id(Tokenizer())
+            QwenFamily().thinking_stop_token_id(Tokenizer())
 
     def test_completion_logprobs_request_only_completion_logits(self) -> None:
         class Model:
@@ -303,7 +304,7 @@ class ScriptedTokenizer:
         return [[1, 2, 3]]
 
     def encode(self, text, add_special_tokens=False):
-        from router_grpo import THINKING_TRUNCATION_TEXT
+        from qwen import THINKING_TRUNCATION_TEXT
 
         if text == THINKING_TRUNCATION_TEXT:
             return [11, 12]
@@ -418,6 +419,7 @@ class LeaseChoicesTest(unittest.TestCase):
         samples = sample_constrained_actions(
             model,
             tokenizer,
+            QwenFamily(),
             [
                 ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
                 ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "BB"], 2),
@@ -449,6 +451,7 @@ class SampleBatchedConstrainedActionTest(unittest.TestCase):
         samples = sample_constrained_actions(
             model,
             tokenizer,
+            QwenFamily(),
             [
                 ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
                 ActionSampleRequest([{"role": "user", "content": "abcde"}], ["A", "B"], 2),
@@ -489,6 +492,7 @@ class SampleBatchedConstrainedActionTest(unittest.TestCase):
         samples = sample_constrained_actions(
             model,
             tokenizer,
+            QwenFamily(),
             [
                 ActionSampleRequest([{"role": "user", "content": "abc"}], ["A", "B"], 1),
                 ActionSampleRequest([{"role": "user", "content": "abc"}], ["B", "A"], 2),
@@ -510,6 +514,7 @@ class SampleConstrainedActionTest(unittest.TestCase):
         sampled = sample_constrained_actions(
             model,
             tokenizer,
+            QwenFamily(),
             [ActionSampleRequest([{"role": "user", "content": "route"}], ["A", "B"], 1)],
             temperature=1.0,
             max_prompt_tokens=64,
@@ -551,6 +556,111 @@ class SampleConstrainedActionTest(unittest.TestCase):
         self.assertEqual(len(model.calls), 1)
         self.assertEqual(sampled.thinking_token_count, 0)
         self.assertEqual(sampled.completion_token_ids, [4, 5])
+
+
+class ScriptedMuseTokenizer:
+    """Muse-shaped vocabulary: 9 is <|eom|>, header texts have fixed spellings."""
+
+    eos_token_id = 15
+    pad_token_id = None
+    unk_token_id = 0
+
+    def __init__(self) -> None:
+        self.reasoning_strength: str | None = None
+
+    def apply_chat_template(self, messages, tokenize, add_generation_prompt, reasoning_strength):
+        self.reasoning_strength = reasoning_strength
+        return [[1, 2, 3]]
+
+    def encode(self, text, add_special_tokens=False):
+        from meta import ANSWER_HEADER_TEXT, POST_THINKING_HEADER_TEXT, THINKING_HEADER_TEXT
+
+        if text == THINKING_HEADER_TEXT:
+            return [21, 22]
+        if text == ANSWER_HEADER_TEXT:
+            return [23, 24]
+        if text == POST_THINKING_HEADER_TEXT:
+            return [25, 23, 24]
+        if text.endswith('"A"}'):
+            return [4, 5]
+        return [4, 6]
+
+    def convert_tokens_to_ids(self, token):
+        return 9 if token == "<|eom|>" else 0
+
+
+class MetaFamilyTest(unittest.TestCase):
+    def test_reasoning_strength_is_validated(self) -> None:
+        with self.assertRaises(ValueError):
+            MetaFamily("maximum")
+        self.assertEqual(MetaFamily("low").reasoning_strength, "low")
+
+    def test_prompt_forces_the_recipient_header(self) -> None:
+        tokenizer = ScriptedMuseTokenizer()
+        family = MetaFamily("low")
+        self.assertEqual(
+            family.prompt_token_ids(tokenizer, [{"role": "user", "content": "route"}], True),
+            [1, 2, 3, 21, 22],
+        )
+        self.assertEqual(
+            family.prompt_token_ids(tokenizer, [{"role": "user", "content": "route"}], False),
+            [1, 2, 3, 23, 24],
+        )
+        self.assertEqual(tokenizer.reasoning_strength, "low")
+
+    def test_forced_suffix_closes_thinking_and_reopens_the_answer(self) -> None:
+        tokenizer = ScriptedMuseTokenizer()
+        family = MetaFamily("low")
+        self.assertEqual(family.forced_thinking_suffix_ids(tokenizer, True), [9, 25, 23, 24])
+        self.assertEqual(family.forced_thinking_suffix_ids(tokenizer, False), [9, 25, 23, 24])
+
+    def test_sampling_records_muse_thinking_and_forced_transition(self) -> None:
+        from router_grpo import ActionSampleRequest, sample_constrained_actions
+
+        tokenizer = ScriptedMuseTokenizer()
+        # Thinking stops on <|eom|> (9); the forced transition reopens the
+        # answer header before the constrained action tokens.
+        model = ScriptedModel([7, 9], [4, 5, 15])
+        sampled = sample_constrained_actions(
+            model,
+            tokenizer,
+            MetaFamily("low"),
+            [ActionSampleRequest([{"role": "user", "content": "route"}], ["A", "B"], 1)],
+            temperature=1.0,
+            max_prompt_tokens=64,
+            max_thinking_tokens=5,
+        )[0]
+
+        self.assertEqual(sampled.completion, '{"action":"A"}')
+        self.assertEqual(sampled.completion_token_ids, [7, 9, 25, 23, 24, 4, 5])
+        self.assertEqual(sampled.thinking_token_count, 5)
+        self.assertEqual(sampled.forced_thinking_suffix_token_count, 4)
+        self.assertEqual(sampled.token_logprobs[1:5], [0.0, 0.0, 0.0, 0.0])
+
+
+class ModelFamilyDispatchTest(unittest.TestCase):
+    def test_qwen_names_dispatch_with_optional_reasoning_effort(self) -> None:
+        family = model_family_for("Qwen/Qwen3.6-35B-A3B")
+        self.assertIsInstance(family, QwenFamily)
+        self.assertIsNone(family.reasoning_effort)
+        for effort in ("low", "medium", "xhigh"):
+            family = model_family_for("Qwen/Qwen3.8-27B", effort)
+            self.assertIsInstance(family, QwenFamily)
+            self.assertEqual(family.reasoning_effort, effort)
+        # Qwen3.8 templates have no "high" tier; catch the typo at dispatch.
+        with self.assertRaises(ValueError):
+            model_family_for("Qwen/Qwen3.8-27B", "high")
+
+    def test_muse_names_require_reasoning_strength(self) -> None:
+        family = model_family_for("meta-models/Muse-Glimmer-30B", "low")
+        self.assertIsInstance(family, MetaFamily)
+        self.assertEqual(family.reasoning_strength, "low")
+        with self.assertRaises(ValueError):
+            model_family_for("meta-models/Muse-Glimmer-30B")
+
+    def test_unknown_models_are_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            model_family_for("mistralai/Mistral-Large-3")
 
 
 if __name__ == "__main__":

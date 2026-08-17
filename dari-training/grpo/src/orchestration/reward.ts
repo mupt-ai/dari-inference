@@ -145,29 +145,40 @@ export function buildGrpoRewardGroup(args: {
     }
   }
 
-  const maximumCost = Math.max(...args.outcomes.map((outcome) => outcome.costUsd));
+  // Efficiency penalties price the winning rollout's spend, never the losing
+  // one's: penalizing cost on failures rewards failing cheaply, which trains
+  // the policy to abandon expensive attempts on hard tasks (and makes every
+  // all-fail group crown its cheapest failure). Failures are excluded from
+  // the normalization scale for the same reason — an expensive failure would
+  // otherwise compress the differences among the successes actually priced.
+  const passed = args.outcomes.filter((outcome) => outcome.testsPassed);
+  const maximumCost = Math.max(0, ...passed.map((outcome) => outcome.costUsd));
   const maximumAgentStepPenaltyCount = Math.max(
     0,
-    ...args.outcomes.map((outcome) => agentStepPenaltyCount(outcome.modelCallCount ?? 0)),
+    ...passed.map((outcome) => agentStepPenaltyCount(outcome.modelCallCount ?? 0)),
   );
   const maximumThinkingTokenCount = Math.max(
     0,
-    ...args.outcomes.map((outcome) => outcome.thinkingTokenCount ?? 0),
+    ...passed.map((outcome) => outcome.thinkingTokenCount ?? 0),
   );
   const rewarded = args.outcomes.map((outcome) => {
-    const normalizedCost = maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
+    const normalizedCost =
+      !outcome.testsPassed || maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
     const modelCallCount = outcome.modelCallCount ?? 0;
     const extraModelCalls = agentStepPenaltyCount(modelCallCount);
-    const normalizedAgentStepPenaltyCount = maximumAgentStepPenaltyCount === 0
-      ? 0
-      : extraModelCalls / maximumAgentStepPenaltyCount;
+    const normalizedAgentStepPenaltyCount =
+      !outcome.testsPassed || maximumAgentStepPenaltyCount === 0
+        ? 0
+        : extraModelCalls / maximumAgentStepPenaltyCount;
     const costPenalty = costPenaltyWeight * normalizedCost;
     const agentStepPenalty = agentStepPenaltyWeight * normalizedAgentStepPenaltyCount;
     const thinkingTokenCount = outcome.thinkingTokenCount ?? 0;
     // Normalized within the group, like cost: what is being priced is thinking
     // longer than the peers that faced the same task, not an absolute budget.
     const normalizedThinkingTokenCount =
-      maximumThinkingTokenCount === 0 ? 0 : thinkingTokenCount / maximumThinkingTokenCount;
+      !outcome.testsPassed || maximumThinkingTokenCount === 0
+        ? 0
+        : thinkingTokenCount / maximumThinkingTokenCount;
     const thinkingTokenPenalty = thinkingTokenPenaltyWeight * normalizedThinkingTokenCount;
     return {
       ...outcome,
