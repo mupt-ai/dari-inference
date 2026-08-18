@@ -1479,7 +1479,16 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             )
             for resolved in (hosted, assigned):
                 assert resolved is not None
-                assert resolved.provider_keys == {"openai": "personal-oauth-access"}
+                # The runtime looks keys up by the serving provider, so the
+                # subscription credential must resolve under both names.
+                assert resolved.provider_keys == {
+                    "openai": "personal-oauth-access",
+                    "openai-codex": "personal-oauth-access",
+                }
+                assert (
+                    resolved.provider_key_sources["openai-codex"]
+                    == resolved.provider_key_sources["openai"]
+                )
                 assert resolved.fast_models == ()
                 runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
                 assert runtime_config.provider == "openai-codex"
@@ -1515,7 +1524,8 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             )
             assert oauth_enabled_resolved is not None
             assert oauth_enabled_resolved.provider_keys == {
-                "openai": "personal-oauth-access"
+                "openai": "personal-oauth-access",
+                "openai-codex": "personal-oauth-access",
             }
 
             await credential_service.delete_credential(

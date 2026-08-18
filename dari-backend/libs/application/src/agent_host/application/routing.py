@@ -1227,8 +1227,14 @@ class ModelRouterService:
             api_key_id=api_key_id,
             attributed_user_id=attributed_user_id,
             enabled_models=routable_models,
-            provider_keys=self._resolved_provider_keys(active_credentials),
-            provider_key_sources=_provider_key_sources(active_credentials),
+            provider_keys=_with_subscription_provider_aliases(
+                self._resolved_provider_keys(active_credentials),
+                active_credentials,
+            ),
+            provider_key_sources=_with_subscription_provider_aliases(
+                _provider_key_sources(active_credentials),
+                active_credentials,
+            ),
             zdr=router.zdr,
             evals=tuple(
                 await self._resolved_router_evals(
@@ -2896,6 +2902,28 @@ def _model_configs_for_credentials(
         model_id: _model_config_for_oauth(config, oauth_providers)
         for model_id, config in model_configs.items()
     }
+
+
+def _with_subscription_provider_aliases[T](
+    mapping: dict[str, T],
+    credentials: dict[str, _StoredProviderCredential],
+) -> dict[str, T]:
+    """Mirror credential entries under the subscription serving provider.
+
+    _model_config_for_oauth rewrites a config's provider (openai ->
+    openai-codex) when the stored credential is a personal subscription, and
+    the runtime looks provider keys up by that serving provider, so the
+    resolution response must carry the credential under both names.
+    """
+    aliased = dict(mapping)
+    for provider, credential in credentials.items():
+        if (
+            provider == "openai"
+            and credential.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+            and provider in aliased
+        ):
+            aliased["openai-codex"] = aliased[provider]
+    return aliased
 
 
 def _model_config_for_oauth(
