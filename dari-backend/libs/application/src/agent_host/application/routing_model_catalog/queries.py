@@ -7,6 +7,10 @@ from collections.abc import Mapping, Sequence
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .execution import execution_config_from_entry
+from .live_prices import (
+    configs_with_live_openrouter_prices,
+    entries_with_live_openrouter_prices,
+)
 from .groups import groups_from_entries
 from .loader import (
     built_in_router_model_catalog_entries,
@@ -33,7 +37,9 @@ async def list_router_model_catalog(
     if organization_id is not None:
         records = list(await session.scalars(catalog_select(organization_id)))
         entries.extend(entry_from_record(record) for record in records)
-    return groups_from_entries(entries)
+    return groups_from_entries(
+        await entries_with_live_openrouter_prices(tuple(entries))
+    )
 
 
 async def router_model_ids(
@@ -97,7 +103,7 @@ async def router_model_execution_configs(
             (record.id, execution_config_from_entry(entry_from_record(record)))
             for record in records.values()
         )
-    return configs
+    return await configs_with_live_openrouter_prices(configs)
 
 
 async def normalize_model_provider_bindings(
