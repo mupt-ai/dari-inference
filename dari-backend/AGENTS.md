@@ -113,7 +113,7 @@ Normal Terraform apply flow is through GitHub Actions. Dev applies on push to `m
 - Keep branch history linear; do not create merge commits on feature branches.
 - Before reporting merge readiness, run the relevant tests/lint on a branch that can merge cleanly with latest `main`.
 - Before opening/updating a PR that touches this subproject, run `bash scripts/run_predeploy_checks.sh` from `dari-backend/` in an environment with required DB env vars, and fix formatter changes.
-- Keep canonical model identity and `average_output_tokens` in `config/router-model-catalog.json`; keep provider-specific execution metadata in `config/provider-model-mappings.json`. When adding a model, inherit `average_output_tokens` from the direct predecessor unless measured data justifies different values. Do not pick arbitrary per-level estimates.
+- Keep canonical model identity and `average_output_tokens` in `config/router-model-catalog.json`; keep provider-specific execution metadata in `config/provider-model-mappings.json`. Every provider mapping declares `native_model_id` explicitly — nothing derives it from the canonical ID at runtime. When adding a model, inherit `average_output_tokens` from the direct predecessor unless measured data justifies different values. Do not pick arbitrary per-level estimates.
 
 ## Current infra defaults
 
