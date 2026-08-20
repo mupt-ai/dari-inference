@@ -118,6 +118,7 @@ export type SelectModelArgs = {
   fallbackRequiresDifferentProvider?: boolean;
   executionProviderForModel?: (model: string) => string;
   imputeEvalScores?: boolean;
+  imputationReferenceEvals?: RouterEval[];
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -199,6 +200,7 @@ export async function selectModel(
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
     imputeEvalScores: args.imputeEvalScores,
+    imputationReferenceEvals: args.imputationReferenceEvals,
   });
   const runArgs: SelectorAdapterArgs = {
     ...args,

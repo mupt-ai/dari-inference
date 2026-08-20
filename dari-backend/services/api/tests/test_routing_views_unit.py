@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -663,6 +664,38 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert experiment_resolve.public_eval_catalog[0].description == (
         "Routing benchmark description."
     )
+
+    catalog_service.model_ids = None
+    imputation_resolve = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        ResolveRouterPayload(organization_id="org_123"),
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(result=replace(resolved, eval_score_imputation=True)),
+        eval_service=catalog_service,
+        cost_event_service=FakeCostEventService(),
+    )
+    assert catalog_service.model_ids == ("openai/gpt-5.6-sol",)
+    assert imputation_resolve.eval_score_imputation is True
+    assert imputation_resolve.public_eval_catalog is not None
+
+    empty_catalog_service = FakeEvalService(catalog_service.cards)
+    empty_imputation_resolve = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        ResolveRouterPayload(organization_id="org_123"),
+        internal_token="internal-token",
+        settings=settings,
+        session=object(),
+        service=FakeRouterService(
+            result=replace(resolved, eval_score_imputation=True, evals=())
+        ),
+        eval_service=empty_catalog_service,
+        cost_event_service=FakeCostEventService(),
+    )
+    assert empty_catalog_service.model_ids is None
+    assert empty_imputation_resolve.public_eval_catalog is None
+
     assert "source_kind" not in response.evals[0].model_dump()
     assert "source_kind" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()

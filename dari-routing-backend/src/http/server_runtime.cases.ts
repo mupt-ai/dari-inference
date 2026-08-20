@@ -5,6 +5,7 @@ import { buildProductionRoutingState } from "../context/routing_state";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import {
   createExperimentRoutedRuntimeReporter,
+  loadProductionRoutedRuntimeExperiment,
   RoutedRuntimeProviderSettledError,
   runExplicitRoutedInteraction,
   type SelectorAdapter,
@@ -294,6 +295,23 @@ test("injected selector drives the shared routed runtime and provider output nor
   expect(JSON.stringify(result)).not.toContain("sk-anthropic");
 });
 
+test("production routing state uses public evals only as imputation references", async () => {
+  const nextState = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "debug this" }],
+    },
+    credentials: twoModelCredentials({
+      eval_score_imputation: true,
+      evals: [selectedImputationEval()],
+      public_eval_catalog: [imputationCalibrationCard()],
+    }),
+  });
+
+  expectImputedSelectedEval(nextState.selectorInput.imported_evals);
+});
+
 test("production routing state validates internal Chat request shape", async () => {
   await expect(buildProductionRoutingState({
     routerId: "rtr_managed",
@@ -453,42 +471,20 @@ test("in-process speculative selector failures preserve settled provider usage",
   }
 });
 
-
-test("slm routing feeds public catalog evals into the selector input; custom does not", async () => {
-  const catalogCard = {
-    id: "eval_tb21",
-    name: "Terminal-Bench 2.1",
-    description: "Sandboxed terminal tasks.",
-    min_score: 0,
-    max_score: 100,
-    source_id: "src_vals",
-    source_name: "Vals AI",
-    source_url: "https://example.invalid/tb21",
-    harness: "leaderboard",
-    updated_at: "2026-07-17T00:00:00Z",
-    scores: [
-      {
-        model_id: "anthropic/claude-sonnet-4-6",
-        score: 80.5,
-        notes: null,
-        thinking_level: "medium",
-      },
-    ],
-  };
+test("imputation learns from unselected public evals without exposing them", async () => {
+  const calibrationCard = imputationCalibrationCard();
   const staleCard = {
-    ...catalogCard,
+    ...calibrationCard,
     id: "eval_stale",
     name: "Stale Card",
     updated_at: null,
   };
-  const seenEvalNames: string[] = [];
+  let importedEvals: Array<Record<string, unknown>> = [];
   const selectorAdapter: SelectorAdapter = async (args) => {
     const input = args.selectorInput as {
       imported_evals?: Array<Record<string, unknown>>;
     };
-    seenEvalNames.push(
-      ...(input.imported_evals ?? []).map((entry) => String(entry.name ?? entry.eval_name ?? "")),
-    );
+    importedEvals = input.imported_evals ?? [];
     return {
       decision: {
         selectedModel: "anthropic/claude-sonnet-4-6",
@@ -511,14 +507,132 @@ test("slm routing feeds public catalog evals into the selector input; custom doe
       messages: [{ role: "user", content: "hello catalog" }],
     }),
     credentials: twoModelCredentials({
-      public_eval_catalog: [catalogCard, staleCard],
+      eval_score_imputation: true,
+      evals: [selectedImputationEval()],
+      public_eval_catalog: [calibrationCard, staleCard],
     } as Partial<ResolvedRouter>),
     selectorBackend: testSelectorBackend(selectorAdapter),
   });
   expect(result.routing.selectedModel).toBe("anthropic/claude-sonnet-4-6");
-  expect(seenEvalNames).toContain("Terminal-Bench 2.1");
-  expect(seenEvalNames).not.toContain("Stale Card");
+  expectImputedSelectedEval(importedEvals);
 });
+
+test("runtime experiments preserve hidden calibration for custom source routers", async () => {
+  const selectedEval = selectedImputationEval();
+  const calibrationCard = imputationCalibrationCard();
+  const experiment = await loadProductionRoutedRuntimeExperiment({
+    routerId: "rtr_managed",
+    organizationId: "org_1",
+    frozenCredentials: twoModelCredentials({
+      routing_strategy: "custom",
+      eval_score_imputation: true,
+      public_eval_catalog: [calibrationCard],
+    }),
+  });
+  const stateArgs = {
+    request: {
+      model: "dari/routing",
+      messages: [{ role: "user" as const, content: "debug this" }],
+    },
+    evals: [selectedEval],
+    candidates: [
+      {
+        model: "anthropic/claude-sonnet-4-6",
+        reasoningEffort: "medium" as const,
+      },
+    ],
+  };
+
+  expect(experiment.sourceRoutingStrategy).toBe("custom");
+  const state = await experiment.buildRoutingState(stateArgs);
+  expectImputedSelectedEval(state.selectorInput.imported_evals);
+
+  let runtimeEvals: Array<Record<string, unknown>> = [];
+  const result = await experiment.runRoutedChatCompletion({
+    ...stateArgs,
+    selectorBackend: testSelectorBackend(async (args) => {
+      runtimeEvals = args.selectorInput.imported_evals;
+      return {
+        decision: {
+          selectedModel: "anthropic/claude-sonnet-4-6",
+          reasoningEffort: "medium",
+          reason: "test injected selector",
+        },
+        selectorModel: "grpo-test-selector",
+        candidates: args.candidates,
+        selectorInput: args.selectorInput,
+        selectorRequest: args.selectorRequest,
+        outputText: '{"action":"A"}',
+        usage: null,
+        latencyMs: Date.now() - args.startedAt,
+      };
+    }),
+  });
+  expect(result.routing.selectedModel).toBe("anthropic/claude-sonnet-4-6");
+  expectImputedSelectedEval(runtimeEvals);
+});
+
+function selectedImputationEval(): NonNullable<ResolvedRouter["evals"]>[number] {
+  return {
+    id: "eval_selected",
+    name: "Selected Eval",
+    description: null,
+    min_score: 0,
+    max_score: 100,
+    scores: [
+      {
+        model_id: "anthropic/claude-sonnet-4-6",
+        score: 80,
+        notes: null,
+        thinking_level: "high",
+      },
+    ],
+  };
+}
+
+function imputationCalibrationCard(): NonNullable<
+  ResolvedRouter["public_eval_catalog"]
+>[number] {
+  return {
+    id: "eval_calibration",
+    name: "Calibration Only",
+    description: "Supplies measured thinking-level ratios.",
+    min_score: 0,
+    max_score: 100,
+    source_id: "src_vals",
+    source_name: "Vals AI",
+    source_url: "https://example.invalid/calibration",
+    harness: "leaderboard",
+    updated_at: "2026-07-17T00:00:00Z",
+    scores: [
+      {
+        model_id: "anthropic/claude-sonnet-4-6",
+        score: 80,
+        notes: null,
+        thinking_level: "high",
+      },
+      {
+        model_id: "anthropic/claude-sonnet-4-6",
+        score: 60,
+        notes: null,
+        thinking_level: "medium",
+      },
+    ],
+  };
+}
+
+function expectImputedSelectedEval(evals: Array<Record<string, unknown>>): void {
+  expect(evals).toHaveLength(1);
+  expect(evals[0]?.["name"]).toBe("Selected Eval");
+  expect(evals[0]?.["scores"]).toEqual([
+    expect.objectContaining({
+      model_id: "anthropic/claude-sonnet-4-6",
+      thinking_level: "medium",
+      score: 60,
+      imputed: true,
+    }),
+  ]);
+}
 
 function twoModelCredentials(
   overrides: Partial<ResolvedRouter> = {},

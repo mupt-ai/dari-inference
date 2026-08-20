@@ -129,7 +129,10 @@ async def resolve_model_router(
         ):
             credit_exhausted = org_credits_exhausted
     public_eval_catalog = None
-    if payload.include_public_eval_catalog:
+    if payload.include_public_eval_catalog or (
+        resolved.eval_score_imputation and resolved.evals
+    ):
+        # Public evals calibrate imputation without becoming selector imports.
         public_eval_catalog = await eval_service.resolve_public_catalog(
             session,
             model_configs=resolved.model_configs,

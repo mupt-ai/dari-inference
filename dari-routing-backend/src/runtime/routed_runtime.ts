@@ -269,7 +269,6 @@ export async function loadProductionRoutedRuntimeExperiment(
     ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
     evals: stateArgs.evals,
     prefix_hits: stateArgs.prefixHits ?? [],
-    public_eval_catalog: undefined,
   });
 
   return {

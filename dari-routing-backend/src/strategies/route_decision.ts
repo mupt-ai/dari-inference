@@ -53,12 +53,10 @@ export async function routeDecision(
   const run = await selectModel({
     messages: args.selectorMessages,
     candidates: resolution.candidates,
-    evals: custom
-      ? credentials.evals ?? []
-      : [
-          ...(credentials.evals ?? []),
-          ...publicCatalogSelectorEvals(credentials.public_eval_catalog),
-        ],
+    evals: credentials.evals ?? [],
+    imputationReferenceEvals: credentials.eval_score_imputation === true
+      ? publicCatalogSelectorEvals(credentials.public_eval_catalog)
+      : undefined,
     previousDecision: args.previousDecision,
     costEstimates: resolution.costEstimates,
     sessionId: args.conversationId,
