@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from agent_host.contracts import (
+    RoutingSourceProtocol,
+    RoutingToolSkillEvidenceSource,
+)
+
 ToolSkillMode = Literal["tools", "skills"]
 MAX_ACTIVITY_ITEMS = 1000
 DEFAULT_SERIES_COUNT = 5
@@ -101,7 +106,15 @@ class RoutingToolSkillVersion:
 
 @dataclass(frozen=True, slots=True)
 class RoutingToolSkillSource:
-    source: str
+    source: RoutingToolSkillEvidenceSource
+    uses: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingToolSkillOrigin:
+    capability_id: str
+    source_protocol: RoutingSourceProtocol
+    evidence_source: RoutingToolSkillEvidenceSource
     uses: int
 
 
@@ -116,3 +129,4 @@ class RoutingToolSkillDetail:
     identities: tuple[RoutingToolSkillIdentity, ...]
     versions: tuple[RoutingToolSkillVersion, ...]
     sources: tuple[RoutingToolSkillSource, ...]
+    origins: tuple[RoutingToolSkillOrigin, ...] = ()

@@ -4,15 +4,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import cast
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from agent_host.db import RoutingRequest, RoutingToolSkillEvent
+from agent_host.contracts import (
+    RoutingSourceProtocol,
+    RoutingToolSkillEvidenceSource,
+)
 
 from .query import ActivityCriteria
 from .sql import activity_bucket_index
+from .tool_skill_grouping import tool_skill_group_column
 from .tool_skill_identities import (
     load_tool_skill_detail_identities,
     load_tool_skill_item_identities,
@@ -26,6 +32,7 @@ from .tool_skill_types import (
     RoutingToolSkillItem,
     RoutingToolSkillInventoryPage,
     RoutingToolSkillInventoryQuery,
+    RoutingToolSkillOrigin,
     RoutingToolSkillSeriesPoint,
     RoutingToolSkillSource,
     RoutingToolSkillVersion,
@@ -156,6 +163,11 @@ async def load_tool_skill_detail(
             else ()
         ),
         sources=await _load_sources(session, criteria, event_type, capability_id),
+        origins=(
+            await _load_origins(session, criteria, event_type, capability_id)
+            if mode == "skills"
+            else ()
+        ),
     )
 
 
@@ -242,13 +254,12 @@ async def _load_totals(
     criteria: ActivityCriteria,
     event_type: str,
 ) -> tuple[int, int]:
+    group_column = tool_skill_group_column(event_type)
     row = (
         await session.execute(
             select(
                 func.count(RoutingToolSkillEvent.id).label("total_uses"),
-                func.count(func.distinct(RoutingToolSkillEvent.capability_id)).label(
-                    "total_items"
-                ),
+                func.count(func.distinct(group_column)).label("total_items"),
             )
             .join(
                 RoutingRequest,
@@ -265,13 +276,14 @@ async def _load_item_rows(
     criteria: ActivityCriteria,
     event_type: str,
 ) -> list[_ToolSkillItemRow]:
+    group_column = tool_skill_group_column(event_type)
     rows = (
         await session.execute(
             _item_statement(criteria, event_type)
             .order_by(
                 func.count(RoutingToolSkillEvent.id).desc(),
                 func.max(RoutingToolSkillEvent.observed_name),
-                RoutingToolSkillEvent.capability_id,
+                group_column,
             )
             .limit(MAX_ACTIVITY_ITEMS)
         )
@@ -293,11 +305,10 @@ async def _load_item_row(
     event_type: str,
     capability_id: str,
 ) -> _ToolSkillItemRow | None:
+    group_column = tool_skill_group_column(event_type)
     row = (
         await session.execute(
-            _item_statement(criteria, event_type).where(
-                RoutingToolSkillEvent.capability_id == capability_id
-            )
+            _item_statement(criteria, event_type).where(group_column == capability_id)
         )
     ).one_or_none()
     if row is None:
@@ -314,9 +325,10 @@ def _item_statement(
     criteria: ActivityCriteria,
     event_type: str,
 ) -> Select[tuple[str, str, int, datetime]]:
+    group_column = tool_skill_group_column(event_type)
     return (
         select(
-            RoutingToolSkillEvent.capability_id,
+            group_column.label("capability_id"),
             func.max(RoutingToolSkillEvent.observed_name).label("observed_name"),
             func.count(RoutingToolSkillEvent.id).label("uses"),
             func.max(RoutingRequest.received_at).label("latest_at"),
@@ -326,7 +338,7 @@ def _item_statement(
             RoutingRequest.id == RoutingToolSkillEvent.routing_request_id,
         )
         .where(*criteria, RoutingToolSkillEvent.event_type == event_type)
-        .group_by(RoutingToolSkillEvent.capability_id)
+        .group_by(group_column)
     )
 
 
@@ -342,12 +354,13 @@ async def _load_series(
 ) -> tuple[RoutingToolSkillSeriesPoint, ...]:
     if not capability_ids:
         return ()
+    group_column = tool_skill_group_column(event_type)
     bucket_index = activity_bucket_index(session, start, bucket_seconds)
     rows = (
         await session.execute(
             select(
                 bucket_index.label("bucket_index"),
-                RoutingToolSkillEvent.capability_id,
+                group_column.label("capability_id"),
                 func.count(RoutingToolSkillEvent.id).label("uses"),
             )
             .join(
@@ -357,10 +370,10 @@ async def _load_series(
             .where(
                 *criteria,
                 RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id.in_(capability_ids),
+                group_column.in_(capability_ids),
             )
-            .group_by(bucket_index, RoutingToolSkillEvent.capability_id)
-            .order_by(bucket_index, RoutingToolSkillEvent.capability_id)
+            .group_by(bucket_index, group_column)
+            .order_by(bucket_index, group_column)
         )
     ).all()
     return tuple(
@@ -381,6 +394,7 @@ async def _load_versions(
     event_type: str,
     capability_id: str,
 ) -> tuple[RoutingToolSkillVersion, ...]:
+    group_column = tool_skill_group_column(event_type)
     rows = (
         await session.execute(
             select(
@@ -395,7 +409,7 @@ async def _load_versions(
             .where(
                 *criteria,
                 RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id == capability_id,
+                group_column == capability_id,
             )
             .group_by(RoutingToolSkillEvent.skill_version)
             .order_by(func.max(RoutingRequest.received_at).desc())
@@ -417,6 +431,7 @@ async def _load_sources(
     event_type: str,
     capability_id: str,
 ) -> tuple[RoutingToolSkillSource, ...]:
+    group_column = tool_skill_group_column(event_type)
     rows = (
         await session.execute(
             select(
@@ -430,7 +445,7 @@ async def _load_sources(
             .where(
                 *criteria,
                 RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id == capability_id,
+                group_column == capability_id,
             )
             .group_by(RoutingToolSkillEvent.evidence_source)
             .order_by(
@@ -441,7 +456,58 @@ async def _load_sources(
     ).all()
     return tuple(
         RoutingToolSkillSource(
-            source=str(row.evidence_source),
+            source=cast(RoutingToolSkillEvidenceSource, str(row.evidence_source)),
+            uses=int(row.uses or 0),
+        )
+        for row in rows
+    )
+
+
+async def _load_origins(
+    session: AsyncSession,
+    criteria: ActivityCriteria,
+    event_type: str,
+    capability_id: str,
+) -> tuple[RoutingToolSkillOrigin, ...]:
+    group_column = tool_skill_group_column(event_type)
+    rows = (
+        await session.execute(
+            select(
+                RoutingToolSkillEvent.capability_id,
+                RoutingRequest.source_protocol,
+                RoutingToolSkillEvent.evidence_source,
+                func.count(RoutingToolSkillEvent.id).label("uses"),
+            )
+            .join(
+                RoutingRequest,
+                RoutingRequest.id == RoutingToolSkillEvent.routing_request_id,
+            )
+            .where(
+                *criteria,
+                RoutingToolSkillEvent.event_type == event_type,
+                group_column == capability_id,
+            )
+            .group_by(
+                RoutingToolSkillEvent.capability_id,
+                RoutingRequest.source_protocol,
+                RoutingToolSkillEvent.evidence_source,
+            )
+            .order_by(
+                func.count(RoutingToolSkillEvent.id).desc(),
+                RoutingToolSkillEvent.capability_id,
+                RoutingRequest.source_protocol,
+                RoutingToolSkillEvent.evidence_source,
+            )
+        )
+    ).all()
+    return tuple(
+        RoutingToolSkillOrigin(
+            capability_id=str(row.capability_id),
+            source_protocol=cast(RoutingSourceProtocol, str(row.source_protocol)),
+            evidence_source=cast(
+                RoutingToolSkillEvidenceSource,
+                str(row.evidence_source),
+            ),
             uses=int(row.uses or 0),
         )
         for row in rows

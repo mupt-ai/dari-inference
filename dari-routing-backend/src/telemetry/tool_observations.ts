@@ -25,8 +25,9 @@ export type ToolSkillEventReport = {
   skill_version: null;
   evidence_source:
     | "model_tool_call"
-    | "codex_explicit_injection"
-    | "anthropic_skill_activation";
+    | "skill_content_injection"
+    | "skill_command_expansion"
+    | "skill_tool_activation";
   ordinal: number;
 };
 

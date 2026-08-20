@@ -67,7 +67,7 @@ function observation(name: string): SkillObservation {
     toolCallId: null,
     capabilityId: `${CAPABILITY_PREFIX}${name}`,
     observedName: name,
-    evidenceSource: "codex_explicit_injection",
+    evidenceSource: "skill_content_injection",
   };
 }
 

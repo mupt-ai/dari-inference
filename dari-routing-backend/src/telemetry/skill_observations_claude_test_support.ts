@@ -100,7 +100,10 @@ export function availableSkills(...names: string[]): string {
 export function skillEvent(
   name: string,
   capabilityId: string,
-  evidenceSource: "codex_explicit_injection" | "anthropic_skill_activation",
+  evidenceSource:
+    | "skill_content_injection"
+    | "skill_command_expansion"
+    | "skill_tool_activation",
   ordinal: number,
 ) {
   return {

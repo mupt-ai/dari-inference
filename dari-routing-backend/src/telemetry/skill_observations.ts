@@ -1,13 +1,19 @@
 import type { InteractionRequest } from "../interaction/types";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import { piStyleExplicitSkillObservations } from "./skill_observations_chat";
 import { claudeSkillObservations } from "./skill_observations_claude";
 import { codexExplicitSkillObservations } from "./skill_observations_codex";
+
+export type SkillEvidenceSource =
+  | "skill_content_injection"
+  | "skill_command_expansion"
+  | "skill_tool_activation";
 
 export type SkillObservation = {
   toolCallId: string | null;
   capabilityId: string;
   observedName: string;
-  evidenceSource: "codex_explicit_injection" | "anthropic_skill_activation";
+  evidenceSource: SkillEvidenceSource;
 };
 
 export function inputSkillObservations(args: {
@@ -16,6 +22,12 @@ export function inputSkillObservations(args: {
   limit: number;
 }): SkillObservation[] {
   if (args.limit <= 0) return [];
+  if (
+    args.request.requestPurpose === undefined
+    && args.request.sourceProtocol === "openai_chat"
+  ) {
+    return piStyleExplicitSkillObservations(args.request, args.limit);
+  }
   if (
     args.request.requestPurpose === undefined
     && args.request.sourceProtocol === "openai_responses"

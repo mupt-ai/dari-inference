@@ -388,7 +388,7 @@ that the tool executed or succeeded.
 
 The list endpoint returns:
 
-- exact tool or skill identities ranked by use count;
+- exact tool identities or normalized skill names ranked by use count;
 - request-time person/shared-key attribution inherited through the parent
   `routing_requests` row;
 - nonzero time-series buckets for the five highest-volume items by default, or
@@ -397,8 +397,12 @@ The list endpoint returns:
 
 The detail endpoint returns one item's focused series, complete person/key
 breakdown, and evidence sources. Skill detail also includes explicitly supplied
-versions. Both endpoints apply the same selected source-protocol set as the
-other Activity tabs and default to all supported protocols.
+versions plus the exact capability ID, source protocol, and evidence mechanism
+for each contributing origin. Skills with the same exact normalized name are
+grouped across harnesses; their harness-scoped capability IDs remain available
+only in this origin breakdown. Both endpoints apply the same selected
+source-protocol set as the other Activity tabs and default to all supported
+protocols.
 
 Skill use is recorded only from explicit current-turn harness evidence:
 
@@ -433,16 +437,22 @@ Skill use is recorded only from explicit current-turn harness evidence:
   launch is also counted from Claude's exact command, status, catalog, and
   structured `<forked-skill-launch>` evidence. Print-mode direct fork-context
   preload has no equally reliable name marker and remains excluded.
+- Chat Completions counts an exact current-turn Pi-style `/skill:name`
+  expansion: a full `<skill name="..." location="...">` message with Pi's
+  relative-reference header, nonempty instructions, and optional arguments.
+  The signal is intentionally harness-unattributed because Chat Completions
+  does not carry a validated Pi identity. Ordinary skill prose, partial
+  wrappers, and historical expansions on tool continuations are excluded.
 
 Availability catalogs, declared tools, prompt-text mentions, skill-like tool
 names, failed activation attempts, historical full-context replay, and generic
 Responses or Messages clients are not counted. Codex automatic filesystem
 skill loading and print-mode direct Claude Code fork-context skill preload
 currently have no unambiguous provider-visible current-turn marker, so they
-remain excluded.
-Chat Completions has no built-in harness skill signal and remains excluded.
-All skill rows retain the evidence source that proved the use; neither harness
-currently supplies a reliable skill version, so `skill_version` remains null.
+remain excluded. All skill rows retain the mechanism that proved the use:
+`skill_content_injection`, `skill_command_expansion`, or
+`skill_tool_activation`. Codex, Claude Code, and Pi do not currently supply a
+reliable skill version, so `skill_version` remains null.
 These signals support operational analytics; recognizing a harness and its
 wire structure is not authentication and must not be used as billing evidence.
 

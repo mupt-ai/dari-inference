@@ -79,9 +79,16 @@ export type RoutingToolSkillVersion = {
 
 export type RoutingToolSkillEvidenceSource =
   | "model_tool_call"
-  | "chat_skill_loader_tool"
-  | "codex_explicit_injection"
-  | "anthropic_skill_activation";
+  | "skill_content_injection"
+  | "skill_command_expansion"
+  | "skill_tool_activation";
+
+export type RoutingToolSkillOrigin = {
+  capability_id: string;
+  source_protocol: RoutingActivitySourceProtocol;
+  evidence_source: RoutingToolSkillEvidenceSource;
+  uses: number;
+};
 
 export type RoutingToolSkillDetail = {
   from_at: string;
@@ -96,6 +103,7 @@ export type RoutingToolSkillDetail = {
     source: RoutingToolSkillEvidenceSource;
     uses: number;
   }>;
+  origins: RoutingToolSkillOrigin[];
 };
 
 export type RoutingToolSkillActivityFilters = RoutingActivityOverviewFilters & {

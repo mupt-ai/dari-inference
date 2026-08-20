@@ -6,7 +6,10 @@ import type {
   InteractionToolCall,
   InteractionToolResult,
 } from "../interaction/types";
-import type { SkillObservation } from "./skill_observations";
+import type {
+  SkillEvidenceSource,
+  SkillObservation,
+} from "./skill_observations";
 
 const MAX_CAPABILITY_ID_CHARS = 512;
 const MAX_SKILL_NAME_CHARS = 512;
@@ -45,7 +48,7 @@ function directSkillObservations(
   const availableSkills = availableSkillNames(request);
   return directSkillNames(message, availableSkills)
     .slice(0, limit)
-    .map((name) => observation(name, null));
+    .map((name) => observation(name, null, "skill_command_expansion"));
 }
 
 function confirmedSkillObservations(
@@ -94,7 +97,11 @@ function confirmedSkillObservations(
               availableSkills,
             );
           if (!redundantDirectInvocation && group.length < remaining) {
-            group.push(observation(call.name, item.callId));
+            group.push(observation(
+              call.name,
+              item.callId,
+              "skill_tool_activation",
+            ));
           }
         }
         inlineCount += 1;
@@ -103,7 +110,11 @@ function confirmedSkillObservations(
       if (isForkedSkillResult(output, call.name)) {
         forkedCount += 1;
         if (group.length < remaining) {
-          group.push(observation(call.name, item.callId));
+          group.push(observation(
+            call.name,
+            item.callId,
+            "skill_tool_activation",
+          ));
         }
       }
     }
@@ -481,12 +492,13 @@ function exactTagValue(line: string, tag: string): string | undefined {
 function observation(
   name: string,
   toolCallId: string | null,
+  evidenceSource: SkillEvidenceSource,
 ): SkillObservation {
   return {
     toolCallId,
     capabilityId: `${CAPABILITY_PREFIX}${name}`,
     observedName: name,
-    evidenceSource: "anthropic_skill_activation",
+    evidenceSource,
   };
 }
 

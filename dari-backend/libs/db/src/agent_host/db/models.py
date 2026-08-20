@@ -1595,8 +1595,8 @@ class RoutingToolSkillEvent(Base):
         ),
         CheckConstraint(
             "evidence_source in "
-            "('model_tool_call', 'chat_skill_loader_tool', "
-            "'codex_explicit_injection', 'anthropic_skill_activation')",
+            "('model_tool_call', 'skill_content_injection', "
+            "'skill_command_expansion', 'skill_tool_activation')",
             name="ck_routing_tool_skill_events_source_valid",
         ),
         CheckConstraint(
@@ -1612,6 +1612,11 @@ class RoutingToolSkillEvent(Base):
             "ix_routing_tool_skill_events_type_capability",
             "event_type",
             "capability_id",
+        ),
+        Index(
+            "ix_routing_tool_skill_events_type_observed_name",
+            "event_type",
+            "observed_name",
         ),
         Index(
             "ix_routing_tool_skill_events_exchange_context_call",

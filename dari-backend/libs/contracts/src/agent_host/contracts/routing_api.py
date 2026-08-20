@@ -46,9 +46,9 @@ RoutingRequestBlobFormat = Literal[
 RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
-    "chat_skill_loader_tool",
-    "codex_explicit_injection",
-    "anthropic_skill_activation",
+    "skill_content_injection",
+    "skill_command_expansion",
+    "skill_tool_activation",
 ]
 RoutingToolSkillMode = Literal["tools", "skills"]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10

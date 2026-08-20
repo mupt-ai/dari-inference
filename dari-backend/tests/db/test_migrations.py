@@ -7,7 +7,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def render_upgrade_sql() -> str:
+def render_migration_sql(*command: str) -> str:
     env = os.environ | {
         "DATABASE_URL": "postgresql://agent_host_app:agent_host_dev@localhost/agent_host",
     }
@@ -18,9 +18,7 @@ def render_upgrade_sql() -> str:
             "alembic",
             "-c",
             "libs/db/alembic.ini",
-            "upgrade",
-            "head",
-            "--sql",
+            *command,
         ],
         capture_output=True,
         check=True,
@@ -29,6 +27,32 @@ def render_upgrade_sql() -> str:
         text=True,
     )
     return result.stdout
+
+
+def render_upgrade_sql() -> str:
+    return render_migration_sql("upgrade", "head", "--sql")
+
+
+def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() -> None:
+    sql = render_migration_sql(
+        "downgrade",
+        "24fd6164b476:2d7cd679e9ae",
+        "--sql",
+    )
+
+    conversion = "UPDATE routing_tool_skill_events SET evidence_source = CASE"
+    restored_constraint = (
+        "ALTER TABLE routing_tool_skill_events ADD CONSTRAINT "
+        "ck_routing_tool_skill_events_source_valid"
+    )
+    assert conversion in sql
+    assert "WHEN evidence_source = 'skill_content_injection'" in sql
+    assert "THEN 'codex_explicit_injection'" in sql
+    assert "WHEN evidence_source = 'skill_tool_activation'" in sql
+    assert "THEN 'anthropic_skill_activation'" in sql
+    assert "WHEN evidence_source = 'skill_command_expansion'" in sql
+    assert "THEN 'chat_skill_loader_tool'" in sql
+    assert sql.index(conversion) < sql.index(restored_constraint)
 
 
 def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:

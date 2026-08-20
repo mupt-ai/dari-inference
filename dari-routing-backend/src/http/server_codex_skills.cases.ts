@@ -54,7 +54,7 @@ test("codex responses report explicit current-turn skill injections", async () =
     capability_id: "codex:name:code-review",
     observed_name: "code-review",
     skill_version: null,
-    evidence_source: "codex_explicit_injection",
+    evidence_source: "skill_content_injection",
     ordinal: 0,
   }]);
 });
@@ -92,7 +92,7 @@ test("codex responses use tagged current-turn skill evidence without prompt synt
     capability_id: "codex:name:code-review",
     observed_name: "code-review",
     skill_version: null,
-    evidence_source: "codex_explicit_injection",
+    evidence_source: "skill_content_injection",
     ordinal: 0,
   }]);
 });

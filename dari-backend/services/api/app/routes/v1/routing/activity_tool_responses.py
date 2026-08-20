@@ -15,6 +15,7 @@ from agent_host.contracts import (
     RoutingToolSkillIdentityResponseBody,
     RoutingToolSkillInventoryResponseBody,
     RoutingToolSkillItemResponseBody,
+    RoutingToolSkillOriginResponseBody,
     RoutingToolSkillSeriesPointResponseBody,
     RoutingToolSkillSourceResponseBody,
     RoutingToolSkillTopIdentityResponseBody,
@@ -102,6 +103,13 @@ def tool_skill_detail_response(
                 from_attributes=True,
             )
             for source in detail.sources
+        ],
+        origins=[
+            RoutingToolSkillOriginResponseBody.model_validate(
+                origin,
+                from_attributes=True,
+            )
+            for origin in detail.origins
         ],
     )
 

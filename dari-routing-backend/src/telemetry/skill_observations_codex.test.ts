@@ -313,7 +313,7 @@ test("Codex scans a large trailing user group without replaying old wrappers", (
     toolCallId: null,
     capabilityId: "codex:name:probe",
     observedName: "probe",
-    evidenceSource: "codex_explicit_injection",
+    evidenceSource: "skill_content_injection",
   }]);
 });
 
@@ -396,7 +396,7 @@ function skillEvent(name: string, ordinal: number) {
     capability_id: `codex:name:${name}`,
     observed_name: name,
     skill_version: null,
-    evidence_source: "codex_explicit_injection" as const,
+    evidence_source: "skill_content_injection" as const,
     ordinal,
   };
 }

@@ -42,7 +42,7 @@ test("Claude Code direct skill commands report exact activation evidence", async
     capability_id: "claude:name:code-review",
     observed_name: "code-review",
     skill_version: null,
-    evidence_source: "anthropic_skill_activation",
+    evidence_source: "skill_command_expansion",
     ordinal: 0,
   }]);
 });
@@ -82,7 +82,7 @@ test("Claude Code direct skills omit command arguments when none were supplied",
     capability_id: "claude:name:code-review",
     observed_name: "code-review",
     skill_version: null,
-    evidence_source: "anthropic_skill_activation",
+    evidence_source: "skill_command_expansion",
     ordinal: 0,
   }]);
 });
@@ -184,7 +184,7 @@ test("Claude Code reports automatic skills only after successful harness activat
       capability_id: "claude:name:frontend-design",
       observed_name: "frontend-design",
       skill_version: null,
-      evidence_source: "anthropic_skill_activation",
+      evidence_source: "skill_tool_activation",
       ordinal: 0,
     }],
   });
@@ -294,7 +294,7 @@ test("Claude Code correlates grouped parallel automatic skill activations", asyn
         tool_call_id: "toolu_skill_parallel_1",
         capability_id: "claude:name:code-review",
         observed_name: "code-review",
-        evidence_source: "anthropic_skill_activation",
+        evidence_source: "skill_tool_activation",
         ordinal: 0,
       },
       {
@@ -302,7 +302,7 @@ test("Claude Code correlates grouped parallel automatic skill activations", asyn
         tool_call_id: "toolu_skill_parallel_2",
         capability_id: "claude:name:frontend-review",
         observed_name: "frontend-review",
-        evidence_source: "anthropic_skill_activation",
+        evidence_source: "skill_tool_activation",
         ordinal: 1,
       },
     ],
@@ -353,7 +353,7 @@ test("Claude Code correlates completed fork-context skill activations", async ()
       tool_call_id: "toolu_fork_1",
       capability_id: "claude:name:dari-fork-probe",
       observed_name: "dari-fork-probe",
-      evidence_source: "anthropic_skill_activation",
+      evidence_source: "skill_tool_activation",
       ordinal: 0,
     }],
   });

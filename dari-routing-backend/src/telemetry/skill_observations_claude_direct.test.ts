@@ -32,7 +32,7 @@ test("records exact Claude Code direct skill command envelopes", () => {
     skillEvent(
       "plugin:review",
       "claude:name:plugin:review",
-      "anthropic_skill_activation",
+      "skill_command_expansion",
       0,
     ),
   ]);
@@ -56,7 +56,7 @@ test("records Claude Code direct skills when the harness omits empty arguments",
   });
 
   expect(emitted).toEqual([
-    skillEvent("probe", "claude:name:probe", "anthropic_skill_activation", 0),
+    skillEvent("probe", "claude:name:probe", "skill_command_expansion", 0),
   ]);
 });
 
@@ -122,7 +122,7 @@ test("records legacy Claude command files corroborated by the skill catalog", ()
     skillEvent(
       "legacy-probe",
       "claude:name:legacy-probe",
-      "anthropic_skill_activation",
+      "skill_command_expansion",
       0,
     ),
   ]);
@@ -259,7 +259,7 @@ test("records an exact direct background skill launch from Claude Code", () => {
     skillEvent(
       "fork-probe",
       "claude:name:fork-probe",
-      "anthropic_skill_activation",
+      "skill_command_expansion",
       0,
     ),
   ]);
@@ -362,7 +362,7 @@ test("records direct Claude directory-scoped skill activations", () => {
     skillEvent(
       "apps/web:deploy",
       "claude:name:apps/web:deploy",
-      "anthropic_skill_activation",
+      "skill_command_expansion",
       0,
     ),
   ]);

@@ -80,7 +80,7 @@ test("successful Claude Code Skill results become correlated skill uses", () => 
     capability_id: "claude:name:frontend-design",
     observed_name: "frontend-design",
     skill_version: null,
-    evidence_source: "anthropic_skill_activation",
+    evidence_source: "skill_tool_activation",
     ordinal: 0,
   }]);
 });
@@ -407,7 +407,7 @@ test("records a correlated completed Claude fork-context skill", () => {
     capability_id: "claude:name:dari-fork-probe",
     observed_name: "dari-fork-probe",
     skill_version: null,
-    evidence_source: "anthropic_skill_activation",
+    evidence_source: "skill_tool_activation",
     ordinal: 0,
   }]);
 });

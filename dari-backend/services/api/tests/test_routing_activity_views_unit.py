@@ -42,6 +42,7 @@ from agent_host.application import (
     RoutingToolSkillIdentity,
     RoutingToolSkillIdentityApiKey,
     RoutingToolSkillItem,
+    RoutingToolSkillOrigin,
     RoutingToolSkillSeriesPoint,
     RoutingToolSkillSource,
     RoutingToolSkillTopIdentity,
@@ -499,7 +500,15 @@ def _tool_skill_detail() -> RoutingToolSkillDetail:
         ),
         sources=(
             RoutingToolSkillSource(
-                source="codex_explicit_injection",
+                source="skill_content_injection",
+                uses=3,
+            ),
+        ),
+        origins=(
+            RoutingToolSkillOrigin(
+                capability_id="codex:name:implementation-journal",
+                source_protocol="openai_responses",
+                evidence_source="skill_content_injection",
                 uses=3,
             ),
         ),
@@ -793,7 +802,9 @@ async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
     assert response.item.observed_name == "Implementation Journal"
     assert response.identities[0].api_keys[0].id == "oak_123"
     assert response.versions[0].version == "sha256:example"
-    assert response.sources[0].source == "codex_explicit_injection"
+    assert response.sources[0].source == "skill_content_injection"
+    assert response.origins[0].capability_id == ("codex:name:implementation-journal")
+    assert response.origins[0].source_protocol == "openai_responses"
 
 
 @pytest.mark.asyncio

@@ -77,6 +77,7 @@ test("keeps the inventory visible when activity metrics fail", async () => {
   }));
   mock.module("@/routes/observability/activityMetrics", () => ({
     formatPercent: (value: number) => String(value),
+    formatShortDate: (value: string) => value,
   }));
   mock.module("@/routes/observability/activityFilterState", () => ({
     activityFilterSearchParams,

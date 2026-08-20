@@ -9,6 +9,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import type {
   RoutingToolSkillDetail,
   RoutingToolSkillItem,
@@ -48,6 +49,9 @@ export function ToolSkillDetailSheet({
 }) {
   if (!item) return null;
   const isTools = mode === "tools";
+  const hasObservedVersions = detail?.versions.some(
+    (version) => version.version !== null,
+  ) ?? false;
   const Icon = isTools ? Wrench : BookOpen;
 
   return (
@@ -77,7 +81,7 @@ export function ToolSkillDetailSheet({
               <SheetDescription className="mt-1 text-xs text-pretty">
                 {isTools
                   ? "Model-emitted tool usage by assigned person and shared API key."
-                  : `${item.capability_id} · Explicitly observed skill use by assigned person and shared API key.`}
+                  : "Explicitly observed skill use by assigned person and shared API key."}
               </SheetDescription>
             </div>
           </div>
@@ -192,11 +196,11 @@ export function ToolSkillDetailSheet({
 
           {!isTools && detail ? (
             <div className="grid gap-6 border-t border-border pt-5 sm:grid-cols-2">
-              <section>
-                <h3 className="text-xs font-medium">Observed Versions</h3>
-                <div className="mt-3 divide-y divide-border border-y border-border text-xs">
-                  {detail.versions.length ? (
-                    detail.versions.map((version) => (
+              {hasObservedVersions ? (
+                <section>
+                  <h3 className="text-xs font-medium">Observed Versions</h3>
+                  <div className="mt-3 divide-y divide-border border-y border-border text-xs">
+                    {detail.versions.map((version) => (
                       <div
                         key={version.version ?? "unversioned"}
                         className="flex items-center justify-between gap-4 py-2.5"
@@ -208,12 +212,10 @@ export function ToolSkillDetailSheet({
                           {version.uses}
                         </span>
                       </div>
-                    ))
-                  ) : (
-                    <p className="py-4 text-muted-foreground">No Version Evidence</p>
-                  )}
-                </div>
-              </section>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
 
               <section>
                 <h3 className="text-xs font-medium">Evidence Sources</h3>
@@ -228,6 +230,34 @@ export function ToolSkillDetailSheet({
                       </span>
                       <span className="tabular-nums text-foreground">
                         {source.uses}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <section className={cn(hasObservedVersions && "sm:col-span-2")}>
+                <h3 className="text-xs font-medium">Skill Origins</h3>
+                <div className="mt-3 divide-y divide-border border-y border-border text-xs">
+                  {detail.origins.map((origin) => (
+                    <div
+                      key={`${origin.capability_id}:${origin.source_protocol}:${origin.evidence_source}`}
+                      className="flex min-w-0 items-center justify-between gap-4 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div
+                          className="truncate font-mono text-[11px] text-foreground"
+                          title={origin.capability_id}
+                        >
+                          {origin.capability_id}
+                        </div>
+                        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                          {activitySourceProtocolLabel(origin.source_protocol)} ·{" "}
+                          {sourceLabel(origin.evidence_source)}
+                        </div>
+                      </div>
+                      <span className="shrink-0 tabular-nums text-foreground">
+                        {origin.uses}
                       </span>
                     </div>
                   ))}
@@ -255,9 +285,9 @@ function DetailMetric({ label, value }: { label: string; value: string }) {
 function sourceLabel(source: RoutingToolSkillEvidenceSource): string {
   const labels: Record<RoutingToolSkillEvidenceSource, string> = {
     model_tool_call: "Model Tool Call",
-    chat_skill_loader_tool: "Skill Loader Tool",
-    codex_explicit_injection: "Codex Explicit Injection",
-    anthropic_skill_activation: "Anthropic Skill Activation",
+    skill_content_injection: "Skill Content Injection",
+    skill_command_expansion: "Skill Command Expansion",
+    skill_tool_activation: "Skill Tool Activation",
   };
   return labels[source];
 }
