@@ -41,7 +41,7 @@ export function codexExplicitSkillObservations(
       const injection = skillInjectionKey(skill);
       if (
         (
-          message.clientTurnId === currentTurnId
+          message.clientTurnId?.toLowerCase() === currentTurnId.toLowerCase()
           || (
             message.clientTurnId === undefined
             && mentionedNames.has(skill.name)

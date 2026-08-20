@@ -57,6 +57,25 @@ test("Codex accepts current-turn tagged skill wrappers without prompt syntax", (
   expect(emitted).toEqual([skillEvent("review", 0)]);
 });
 
+test("Codex matches item turn UUIDs regardless of letter casing", () => {
+  const uppercaseTurnId = CODEX.userTurnId!.toUpperCase();
+  const emitted = events({
+    request: request([
+      message("user", [{ type: "text", text: "Review this change" }], uppercaseTurnId),
+      codexSkill(
+        "review",
+        "/repo/review/SKILL.md",
+        "Instructions",
+        uppercaseTurnId,
+      ),
+    ]),
+    output: output(),
+    identity: CODEX,
+  });
+
+  expect(emitted).toEqual([skillEvent("review", 0)]);
+});
+
 test("Codex reconciles mixed tagged and mention-correlated wrappers in wire order", () => {
   const emitted = events({
     request: request([
