@@ -7,6 +7,14 @@ import type {
   RoutingToolSkillItem,
 } from "../src/lib/routingToolSkills";
 
+const activityMetrics = await import(
+  "../src/routes/observability/activityMetrics"
+);
+const routingActivitySources = await import(
+  "../src/lib/routingActivitySources"
+);
+const utils = await import("../src/lib/utils");
+
 mock.module("@/components/ui/sheet", () => ({
   Sheet: ({ children }: { children: ReactNode }) => <>{children}</>,
   SheetContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -17,21 +25,9 @@ mock.module("@/components/ui/sheet", () => ({
 mock.module("@/components/ui/skeleton", () => ({
   Skeleton: () => <span>Loading</span>,
 }));
-mock.module("@/lib/routingActivitySources", () => ({
-  activitySourceProtocolLabel: (source: string) => ({
-    openai_chat: "Chat Completions",
-    openai_responses: "OpenAI Responses",
-    anthropic_messages: "Anthropic Messages",
-  })[source] ?? source,
-}));
-mock.module("@/lib/utils", () => ({
-  cn: (...values: Array<string | false | null | undefined>) =>
-    values.filter(Boolean).join(" "),
-}));
-mock.module("@/routes/observability/activityMetrics", () => ({
-  formatPercent: (value: number) => `${value * 100}%`,
-  formatShortDate: (value: string) => value,
-}));
+mock.module("@/lib/routingActivitySources", () => routingActivitySources);
+mock.module("@/lib/utils", () => utils);
+mock.module("@/routes/observability/activityMetrics", () => activityMetrics);
 mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
   ToolSkillTrendChart: () => <div>Trend</div>,
 }));
