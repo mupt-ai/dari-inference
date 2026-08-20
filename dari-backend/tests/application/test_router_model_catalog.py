@@ -103,31 +103,33 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
 
     assert config.alias == "default"
     assert config.eval_ids == (
-        "evl_public_aa_terminalbench_hard",
-        "evl_public_vals_terminal_bench_2_1",
-        "evl_public_aa_itbench",
-        "evl_public_aa_tau2_telecom",
-        "evl_public_aa_scicode",
-        "evl_public_vals_live_code_bench",
-        "evl_public_vals_swe_bench_verified",
-        "evl_public_vals_vibe_code_bench",
-        "evl_public_aa_intelligence_index",
         "evl_public_aa_long_context_reasoning",
+        "evl_public_designarena_code_overall",
+        "evl_public_aa_intelligence_index",
+        "evl_public_designarena_data_viz",
+        "evl_public_designarena_website",
+        "evl_public_aa_hle",
+        "evl_public_vals_terminal_bench_2_1",
+        "evl_public_vals_vibe_code_bench",
+        "evl_public_aa_gdpval",
+        "evl_public_aa_scicode",
     )
     assert config.enabled_models == (
+        "openai/gpt-5.6-luna",
         "openai/gpt-5.6-sol",
         "zai-org/GLM-5.2",
-        "deepseek-ai/DeepSeek-V4-Flash-0731",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
+        "openai/gpt-5.6-luna": ("medium",),
+        "openai/gpt-5.6-sol": ("medium", "xhigh"),
         "zai-org/GLM-5.2": ("high",),
-        "deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),
     }
     assert config.speculative_routing is True
-    assert config.model_fallback_enabled is False
-    assert config.personal_oauth_enabled is True
-    assert config.personal_oauth_fallback_enabled is True
+    assert config.primary_retries == 3
+    assert config.model_fallback_enabled is True
+    assert config.personal_oauth_enabled is False
+    assert config.personal_oauth_fallback_enabled is False
+    assert config.eval_score_imputation is True
 
 
 def test_initial_router_configuration_rejects_invalid_policy_catalogs(
