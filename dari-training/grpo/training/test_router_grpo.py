@@ -195,7 +195,7 @@ class RouterGrpoTest(unittest.TestCase):
             vocab = 8
 
             def __init__(self):
-                self.parameter = torch.nn.Parameter(torch.zeros(()))
+                self.parameter = torch.nn.Parameter(torch.tensor(0.03))
 
             def parameters(self):
                 return iter([self.parameter])
@@ -213,7 +213,7 @@ class RouterGrpoTest(unittest.TestCase):
                 signature = torch.cumsum(ids * (positions + 1.0), dim=1)
                 kept = signature[:, -logits_to_keep:]
                 vocab_offsets = torch.arange(self.vocab, dtype=torch.float32).view(1, 1, -1)
-                logits = kept.unsqueeze(-1) * 0.03 + vocab_offsets * 0.2 + self.parameter
+                logits = kept.unsqueeze(-1) * vocab_offsets * self.parameter + vocab_offsets * 0.2
                 return type("Output", (), {"logits": logits})()
 
         model = CausalFake()
@@ -244,6 +244,15 @@ class RouterGrpoTest(unittest.TestCase):
                 forced_thinking_suffix_token_count=request.forced_thinking_suffix_token_count,
             )
             torch.testing.assert_close(batched_row, sequential, rtol=1e-6, atol=1e-6)
+            batched_gradient = torch.autograd.grad(
+                batched_row.sum(), model.parameter, retain_graph=True
+            )[0]
+            sequential_gradient = torch.autograd.grad(
+                sequential.sum(), model.parameter, retain_graph=True
+            )[0]
+            torch.testing.assert_close(
+                batched_gradient, sequential_gradient, rtol=1e-5, atol=1e-5
+            )
             loss_batched, clip_batched = clipped_grpo_loss(
                 batched_row,
                 sequential.detach(),
