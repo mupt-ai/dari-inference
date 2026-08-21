@@ -147,10 +147,10 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "fast_models": [],
         "model_prices": {
             "openai/gpt-5.6-sol": {
-                "input": 5.0,
-                "output": 30.0,
-                "cached_input": 0.5,
-                "cache_write": 6.25,
+                "input": 4.0,
+                "output": 20.0,
+                "cached_input": 0.4,
+                "cache_write": 5.0,
             }
         },
         "model_configs": {
@@ -178,18 +178,18 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "max": 260,
                 },
                 "cost": {
-                    "input": 5.0,
-                    "output": 30.0,
-                    "cached_input": 0.5,
-                    "cache_write": 6.25,
+                    "input": 4.0,
+                    "output": 20.0,
+                    "cached_input": 0.4,
+                    "cache_write": 5.0,
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
                 "fast_mode_cost": {
-                    "input": 10.0,
-                    "output": 60.0,
-                    "cached_input": 1.0,
-                    "cache_write": 12.5,
+                    "input": 8.0,
+                    "output": 40.0,
+                    "cached_input": 0.8,
+                    "cache_write": 10.0,
                 },
             }
         },
@@ -571,10 +571,10 @@ def test_router_can_use_managed_provider_keys() -> None:
         "fast_models": [],
         "model_prices": {
             "openai/gpt-5.6-sol": {
-                "input": 5.0,
-                "output": 30.0,
-                "cached_input": 0.5,
-                "cache_write": 6.25,
+                "input": 4.0,
+                "output": 20.0,
+                "cached_input": 0.4,
+                "cache_write": 5.0,
             }
         },
         "model_configs": {
@@ -602,18 +602,18 @@ def test_router_can_use_managed_provider_keys() -> None:
                     "max": 260,
                 },
                 "cost": {
-                    "input": 5.0,
-                    "output": 30.0,
-                    "cached_input": 0.5,
-                    "cache_write": 6.25,
+                    "input": 4.0,
+                    "output": 20.0,
+                    "cached_input": 0.4,
+                    "cache_write": 5.0,
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
                 "fast_mode_cost": {
-                    "input": 10.0,
-                    "output": 60.0,
-                    "cached_input": 1.0,
-                    "cache_write": 12.5,
+                    "input": 8.0,
+                    "output": 40.0,
+                    "cached_input": 0.8,
+                    "cache_write": 10.0,
                 },
             }
         },

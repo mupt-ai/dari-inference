@@ -64,7 +64,7 @@ Historical cost before the branching point is treated as sunk cost for the defau
 
 Detailed provider mechanics, calculator mapping, known uncertainty, and source links live in [CACHING.md](./CACHING.md).
 
-OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets mirror the router catalog, including GPT-5.6 Sol, Terra, and Luna. GPT-5.6 Sol uses the catalog's `$6.25/M` cache-write rate in Standard Mode and `$12.50/M` rate in Fast Mode; eligible cold prompts and fresh tails after warm prefixes are counted as writes. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
+OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets mirror the router catalog, including GPT-5.6 Sol, Terra, and Luna. GPT-5.6 Sol uses the catalog's `$5/M` cache-write rate in Standard Mode and `$10/M` rate in Fast Mode; eligible cold prompts and fresh tails after warm prefixes are counted as writes. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
 
 Anthropic estimates assume automatic prompt caching for multi-turn conversations, not custom breakpoint placement. Built-in Anthropic presets mirror the router catalog. Conceptually, the readable cache is the prefix that appeared in prior request inputs. Anthropic cache misses create cache writes at the current automatic breakpoint, and later turns can read those entries when the prefix remains identical. The calculator does not simulate expiry by future turn; fold eviction, stale-cache gaps, and cadence uncertainty into the request hit probability when needed. The default request hit probability is `99%` for serialized warm conversations above the model's cache threshold.
 
@@ -129,10 +129,10 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
   current-hit-rate="0.95"
   candidate-hit-rate="0.88"
   anthropic-write-mode="5m"
-  current-input-rate="5"
-  current-cached-input-rate="0.5"
-  current-cache-write-rate="6.25"
-  current-output-rate="30"
+  current-input-rate="4"
+  current-cached-input-rate="0.4"
+  current-cache-write-rate="5"
+  current-output-rate="20"
   candidate-input-rate="1.4"
   candidate-cached-input-rate="0.14"
   candidate-output-rate="4.4">

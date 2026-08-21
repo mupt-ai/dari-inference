@@ -52,20 +52,20 @@ describe("cache calculator", () => {
     const warm = costForTurn(model, 2_000, 1_536, 0, { anthropicWriteMode: "5m" });
     const belowMinimum = costForTurn(model, 1_000, 0, 0, { anthropicWriteMode: "5m" });
 
-    expect(model.pricing.cacheWrite).toBe(6.25);
+    expect(model.pricing.cacheWrite).toBe(5);
     expect(cold.cacheWriteTokens).toBe(2_000);
     expect(cold.uncachedInputTokens).toBe(0);
-    expect(cold.cacheWriteCost).toBeCloseTo((2_000 * 6.25) / MTOK);
+    expect(cold.cacheWriteCost).toBeCloseTo((2_000 * 5) / MTOK);
 
     expect(warm.cachedInputTokens).toBe(1_536);
     expect(warm.cacheWriteTokens).toBe(464);
     expect(warm.uncachedInputTokens).toBe(0);
-    expect(warm.cacheReadCost).toBeCloseTo((1_536 * 0.5) / MTOK);
-    expect(warm.cacheWriteCost).toBeCloseTo((464 * 6.25) / MTOK);
+    expect(warm.cacheReadCost).toBeCloseTo((1_536 * 0.4) / MTOK);
+    expect(warm.cacheWriteCost).toBeCloseTo((464 * 5) / MTOK);
 
     expect(belowMinimum.cacheWriteTokens).toBe(0);
     expect(belowMinimum.uncachedInputTokens).toBe(1_000);
-    expect(belowMinimum.inputCost).toBeCloseTo((1_000 * 5) / MTOK);
+    expect(belowMinimum.inputCost).toBeCloseTo((1_000 * 4) / MTOK);
   });
 
   test("uses normal input billing when a generic cache-write rate is zero", () => {
@@ -338,8 +338,8 @@ describe("cache calculator", () => {
 
     expect(sol.supportedThinkingLevels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
     expect(sol.averageOutputTokens.medium).toBe(236);
-    expect(sol.pricing).toEqual({ input: 5, cachedInput: 0.5, output: 30, cacheWrite: 6.25 });
-    expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60, cacheWrite: 12.5 });
+    expect(sol.pricing).toEqual({ input: 4, output: 20, cachedInput: 0.4, cacheWrite: 5 });
+    expect(pricingForModel(sol.id, true)).toEqual({ input: 8, output: 40, cachedInput: 0.8, cacheWrite: 10 });
     expect(terra.pricing).toEqual({ input: 2, cachedInput: 0.2, output: 12, cacheWrite: 2.5 });
     expect(luna.pricing).toEqual({ input: 0.2, cachedInput: 0.02, output: 1.2, cacheWrite: 0.25 });
   });

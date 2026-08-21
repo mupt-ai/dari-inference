@@ -154,6 +154,7 @@ describe("model lookup", () => {
       api: "openai-responses",
       contextWindow: 1_050_000,
       thinkingLevelMap: { off: "none", max: "max" },
+      cost: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
     });
   });
 
@@ -198,6 +199,9 @@ describe("model lookup", () => {
         expect(codex.api).toBe("openai-codex-responses");
         expect(codex.provider).toBe("openai-codex");
         expect(codex.baseUrl).toBe("https://chatgpt.com/backend-api");
+        if (id === "gpt-5.6-sol") {
+          expect(codex.cost).toEqual({ input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 });
+        }
       }
       // Non-codex OpenAI models keep the platform path even in codex mode.
       const other = resolveModel({ provider: OPENAI_PROVIDER, model: "gpt-5.5" });

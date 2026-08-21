@@ -3033,6 +3033,19 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     assert "openai/o4-mini" not in model_ids
     assert "openai/gpt-5.4-mini" not in model_ids
     assert "openai/gpt-5.4-nano" not in model_ids
+    assert entries["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        input=4,
+        output=20,
+        cached_input=0.4,
+        cache_write=5,
+    )
+    assert entries["openai/gpt-5.6-sol"].supports_fast_mode is True
+    assert entries["openai/gpt-5.6-sol"].fast_mode_cost == RouterModelCost(
+        input=8,
+        output=40,
+        cached_input=0.8,
+        cache_write=10,
+    )
     assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
     assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
         input=4,
@@ -3118,8 +3131,12 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
     finally:
         await engine.dispose()
     assert set(configs) == {"openai/gpt-5.6-sol"}
-    assert configs["openai/gpt-5.6-sol"].cost.input == 5
-    assert configs["openai/gpt-5.6-sol"].cost.output == 30
+    assert configs["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        input=4,
+        output=20,
+        cached_input=0.4,
+        cache_write=5,
+    )
     assert configs["openai/gpt-5.6-sol"].average_output_tokens == {
         "off": 99,
         "low": 236,

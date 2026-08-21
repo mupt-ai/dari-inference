@@ -28,10 +28,10 @@ const PRODUCTION_MODEL_FALLBACKS = new Map<string, Model<any>>([
       } as Model<any>["thinkingLevelMap"] & Record<"max", string>,
       input: ["text", "image"],
       cost: {
-        input: 5,
-        output: 30,
-        cacheRead: 0.5,
-        cacheWrite: 6.25,
+        input: 4,
+        output: 20,
+        cacheRead: 0.4,
+        cacheWrite: 5,
       },
       contextWindow: 1_050_000,
       maxTokens: 128_000,
@@ -47,7 +47,7 @@ const PRODUCTION_MODEL_FALLBACKS = new Map<string, Model<any>>([
 const CODEX_MODEL_DEFINITIONS = new Map<string, Model<any>>(
   (
     [
-      ["gpt-5.6-sol", "GPT-5.6 Sol", { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 }],
+      ["gpt-5.6-sol", "GPT-5.6 Sol", { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 }],
       ["gpt-5.6-terra", "GPT-5.6 Terra", { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2.5 }],
       ["gpt-5.6-luna", "GPT-5.6 Luna", { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite: 0.25 }],
     ] as const

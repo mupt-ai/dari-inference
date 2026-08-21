@@ -17,16 +17,16 @@
       "supports_managed_key": true,
       "supports_fast_mode": true,
       "cost": {
-        "input": 5,
-        "output": 30,
-        "cached_input": 0.5,
-        "cache_write": 6.25
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.4,
+        "cache_write": 5
       },
       "fast_mode_cost": {
-        "input": 10,
-        "output": 60,
-        "cached_input": 1,
-        "cache_write": 12.5
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.8,
+        "cache_write": 10
       }
     },
     {
