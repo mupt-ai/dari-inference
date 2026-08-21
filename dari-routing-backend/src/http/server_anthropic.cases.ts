@@ -8,19 +8,17 @@ import {
   routerBase,
   routerFetchMock,
   sseEvents,
-  testModelConfig,
   testState,
 } from "./server_test_fixture";
+import {
+  CLAUDE_CODE_CLIENT_HEADERS,
+  routeToClaude,
+} from "./server_anthropic_test_support";
 
 const CLAUDE = {
   provider: "anthropic",
   api: "anthropic-messages",
   model: "claude-sonnet-4-6",
-};
-
-const CLAUDE_CODE_CLIENT_HEADERS = {
-  "user-agent": "claude-cli/2.1.225 (external, cli)",
-  "x-app": "cli",
 };
 
 const CLAUDE_CODE_HEADERS = {
@@ -724,40 +722,6 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
     error: { type: "invalid_request_error", message: "Only model 'dari/routing' is supported." },
   });
 });
-
-function routeToClaude(
-  resolveBodyCheck?: (body: Record<string, unknown>) => void,
-): void {
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [{
-      type: "text",
-      text: JSON.stringify({
-        selected_model: "anthropic/claude-sonnet-4-6",
-        reasoning_effort: "high",
-        reason: "reasoning and images",
-      }),
-    }],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck,
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["anthropic/claude-sonnet-4-6"],
-      provider_keys: { anthropic: "sk-anthropic" },
-      provider_key_sources: { anthropic: "user" },
-      model_thinking_levels: { "anthropic/claude-sonnet-4-6": ["medium", "high"] },
-      model_configs: {
-        "anthropic/claude-sonnet-4-6": testModelConfig(
-          "anthropic/claude-sonnet-4-6",
-          { input: 3, output: 15 },
-          ["medium", "high"]
-        ),
-      },
-      evals: [],
-    },
-  });
-}
 
 async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
   yield* events;

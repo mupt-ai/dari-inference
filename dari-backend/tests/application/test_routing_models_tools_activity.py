@@ -1301,6 +1301,14 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 api_key_id=activity_env.assigned_key_id,
                 attributed_user_id=activity_env.user_id,
             ),
+            make_request(
+                activity_env,
+                suffix="skill-chat",
+                received_at=start + timedelta(minutes=50),
+                source_protocol="openai_chat",
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+            ),
         ]
     )
     await activity_env.session.flush()
@@ -1311,20 +1319,29 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 request_suffix="skill-v1",
                 ordinal=0,
                 event_type="skill_use",
-                capability_id="implementation-journal",
-                observed_name="Implementation Journal",
+                capability_id="codex:name:implementation-journal",
+                observed_name="implementation-journal",
                 skill_version="sha256:one",
-                evidence_source="codex_explicit_injection",
+                evidence_source="skill_content_injection",
             ),
             make_tool_skill_event(
                 suffix="skill-v2",
                 request_suffix="skill-v2",
                 ordinal=0,
                 event_type="skill_use",
-                capability_id="implementation-journal",
-                observed_name="Implementation Journal",
+                capability_id="claude:name:implementation-journal",
+                observed_name="implementation-journal",
                 skill_version="sha256:two",
-                evidence_source="anthropic_skill_activation",
+                evidence_source="skill_tool_activation",
+            ),
+            make_tool_skill_event(
+                suffix="skill-chat",
+                request_suffix="skill-chat",
+                ordinal=0,
+                event_type="skill_use",
+                capability_id="unattributed:name:implementation-journal",
+                observed_name="implementation-journal",
+                evidence_source="skill_command_expansion",
             ),
         ]
     )
@@ -1343,9 +1360,12 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         filters=filters,
         mode="skills",
     )
-    assert activity.total_uses == 2
+    assert activity.total_uses == 3
     assert activity.total_items == 1
-    assert activity.items[0].observed_name == "Implementation Journal"
+    assert activity.items[0].capability_id == "implementation-journal"
+    assert activity.items[0].observed_name == "implementation-journal"
+    assert activity.items[0].top_identity is not None
+    assert activity.items[0].top_identity.uses == 3
 
     detail = await activity_env.service.tool_skill_detail(
         activity_env.session,
@@ -1356,13 +1376,44 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         capability_id="implementation-journal",
     )
     assert detail is not None
+    assert detail.identities[0].uses == 3
     assert {(version.version, version.uses) for version in detail.versions} == {
+        (None, 1),
         ("sha256:one", 1),
         ("sha256:two", 1),
     }
     assert {(source.source, source.uses) for source in detail.sources} == {
-        ("codex_explicit_injection", 1),
-        ("anthropic_skill_activation", 1),
+        ("skill_content_injection", 1),
+        ("skill_command_expansion", 1),
+        ("skill_tool_activation", 1),
+    }
+    assert {
+        (
+            origin.capability_id,
+            origin.source_protocol,
+            origin.evidence_source,
+            origin.uses,
+        )
+        for origin in detail.origins
+    } == {
+        (
+            "codex:name:implementation-journal",
+            "openai_responses",
+            "skill_content_injection",
+            1,
+        ),
+        (
+            "claude:name:implementation-journal",
+            "anthropic_messages",
+            "skill_tool_activation",
+            1,
+        ),
+        (
+            "unattributed:name:implementation-journal",
+            "openai_chat",
+            "skill_command_expansion",
+            1,
+        ),
     }
 
     responses_only_filters = RoutingActivityFilters(
@@ -1396,5 +1447,21 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         (version.version, version.uses) for version in responses_detail.versions
     ] == [("sha256:one", 1)]
     assert [(source.source, source.uses) for source in responses_detail.sources] == [
-        ("codex_explicit_injection", 1)
+        ("skill_content_injection", 1)
+    ]
+    assert [
+        (
+            origin.capability_id,
+            origin.source_protocol,
+            origin.evidence_source,
+            origin.uses,
+        )
+        for origin in responses_detail.origins
+    ] == [
+        (
+            "codex:name:implementation-journal",
+            "openai_responses",
+            "skill_content_injection",
+            1,
+        )
     ]
