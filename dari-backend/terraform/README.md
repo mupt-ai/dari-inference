@@ -122,6 +122,28 @@ The main stack provisions:
 - public Cloud Run Dari routing service
 - optional global HTTPS load balancer in front of the API and routing services
 
+### Human Production Database Access
+
+The prod stack also provisions a private, IAP-only SSH forwarding VM for
+members of `production-db-readers@mupt.ai`. Terraform owns the VM, narrowly
+scoped firewall rules, IAM bindings, Cloud SQL IAM group user, and IAM database
+authentication flag. The VM has no public IP, service account, database
+credentials, or interactive shell; its only permitted forwarding destination
+is the production Cloud SQL private IP on port `5432`.
+
+The Workspace group must exist before applying the prod stack. Manage group
+membership in Google Admin rather than Terraform so adding or removing an
+approved engineer does not require an infrastructure deployment. Before the
+first environment apply containing these resources, apply the matching
+bootstrap change so the Terraform deployer has Compute instance and IAP admin
+permissions.
+
+The database migration creates the non-login diagnostics reader role and
+explicit non-secret views over every application table after Terraform creates
+the Cloud SQL IAM group user. Operators connect with
+`scripts/prod_psql_readonly.sh`; no application database password is
+distributed.
+
 GitHub Actions should be configured with:
 
 - environment variables:

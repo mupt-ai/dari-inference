@@ -55,6 +55,58 @@ def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() ->
     assert sql.index(conversion) < sql.index(restored_constraint)
 
 
+def test_human_diagnostics_migration_exposes_all_application_tables_safely() -> None:
+    sql = render_migration_sql(
+        "upgrade",
+        "24fd6164b476:75a7a4d167d1",
+        "--sql",
+    )
+
+    expected_views = {
+        "cost_events",
+        "eval_scores",
+        "evals",
+        "model_router_enabled_models",
+        "model_router_eval_imports",
+        "model_routers",
+        "organization_api_keys",
+        "organization_billing_subscriptions",
+        "organization_credentials",
+        "organization_credit_grants",
+        "organization_invitations",
+        "organization_memberships",
+        "organizations",
+        "router_templates",
+        "routing_model_catalog_entries",
+        "routing_prefix_entries",
+        "routing_requests",
+        "routing_tool_result_observations",
+        "routing_tool_skill_events",
+        "users",
+    }
+
+    assert "CREATE ROLE agent_host_human_diagnostics_reader NOLOGIN" in sql
+    assert "CREATE SCHEMA diagnostics" in sql
+    for view_name in expected_views:
+        assert f"CREATE VIEW diagnostics.{view_name}" in sql
+
+    assert "request_blob_key" in sql
+    assert "request_blob_format" in sql
+    assert "provider_keys_kms_key_name" in sql
+    assert "kms_key_name" in sql
+    assert "credential_id" in sql
+    assert "key_hash" not in sql
+    assert "value_fingerprint" not in sql
+    assert "ciphertext" not in sql
+    assert "provider_keys_ciphertext" not in sql
+    assert "SELECT *" not in sql
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA diagnostics" in sql
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" not in sql
+    assert (
+        'GRANT agent_host_human_diagnostics_reader TO "production-db-readers@mupt.ai"'
+    ) in sql
+
+
 def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     sql = render_upgrade_sql()
 

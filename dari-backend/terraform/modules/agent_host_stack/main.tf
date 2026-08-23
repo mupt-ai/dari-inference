@@ -97,21 +97,27 @@ locals {
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
   sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
 
-  required_services = toset([
-    "artifactregistry.googleapis.com",
-    "cloudbuild.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
-    "cloudscheduler.googleapis.com",
-    "cloudkms.googleapis.com",
-    "compute.googleapis.com",
-    "iam.googleapis.com",
-    "run.googleapis.com",
-    "secretmanager.googleapis.com",
-    "servicenetworking.googleapis.com",
-    "sqladmin.googleapis.com",
-    "storage.googleapis.com",
-    "vpcaccess.googleapis.com",
-  ])
+  required_services = toset(concat(
+    [
+      "artifactregistry.googleapis.com",
+      "cloudbuild.googleapis.com",
+      "cloudresourcemanager.googleapis.com",
+      "cloudscheduler.googleapis.com",
+      "cloudkms.googleapis.com",
+      "compute.googleapis.com",
+      "iam.googleapis.com",
+      "run.googleapis.com",
+      "secretmanager.googleapis.com",
+      "servicenetworking.googleapis.com",
+      "sqladmin.googleapis.com",
+      "storage.googleapis.com",
+      "vpcaccess.googleapis.com",
+    ],
+    var.human_database_readers_group_email == null ? [] : [
+      "iap.googleapis.com",
+      "oslogin.googleapis.com",
+    ],
+  ))
 }
 
 resource "google_project_service" "required" {
@@ -389,6 +395,15 @@ resource "google_sql_database_instance" "postgres" {
     backup_configuration {
       enabled                        = var.db_backup_enabled
       point_in_time_recovery_enabled = var.db_point_in_time_recovery_enabled
+    }
+
+    dynamic "database_flags" {
+      for_each = var.human_database_readers_group_email == null ? [] : [true]
+
+      content {
+        name  = "cloudsql.iam_authentication"
+        value = "on"
+      }
     }
 
     ip_configuration {

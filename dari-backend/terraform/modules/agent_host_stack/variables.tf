@@ -315,6 +315,31 @@ variable "vpc_connector_cidr" {
   type        = string
 }
 
+variable "human_database_readers_group_email" {
+  description = "Optional Google Workspace group granted human read-only database access through IAP and Cloud SQL IAM authentication."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.human_database_readers_group_email == null ? true : (
+      length(var.human_database_readers_group_email) <= 63 &&
+      can(regex("^[^@[:space:]]+@[^@[:space:]]+$", var.human_database_readers_group_email))
+    )
+    error_message = "human_database_readers_group_email must be null or a valid group email no longer than 63 characters."
+  }
+}
+
+variable "human_database_access_zone" {
+  description = "Optional zone for the private human database forwarding VM. Defaults to the primary region's a zone."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.human_database_access_zone == null ? true : can(regex("^[a-z]+-[a-z0-9]+[0-9]-[a-z]$", var.human_database_access_zone))
+    error_message = "human_database_access_zone must be null or a valid Google Cloud zone such as us-central1-a."
+  }
+}
+
 variable "secret_names" {
   description = "Secret Manager secret container names to create."
   type        = list(string)
