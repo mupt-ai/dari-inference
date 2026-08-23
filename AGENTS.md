@@ -1,158 +1,82 @@
 # AGENTS.md
 
-This is the Dari monorepo root. `CLAUDE.md` is a symlink to this file so all coding agents read the same instructions.
+This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUDE.md` points here.
 
-## Repository architecture
+## Project boundaries
 
-Top-level projects are intentionally side-by-side. Each has its own build, tooling, and ownership boundary:
+- `dari-backend/` — private FastAPI control plane, shared Python libraries, and Terraform.
+- `dari-frontend/` — authenticated Vite/React app.
+- `dari-landing-page/` — `dari.dev` developer marketing site.
+- `dari-business-landing-page/` — `usedari.com` business marketing site.
+- `dari-router/` — public Apache-2.0 TypeScript package, published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
+- `dari-routing-backend/` — hosted Bun runtime around `@mupt-ai/dari-router`; owns auth, resolution, execution, billing, and telemetry.
+- `dari-training/` — private data collection and training experiments. It may import production routing behavior; production code must never import training code. Keep generated data, traces, checkpoints, and credentials untracked.
+- `dari-cli/` — public Go CLI. Private backend builds, tests, and images must not depend on this sibling checkout except in explicit end-to-end validation.
+- `dari-docs/` — Mintlify public documentation.
 
-- `dari-backend/` — private control plane backend for managed routers, credentials, evals, and routing activity. Contains the FastAPI API, shared Python `libs/*`, and Terraform. Read `dari-backend/AGENTS.md` before touching anything under this path.
-- `dari-frontend/` — Vite/React frontend for the authenticated Dari app. It is served in local Compose behind the Vite dev server and proxies `/v1` and `/_dev` to the API when `VITE_API_URL` is empty.
-- `dari-landing-page/` — standalone Vite/React marketing site for `dari.dev` / `www.dari.dev`. Keep it separate from authenticated app routing.
-- `dari-business-landing-page/` — standalone Vite/React marketing site for `usedari.com` / `www.usedari.com`, aimed at business and enterprise decision-makers. Keep it separate from the developer landing page and authenticated app routing.
-- `dari-router/` — public Apache-2.0 TypeScript package (`@mupt-ai/dari-router`) holding the create-your-router framework, deterministic routing policy, and managed-router YAML examples under `examples/managed/`. Mirrored to `mupt-ai/dari-router` on GitHub release publish and published to npm as `@mupt-ai/dari-router`. It includes a first-party Pi AI execution path with injected credentials so supported models run end to end; custom executors remain overrides rather than a prerequisite. Keep env lookup, DB access, billing, telemetry, secrets, and private control-plane details out. It is consumed as a `file:` dependency (compiled `dist/`) by `dari-routing-backend` and `dari-training`, so build it (`bun run build`) before their checks.
-- `dari-routing-backend/` — Bun TypeScript routing runtime. Executes `@mupt-ai/dari-router` for routing decisions and owns everything hosted around it (auth, resolution, provider execution, billing, telemetry). Read `dari-routing-backend/AGENTS.md` before touching anything under this path.
-- `dari-training/` — private router data collection, evaluation, and training experiments. It may depend on production routing code for parity, but production services must not depend on training code. Keep generated runs, datasets, checkpoints, and credentials untracked. Read `dari-training/AGENTS.md` before touching anything under this path.
-- `dari-cli/` — public Go CLI (`module github.com/mupt-ai/dari-cli`) with managed-router instructions exposed to coding agents through `dari --skill`. Mirrored to `mupt-ai/dari-cli` when a GitHub release is published via `.github/workflows/mirror-public.yml`.
-- `dari-docs/` — Mintlify public router/platform docs at `https://docs.dari.dev`. Entry point is `dari-docs/docs.json`.
-- `compose.yml` — root local-development stack for the control plane, routing backend, web, and landing page.
+`dari-cli/` and `dari-router/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
-The public `dari` CLI is the one in `dari-cli/`. Do not make `dari-backend/` services, images, tests, or local workflows depend on a sibling CLI checkout except for explicit end-to-end validation commands.
+Build `dari-router` before validating `dari-routing-backend` or `dari-training`; both consume its compiled `dist/` through a `file:` dependency.
 
-## Frontend copy
+## Subproject hazards
 
-- Use Title Case for all frontend UI labels: headings, section titles, buttons, tabs, badges, field/metadata labels, and short enum-like values (e.g. `Zero Data Retention`, `Selector Error`, `Load More`). Full-sentence helper text and descriptions stay in sentence case.
-- Capitalize eval group labels as `Your Evals` and `Public Evals` anywhere they appear in frontend UI.
+- Generate structural Alembic migrations from SQLAlchemy metadata against an upgraded database; do not hand-write them.
+- Keep protocol translation directional: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
+- Training tests and ordinary validation must not make paid provider or sandbox calls.
+- `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.
 
-## Frontend tables and segmented controls
+## Frontend conventions
 
-- When a table column has a meaningful sort order, make its header a keyboard-accessible sort button with dual up/down chevrons. Set `aria-sort`, describe the next direction in the button label, and highlight only the active chevron direction with the brand color. Leave non-sortable columns as plain headers.
-- Metric and mode segmented controls use a subtle outer border and one-pixel dividers between adjacent options. Keep the selected segment visually distinct using the existing foreground/background treatment rather than introducing another control style.
+- Use Title Case for headings, controls, badges, metadata labels, and short enum-like values. Keep sentence-style descriptions and helper text in sentence case. Use `Your Evals` and `Public Evals` exactly.
+- Sortable table headers must be keyboard-accessible, set `aria-sort`, describe the next direction, show both chevrons, and highlight only the active direction. Non-sortable headers stay plain.
+- Segmented controls use the existing bordered, divided treatment; distinguish selection with the existing foreground/background style.
 
 ## Public benchmark evals
 
-- Model-label-to-Dari-slug mappings are versioned JSON in each benchmark source's `model-mappings.json` file. Update mappings through code review, not database or admin UI state.
-- Map upstream model names to Dari/Pi slugs with specificity. Treat similarly named models as distinct unless the source clearly identifies them as the same model; for example, `gpt-5.4`, `gpt-5.4-mini`, and `gpt-5.4-nano` are different models. If an upstream label is ambiguous but could reasonably map to more than one exposed model, verify with source docs or web search before adding the alias.
-- Treat benchmark rows that differ only by inference setting as the same model family, and map each upstream label to its exact reasoning effort. For example, if the router model is `opus-4.6` and the source lists `opus-4.6 (max)` and `opus-4.6 (high)`, both aliases use the same Dari model slug but produce distinct reasoning-level score rows. Within one benchmark scope, map at most one upstream label to each Dari model slug and reasoning level. This is different from model variants like `gpt-5.4-mini` and `gpt-5.4-nano`, which must stay distinct.
-- When the source lists dated rows for the same model family, choose the latest release. If the source lists both dated rows and a dateless official-release row for the same model, prefer the dateless official-release row.
-- When extracting benchmark scores, explicitly verify whether higher or lower is better and which raw field is the score. Check source labels/docs when available, then encode the benchmark's `higher_is_better`, metric, units, and score field accordingly in tests and config.
-- Treat `fireworks/<model-slug>` as the same model performance as the underlying Fireworks-hosted model when the upstream label clearly names that same model. For current router slugs, `fireworks/deepseek-ai/DeepSeek-V4-Pro` may map to upstream `deepseek-v4-pro` rows when the benchmark source omits provider prefixes.
+- Keep model aliases in each source's reviewed `model-mappings.json`, never in database or admin state.
+- Map upstream labels to exact Dari model slugs and reasoning levels. Distinct variants remain distinct; inference settings remain separate rows for the same model family. Within a benchmark scope, allow at most one upstream label per Dari slug and reasoning level. Verify ambiguous labels against source documentation.
+- Prefer the latest dated release, or a dateless official-release row over dated rows for the same model.
+- Verify the source score field and whether higher or lower is better; encode direction, metric, units, and score field in config and tests.
+- A provider-prefixed slug may use an upstream row for the same underlying model when the identity is unambiguous.
 
-## Public mirror caveat
+## Validation
 
-Anything committed under `dari-cli/` or `dari-router/` becomes public immediately through subtree mirrors. Do not put secrets, internal-only docs, or private `dari-backend/` implementation details in those paths. Mirror history is rewritten on each push, so external forks/PRs against the mirrors are not durable.
-
-## Common commands
-
-Run commands from the relevant subproject unless shown otherwise.
+Run commands from the relevant subproject:
 
 ```bash
-# Python services / Dari backend
-(cd dari-backend && uv sync --group dev --frozen && uv run pytest tests)
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
-
-# Go CLI — mirrors CI
 (cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
-
-# Web frontend
 (cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
-
-# Web browser smoke tests (isolated Compose + Playwright)
-(cd dari-frontend && bun install --frozen-lockfile && bunx playwright install chromium && bun run test:browser)
-
-# Landing page
-(cd dari-landing-page && bun install && bun run build)
-
-# Business landing page
+(cd dari-frontend && bunx playwright install chromium && bun run test:browser)
+(cd dari-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
-
-# Router core (build first: routing backend and dari-training consume its dist/)
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
-
-# Routing backend
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
-
-# Dari training (needs router core built and routing backend deps installed, per above)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
-
-# Docs
-(cd dari-docs && npm install && npx mint dev)
 ```
 
-## Local Compose
-
-Use the root `compose.yml` from the monorepo root. When asked to start the frontend/web app, use Docker Compose instead of running Vite/Bun directly from `dari-frontend/`. Include the routing backend when the UI needs router endpoints. When `VITE_ROUTING_URL` is unset, the frontend uses its same-origin `/_routing` Vite proxy to reach the Compose routing service while preserving random host ports; set `VITE_ROUTING_URL` only when the browser needs a different routing origin.
+Use root Compose—not a standalone Vite process—for local app work:
 
 ```bash
 docker compose up -d --build postgres db-migrate api web routing
-```
-
-Ports default to Docker-assigned localhost ports so multiple worktrees can run in parallel. Discover them with:
-
-```bash
 docker compose port api 8080
 docker compose port web 5173
 docker compose port routing 8080
 ```
 
-Public benchmark evals are not fetched during normal startup. Sync them into
-local Postgres explicitly when needed:
+The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed. Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals`.
 
-```bash
-docker compose --profile public-evals run --rm public-evals
-```
+For managed-router examples, follow `dari-router/examples/managed/README.md`. Router creation has no dry-run; validate against a test organization.
 
-## Local managed-router example validation
-
-Validate managed-router manifests in `dari-router/examples/managed/` using the public CLI. Keep them distinct from the TypeScript framework examples directly under `dari-router/examples/`.
-
-1. Start the local control plane and routing service from the monorepo root:
-
-   ```bash
-   docker compose up -d --build postgres db-migrate api routing
-   ```
-
-2. Get the local API URL and authenticate the CLI:
-
-   ```bash
-   export DARI_API_URL="http://localhost:$(docker compose port api 8080 | awk -F: '{print $2}')"
-   (cd dari-cli && go run ./cmd/dari auth login --api-url "$DARI_API_URL")
-   ```
-
-3. Inspect the model catalog and create a manifest example:
-
-   ```bash
-   (cd dari-cli && go run ./cmd/dari router models --api-url "$DARI_API_URL")
-   (cd dari-cli && go run ./cmd/dari router create ../dari-router/examples/managed/slm-router/router.yml --api-url "$DARI_API_URL")
-   ```
-
-The CLI strictly parses and validates the YAML before sending the create request. Router creation has no dry-run flag; use a test organization/router when validating changes. Send traffic only after configuring the local routing backend's required selector and provider credentials.
-
-## Pre-commit and CI
-
-- The root `.pre-commit-config.yaml` only delegates changed `dari-backend/` files to `dari-backend`'s pre-commit config.
-- Install hooks once at the repo root. Do not additionally install hooks inside `dari-backend/`.
-- Do not add sibling hooks for `dari-cli/` or public examples unless explicitly requested.
-
-Root CI lives in `.github/workflows/`:
-
-- `pr-checks.yml` runs `dari-backend/scripts/run_predeploy_checks.sh`, Go CLI vet/test/build, routing backend and dari-training checks, and Terraform fmt/plan when Terraform or workflow files changed.
-- `deploy-dev.yml`, `deploy-prod.yml`, and `deploy-reusable.yml` deploy the private stack. Keep `dari-backend/...` path prefixes intact.
-- `mirror-public.yml` publishes the public subtrees.
-- `bootstrap.yml` is the one-time GCP bootstrap helper.
-
-When moving paths referenced by CI, grep `.github/workflows/` and update every hit.
+Install pre-commit hooks only at the monorepo root. When moving paths, update every matching reference in `.github/workflows/`.
 
 ## Working rules
 
 - Do not revert unrelated user changes.
-- Keep public and private boundaries clear.
-- Keep canonical built-in router model identity and estimator metadata in `dari-backend/config/router-model-catalog.json`, and provider-specific capability and execution metadata in `dari-backend/config/provider-model-mappings.json`. Do not duplicate or backfill config-owned metadata into router rows; persist only genuinely per-router choices or runtime state.
-- Canonical built-in model IDs use the model owner's namespace, not an execution provider. For example, store `deepseek-ai/DeepSeek-V4-Flash-0731`, then represent Fireworks or OpenRouter through provider mappings and native model IDs.
-- Do not leave one-line pass-through wrappers, alias functions, compatibility shims, dead imports, or other refactor remnants in production code unless there is a concrete compatibility requirement. If a user points out a simplification or asks to inline/remove something, remove the surrounding remnants too and check for the same pattern nearby instead of only fixing the exact line called out.
-- Avoid no-op/default implementations in regular application wiring. If a dependency is required for real behavior (email delivery, billing, auth, credentials, external APIs), make missing configuration fail explicitly rather than silently succeeding with a `Noop*`, `Disabled*`, or fake implementation. Use test fakes only inside tests, and keep local-dev shortcuts explicit at the boundary.
-- Prefer documented, reproducible commands over ad-hoc scripts.
-- Keep the training dependency one-way: experiments may reuse `dari-routing-backend` behavior, but runtime or deployment code must not import from `dari-training`.
-- When evaluating router capabilities, inspect both `dari-router` and the managed `dari-routing-backend`; state explicitly whether support belongs to `createRouter`, the lower-level phased API, or the managed platform.
-- For changes crossing service boundaries, validate with root Compose when practical.
-- For Terraform, use the Terraform skill/instructions and keep infrastructure changes in Terraform rather than console-only drift.
+- Prefer `??` when `null` or `undefined` means absent; preserve valid falsy values such as `0`.
+- Pass semantic identifiers explicitly. Do not derive IDs such as `source_id` from filesystem paths; resolve paths at the loader boundary and pass them in.
+- Canonical built-in model identity and estimator metadata live in `dari-backend/config/router-model-catalog.json`; provider execution metadata lives in `dari-backend/config/provider-model-mappings.json`. Canonical IDs use the model owner's namespace, not the execution provider. Do not duplicate config-owned metadata in router rows.
+- Remove obsolete wrappers, aliases, compatibility shims, dead imports, and nearby remnants when simplifying code unless compatibility is required.
+- Required production dependencies must fail explicitly when unconfigured. No no-op or fake defaults in application wiring; keep fakes in tests and local shortcuts explicit at the boundary.
+- When describing router support, inspect both `dari-router` and `dari-routing-backend` and distinguish `createRouter`, the phased API, and the managed platform.
+- Validate cross-service changes with root Compose when practical.
