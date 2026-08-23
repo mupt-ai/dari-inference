@@ -12,7 +12,10 @@ import { isProtocolToolCallId } from "../interaction/tool_identity";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import { inputSkillObservations } from "./skill_observations";
+import {
+  inputSkillObservations,
+  outputSkillObservations,
+} from "./skill_observations";
 
 const MAX_TOOL_SKILL_EVENTS = 1000;
 
@@ -57,7 +60,30 @@ export function toolSkillEvents(args: {
     ...args,
     limit: MAX_TOOL_SKILL_EVENTS - outputEvents.length,
   });
-  if (explicitSkills.length === 0 && outputEvents.length === 0) return [];
+  const explicitCapabilities = new Set(
+    explicitSkills.map((skill) => skill.capabilityId),
+  );
+  const outputCallIds = new Set(outputEvents.map(({ item }) => item.callId));
+  const automaticSkills = args.output === undefined
+    ? []
+    : outputSkillObservations({
+        request: args.request,
+        output: args.output,
+        limit: MAX_TOOL_SKILL_EVENTS,
+      }).filter(
+        (skill) =>
+          skill.toolCallId !== null
+          && outputCallIds.has(skill.toolCallId)
+          && !explicitCapabilities.has(skill.capabilityId),
+      ).slice(
+        0,
+        MAX_TOOL_SKILL_EVENTS - outputEvents.length - explicitSkills.length,
+      );
+  if (
+    explicitSkills.length === 0
+    && automaticSkills.length === 0
+    && outputEvents.length === 0
+  ) return [];
 
   const exchangeContextHash = outputEvents.length === 0 || args.output === undefined
     ? null
@@ -72,6 +98,17 @@ export function toolSkillEvents(args: {
     evidence_source: skill.evidenceSource,
     ordinal,
   }));
+  const reportedAutomaticSkills = automaticSkills.map((skill, ordinal) => ({
+    event_type: "skill_use" as const,
+    tool_call_id: skill.toolCallId,
+    exchange_context_hash: exchangeContextHash,
+    capability_id: skill.capabilityId,
+    observed_name: skill.observedName,
+    skill_version: null,
+    evidence_source: skill.evidenceSource,
+    ordinal: explicitSkills.length + ordinal,
+  }));
+  const skillCount = explicitSkills.length + automaticSkills.length;
   const reportedOutputEvents = outputEvents.map(({ item, ordinal }) => {
     const observedName = item.namespace
       ? `${item.namespace}.${item.name}`
@@ -84,10 +121,14 @@ export function toolSkillEvents(args: {
       observed_name: observedName,
       skill_version: null,
       evidence_source: "model_tool_call" as const,
-      ordinal: explicitSkills.length + ordinal,
+      ordinal: skillCount + ordinal,
     };
   });
-  return [...reportedExplicitSkills, ...reportedOutputEvents];
+  return [
+    ...reportedExplicitSkills,
+    ...reportedAutomaticSkills,
+    ...reportedOutputEvents,
+  ];
 }
 
 export function toolResultObservations(args: {

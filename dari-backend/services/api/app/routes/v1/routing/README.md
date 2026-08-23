@@ -443,6 +443,12 @@ Skill use is recorded only from explicit current-turn harness evidence:
   The signal is intentionally harness-unattributed because Chat Completions
   does not carry a validated Pi identity. Ordinary skill prose, partial
   wrappers, and historical expansions on tool continuations are excluded.
+- Pi automatic activation is counted when the current model response emits a
+  `read` call whose path exactly matches a named location in Pi's
+  `<available_skills>` system-prompt catalog. The correlated read remains an
+  ordinary tool-call event as well. Unlisted `SKILL.md` reads, catalog text in
+  user messages, and skill reads merely quoted inside compaction transcripts
+  are excluded.
 
 Availability catalogs, declared tools, prompt-text mentions, skill-like tool
 names, failed activation attempts, historical full-context replay, and generic

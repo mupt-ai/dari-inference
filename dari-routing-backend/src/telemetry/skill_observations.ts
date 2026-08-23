@@ -1,6 +1,9 @@
-import type { InteractionRequest } from "../interaction/types";
+import type { InteractionOutput, InteractionRequest } from "../interaction/types";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import { piStyleExplicitSkillObservations } from "./skill_observations_chat";
+import {
+  piStyleAutomaticSkillObservations,
+  piStyleExplicitSkillObservations,
+} from "./skill_observations_chat";
 import { claudeSkillObservations } from "./skill_observations_claude";
 import { codexExplicitSkillObservations } from "./skill_observations_codex";
 
@@ -47,4 +50,18 @@ export function inputSkillObservations(args: {
     return claudeSkillObservations(args.request, args.limit);
   }
   return [];
+}
+
+export function outputSkillObservations(args: {
+  request: InteractionRequest;
+  output: InteractionOutput;
+  limit: number;
+}): SkillObservation[] {
+  return args.request.sourceProtocol === "openai_chat"
+    ? piStyleAutomaticSkillObservations(
+        args.request,
+        args.output,
+        args.limit,
+      )
+    : [];
 }
