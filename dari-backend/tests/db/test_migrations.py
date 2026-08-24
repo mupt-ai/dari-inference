@@ -107,6 +107,30 @@ def test_human_diagnostics_migration_exposes_all_application_tables_safely() -> 
     ) in sql
 
 
+def test_human_diagnostics_group_grant_followup_is_reversible() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "75a7a4d167d1:f8b4e2c19d67",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "f8b4e2c19d67:75a7a4d167d1",
+        "--sql",
+    )
+
+    assert "rolname = 'agent_host_human_diagnostics_reader'" in upgrade_sql
+    assert "rolname = 'production-db-readers@mupt.ai'" in upgrade_sql
+    assert (
+        'GRANT agent_host_human_diagnostics_reader TO "production-db-readers@mupt.ai"'
+        in upgrade_sql
+    )
+    assert (
+        "REVOKE agent_host_human_diagnostics_reader FROM "
+        '"production-db-readers@mupt.ai"' in downgrade_sql
+    )
+
+
 def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     sql = render_upgrade_sql()
 

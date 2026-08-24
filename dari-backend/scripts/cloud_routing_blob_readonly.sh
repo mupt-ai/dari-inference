@@ -2,16 +2,18 @@
 
 set -euo pipefail
 
-readonly PROJECT_ID="dari-agent-host-prod"
-readonly ROUTING_LOGS_BUCKET="${PROJECT_ID}-dari-routing-logs"
 readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly PSQL_WRAPPER="${SCRIPT_DIR}/prod_psql_readonly.sh"
+readonly PSQL_WRAPPER="${SCRIPT_DIR}/cloud_psql_readonly.sh"
 
 usage() {
   cat >&2 <<'EOF'
-Usage: bash scripts/prod_routing_blob_readonly.sh ROUTING_REQUEST_ID BLOB
+Usage: bash scripts/cloud_routing_blob_readonly.sh ENVIRONMENT ROUTING_REQUEST_ID BLOB
 
-Stream one retained production routing blob to stdout.
+Stream one retained routing blob from a deployed Dari environment to stdout.
+
+ENVIRONMENT:
+  dev
+  prod
 
 BLOB:
   --request          Retained canonical request
@@ -21,13 +23,29 @@ BLOB:
 EOF
 }
 
-if [[ "$#" -ne 2 ]]; then
+if [[ "$#" -ne 3 ]]; then
   usage
   exit 2
 fi
 
-readonly routing_request_id="$1"
-readonly blob_option="$2"
+readonly ENVIRONMENT="$1"
+readonly routing_request_id="$2"
+readonly blob_option="$3"
+
+case "${ENVIRONMENT}" in
+  dev)
+    readonly PROJECT_ID="dari-agent-host-dev"
+    ;;
+  prod)
+    readonly PROJECT_ID="dari-agent-host-prod"
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac
+
+readonly ROUTING_LOGS_BUCKET="${PROJECT_ID}-dari-routing-logs"
 
 if ! [[ "${routing_request_id}" =~ ^rreq_[0-9a-f]{32}$ ]]; then
   echo "ROUTING_REQUEST_ID must have the form rreq_ followed by 32 lowercase hexadecimal characters." >&2
@@ -77,7 +95,7 @@ if [[ ! -x "${PSQL_WRAPPER}" ]]; then
 fi
 
 metadata_json="$(
-  "${PSQL_WRAPPER}" \
+  "${PSQL_WRAPPER}" "${ENVIRONMENT}" \
     --no-align \
     --tuples-only \
     --quiet \
@@ -124,7 +142,7 @@ if [[ -z "${blob_key}" ]]; then
   exit 1
 fi
 if [[ "${blob_bucket}" != "${ROUTING_LOGS_BUCKET}" ]]; then
-  echo "Routing request ${routing_request_id} does not reference the expected production routing-log bucket." >&2
+  echo "Routing request ${routing_request_id} does not reference the expected ${ENVIRONMENT} routing-log bucket." >&2
   exit 1
 fi
 readonly blob_key_pattern="^routing/[[:alnum:]_.-]+/${routing_request_id}/${blob_object_kind}\\.json$"
@@ -134,9 +152,9 @@ if ! [[ "${blob_key}" =~ ${blob_key_pattern} ]]; then
 fi
 
 if [[ -n "${blob_format}" ]]; then
-  echo "Streaming ${blob_label} for ${routing_request_id} (${source_protocol}, ${blob_format})." >&2
+  echo "Streaming ${ENVIRONMENT} ${blob_label} for ${routing_request_id} (${source_protocol}, ${blob_format})." >&2
 else
-  echo "Streaming ${blob_label} for ${routing_request_id} (${source_protocol})." >&2
+  echo "Streaming ${ENVIRONMENT} ${blob_label} for ${routing_request_id} (${source_protocol})." >&2
 fi
 
 exec gcloud storage cat "gs://${blob_bucket}/${blob_key}"
