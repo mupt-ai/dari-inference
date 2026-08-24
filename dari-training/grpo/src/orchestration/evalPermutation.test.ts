@@ -163,6 +163,10 @@ describe("GRPO public eval catalog snapshots", () => {
     expectInvalid(invalidScore({ score: 101 }), "score must be between 0 and 100");
     expectInvalid(invalidScore({ sample_count: 0 }), "sample_count must be a positive integer");
     expectInvalid(invalidScore({ notes: 7 }), "notes must be a string or null");
+    expectInvalid(
+      invalidScore({ thinking_level: "turbo" }),
+      "thinking_level must be one of",
+    );
   });
 });
 

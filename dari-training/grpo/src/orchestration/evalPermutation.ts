@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { jsonRecord, requiredString } from "@mupt-ai/dari-router/policy-engine";
+import {
+  jsonRecord,
+  REASONING_EFFORTS,
+  requiredString,
+  type ReasoningEffort,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
 import {
@@ -18,7 +23,7 @@ export interface PublicEvalCatalogScore extends JsonObject {
   model_id: string;
   score: number;
   notes: string | null;
-  thinking_level: string | null;
+  thinking_level: ReasoningEffort | null;
   source_row_name: string | null;
   source_date: string | null;
   last_synced_at: string | null;
@@ -261,14 +266,23 @@ function parseCatalogScore(
     sampleCountValue === null || sampleCountValue === undefined
       ? null
       : positiveInteger(sampleCountValue, `${label}.sample_count`);
+  const thinkingLevel = optionalString(
+    record["thinking_level"],
+    `${label}.thinking_level`,
+  );
+  if (
+    thinkingLevel !== null &&
+    !REASONING_EFFORTS.includes(thinkingLevel as ReasoningEffort)
+  ) {
+    throw new Error(
+      `${label}.thinking_level must be one of ${REASONING_EFFORTS.join(", ")}`,
+    );
+  }
   return {
     model_id: requiredString(record["model_id"], `${label}.model_id`),
     score,
     notes: optionalString(record["notes"], `${label}.notes`),
-    thinking_level: optionalString(
-      record["thinking_level"],
-      `${label}.thinking_level`,
-    ),
+    thinking_level: thinkingLevel as ReasoningEffort | null,
     source_row_name: optionalString(
       record["source_row_name"],
       `${label}.source_row_name`,
