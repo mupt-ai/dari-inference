@@ -5,6 +5,7 @@ roles/cloudsql.admin
 roles/compute.loadBalancerAdmin
 roles/compute.instanceAdmin.v1
 roles/compute.networkAdmin
+roles/compute.securityAdmin
 roles/iap.admin
 roles/iam.serviceAccountAdmin
 roles/iam.serviceAccountKeyAdmin
