@@ -42,18 +42,6 @@ export type MissingEvalScoreCoverage = {
   models: MissingModelScoreCoverage[];
 };
 
-export function imputationCalibrationEvalIds(
-  evals: readonly { id: string; organization_id: string | null }[],
-  selectedEvalIds: ReadonlySet<string>,
-): string[] {
-  return evals
-    .filter(
-      (evalCard) =>
-        evalCard.organization_id === null || selectedEvalIds.has(evalCard.id),
-    )
-    .map((evalCard) => evalCard.id);
-}
-
 export function missingEvalScoreCoverage(
   evalIds: readonly string[],
   scoreCoverage: EvalScoreCoverageByEval,

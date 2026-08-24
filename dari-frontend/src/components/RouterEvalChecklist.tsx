@@ -13,7 +13,6 @@ import {
 import { useEvalScoreCoverage } from "@/hooks/useEvalScoreCoverage";
 import type { EvalSummary } from "@/lib/auth";
 import {
-  imputationCalibrationEvalIds,
   resolveEvalScore,
   toRouterImputationEvals,
   type EvalScoreCoverageByEval,
@@ -70,9 +69,13 @@ export function RouterEvalChecklist({
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
   const evalIds = useMemo(() => evals.map((item) => item.id), [evals]);
-  const { scoreCoverage, error } = useEvalScoreCoverage(
+  const modelIds = useMemo(
+    () => Object.keys(modelThinkingLevels),
+    [modelThinkingLevels],
+  );
+  const { scoreCoverage, imputationReferences, error } = useEvalScoreCoverage(
     organizationId,
-    evalIds,
+    modelIds,
     evalIds.length > 0,
   );
 
@@ -86,17 +89,24 @@ export function RouterEvalChecklist({
       ),
     [evals],
   );
-  // Match production routing: selected evals plus the complete public catalog
-  // calibrate imputation. Unselected organization evals are not selector input.
   const thinkingLevelRatios = useMemo(() => {
-    const calibrationEvalIds = imputationCalibrationEvalIds(evals, selected);
-    const calibrationCoverage = Object.fromEntries(
-      calibrationEvalIds.map((evalId) => [evalId, scoreCoverage?.[evalId] ?? []]),
+    const calibrationCoverage: EvalScoreCoverageByEval = Object.fromEntries(
+      (imputationReferences ?? []).map((item) => [item.id, item.scores]),
     );
+    const calibrationRanges: Record<string, { minScore: number; maxScore: number }> =
+      Object.fromEntries(
+        (imputationReferences ?? []).map((item) => [item.id, item.range]),
+      );
+    for (const evalId of selected) {
+      calibrationCoverage[evalId] = scoreCoverage?.[evalId] ?? [];
+      if (scoreRanges[evalId] !== undefined) {
+        calibrationRanges[evalId] = scoreRanges[evalId];
+      }
+    }
     return createThinkingLevelRatios(
-      toRouterImputationEvals(calibrationCoverage, scoreRanges),
+      toRouterImputationEvals(calibrationCoverage, calibrationRanges),
     );
-  }, [evals, scoreCoverage, scoreRanges, selected]);
+  }, [imputationReferences, scoreCoverage, scoreRanges, selected]);
   const columns = useMemo(
     () =>
       buildScoreColumns(

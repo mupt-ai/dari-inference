@@ -60,6 +60,11 @@ def test_eval_lifecycle_with_score_imports() -> None:
             f"/v1/organizations/{organization_id}/evals/{eval_id}",
             headers=_auth_headers(token),
         )
+        preview_inputs = client.post(
+            f"/v1/organizations/{organization_id}/evals/score-preview-inputs",
+            headers=_auth_headers(token),
+            json={"model_ids": ["openai/gpt-5.5"]},
+        )
         appended = client.post(
             f"/v1/organizations/{organization_id}/evals/{eval_id}/scores",
             headers=_auth_headers(token),
@@ -107,6 +112,9 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert "scores" not in listed.json()["evals"][0]
     assert found.status_code == 200
     assert found.json()["scores"][0]["score"] == 87
+    assert preview_inputs.status_code == 200
+    assert preview_inputs.json()["evals"][0]["id"] == eval_id
+    assert "imputation_reference_evals" in preview_inputs.json()
     assert appended.status_code == 200
     assert [row["row_index"] for row in appended.json()["scores"]] == [0, 1, 2]
     assert replaced.status_code == 200

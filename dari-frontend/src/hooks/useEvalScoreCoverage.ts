@@ -1,65 +1,101 @@
 import { useEffect, useState } from "react";
 
-import { getEval } from "@/lib/auth";
-import type { EvalScoreCoverageByEval } from "@/lib/evalScoreCoverage";
+import { getEvalScorePreviewInputs } from "@/lib/auth";
+import type {
+  EvalScoreCoverageByEval,
+  EvalScoreRange,
+} from "@/lib/evalScoreCoverage";
 
-/** Model and thinking-level score rows, keyed by selected eval id. */
+export type EvalImputationReference = {
+  id: string;
+  range: EvalScoreRange;
+  scores: EvalScoreCoverageByEval[string];
+};
+
+/** Authoritative scorecards and hidden calibration inputs from the backend. */
 export function useEvalScoreCoverage(
   organizationId: string,
-  evalIds: string[],
+  modelIds: string[],
   enabled: boolean,
 ): {
   scoreCoverage: EvalScoreCoverageByEval | null;
+  imputationReferences: EvalImputationReference[] | null;
   error: string | null;
 } {
-  const evalIdsKey = [...evalIds].sort().join(",");
-  const requestKey =
-    enabled && evalIdsKey ? `${organizationId}:${evalIdsKey}` : null;
+  const modelIdsKey = JSON.stringify([...modelIds].sort());
+  const requestKey = enabled ? `${organizationId}:${modelIdsKey}` : null;
   const [result, setResult] = useState<{
     requestKey: string;
     scoreCoverage: EvalScoreCoverageByEval | null;
+    imputationReferences: EvalImputationReference[] | null;
     error: string | null;
-  }>({ requestKey: "", scoreCoverage: null, error: null });
+  }>({
+    requestKey: "",
+    scoreCoverage: null,
+    imputationReferences: null,
+    error: null,
+  });
 
   useEffect(() => {
     if (requestKey === null) return;
 
     let cancelled = false;
-    const ids = evalIdsKey.split(",");
-    Promise.all(ids.map((evalId) => getEval(organizationId, evalId)))
-      .then((evals) => {
+    getEvalScorePreviewInputs(
+      organizationId,
+      JSON.parse(modelIdsKey) as string[],
+    )
+      .then((inputs) => {
         if (cancelled) return;
         setResult({
           requestKey,
           scoreCoverage: Object.fromEntries(
-            evals.map((item) => [
-              item.id,
-              item.scores.map((score) => ({
-                modelId: score.model_id,
-                thinkingLevel: score.thinking_level ?? null,
-                score: score.score,
-              })),
-            ]),
+            inputs.evals.map((item) => [item.id, scoreRows(item.scores)]),
           ),
+          imputationReferences: inputs.imputation_reference_evals.map((item) => ({
+            id: item.id,
+            range: { minScore: item.min_score, maxScore: item.max_score },
+            scores: scoreRows(item.scores),
+          })),
           error: null,
         });
       })
-      .catch((e) => {
+      .catch((error) => {
         if (cancelled) return;
         setResult({
           requestKey,
           scoreCoverage: null,
-          error: e instanceof Error ? e.message : String(e),
+          imputationReferences: null,
+          error: error instanceof Error ? error.message : String(error),
         });
       });
     return () => {
       cancelled = true;
     };
-  }, [organizationId, evalIdsKey, requestKey]);
+  }, [organizationId, modelIdsKey, requestKey]);
 
-  if (requestKey === null) return { scoreCoverage: {}, error: null };
-  if (result.requestKey !== requestKey) {
-    return { scoreCoverage: null, error: null };
+  if (requestKey === null) {
+    return { scoreCoverage: {}, imputationReferences: [], error: null };
   }
-  return { scoreCoverage: result.scoreCoverage, error: result.error };
+  if (result.requestKey !== requestKey) {
+    return { scoreCoverage: null, imputationReferences: null, error: null };
+  }
+  return {
+    scoreCoverage: result.scoreCoverage,
+    imputationReferences: result.imputationReferences,
+    error: result.error,
+  };
+}
+
+function scoreRows(
+  scores: Array<{
+    model_id: string;
+    thinking_level?: EvalScoreCoverageByEval[string][number]["thinkingLevel"];
+    score: number;
+  }>,
+): EvalScoreCoverageByEval[string] {
+  return scores.map((score) => ({
+    modelId: score.model_id,
+    thinkingLevel: score.thinking_level ?? null,
+    score: score.score,
+  }));
 }

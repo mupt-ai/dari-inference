@@ -606,13 +606,13 @@ function imputationCalibrationCard(): NonNullable<
     updated_at: "2026-07-17T00:00:00Z",
     scores: [
       {
-        model_id: "anthropic/claude-sonnet-4-6",
+        model_id: "other/calibration-model",
         score: 80,
         notes: null,
         thinking_level: "high",
       },
       {
-        model_id: "anthropic/claude-sonnet-4-6",
+        model_id: "other/calibration-model",
         score: 60,
         notes: null,
         thinking_level: "medium",

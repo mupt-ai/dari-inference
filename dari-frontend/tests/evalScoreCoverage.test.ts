@@ -1,26 +1,9 @@
 import { expect, test } from "bun:test";
 
 import {
-  imputationCalibrationEvalIds,
   missingEvalScoreCoverage,
   resolveEvalScore,
 } from "../src/lib/evalScoreCoverage";
-
-test("calibrates from selected evals and every public reference eval", () => {
-  const evals = [
-    { id: "selected-private", organization_id: "org_1" },
-    { id: "unselected-private", organization_id: "org_1" },
-    { id: "selected-public", organization_id: null },
-    { id: "unselected-public", organization_id: null },
-  ];
-
-  expect(
-    imputationCalibrationEvalIds(
-      evals,
-      new Set(["selected-private", "selected-public"]),
-    ),
-  ).toEqual(["selected-private", "selected-public", "unselected-public"]);
-});
 
 test("reports missing models and enabled thinking levels", () => {
   expect(

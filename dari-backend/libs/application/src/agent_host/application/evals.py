@@ -31,6 +31,7 @@ from .eval_scores import (
     visible_eval_score_count,
     visible_eval_score_counts,
     visible_eval_scores,
+    visible_eval_scores_by_eval,
 )
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
@@ -152,6 +153,48 @@ class EvalService:
         record = await self._get_visible_eval(session, organization_id, eval_id)
         return await self._detail(session, record)
 
+    async def list_eval_details(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        model_configs: Mapping[str, RouterModelExecutionConfig],
+    ) -> list[EvalDetail]:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        result = await session.execute(
+            select(Eval)
+            .where(
+                Eval.deleted_at.is_(None),
+                or_(
+                    Eval.organization_id.is_(None),
+                    Eval.organization_id == organization_id,
+                ),
+            )
+            .order_by(Eval.created_at.desc(), Eval.id.asc())
+        )
+        records = list(result.scalars())
+        scores_by_eval = await visible_eval_scores_by_eval(
+            session,
+            [record.id for record in records],
+            model_ids=tuple(model_configs),
+        )
+        details: list[EvalDetail] = []
+        for record in records:
+            scores = _resolved_eval_score_summaries(
+                scores_by_eval[record.id],
+                model_configs=model_configs,
+            )
+            details.append(
+                EvalDetail(
+                    **asdict(self._summary(record, row_count=len(scores))),
+                    scores=scores,
+                )
+            )
+        return details
+
     async def resolve_public_catalog(
         self,
         session: AsyncSession,
@@ -170,13 +213,14 @@ class EvalService:
         )
         records = {record.id: record for record in result.scalars()}
         scores_by_eval: dict[str, list[EvalScore]] = {}
-        if model_configs and records:
+        if records:
+            # Imputation ratios are learned across models, including models that
+            # are not candidates on this router. Restricting this catalog to the
+            # enabled models can remove the only observations connecting two
+            # thinking levels (for example xhigh and max).
             score_result = await session.execute(
                 select(EvalScore)
-                .where(
-                    EvalScore.eval_id.in_(tuple(records)),
-                    EvalScore.model_id.in_(tuple(model_configs)),
-                )
+                .where(EvalScore.eval_id.in_(tuple(records)))
                 .order_by(
                     EvalScore.eval_id.asc(),
                     EvalScore.row_index.asc(),
@@ -495,18 +539,15 @@ class EvalService:
         self, session: AsyncSession, eval_id: str
     ) -> list[EvalScoreSummary]:
         return [
-            EvalScoreSummary(
-                id=score.id,
-                row_index=score.row_index,
-                model_id=score.model_id,
-                score=score.score,
-                notes=score.notes,
-                thinking_level=_metadata_thinking_level(score.metadata_json),
-                metadata_json=dict(score.metadata_json),
-                created_at=score.created_at,
-            )
+            self._score_summary(score)
             for score in await visible_eval_scores(session, eval_id)
         ]
+
+    def _score_summary(self, score: EvalScore) -> EvalScoreSummary:
+        return _eval_score_summary(
+            score,
+            thinking_level=_metadata_thinking_level(score.metadata_json),
+        )
 
     async def _next_score_index(self, session: AsyncSession, eval_id: str) -> int:
         result = await session.execute(
@@ -540,6 +581,54 @@ class EvalService:
                     created_at=created_at,
                 )
             )
+
+
+def _resolved_eval_score_summaries(
+    scores: Sequence[EvalScore],
+    *,
+    model_configs: Mapping[str, RouterModelExecutionConfig],
+) -> tuple[EvalScoreSummary, ...]:
+    resolved: dict[
+        tuple[str, str | None],
+        tuple[tuple[int, int], EvalScoreSummary],
+    ] = {}
+    for score in scores:
+        source_level = _metadata_thinking_level(score.metadata_json)
+        thinking_level = normalize_router_model_thinking_level(
+            source_level,
+            model_id=score.model_id,
+            model_configs=model_configs,
+        )
+        key = (score.model_id, thinking_level)
+        rank = router_model_thinking_level_alias_rank(
+            source_level,
+            normalized_level=thinking_level,
+        )
+        existing = resolved.get(key)
+        if existing is not None and existing[0] <= rank:
+            continue
+        resolved[key] = (
+            rank,
+            _eval_score_summary(score, thinking_level=thinking_level),
+        )
+    return tuple(score for _, score in resolved.values())
+
+
+def _eval_score_summary(
+    score: EvalScore,
+    *,
+    thinking_level: str | None,
+) -> EvalScoreSummary:
+    return EvalScoreSummary(
+        id=score.id,
+        row_index=score.row_index,
+        model_id=score.model_id,
+        score=score.score,
+        notes=score.notes,
+        thinking_level=thinking_level,
+        metadata_json=dict(score.metadata_json),
+        created_at=score.created_at,
+    )
 
 
 def _public_catalog_scores(

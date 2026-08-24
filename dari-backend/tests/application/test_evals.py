@@ -20,11 +20,29 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     HIL_SOURCE_URL,
     PUBLIC_BENCHMARK_EVALS,
 )
-from agent_host.application.routing_model_catalog import router_model_execution_configs
+from agent_host.application.routing_model_catalog import (
+    RouterModelCost,
+    RouterModelExecutionConfig,
+    router_model_execution_configs,
+)
 from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+def _execution_config(*, aliases: dict[str, str]) -> RouterModelExecutionConfig:
+    return RouterModelExecutionConfig(
+        provider="test",
+        native_model_id="test/model",
+        api="openai",
+        base_url=None,
+        context_window=None,
+        cost=RouterModelCost(input=1, output=1),
+        supported_thinking_levels=("high",),
+        supports_managed_key=False,
+        thinking_level_aliases=aliases,
+    )
 
 
 class _UnexpectedInvitationEmailSender:
@@ -336,8 +354,43 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
     assert found.scores[0].score == 72.0
 
 
+def test_preview_scorecards_normalize_and_deduplicate_thinking_aliases() -> None:
+    model_id = "test/model"
+    scores = [
+        EvalScore(
+            id="evr_alias",
+            eval_id="evl_test",
+            row_index=0,
+            model_id=model_id,
+            score=70,
+            notes=None,
+            metadata_json={"thinking_level": "xhigh"},
+            created_at=NOW,
+        ),
+        EvalScore(
+            id="evr_canonical",
+            eval_id="evl_test",
+            row_index=1,
+            model_id=model_id,
+            score=80,
+            notes=None,
+            metadata_json={"thinking_level": "high"},
+            created_at=NOW,
+        ),
+    ]
+
+    resolved = evals_module._resolved_eval_score_summaries(
+        scores,
+        model_configs={model_id: _execution_config(aliases={"xhigh": "high"})},
+    )
+
+    assert [(score.thinking_level, score.score) for score in resolved] == [
+        ("high", 80),
+    ]
+
+
 @pytest.mark.asyncio
-async def test_eval_service_resolves_complete_public_catalog_for_models() -> None:
+async def test_eval_service_resolves_all_active_public_calibration_scores() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     _, eval_service = _services()
     try:
@@ -411,19 +464,37 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                         created_at=NOW,
                     ),
                     EvalScore(
-                        id="evr_catalog_other_model",
+                        id="evr_catalog_calibrator_max",
                         eval_id=config.id,
                         row_index=3,
                         model_id="anthropic/claude-fable-5",
                         score=75.0,
-                        notes="Fable",
-                        metadata_json={"public_benchmark": True},
+                        notes="Fable max",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                            "thinking_level": "max",
+                        },
+                        created_at=NOW,
+                    ),
+                    EvalScore(
+                        id="evr_catalog_calibrator_xhigh",
+                        eval_id=config.id,
+                        row_index=4,
+                        model_id="anthropic/claude-fable-5",
+                        score=73.0,
+                        notes="Fable xhigh",
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                            "thinking_level": "xhigh",
+                        },
                         created_at=NOW,
                     ),
                     EvalScore(
                         id="evr_catalog_inactive",
                         eval_id=config.id,
-                        row_index=4,
+                        row_index=5,
                         model_id="openai/gpt-5.5",
                         score=70.0,
                         notes="stale",
@@ -437,7 +508,7 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
                     EvalScore(
                         id="evr_catalog_legacy",
                         eval_id=config.id,
-                        row_index=5,
+                        row_index=6,
                         model_id="openai/gpt-5.5",
                         score=71.0,
                         notes="legacy user-managed row",
@@ -464,13 +535,22 @@ async def test_eval_service_resolves_complete_public_catalog_for_models() -> Non
     assert card.description == PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].description
     assert card.source_url == HIL_SOURCE_URL
     assert card.updated_at == NOW.replace(tzinfo=None)
-    assert len(card.scores) == 1
-    assert card.scores[0].model_id == "deepseek-ai/DeepSeek-V4-Pro-0813"
-    assert card.scores[0].score == 76.0
-    assert card.scores[0].thinking_level == "high"
-    assert card.scores[0].source_row_name == "DeepSeek V4 Pro High"
-    assert card.scores[0].source_date == "2026-07-02"
-    assert card.scores[0].sample_count == 600
+    assert len(card.scores) == 3
+    candidate_score = next(
+        score
+        for score in card.scores
+        if score.model_id == "deepseek-ai/DeepSeek-V4-Pro-0813"
+    )
+    assert candidate_score.score == 76.0
+    assert candidate_score.thinking_level == "high"
+    assert candidate_score.source_row_name == "DeepSeek V4 Pro High"
+    assert candidate_score.source_date == "2026-07-02"
+    assert candidate_score.sample_count == 600
+    assert {
+        score.thinking_level
+        for score in card.scores
+        if score.model_id == "anthropic/claude-fable-5"
+    } == {"max", "xhigh"}
     unsynced = next(card for card in catalog if card.id != HIL_EVAL_ID)
     assert unsynced.updated_at is None
     assert unsynced.scores == ()
