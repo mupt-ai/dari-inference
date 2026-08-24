@@ -35,6 +35,13 @@ docker compose up -d --build postgres db-migrate api routing
 
 The API requires the environment configured by the root Compose setup. The routing runtime resolves router configuration and provider credentials through the control plane's internal API.
 
+## Deployed environment diagnostics
+
+For approved read-only access to the deployed `dev` or `prod` database and
+retained routing blobs, follow
+[`libs/db/README.md#deployed-environment-human-diagnostics`](libs/db/README.md#deployed-environment-human-diagnostics).
+Use only the documented read-only helpers.
+
 ## Router resources
 
 The API exposes organization-scoped resources for:

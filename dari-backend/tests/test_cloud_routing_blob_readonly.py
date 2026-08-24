@@ -9,9 +9,12 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "prod_routing_blob_readonly.sh"
-EXPECTED_BUCKET = "dari-agent-host-prod-dari-routing-logs"
+SCRIPT = Path(__file__).parents[1] / "scripts" / "cloud_routing_blob_readonly.sh"
 REQUEST_ID = "rreq_0123456789abcdef0123456789abcdef"
+ENVIRONMENTS = (
+    ("dev", "dari-agent-host-dev-dari-routing-logs"),
+    ("prod", "dari-agent-host-prod-dari-routing-logs"),
+)
 
 
 def _run_blob_reader(
@@ -29,7 +32,7 @@ def _run_blob_reader(
     shutil.copy2(SCRIPT, script)
 
     sql_path = tmp_path / "query.sql"
-    psql_wrapper = scripts_dir / "prod_psql_readonly.sh"
+    psql_wrapper = scripts_dir / "cloud_psql_readonly.sh"
     psql_wrapper.write_text(
         "#!/usr/bin/env bash\n"
         "set -euo pipefail\n"
@@ -73,6 +76,7 @@ def _run_blob_reader(
     )
 
 
+@pytest.mark.parametrize(("environment", "expected_bucket"), ENVIRONMENTS)
 @pytest.mark.parametrize(
     ("option", "column", "label", "object_kind"),
     [
@@ -94,6 +98,8 @@ def _run_blob_reader(
 )
 def test_blob_reader_streams_each_supported_blob(
     tmp_path: Path,
+    environment: str,
+    expected_bucket: str,
     option: str,
     column: str,
     label: str,
@@ -102,10 +108,10 @@ def test_blob_reader_streams_each_supported_blob(
     blob_key = f"routing/org_test/{REQUEST_ID}/{object_kind}.json"
     result, sql, gcloud_args = _run_blob_reader(
         tmp_path,
-        arguments=[REQUEST_ID, option],
+        arguments=[environment, REQUEST_ID, option],
         metadata={
             "zdr": False,
-            "blob_bucket": EXPECTED_BUCKET,
+            "blob_bucket": expected_bucket,
             "blob_key": blob_key,
             "blob_format": (
                 "interaction_request_v1" if option == "--request" else None
@@ -116,11 +122,12 @@ def test_blob_reader_streams_each_supported_blob(
 
     assert result.returncode == 0
     assert result.stdout == "retained blob"
-    assert f"Streaming {label} for {REQUEST_ID}" in result.stderr
+    assert f"Streaming {environment} {label} for {REQUEST_ID}" in result.stderr
+    assert sql.startswith(f"{environment} --no-align")
     assert column in sql
     assert f"--set=routing_request_id={REQUEST_ID}" in sql
     assert "WHERE id = :'routing_request_id'" in sql
-    assert gcloud_args == f"storage cat gs://{EXPECTED_BUCKET}/{blob_key}"
+    assert gcloud_args == f"storage cat gs://{expected_bucket}/{blob_key}"
 
 
 @pytest.mark.parametrize(
@@ -155,12 +162,12 @@ def test_blob_reader_streams_each_supported_blob(
                 "blob_format": None,
                 "source_protocol": "openai_chat",
             },
-            "does not reference the expected production routing-log bucket",
+            "does not reference the expected prod routing-log bucket",
         ),
         (
             {
                 "zdr": False,
-                "blob_bucket": EXPECTED_BUCKET,
+                "blob_bucket": "dari-agent-host-prod-dari-routing-logs",
                 "blob_key": f"routing/org_test/{REQUEST_ID}/client_response*.json",
                 "blob_format": None,
                 "source_protocol": "openai_chat",
@@ -176,7 +183,7 @@ def test_blob_reader_fails_closed_before_reading_storage(
 ) -> None:
     result, _, gcloud_args = _run_blob_reader(
         tmp_path,
-        arguments=[REQUEST_ID, "--response"],
+        arguments=["prod", REQUEST_ID, "--response"],
         metadata=metadata,
     )
 
@@ -185,12 +192,31 @@ def test_blob_reader_fails_closed_before_reading_storage(
     assert gcloud_args is None
 
 
+def test_blob_reader_rejects_unknown_environment_before_querying(
+    tmp_path: Path,
+) -> None:
+    result, sql, gcloud_args = _run_blob_reader(
+        tmp_path,
+        arguments=["staging", REQUEST_ID, "--request"],
+        metadata=None,
+    )
+
+    assert result.returncode == 2
+    assert "ENVIRONMENT" in result.stderr
+    assert sql == ""
+    assert gcloud_args is None
+
+
 def test_blob_reader_rejects_untrusted_request_id_before_querying(
     tmp_path: Path,
 ) -> None:
     result, sql, gcloud_args = _run_blob_reader(
         tmp_path,
-        arguments=[f"{REQUEST_ID}'; DROP TABLE routing_requests; --", "--request"],
+        arguments=[
+            "prod",
+            f"{REQUEST_ID}'; DROP TABLE routing_requests; --",
+            "--request",
+        ],
         metadata=None,
     )
 
