@@ -149,6 +149,16 @@ output "cloud_sql_user_name" {
   value       = google_sql_user.app.name
 }
 
+output "human_database_bastion_name" {
+  description = "Private IAP forwarding VM name when human database access is enabled."
+  value       = try(google_compute_instance.database_bastion[0].name, null)
+}
+
+output "human_database_bastion_zone" {
+  description = "Private IAP forwarding VM zone when human database access is enabled."
+  value       = local.human_database_access_enabled ? local.human_database_access_zone : null
+}
+
 output "app_data_bucket_name" {
   description = "GCS bucket for source bundles, uploads, and artifacts."
   value       = google_storage_bucket.app_data.name

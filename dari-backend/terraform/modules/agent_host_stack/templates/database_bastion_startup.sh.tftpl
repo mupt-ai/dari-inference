@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+cat > /etc/ssh/sshd_config.d/99-database-forwarding.conf <<'EOF'
+AllowAgentForwarding no
+AllowTcpForwarding local
+ForceCommand /bin/false
+GatewayPorts no
+PermitOpen ${database_private_ip}:5432
+PermitTTY no
+PermitTunnel no
+X11Forwarding no
+EOF
+
+if ! sshd -t; then
+  systemctl stop ssh
+  exit 1
+fi
+systemctl reload ssh
