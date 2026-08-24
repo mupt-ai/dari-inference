@@ -1023,11 +1023,11 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
         assert configs["openai/o3"].native_model_id == "o3"
         assert configs["openai/gpt-5.6-terra"].average_output_tokens == {
             "off": 99,
-            "low": 236,
-            "medium": 236,
-            "high": 260,
-            "xhigh": 260,
-            "max": 260,
+            "low": 240,
+            "medium": 380,
+            "high": 560,
+            "xhigh": 800,
+            "max": 950,
         }
     finally:
         await engine.dispose()
@@ -2894,12 +2894,12 @@ def test_default_router_model_catalog_includes_claude_opus_5() -> None:
     )
     assert opus.default_thinking_level == "high"
     assert opus.average_output_tokens == {
-        "off": 155,
-        "low": 291,
-        "medium": 372,
-        "high": 465,
-        "xhigh": 539,
-        "max": 620,
+        "off": 250,
+        "low": 450,
+        "medium": 700,
+        "high": 1400,
+        "xhigh": 2800,
+        "max": 3400,
     }
     assert opus.supports_fast_mode is True
     assert opus.fast_mode_cost == RouterModelCost(
@@ -3139,11 +3139,11 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
     )
     assert configs["openai/gpt-5.6-sol"].average_output_tokens == {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 400,
-        "max": 260,
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840,
     }
 
 

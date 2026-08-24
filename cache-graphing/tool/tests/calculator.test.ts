@@ -237,7 +237,7 @@ describe("cache calculator", () => {
     expect(DEFAULT_SCENARIO.candidateModelId).toBe("zai-org/GLM-5.2");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
       newInputTokensPerTurn: 1200,
-      billedOutputTokensPerTurn: 236,
+      billedOutputTokensPerTurn: 340,
       serializedAssistantTokensPerTurn: 150
     });
     expect(DEFAULT_SCENARIO.candidateShape).toEqual({
@@ -337,7 +337,7 @@ describe("cache calculator", () => {
     const luna = modelById("openai/gpt-5.6-luna");
 
     expect(sol.supportedThinkingLevels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
-    expect(sol.averageOutputTokens.medium).toBe(236);
+    expect(sol.averageOutputTokens.medium).toBe(340);
     expect(sol.pricing).toEqual({ input: 4, output: 20, cachedInput: 0.4, cacheWrite: 5 });
     expect(pricingForModel(sol.id, true)).toEqual({ input: 8, output: 40, cachedInput: 0.8, cacheWrite: 10 });
     expect(terra.pricing).toEqual({ input: 2, cachedInput: 0.2, output: 12, cacheWrite: 2.5 });

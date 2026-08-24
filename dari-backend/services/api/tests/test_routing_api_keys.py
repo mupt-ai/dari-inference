@@ -171,11 +171,11 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "default_thinking_level": "medium",
                 "average_output_tokens": {
                     "off": 99,
-                    "low": 236,
-                    "medium": 236,
-                    "high": 260,
-                    "xhigh": 400,
-                    "max": 260,
+                    "low": 230,
+                    "medium": 340,
+                    "high": 480,
+                    "xhigh": 700,
+                    "max": 840,
                 },
                 "cost": {
                     "input": 4.0,
@@ -595,11 +595,11 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "default_thinking_level": "medium",
                 "average_output_tokens": {
                     "off": 99,
-                    "low": 236,
-                    "medium": 236,
-                    "high": 260,
-                    "xhigh": 400,
-                    "max": 260,
+                    "low": 230,
+                    "medium": 340,
+                    "high": 480,
+                    "xhigh": 700,
+                    "max": 840,
                 },
                 "cost": {
                     "input": 4.0,

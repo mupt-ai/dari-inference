@@ -134,11 +134,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 400,
-        "max": 260,
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840,
     }
     assert catalog_models["openai/gpt-5.6-terra"]["supports_fast_mode"] is True
     assert catalog_models["openai/gpt-5.6-terra"]["fast_mode_cost"] == {
@@ -175,11 +175,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     assert terra["default_thinking_level"] == "medium"
     assert terra["average_output_tokens"] == {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 260,
-        "max": 260,
+        "low": 240,
+        "medium": 380,
+        "high": 560,
+        "xhigh": 800,
+        "max": 950,
     }
     assert terra["fast_mode"] is True
     assert terra["fast_mode_cost"] == {
