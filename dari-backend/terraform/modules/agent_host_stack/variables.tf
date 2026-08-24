@@ -316,7 +316,7 @@ variable "vpc_connector_cidr" {
 }
 
 variable "human_database_readers_group_email" {
-  description = "Optional Google Workspace group granted human read-only database access through IAP and Cloud SQL IAM authentication."
+  description = "Optional Google Workspace group granted read-only production diagnostics through Cloud SQL IAM and the retained routing-log bucket."
   type        = string
   default     = null
 

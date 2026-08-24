@@ -122,7 +122,7 @@ The main stack provisions:
 - public Cloud Run Dari routing service
 - optional global HTTPS load balancer in front of the API and routing services
 
-### Human Production Database Access
+### Human Production Diagnostics
 
 The prod stack also provisions a private, IAP-only SSH forwarding VM for
 members of `production-db-readers@mupt.ai`. Terraform owns the VM, narrowly
@@ -143,6 +143,13 @@ explicit non-secret views over every application table after Terraform creates
 the Cloud SQL IAM group user. Operators connect with
 `scripts/prod_psql_readonly.sh`; no application database password is
 distributed.
+
+The same group receives `roles/storage.objectViewer` on only the production
+routing-log bucket so retained, non-ZDR request, response, and selector blobs
+can be inspected through `scripts/prod_routing_blob_readonly.sh`. This binding
+does not grant access to the app-data bucket, Cloud KMS, Secret Manager, or any
+write/delete operation. Database access traverses the IAP bastion; routing-blob
+reads use the approved engineer's active `gcloud` identity directly.
 
 GitHub Actions should be configured with:
 

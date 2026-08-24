@@ -137,9 +137,26 @@ and credential-value fingerprints. Direct access to the source tables remains
 denied, so future columns are not exposed until a reviewed diagnostics view is
 updated. The script also disables local `psql` history.
 
+Retained, non-ZDR routing payloads remain in the production routing-log bucket.
+Resolve the reviewed pointer from `diagnostics.routing_requests` and stream one
+object without saving it locally with:
+
+```bash
+bash scripts/prod_routing_blob_readonly.sh rreq_0123456789abcdef0123456789abcdef --request
+bash scripts/prod_routing_blob_readonly.sh rreq_0123456789abcdef0123456789abcdef --response
+bash scripts/prod_routing_blob_readonly.sh rreq_0123456789abcdef0123456789abcdef --selector-prompt
+bash scripts/prod_routing_blob_readonly.sh rreq_0123456789abcdef0123456789abcdef --selector-output
+```
+
+The helper rejects ZDR rows, missing objects, and pointers outside the expected
+production routing-log bucket. Request blobs report their persisted format;
+responses remain in the client-facing source protocol. Bucket access uses the
+active `gcloud` identity directly and does not grant KMS, Secret Manager, write,
+or delete permissions.
+
 Prerequisites:
 
-- `gcloud`, `psql`, and `nc`
+- `gcloud`, `psql`, `nc`, and `jq`
 - an active approved Google account (`gcloud auth login` if needed)
 - the Terraform-managed production access resources deployed
 

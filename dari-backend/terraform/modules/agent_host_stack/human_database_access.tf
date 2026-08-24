@@ -152,3 +152,11 @@ resource "google_sql_user" "database_readers" {
   name     = var.human_database_readers_group_email
   type     = "CLOUD_IAM_GROUP"
 }
+
+resource "google_storage_bucket_iam_member" "database_readers_routing_logs" {
+  count = local.human_database_access_enabled ? 1 : 0
+
+  bucket = google_storage_bucket.routing_logs.name
+  role   = "roles/storage.objectViewer"
+  member = local.database_readers_member
+}
