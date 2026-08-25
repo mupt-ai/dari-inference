@@ -43,12 +43,13 @@ RoutingRequestBlobFormat = Literal[
     "chat_projection_v1",
     "interaction_request_v1",
 ]
-RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
+RoutingToolSkillEventType = Literal["tool_call", "skill_use", "skill_load"]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
     "skill_content_injection",
     "skill_command_expansion",
     "skill_tool_activation",
+    "skill_file_read",
 ]
 RoutingToolSkillMode = Literal["tools", "skills"]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
@@ -724,7 +725,7 @@ class RoutingPrefixEntryIngest(BaseModel):
 
 
 class RoutingToolSkillEventIngest(BaseModel):
-    """One content-minimized tool or explicitly proven skill occurrence."""
+    """One content-minimized tool call, skill use, or skill-file read."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -736,6 +737,15 @@ class RoutingToolSkillEventIngest(BaseModel):
     skill_version: str | None = Field(default=None, max_length=256)
     evidence_source: RoutingToolSkillEvidenceSource
     ordinal: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_skill_load_evidence(self) -> RoutingToolSkillEventIngest:
+        is_file_read = self.evidence_source == "skill_file_read"
+        if (self.event_type == "skill_load") != is_file_read:
+            raise ValueError(
+                "skill_load events and skill_file_read evidence must be paired."
+            )
+        return self
 
 
 class RoutingToolResultObservationIngest(BaseModel):

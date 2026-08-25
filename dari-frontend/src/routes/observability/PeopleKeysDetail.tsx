@@ -23,6 +23,7 @@ import { HorizontalBars } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
   formatPercent,
+  formatSkillActivityCounts,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
 import type { IdentityRow } from "@/routes/observability/peopleKeysRows";
@@ -253,6 +254,7 @@ function MostUsedCapabilities({
       <div className="grid gap-5 sm:grid-cols-2">
         <CapabilityList
           title="Most Used Tools"
+          mode="tools"
           icon={Wrench}
           items={activity.tools?.items.slice(0, 5) ?? []}
           loading={loading}
@@ -260,12 +262,13 @@ function MostUsedCapabilities({
           emptyLabel="No Tool Calls"
         />
         <CapabilityList
-          title="Most Used Skills"
+          title="Most Active Skills"
+          mode="skills"
           icon={BookOpen}
           items={activity.skills?.items.slice(0, 5) ?? []}
           loading={loading}
           error={errors.skills}
-          emptyLabel="No Skill Uses"
+          emptyLabel="No Skill Activity"
         />
       </div>
     </section>
@@ -274,6 +277,7 @@ function MostUsedCapabilities({
 
 function CapabilityList({
   title,
+  mode,
   icon: Icon,
   items,
   loading,
@@ -281,6 +285,7 @@ function CapabilityList({
   emptyLabel,
 }: {
   title: string;
+  mode: "tools" | "skills";
   icon: typeof Wrench;
   items: RoutingToolSkillItem[];
   loading: boolean;
@@ -321,7 +326,9 @@ function CapabilityList({
                 {item.observed_name}
               </span>
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                {item.uses}
+                {mode === "tools"
+                  ? item.uses
+                  : formatSkillActivityCounts(item.uses, item.file_reads)}
               </span>
             </div>
           ))

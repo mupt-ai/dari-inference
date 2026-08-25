@@ -388,7 +388,8 @@ that the tool executed or succeeded.
 
 The list endpoint returns:
 
-- exact tool identities or normalized skill names ranked by use count;
+- exact tool identities or normalized skill names with confirmed uses and
+  catalog-matched skill-file reads reported separately;
 - request-time person/shared-key attribution inherited through the parent
   `routing_requests` row;
 - nonzero time-series buckets for the five highest-volume items by default, or
@@ -404,7 +405,8 @@ only in this origin breakdown. Both endpoints apply the same selected
 source-protocol set as the other Activity tabs and default to all supported
 protocols.
 
-Skill use is recorded only from explicit current-turn harness evidence:
+Confirmed skill use is recorded only from explicit current-turn harness
+evidence:
 
 - Codex explicit `$skill` invocation is counted when a recognized Codex turn
   carries the harness-injected `<skill>` block. A matching current turn ID
@@ -443,22 +445,24 @@ Skill use is recorded only from explicit current-turn harness evidence:
   The signal is intentionally harness-unattributed because Chat Completions
   does not carry a validated Pi identity. Ordinary skill prose, partial
   wrappers, and historical expansions on tool continuations are excluded.
-- Pi automatic activation is counted when the current model response emits a
-  `read` call whose path exactly matches a named location in Pi's
-  `<available_skills>` system-prompt catalog. The correlated read remains an
-  ordinary tool-call event as well. Unlisted `SKILL.md` reads, catalog text in
-  user messages, and skill reads merely quoted inside compaction transcripts
-  are excluded.
+- A Pi skill-file read is recorded separately from confirmed use when the
+  current model response emits a `read` call whose path exactly matches a named
+  location in Pi's `<available_skills>` system-prompt catalog. It is stored as
+  `skill_load` with `skill_file_read` evidence; it does not increase the
+  confirmed-use count. The correlated read remains an ordinary tool-call event
+  as well. Unlisted `SKILL.md` reads, catalog text in user messages, and skill
+  reads merely quoted inside compaction transcripts are excluded.
 
-Availability catalogs, declared tools, prompt-text mentions, skill-like tool
-names, failed activation attempts, historical full-context replay, and generic
-Responses or Messages clients are not counted. Codex automatic filesystem
-skill loading and print-mode direct Claude Code fork-context skill preload
-currently have no unambiguous provider-visible current-turn marker, so they
-remain excluded. All skill rows retain the mechanism that proved the use:
-`skill_content_injection`, `skill_command_expansion`, or
-`skill_tool_activation`. Codex, Claude Code, and Pi do not currently supply a
-reliable skill version, so `skill_version` remains null.
+Availability catalogs by themselves, declared tools, prompt-text mentions,
+skill-like tool names, failed activation attempts, historical full-context
+replay, and generic Responses or Messages clients are not counted. Codex
+automatic filesystem skill loading and print-mode direct Claude Code
+fork-context skill preload currently have no unambiguous provider-visible
+current-turn marker, so they remain excluded. Every skill row retains the
+mechanism that produced it: `skill_content_injection`,
+`skill_command_expansion`, or `skill_tool_activation` for confirmed uses, and
+`skill_file_read` for a catalog-matched read. Codex, Claude Code, and Pi do not
+currently supply a reliable skill version, so `skill_version` remains null.
 These signals support operational analytics; recognizing a harness and its
 wire structure is not authentication and must not be used as billing evidence.
 

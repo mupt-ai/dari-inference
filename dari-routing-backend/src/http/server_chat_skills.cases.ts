@@ -111,13 +111,13 @@ test("Chat Completions reports Pi automatic skill reads from its exact catalog",
   await Bun.sleep(0);
   expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([
     {
-      event_type: "skill_use",
+      event_type: "skill_load",
       tool_call_id: "call_pi_skill_read",
       exchange_context_hash: expect.any(String),
       capability_id: "unattributed:name:openai-docs",
       observed_name: "openai-docs",
       skill_version: null,
-      evidence_source: "skill_tool_activation",
+      evidence_source: "skill_file_read",
       ordinal: 0,
     },
     {

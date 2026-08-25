@@ -10,9 +10,11 @@ import { codexExplicitSkillObservations } from "./skill_observations_codex";
 export type SkillEvidenceSource =
   | "skill_content_injection"
   | "skill_command_expansion"
-  | "skill_tool_activation";
+  | "skill_tool_activation"
+  | "skill_file_read";
 
 export type SkillObservation = {
+  eventType: "skill_use" | "skill_load";
   toolCallId: string | null;
   capabilityId: string;
   observedName: string;

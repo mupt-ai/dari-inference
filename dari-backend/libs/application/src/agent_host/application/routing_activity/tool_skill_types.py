@@ -17,7 +17,7 @@ DEFAULT_SERIES_COUNT = 5
 MAX_SELECTED_SERIES = 10
 TOOL_SKILL_INVENTORY_DEFAULT_LIMIT = 20
 TOOL_SKILL_INVENTORY_MAX_LIMIT = 100
-ToolSkillInventorySort = Literal["name", "uses", "latest"]
+ToolSkillInventorySort = Literal["name", "uses", "file_reads", "latest"]
 SortDirection = Literal["asc", "desc"]
 
 
@@ -28,6 +28,7 @@ class RoutingToolSkillTopIdentity:
     name: str
     detail: str
     uses: int
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +39,7 @@ class RoutingToolSkillItem:
     identity_count: int
     top_identity: RoutingToolSkillTopIdentity | None
     latest_at: datetime
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +48,7 @@ class RoutingToolSkillSeriesPoint:
     capability_id: str
     observed_name: str
     uses: int
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +63,7 @@ class RoutingToolSkillActivity:
     items: tuple[RoutingToolSkillItem, ...]
     series: tuple[RoutingToolSkillSeriesPoint, ...]
     selected_series_ids: tuple[str, ...]
+    total_file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +88,7 @@ class RoutingToolSkillIdentityApiKey:
     label: str
     key_prefix: str
     uses: int
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +100,7 @@ class RoutingToolSkillIdentity:
     uses: int
     latest_at: datetime
     api_keys: tuple[RoutingToolSkillIdentityApiKey, ...]
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,12 +108,14 @@ class RoutingToolSkillVersion:
     version: str | None
     uses: int
     latest_at: datetime
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class RoutingToolSkillSource:
     source: RoutingToolSkillEvidenceSource
     uses: int
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +124,7 @@ class RoutingToolSkillOrigin:
     source_protocol: RoutingSourceProtocol
     evidence_source: RoutingToolSkillEvidenceSource
     uses: int
+    file_reads: int = 0
 
 
 @dataclass(frozen=True, slots=True)

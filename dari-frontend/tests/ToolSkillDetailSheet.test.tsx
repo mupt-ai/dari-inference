@@ -27,7 +27,7 @@ mock.module("@/components/ui/skeleton", () => ({
 }));
 mock.module("@/lib/routingActivitySources", () => routingActivitySources);
 mock.module("@/lib/utils", () => utils);
-mock.module("@/routes/observability/activityMetrics", () => activityMetrics);
+mock.module("@/routes/observability/activityMetrics", () => ({ ...activityMetrics }));
 mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
   ToolSkillTrendChart: () => <div>Trend</div>,
 }));
@@ -40,6 +40,7 @@ const item: RoutingToolSkillItem = {
   capability_id: "openai-docs",
   observed_name: "openai-docs",
   uses: 4,
+  file_reads: 2,
   identity_count: 0,
   top_identity: null,
   latest_at: "2026-08-20T12:00:00Z",
@@ -52,15 +53,26 @@ const detail: RoutingToolSkillDetail = {
   mode: "skills",
   item,
   series: [],
-  identities: [],
+  identities: [{
+    id: "key:oak_1",
+    identity_type: "api_key",
+    name: "Shared Key",
+    detail: "dari_test... · Shared / Unassigned",
+    uses: 1,
+    file_reads: 1,
+    latest_at: "2026-08-20T12:00:00Z",
+    api_keys: [],
+  }],
   versions: [{
     version: null,
     uses: 4,
+    file_reads: 2,
     latest_at: "2026-08-20T12:00:00Z",
   }],
   sources: [
-    { source: "skill_command_expansion", uses: 3 },
-    { source: "skill_content_injection", uses: 1 },
+    { source: "skill_command_expansion", uses: 3, file_reads: 0 },
+    { source: "skill_content_injection", uses: 1, file_reads: 0 },
+    { source: "skill_file_read", uses: 0, file_reads: 2 },
   ],
   origins: [
     {
@@ -68,18 +80,28 @@ const detail: RoutingToolSkillDetail = {
       source_protocol: "openai_chat",
       evidence_source: "skill_command_expansion",
       uses: 2,
+      file_reads: 0,
     },
     {
       capability_id: "claude:name:openai-docs",
       source_protocol: "anthropic_messages",
       evidence_source: "skill_command_expansion",
       uses: 1,
+      file_reads: 0,
     },
     {
       capability_id: "codex:name:openai-docs",
       source_protocol: "openai_responses",
       evidence_source: "skill_content_injection",
       uses: 1,
+      file_reads: 0,
+    },
+    {
+      capability_id: "unattributed:name:openai-docs",
+      source_protocol: "openai_chat",
+      evidence_source: "skill_file_read",
+      uses: 0,
+      file_reads: 2,
     },
   ],
 };
@@ -108,6 +130,11 @@ test("renders grouped skill origins and hides an all-unversioned section", () =>
   expect(markup).toContain("Anthropic Messages");
   expect(markup).toContain("OpenAI Responses");
   expect(markup).toContain("Skill Content Injection");
+  expect(markup).toContain("Skill File Read");
+  expect(markup).toContain("2 File Reads");
+  expect(markup).toContain("1 Use · 1 File Read");
+  expect(markup).not.toContain("1 Uses");
+  expect(markup).not.toContain("1 File Reads");
   expect(markup).not.toContain("Observed Versions");
   expect(markup).not.toContain("Unversioned");
 });

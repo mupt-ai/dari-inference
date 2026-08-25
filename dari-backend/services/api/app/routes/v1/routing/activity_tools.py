@@ -78,7 +78,7 @@ async def get_routing_tool_skill_inventory(
     mode: Literal["tools", "skills"],
     source_scope: Annotated[str | None, Query(max_length=128)] = None,
     search: Annotated[str, Query(max_length=200)] = "",
-    sort_by: Literal["name", "uses", "latest"] = "uses",
+    sort_by: Literal["name", "uses", "file_reads", "latest"] = "uses",
     sort_direction: Literal["asc", "desc"] = "desc",
     limit: int = Query(
         default=TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,

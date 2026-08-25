@@ -1309,6 +1309,14 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 api_key_id=activity_env.assigned_key_id,
                 attributed_user_id=activity_env.user_id,
             ),
+            make_request(
+                activity_env,
+                suffix="skill-read",
+                received_at=start + timedelta(minutes=55),
+                source_protocol="openai_chat",
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+            ),
         ]
     )
     await activity_env.session.flush()
@@ -1343,6 +1351,15 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 observed_name="implementation-journal",
                 evidence_source="skill_command_expansion",
             ),
+            make_tool_skill_event(
+                suffix="skill-read",
+                request_suffix="skill-read",
+                ordinal=0,
+                event_type="skill_load",
+                capability_id="unattributed:name:implementation-journal",
+                observed_name="implementation-journal",
+                evidence_source="skill_file_read",
+            ),
         ]
     )
     await activity_env.session.commit()
@@ -1361,11 +1378,18 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert activity.total_uses == 3
+    assert activity.total_file_reads == 1
     assert activity.total_items == 1
     assert activity.items[0].capability_id == "implementation-journal"
     assert activity.items[0].observed_name == "implementation-journal"
+    assert activity.items[0].file_reads == 1
     assert activity.items[0].top_identity is not None
     assert activity.items[0].top_identity.uses == 3
+    assert activity.items[0].top_identity.file_reads == 1
+    assert [(point.uses, point.file_reads) for point in activity.series] == [
+        (1, 0),
+        (2, 1),
+    ]
 
     detail = await activity_env.service.tool_skill_detail(
         activity_env.session,
@@ -1377,15 +1401,22 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
     )
     assert detail is not None
     assert detail.identities[0].uses == 3
-    assert {(version.version, version.uses) for version in detail.versions} == {
-        (None, 1),
-        ("sha256:one", 1),
-        ("sha256:two", 1),
+    assert detail.identities[0].file_reads == 1
+    assert {
+        (version.version, version.uses, version.file_reads)
+        for version in detail.versions
+    } == {
+        (None, 1, 1),
+        ("sha256:one", 1, 0),
+        ("sha256:two", 1, 0),
     }
-    assert {(source.source, source.uses) for source in detail.sources} == {
-        ("skill_content_injection", 1),
-        ("skill_command_expansion", 1),
-        ("skill_tool_activation", 1),
+    assert {
+        (source.source, source.uses, source.file_reads) for source in detail.sources
+    } == {
+        ("skill_content_injection", 1, 0),
+        ("skill_command_expansion", 1, 0),
+        ("skill_tool_activation", 1, 0),
+        ("skill_file_read", 0, 1),
     }
     assert {
         (
@@ -1393,6 +1424,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             origin.source_protocol,
             origin.evidence_source,
             origin.uses,
+            origin.file_reads,
         )
         for origin in detail.origins
     } == {
@@ -1401,17 +1433,27 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             "openai_responses",
             "skill_content_injection",
             1,
+            0,
         ),
         (
             "claude:name:implementation-journal",
             "anthropic_messages",
             "skill_tool_activation",
             1,
+            0,
         ),
         (
             "unattributed:name:implementation-journal",
             "openai_chat",
             "skill_command_expansion",
+            1,
+            0,
+        ),
+        (
+            "unattributed:name:implementation-journal",
+            "openai_chat",
+            "skill_file_read",
+            0,
             1,
         ),
     }
@@ -1430,6 +1472,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert responses_only.total_uses == 1
+    assert responses_only.total_file_reads == 0
     assert [(item.capability_id, item.uses) for item in responses_only.items] == [
         ("implementation-journal", 1)
     ]

@@ -147,13 +147,13 @@ test("counts an exact manually supplied Pi wrapper as unattributed evidence", ()
 test("records an automatic Pi skill read matched to the current catalog", () => {
   expect(automaticEvents(PI_SKILL_CATALOG, PI_SKILL_PATH)).toEqual([
     {
-      event_type: "skill_use",
+      event_type: "skill_load",
       tool_call_id: "call_skill_read",
       exchange_context_hash: expect.any(String),
       capability_id: "unattributed:name:openai-docs",
       observed_name: "openai-docs",
       skill_version: null,
-      evidence_source: "skill_tool_activation",
+      evidence_source: "skill_file_read",
       ordinal: 0,
     },
     {
@@ -173,7 +173,7 @@ test("accepts Pi read arguments retained as JSON text", () => {
   expect(automaticEvents(
     PI_SKILL_CATALOG,
     JSON.stringify({ path: PI_SKILL_PATH, offset: 1 }),
-  ).filter((event) => event.event_type === "skill_use")).toHaveLength(1);
+  ).filter((event) => event.event_type === "skill_load")).toHaveLength(1);
 });
 
 test("decodes XML entities before matching a Pi skill location", () => {
@@ -183,7 +183,7 @@ test("decodes XML entities before matching a Pi skill location", () => {
     .replace(PI_SKILL_PATH, "/tmp/skills/research&amp;docs/SKILL.md");
   expect(automaticEvents(catalog, path)).toEqual([
     expect.objectContaining({
-      event_type: "skill_use",
+      event_type: "skill_load",
       capability_id: "unattributed:name:research-docs",
     }),
     expect.objectContaining({ event_type: "tool_call" }),
@@ -205,7 +205,7 @@ test("does not treat a user-quoted Pi catalog as skill evidence", () => {
       undefined,
       [readTool()],
     ),
-    output: skillReadOutput(PI_SKILL_PATH),
+    output: skillReadOutput({ path: PI_SKILL_PATH }),
     zdr: false,
   }).map((event) => event.event_type)).toEqual(["tool_call"]);
 });
@@ -222,7 +222,7 @@ test("does not count skill reads described inside a compaction transcript", () =
   })).toEqual([]);
 });
 
-test("deduplicates explicit and automatic evidence for one skill", () => {
+test("preserves distinct explicit use and file-read evidence for one skill", () => {
   const emitted = toolSkillEvents({
     routerId: "rtr_1",
     request: request(
@@ -230,7 +230,7 @@ test("deduplicates explicit and automatic evidence for one skill", () => {
       undefined,
       [readTool()],
     ),
-    output: skillReadOutput(PI_SKILL_PATH),
+    output: skillReadOutput({ path: PI_SKILL_PATH }),
     zdr: false,
   });
 
@@ -239,6 +239,13 @@ test("deduplicates explicit and automatic evidence for one skill", () => {
       tool_call_id: null,
       capability_id: "unattributed:name:openai-docs",
       evidence_source: "skill_command_expansion",
+    }),
+  ]);
+  expect(emitted.filter((event) => event.event_type === "skill_load")).toEqual([
+    expect.objectContaining({
+      tool_call_id: "call_skill_read",
+      capability_id: "unattributed:name:openai-docs",
+      evidence_source: "skill_file_read",
     }),
   ]);
 });
@@ -264,7 +271,7 @@ test("counts repeated reads of one cataloged skill once per response", () => {
     zdr: false,
   });
 
-  expect(emitted.filter((event) => event.event_type === "skill_use")).toHaveLength(1);
+  expect(emitted.filter((event) => event.event_type === "skill_load")).toHaveLength(1);
   expect(emitted.filter((event) => event.event_type === "tool_call")).toHaveLength(2);
 });
 
@@ -292,7 +299,7 @@ test("does not combine fields across malformed Pi skill blocks", () => {
 </available_skills>`;
   expect(automaticEvents(malformedCatalog, PI_SKILL_PATH)).toEqual([
     expect.objectContaining({
-      event_type: "skill_use",
+      event_type: "skill_load",
       capability_id: "unattributed:name:openai-docs",
     }),
     expect.objectContaining({ event_type: "tool_call" }),

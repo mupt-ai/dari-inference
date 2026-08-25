@@ -55,6 +55,30 @@ def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() ->
     assert sql.index(conversion) < sql.index(restored_constraint)
 
 
+def test_skill_file_read_migration_enforces_distinct_event_pairing() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "401b0f303dc9:24e8be568b52",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "24e8be568b52:401b0f303dc9",
+        "--sql",
+    )
+
+    assert "'tool_call', 'skill_use', 'skill_load'" in upgrade_sql
+    assert "'skill_tool_activation', 'skill_file_read'" in upgrade_sql
+    assert "ck_routing_tool_skill_events_load_source_pair" in upgrade_sql
+    deletion = "DELETE FROM routing_tool_skill_events"
+    restored_constraint = (
+        "ALTER TABLE routing_tool_skill_events ADD CONSTRAINT "
+        "ck_routing_tool_skill_events_type_valid"
+    )
+    assert deletion in downgrade_sql
+    assert downgrade_sql.index(deletion) < downgrade_sql.index(restored_constraint)
+
+
 def test_human_diagnostics_migration_exposes_all_application_tables_safely() -> None:
     sql = render_migration_sql(
         "upgrade",

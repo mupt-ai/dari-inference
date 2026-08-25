@@ -17,12 +17,14 @@ export type RoutingToolSkillTopIdentity = {
   name: string;
   detail: string;
   uses: number;
+  file_reads: number;
 };
 
 export type RoutingToolSkillItem = {
   capability_id: string;
   observed_name: string;
   uses: number;
+  file_reads: number;
   identity_count: number;
   top_identity: RoutingToolSkillTopIdentity | null;
   latest_at: string;
@@ -33,6 +35,7 @@ export type RoutingToolSkillSeriesPoint = {
   capability_id: string;
   observed_name: string;
   uses: number;
+  file_reads: number;
 };
 
 export type RoutingToolSkillActivity = {
@@ -41,6 +44,7 @@ export type RoutingToolSkillActivity = {
   bucket_seconds: number;
   mode: RoutingToolSkillMode;
   total_uses: number;
+  total_file_reads: number;
   total_items: number;
   items_truncated: boolean;
   items: RoutingToolSkillItem[];
@@ -59,6 +63,7 @@ export type RoutingToolSkillIdentityApiKey = {
   label: string;
   key_prefix: string;
   uses: number;
+  file_reads: number;
 };
 
 export type RoutingToolSkillIdentity = {
@@ -67,6 +72,7 @@ export type RoutingToolSkillIdentity = {
   name: string;
   detail: string;
   uses: number;
+  file_reads: number;
   latest_at: string;
   api_keys: RoutingToolSkillIdentityApiKey[];
 };
@@ -74,6 +80,7 @@ export type RoutingToolSkillIdentity = {
 export type RoutingToolSkillVersion = {
   version: string | null;
   uses: number;
+  file_reads: number;
   latest_at: string;
 };
 
@@ -81,13 +88,15 @@ export type RoutingToolSkillEvidenceSource =
   | "model_tool_call"
   | "skill_content_injection"
   | "skill_command_expansion"
-  | "skill_tool_activation";
+  | "skill_tool_activation"
+  | "skill_file_read";
 
 export type RoutingToolSkillOrigin = {
   capability_id: string;
   source_protocol: RoutingActivitySourceProtocol;
   evidence_source: RoutingToolSkillEvidenceSource;
   uses: number;
+  file_reads: number;
 };
 
 export type RoutingToolSkillDetail = {
@@ -102,6 +111,7 @@ export type RoutingToolSkillDetail = {
   sources: Array<{
     source: RoutingToolSkillEvidenceSource;
     uses: number;
+    file_reads: number;
   }>;
   origins: RoutingToolSkillOrigin[];
 };
@@ -120,7 +130,7 @@ export type RoutingToolSkillInventoryFilters = RoutingActivityQueryFilters & {
   sourceProtocols: RoutingActivitySourceProtocol[];
   mode: RoutingToolSkillMode;
   search: string;
-  sortBy: "name" | "uses" | "latest";
+  sortBy: "name" | "uses" | "file_reads" | "latest";
   sortDirection: "asc" | "desc";
   limit: number;
   offset: number;

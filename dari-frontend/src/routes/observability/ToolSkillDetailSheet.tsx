@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { BookOpen, KeyRound, UserRound, Wrench } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,9 +19,13 @@ import type {
 import { cn } from "@/lib/utils";
 import {
   formatPercent,
+  formatSkillActivityCounts,
   formatShortDate,
 } from "@/routes/observability/activityMetrics";
-import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
+import {
+  ToolSkillTrendChart,
+  type ToolSkillTrendMetric,
+} from "@/routes/observability/ToolSkillTrendChart";
 import type { TimeRange } from "@/routes/observability/types";
 
 export function ToolSkillDetailSheet({
@@ -47,6 +51,7 @@ export function ToolSkillDetailSheet({
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const [trendMetric, setTrendMetric] = useState<ToolSkillTrendMetric>("uses");
   if (!item) return null;
   const isTools = mode === "tools";
   const hasObservedVersions = detail?.versions.some(
@@ -81,7 +86,7 @@ export function ToolSkillDetailSheet({
               <SheetDescription className="mt-1 text-xs text-pretty">
                 {isTools
                   ? "Model-emitted tool usage by assigned person and shared API key."
-                  : "Explicitly observed skill use by assigned person and shared API key."}
+                  : "Confirmed skill uses and catalog-matched file reads by assigned person and shared API key."}
               </SheetDescription>
             </div>
           </div>
@@ -89,12 +94,43 @@ export function ToolSkillDetailSheet({
 
         <div className="space-y-6 p-5">
           <section>
-            <h3 className="text-xs font-medium">
-              {isTools ? "Tool Calls" : "Skill Uses"} Over Time
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-xs font-medium">
+                {isTools ? "Tool Calls" : "Skill Activity"} Over Time
+              </h3>
+              {!isTools ? (
+                <div
+                  className="inline-flex border border-border bg-background p-0.5"
+                  role="group"
+                  aria-label="Skill detail metric"
+                >
+                  {([
+                    ["uses", "Uses"],
+                    ["file_reads", "File Reads"],
+                  ] as const).map(([metric, label], index) => (
+                    <button
+                      key={metric}
+                      type="button"
+                      onClick={() => setTrendMetric(metric)}
+                      aria-pressed={trendMetric === metric}
+                      className={cn(
+                        "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                        index > 0 && "border-l border-border",
+                        trendMetric === metric
+                          ? "bg-foreground text-background"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
             <div className="mt-3 border-y border-border py-3">
               <ToolSkillTrendChart
                 mode={mode}
+                metric={isTools ? "uses" : trendMetric}
                 points={detail?.series ?? []}
                 items={[detail?.item ?? item]}
                 selectedIds={[item.capability_id]}
@@ -106,18 +142,31 @@ export function ToolSkillDetailSheet({
           </section>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
-            <DetailMetric
-              label={isTools ? "Calls" : "Uses"}
-              value={String(detail?.item.uses ?? item.uses)}
-            />
-            <DetailMetric
-              label="People & Keys"
-              value={String(detail?.identities.length ?? item.identity_count)}
-            />
-            <DetailMetric
-              label="Usage Share"
-              value={formatPercent(totalUses ? item.uses / totalUses : 0)}
-            />
+            {isTools ? (
+              <>
+                <DetailMetric label="Calls" value={String(detail?.item.uses ?? item.uses)} />
+                <DetailMetric
+                  label="People & Keys"
+                  value={String(detail?.identities.length ?? item.identity_count)}
+                />
+                <DetailMetric
+                  label="Usage Share"
+                  value={formatPercent(totalUses ? item.uses / totalUses : 0)}
+                />
+              </>
+            ) : (
+              <>
+                <DetailMetric label="Uses" value={String(detail?.item.uses ?? item.uses)} />
+                <DetailMetric
+                  label="File Reads"
+                  value={String(detail?.item.file_reads ?? item.file_reads)}
+                />
+                <DetailMetric
+                  label="People & Keys"
+                  value={String(detail?.identities.length ?? item.identity_count)}
+                />
+              </>
+            )}
             <DetailMetric label="Latest" value={formatShortDate(item.latest_at)} />
           </dl>
 
@@ -155,7 +204,13 @@ export function ToolSkillDetailSheet({
                               {identity.name}
                             </span>
                             <span className="shrink-0 text-xs tabular-nums text-foreground">
-                              {identity.uses}
+                              {isTools
+                                ? identity.uses
+                                : formatSkillActivityCounts(
+                                    identity.uses,
+                                    identity.file_reads,
+                                    true,
+                                  )}
                             </span>
                           </div>
                           <div className="mt-0.5 flex min-w-0 items-center justify-between gap-4 text-[10px] text-muted-foreground">
@@ -175,7 +230,13 @@ export function ToolSkillDetailSheet({
                                     {key.label} · {key.key_prefix}...
                                   </span>
                                   <span className="shrink-0 tabular-nums text-foreground">
-                                    {key.uses}
+                                    {isTools
+                                      ? key.uses
+                                      : formatSkillActivityCounts(
+                                          key.uses,
+                                          key.file_reads,
+                                          true,
+                                        )}
                                   </span>
                                 </div>
                               ))}
@@ -195,7 +256,7 @@ export function ToolSkillDetailSheet({
           </section>
 
           {!isTools && detail ? (
-            <div className="grid gap-6 border-t border-border pt-5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 sm:grid-cols-2">
               {hasObservedVersions ? (
                 <section>
                   <h3 className="text-xs font-medium">Observed Versions</h3>
@@ -209,7 +270,11 @@ export function ToolSkillDetailSheet({
                           {version.version ?? "Unversioned"}
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
-                          {version.uses}
+                          {formatSkillActivityCounts(
+                            version.uses,
+                            version.file_reads,
+                            true,
+                          )}
                         </span>
                       </div>
                     ))}
@@ -225,11 +290,15 @@ export function ToolSkillDetailSheet({
                       key={source.source}
                       className="flex items-center justify-between gap-4 py-2.5"
                     >
-                      <span className="text-muted-foreground">
+                      <span className="min-w-0 truncate text-muted-foreground">
                         {sourceLabel(source.source)}
                       </span>
-                      <span className="tabular-nums text-foreground">
-                        {source.uses}
+                      <span className="shrink-0 tabular-nums text-foreground">
+                        {formatSkillActivityCounts(
+                          source.uses,
+                          source.file_reads,
+                          true,
+                        )}
                       </span>
                     </div>
                   ))}
@@ -257,7 +326,11 @@ export function ToolSkillDetailSheet({
                         </div>
                       </div>
                       <span className="shrink-0 tabular-nums text-foreground">
-                        {origin.uses}
+                        {formatSkillActivityCounts(
+                          origin.uses,
+                          origin.file_reads,
+                          true,
+                        )}
                       </span>
                     </div>
                   ))}
@@ -288,6 +361,7 @@ function sourceLabel(source: RoutingToolSkillEvidenceSource): string {
     skill_content_injection: "Skill Content Injection",
     skill_command_expansion: "Skill Command Expansion",
     skill_tool_activation: "Skill Tool Activation",
+    skill_file_read: "Skill File Read",
   };
   return labels[source];
 }

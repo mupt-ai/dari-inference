@@ -27,6 +27,7 @@ const resources = [
           capability_id: "bash",
           observed_name: "Bash",
           uses: 3,
+          file_reads: 0,
           identity_count: 1,
           top_identity: null,
           latest_at: "2026-08-05T12:00:00Z",
@@ -77,6 +78,8 @@ test("keeps the inventory visible when activity metrics fail", async () => {
   }));
   mock.module("@/routes/observability/activityMetrics", () => ({
     formatPercent: (value: number) => String(value),
+    formatSkillActivityCounts: (uses: number, fileReads: number) =>
+      `${uses} Uses · ${fileReads} File Reads`,
     formatShortDate: (value: string) => value,
   }));
   mock.module("@/routes/observability/activityFilterState", () => ({

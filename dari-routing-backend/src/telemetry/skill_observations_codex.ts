@@ -64,6 +64,7 @@ export function codexExplicitSkillObservations(
 
 function observation(name: string): SkillObservation {
   return {
+    eventType: "skill_use",
     toolCallId: null,
     capabilityId: `${CAPABILITY_PREFIX}${name}`,
     observedName: name,

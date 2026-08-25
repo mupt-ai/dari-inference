@@ -329,6 +329,7 @@ test("Codex scans a large trailing user group without replaying old wrappers", (
   ]), CODEX.userTurnId!, 1_000);
 
   expect(observed).toEqual([{
+    eventType: "skill_use",
     toolCallId: null,
     capabilityId: "codex:name:probe",
     observedName: "probe",

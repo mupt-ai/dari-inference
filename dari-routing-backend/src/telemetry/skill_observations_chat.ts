@@ -38,7 +38,7 @@ export function piStyleExplicitSkillObservations(
       const name = piStyleSkillName(textParts[0].text);
       return name === undefined
         ? []
-        : [observation(name, "skill_command_expansion", null)];
+        : [observation(name, "skill_use", "skill_command_expansion", null)];
     })
     .slice(0, limit);
 }
@@ -72,7 +72,7 @@ export function piStyleAutomaticSkillObservations(
     if (read === undefined) continue;
     const name = skillsByLocation.get(read.path);
     if (name === undefined) continue;
-    const skill = observation(name, "skill_tool_activation", read.toolCallId);
+    const skill = observation(name, "skill_load", "skill_file_read", read.toolCallId);
     if (observedCapabilities.has(skill.capabilityId)) continue;
     observedCapabilities.add(skill.capabilityId);
     observed.push(skill);
@@ -83,10 +83,12 @@ export function piStyleAutomaticSkillObservations(
 
 function observation(
   name: string,
+  eventType: SkillObservation["eventType"],
   evidenceSource: SkillObservation["evidenceSource"],
   toolCallId: string | null,
 ): SkillObservation {
   return {
+    eventType,
     toolCallId,
     capabilityId: `${CAPABILITY_PREFIX}${name}`,
     observedName: name,

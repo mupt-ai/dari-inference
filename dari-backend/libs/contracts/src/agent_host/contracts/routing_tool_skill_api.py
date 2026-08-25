@@ -22,6 +22,7 @@ class RoutingToolSkillTopIdentityResponseBody(BaseModel):
     name: str
     detail: str
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillItemResponseBody(BaseModel):
@@ -38,6 +39,7 @@ class RoutingToolSkillItemResponseBody(BaseModel):
     identity_count: int
     top_identity: RoutingToolSkillTopIdentityResponseBody | None
     latest_at: datetime
+    file_reads: int = 0
 
 
 class RoutingToolSkillSeriesPointResponseBody(BaseModel):
@@ -47,6 +49,7 @@ class RoutingToolSkillSeriesPointResponseBody(BaseModel):
     capability_id: str
     observed_name: str
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillActivityResponseBody(BaseModel):
@@ -62,6 +65,7 @@ class RoutingToolSkillActivityResponseBody(BaseModel):
     items: list[RoutingToolSkillItemResponseBody]
     series: list[RoutingToolSkillSeriesPointResponseBody]
     selected_series_ids: list[str]
+    total_file_reads: int = 0
 
 
 class RoutingToolSkillInventoryResponseBody(BaseModel):
@@ -79,6 +83,7 @@ class RoutingToolSkillIdentityApiKeyResponseBody(BaseModel):
     label: str
     key_prefix: str
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillIdentityResponseBody(BaseModel):
@@ -91,17 +96,20 @@ class RoutingToolSkillIdentityResponseBody(BaseModel):
     uses: int
     latest_at: datetime
     api_keys: list[RoutingToolSkillIdentityApiKeyResponseBody]
+    file_reads: int = 0
 
 
 class RoutingToolSkillVersionResponseBody(BaseModel):
     version: str | None
     uses: int
     latest_at: datetime
+    file_reads: int = 0
 
 
 class RoutingToolSkillSourceResponseBody(BaseModel):
     source: RoutingToolSkillEvidenceSource
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillOriginResponseBody(BaseModel):
@@ -111,6 +119,7 @@ class RoutingToolSkillOriginResponseBody(BaseModel):
     source_protocol: RoutingSourceProtocol
     evidence_source: RoutingToolSkillEvidenceSource
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillDetailResponseBody(BaseModel):

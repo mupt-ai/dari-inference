@@ -51,8 +51,11 @@ type TrendRow = {
   [seriesKey: string]: string | number;
 };
 
+export type ToolSkillTrendMetric = "uses" | "file_reads";
+
 export function ToolSkillTrendChart({
   mode,
+  metric = "uses",
   points,
   items,
   selectedIds,
@@ -62,6 +65,7 @@ export function ToolSkillTrendChart({
   onSelectedIdsChange,
 }: {
   mode: RoutingToolSkillMode;
+  metric?: ToolSkillTrendMetric;
   points: RoutingToolSkillSeriesPoint[];
   items: RoutingToolSkillItem[];
   selectedIds: string[];
@@ -70,12 +74,16 @@ export function ToolSkillTrendChart({
   compact?: boolean;
   onSelectedIdsChange?: (ids: string[]) => void;
 }) {
-  const { rows, series, totalUses } = useMemo(
-    () => buildTrend(points, items, selectedIds, timeRange),
-    [items, points, selectedIds, timeRange]
+  const { rows, series, totalOccurrences } = useMemo(
+    () => buildTrend(points, items, selectedIds, timeRange, metric),
+    [items, metric, points, selectedIds, timeRange]
   );
   const tickInterval = chartTickInterval(rows.length);
-  const noun = mode === "tools" ? "Tool Calls" : "Skill Uses";
+  const noun = mode === "tools"
+    ? "Tool Calls"
+    : metric === "uses"
+      ? "Skill Uses"
+      : "Skill File Reads";
 
   if (loading) {
     return <Skeleton className={compact ? "h-52 w-full" : "h-72 w-full"} />;
@@ -151,7 +159,7 @@ export function ToolSkillTrendChart({
             ))}
           </AreaChart>
         </ResponsiveContainer>
-        {totalUses === 0 ? (
+        {totalOccurrences === 0 ? (
           <div className="pointer-events-none absolute bottom-[30px] left-[42px] right-2 top-2 flex items-center justify-center px-2 text-center">
             <span className="max-w-full border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
               No {noun} in This Date Range
@@ -193,7 +201,9 @@ export function ToolSkillTrendChart({
             options={items.map((item) => ({
               value: item.capability_id,
               label: item.observed_name,
-              detail: `${formatNumber(item.uses)} ${mode === "tools" ? "Calls" : "Uses"}`,
+              detail: `${formatNumber(
+                metric === "uses" ? item.uses : item.file_reads,
+              )} ${mode === "tools" ? "Calls" : metric === "uses" ? "Uses" : "File Reads"}`,
             }))}
             onChange={onSelectedIdsChange}
             title={`Choose ${mode === "tools" ? "Tool" : "Skill"} Series`}
@@ -229,8 +239,9 @@ function buildTrend(
   points: RoutingToolSkillSeriesPoint[],
   items: RoutingToolSkillItem[],
   selectedIds: string[],
-  timeRange: TimeRange
-): { rows: TrendRow[]; series: TrendSeries[]; totalUses: number } {
+  timeRange: TimeRange,
+  metric: ToolSkillTrendMetric,
+): { rows: TrendRow[]; series: TrendSeries[]; totalOccurrences: number } {
   const buckets = buildTimeBuckets(timeRange, "activity");
   const names = new Map(
     items.map((item) => [item.capability_id, item.observed_name])
@@ -260,7 +271,7 @@ function buildTrend(
     60_000,
     buckets[0]?.endMs - buckets[0]?.startMs || 60_000
   );
-  let totalUses = 0;
+  let totalOccurrences = 0;
   for (const point of points) {
     const definition = seriesById.get(point.capability_id);
     if (!definition || rows.length === 0) continue;
@@ -272,10 +283,10 @@ function buildTrend(
       )
     );
     rows[bucketIndex][definition.key] =
-      Number(rows[bucketIndex][definition.key] ?? 0) + point.uses;
-    totalUses += point.uses;
+      Number(rows[bucketIndex][definition.key] ?? 0) + point[metric];
+    totalOccurrences += point[metric];
   }
-  return { rows, series, totalUses };
+  return { rows, series, totalOccurrences };
 }
 
 function TrendTooltip({

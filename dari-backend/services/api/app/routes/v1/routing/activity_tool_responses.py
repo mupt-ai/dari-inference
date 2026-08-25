@@ -32,6 +32,7 @@ def tool_skill_activity_response(
         bucket_seconds=activity.bucket_seconds,
         mode=activity.mode,
         total_uses=activity.total_uses,
+        total_file_reads=activity.total_file_reads,
         total_items=activity.total_items,
         items_truncated=activity.items_truncated,
         items=[tool_skill_item_response(item) for item in activity.items],
@@ -79,6 +80,7 @@ def tool_skill_detail_response(
                 name=identity.name,
                 detail=identity.detail,
                 uses=identity.uses,
+                file_reads=identity.file_reads,
                 latest_at=identity.latest_at,
                 api_keys=[
                     RoutingToolSkillIdentityApiKeyResponseBody.model_validate(
@@ -121,6 +123,7 @@ def tool_skill_item_response(
         capability_id=item.capability_id,
         observed_name=item.observed_name,
         uses=item.uses,
+        file_reads=item.file_reads,
         identity_count=item.identity_count,
         top_identity=(
             RoutingToolSkillTopIdentityResponseBody.model_validate(

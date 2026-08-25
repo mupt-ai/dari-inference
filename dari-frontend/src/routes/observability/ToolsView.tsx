@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
-import { Activity, BookOpen, Wrench } from "lucide-react";
+import { Activity, BookOpen, FileSearch, Wrench } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -11,7 +11,7 @@ import {
   type RoutingToolSkillInventoryPage,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
   EmptyState,
@@ -34,7 +34,10 @@ import {
   type InventorySort,
   type InventorySortColumn,
 } from "@/routes/observability/ToolSkillInventory";
-import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
+import {
+  ToolSkillTrendChart,
+  type ToolSkillTrendMetric,
+} from "@/routes/observability/ToolSkillTrendChart";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
 import type {
   DashboardFilters,
@@ -50,6 +53,7 @@ const DEFAULT_SORT_DIRECTIONS: Record<
 > = {
   name: "asc",
   uses: "desc",
+  file_reads: "desc",
   latest: "desc",
 };
 
@@ -74,6 +78,8 @@ export function ToolsView({
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
   const [requestedPage, setRequestedPage] = useState(1);
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
+  const [skillTrendMetric, setSkillTrendMetric] =
+    useState<ToolSkillTrendMetric>("uses");
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
     filterScopeKey,
@@ -228,14 +234,13 @@ export function ToolsView({
     null;
   const selectedSeriesIds = seriesIds ?? activity?.selected_series_ids ?? [];
   const isTools = mode === "tools";
-  const itemNoun = isTools ? "Tools" : "Skills";
-  const usageNoun = isTools ? "Tool Calls" : "Skill Uses";
   const topItem = activity?.items[0] ?? null;
   const activityLoading = activityResource.isLoading && !activity;
 
   const closeDetail = () => setSelectedId(null);
   const resetScope = () => {
     setSeriesIds(null);
+    setSkillTrendMetric("uses");
     closeDetail();
   };
 
@@ -260,6 +265,77 @@ export function ToolsView({
     setRequestedPage(1);
     closeDetail();
   };
+  const summaryMetrics = isTools
+    ? [
+        {
+          label: "Tool Calls",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            String(activity?.total_uses ?? 0)
+          ),
+          detail: "Model-Emitted Calls",
+          icon: Wrench,
+        },
+        {
+          label: "Active Tools",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            String(activity?.total_items ?? 0)
+          ),
+          detail: "Tools With At Least One Call",
+          icon: Activity,
+        },
+        {
+          label: "Top Tool Share",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            formatPercent(
+              activity?.total_uses && topItem
+                ? topItem.uses / activity.total_uses
+                : 0,
+            )
+          ),
+          detail: activityLoading
+            ? "Loading Activity"
+            : topItem?.observed_name ?? "No Tools",
+          icon: Wrench,
+        },
+      ]
+    : [
+        {
+          label: "Skill Uses",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            String(activity?.total_uses ?? 0)
+          ),
+          detail: "Confirmed Invocations",
+          icon: BookOpen,
+        },
+        {
+          label: "Skill File Reads",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            String(activity?.total_file_reads ?? 0)
+          ),
+          detail: "Catalog-Matched SKILL.md Reads",
+          icon: FileSearch,
+        },
+        {
+          label: "Observed Skills",
+          value: activityLoading ? (
+            <Skeleton className="h-7 w-16" />
+          ) : (
+            String(activity?.total_items ?? 0)
+          ),
+          detail: "Skills With Uses or File Reads",
+          icon: Activity,
+        },
+      ];
 
   return (
     <div className="space-y-6">
@@ -273,64 +349,49 @@ export function ToolsView({
           {activityResource.error ? (
             <ActivityErrorBanner message={activityResource.error} />
           ) : null}
-          <MetricBand
-            className="xl:w-3/4"
-            metrics={[
-              {
-                label: usageNoun,
-                value: activityLoading ? (
-                  <Skeleton className="h-7 w-16" />
-                ) : (
-                  String(activity?.total_uses ?? 0)
-                ),
-                detail: isTools
-                  ? "Model-Emitted Calls"
-                  : "Explicit Skill Invocations",
-                icon: isTools ? Wrench : BookOpen,
-              },
-              {
-                label: `Active ${itemNoun}`,
-                value: activityLoading ? (
-                  <Skeleton className="h-7 w-16" />
-                ) : (
-                  String(activity?.total_items ?? 0)
-                ),
-                detail: isTools
-                  ? "Tools With At Least One Call"
-                  : "Skills With At Least One Invocation",
-                icon: Activity,
-              },
-              {
-                label: `Top ${isTools ? "Tool" : "Skill"} Share`,
-                value: activityLoading ? (
-                  <Skeleton className="h-7 w-16" />
-                ) : (
-                  formatPercent(
-                    activity?.total_uses && topItem
-                      ? topItem.uses / activity.total_uses
-                      : 0,
-                  )
-                ),
-                detail: activityLoading
-                  ? "Loading Activity"
-                  : topItem?.observed_name ?? `No ${itemNoun}`,
-                icon: isTools ? Wrench : BookOpen,
-              },
-            ]}
-          />
+          <MetricBand className="xl:w-3/4" metrics={summaryMetrics} />
 
           <Panel className="p-4">
             <SectionHeader
-              title={`${usageNoun} Over Time`}
+              title={`${isTools ? "Tool Calls" : "Skill Activity"} Over Time`}
               description={
                 isTools
                   ? "Named model-emitted calls"
-                  : "Explicitly observed skill use"
+                  : "Confirmed uses and catalog-matched file reads"
               }
+              action={isTools ? undefined : (
+                <div
+                  className="inline-flex border border-border bg-background p-0.5"
+                  role="group"
+                  aria-label="Skill activity metric"
+                >
+                  {([
+                    ["uses", "Uses"],
+                    ["file_reads", "File Reads"],
+                  ] as const).map(([metric, label], index) => (
+                    <button
+                      key={metric}
+                      type="button"
+                      onClick={() => setSkillTrendMetric(metric)}
+                      aria-pressed={skillTrendMetric === metric}
+                      className={cn(
+                        "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                        index > 0 && "border-l border-border",
+                        skillTrendMetric === metric
+                          ? "bg-foreground text-background"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             />
             <div className="mt-4">
               <ToolSkillTrendChart
                 mode={mode}
+                metric={isTools ? "uses" : skillTrendMetric}
                 points={activity?.series ?? []}
                 items={activity?.items ?? []}
                 selectedIds={selectedSeriesIds}
