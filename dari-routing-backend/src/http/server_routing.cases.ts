@@ -743,7 +743,7 @@ test("disabling image capability filtering keeps text-only candidates for image 
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const offeredModels = new Set(
     (selectorPayload.candidate_pairs as Array<{ model: string }>).map((pair) => pair.model),
   );

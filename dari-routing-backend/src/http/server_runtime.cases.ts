@@ -14,6 +14,7 @@ import {
 import type { ResolvedRouter } from "../types";
 import {
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   routerBase,
   routerFetchMock,
@@ -135,7 +136,7 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   // The leased model cannot accept the image, so the lease dissolves and the
   // selector re-routes among the image-capable candidates only.
   expect(testState.selectorRequests).toHaveLength(1);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);

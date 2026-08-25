@@ -714,7 +714,7 @@ test("selector retains projected costs for OpenAI subscription candidates", asyn
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1]?.content),
+    interactionMessageText(testState.selectorRequests[0], 1),
   );
   const byModel = new Map(
     (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((estimate) => [
