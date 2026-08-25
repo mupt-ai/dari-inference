@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 
 import Landing, { PricingPage } from "./App";
+import BenchmarkConcepts from "./BenchmarkConcepts";
 import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
 import "./styles.css";
 
@@ -32,6 +33,10 @@ function renderPage(): React.ReactNode {
 
   if (pathname === "/pricing") {
     return <PricingPage />;
+  }
+
+  if (pathname === "/benchmark-concepts") {
+    return <BenchmarkConcepts />;
   }
 
   if (pathname === "/blog") {

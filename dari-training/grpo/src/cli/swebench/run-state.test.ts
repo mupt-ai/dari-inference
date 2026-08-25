@@ -9,7 +9,7 @@ import type { ProductionRoutingExperiment } from "../../routing/productionRoutin
 import type { JsonObject } from "../../types.js";
 import { parseCli } from "../args.js";
 import { resolveOptions, type RunGrpoOptions } from "./run-options.js";
-import { loadOrCreateRunState } from "./run-state.js";
+import { expandRowsAcrossCandidateSets, loadOrCreateRunState, rowTaskKey } from "./run-state.js";
 
 const roots: string[] = [];
 
@@ -255,6 +255,12 @@ function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
     runId: "run-1",
     outDir,
     taskCount: 1,
+    harborTaskCount: 0,
+    harborDataset: "dari-ai/nextjs-selfbench",
+    totalTaskCount: 1,
+    evalPool: undefined,
+    candidateSets: undefined,
+    setsPerTask: 1,
     trajectoryCount: 2,
     trajectoryConcurrency: 2,
     maxTurns: 40,
@@ -272,3 +278,41 @@ function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
     verbose: false,
   };
 }
+
+describe("expandRowsAcrossCandidateSets", () => {
+  const sets = ["setA", "setB", "setC", "setD"].map((key) => ({ key, path: `${key}.json`, sha256: "x" }));
+  const baseRows = Array.from({ length: 5 }, (_, index) => ({ instance_id: `task-${index}` }));
+
+  it("expands epoch-major with distinct sets per task, deterministically", () => {
+    const options = { candidateSets: sets, setsPerTask: 2, seed: 42 };
+    const rows = expandRowsAcrossCandidateSets(baseRows, options);
+    const repeated = expandRowsAcrossCandidateSets(baseRows, options);
+    expect(rows).toEqual(repeated);
+    expect(rows).toHaveLength(10);
+    // Epoch 1 covers every task once before any repeats.
+    expect(rows.slice(0, 5).map((row) => row["instance_id"])).toEqual(
+      baseRows.map((row) => row.instance_id),
+    );
+    for (let index = 0; index < 5; index += 1) {
+      const first = rows[index]!["_candidate_set"];
+      const second = rows[index + 5]!["_candidate_set"];
+      expect(rows[index]!["instance_id"]).toBe(rows[index + 5]!["instance_id"]);
+      expect(first).not.toBe(second);
+      expect(sets.map((set) => set.key)).toContain(first);
+    }
+    // Task keys are set-suffixed and unique across the run.
+    const keys = rows.map((row) => rowTaskKey(row));
+    expect(new Set(keys).size).toBe(10);
+    expect(keys[0]).toBe(`task-0--${String(rows[0]!["_candidate_set"])}`);
+  });
+
+  it("passes rows through untouched without candidate sets", () => {
+    const rows = expandRowsAcrossCandidateSets(baseRows, {
+      candidateSets: undefined,
+      setsPerTask: 1,
+      seed: 42,
+    });
+    expect(rows).toEqual(baseRows);
+    expect(rowTaskKey(rows[0]!)).toBe("task-0");
+  });
+});

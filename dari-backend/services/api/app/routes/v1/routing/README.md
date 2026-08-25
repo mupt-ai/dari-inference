@@ -388,7 +388,7 @@ that the tool executed or succeeded.
 
 The list endpoint returns:
 
-- exact tool or skill identities ranked by use count;
+- exact tool identities or normalized skill names ranked by use count;
 - request-time person/shared-key attribution inherited through the parent
   `routing_requests` row;
 - nonzero time-series buckets for the five highest-volume items by default, or
@@ -397,17 +397,64 @@ The list endpoint returns:
 
 The detail endpoint returns one item's focused series, complete person/key
 breakdown, and evidence sources. Skill detail also includes explicitly supplied
-versions. Both endpoints apply the same selected source-protocol set as the
-other Activity tabs and default to all supported protocols.
+versions plus the exact capability ID, source protocol, and evidence mechanism
+for each contributing origin. Skills with the same exact normalized name are
+grouped across harnesses; their harness-scoped capability IDs remain available
+only in this origin breakdown. Both endpoints apply the same selected
+source-protocol set as the other Activity tabs and default to all supported
+protocols.
 
-Skill use is intentionally empty in current runtime traffic because no
-production extractor emits `skill_use` rows yet. A declared skill, prompt-text
-mention, skill-like tool name, or matching display name is not counted. The
-schema reserves evidence sources for a configured Chat skill loader, Codex
-explicit injection, and Anthropic skill activation, but those values become
-active only after an explicit-evidence extractor is implemented and validated.
-Future extractors must preserve this evidence distinction and deduplicate
-replayed full-context history before ingest.
+Skill use is recorded only from explicit current-turn harness evidence:
+
+- Codex explicit `$skill` invocation is counted when a recognized Codex turn
+  carries the harness-injected `<skill>` block. A matching current turn ID
+  is used when present; the current CLI falls back to an exact `$skill` mention
+  followed by the injected block in the same trailing user-input group. Plugin
+  or extension injections may follow that block. The row stores a
+  harness-scoped identity derived from the invoked skill name. The injected
+  path is validated as evidence, but neither it nor the skill body is copied
+  into the structured skill-event row. Existing retained-request policy is
+  unchanged. Repeated wrappers for the same name and path are deduplicated;
+  two explicitly selected same-name skills at distinct paths remain two use
+  rows while sharing the stable name-based capability identity.
+- Claude Code direct `/skill` invocation is counted from its adjacent
+  command and loaded-skill blocks. Plugin-qualified and discovered
+  directory-scoped names (for example, `plugin:skill` and
+  `apps/web:deploy`) remain distinct skill identities. Backward-compatible
+  `.claude/commands` invocations are counted only when Claude's own
+  latest available-skills catalog snapshot corroborates the exact command
+  envelope; a superseded catalog cannot keep a removed command eligible.
+- Claude Code automatic activation is counted on the continuation request
+  only after an exact `Skill` call ID has a non-error `Launching skill: ...`
+  result and the harness supplies the corresponding loaded-skill block. The
+  initial model-emitted `Skill` call remains an ordinary tool-call event, but
+  is not counted as a skill use until the harness confirms activation. Exact
+  Claude Code budget reminders appended to that result do not obscure the
+  confirmation, and an already-loaded result immediately following the same
+  direct command is not counted a second time.
+- Claude Code model-selected fork-context activation is counted from its exact
+  correlated launched or completed result. An interactive direct background
+  launch is also counted from Claude's exact command, status, catalog, and
+  structured `<forked-skill-launch>` evidence. Print-mode direct fork-context
+  preload has no equally reliable name marker and remains excluded.
+- Chat Completions counts an exact current-turn Pi-style `/skill:name`
+  expansion: a full `<skill name="..." location="...">` message with Pi's
+  relative-reference header, nonempty instructions, and optional arguments.
+  The signal is intentionally harness-unattributed because Chat Completions
+  does not carry a validated Pi identity. Ordinary skill prose, partial
+  wrappers, and historical expansions on tool continuations are excluded.
+
+Availability catalogs, declared tools, prompt-text mentions, skill-like tool
+names, failed activation attempts, historical full-context replay, and generic
+Responses or Messages clients are not counted. Codex automatic filesystem
+skill loading and print-mode direct Claude Code fork-context skill preload
+currently have no unambiguous provider-visible current-turn marker, so they
+remain excluded. All skill rows retain the mechanism that proved the use:
+`skill_content_injection`, `skill_command_expansion`, or
+`skill_tool_activation`. Codex, Claude Code, and Pi do not currently supply a
+reliable skill version, so `skill_version` remains null.
+These signals support operational analytics; recognizing a harness and its
+wire structure is not authentication and must not be used as billing evidence.
 
 Under effective ZDR, the runtime sends no named tool/skill child events and no
 tool-result observations because protocol call IDs can reveal workflow intent.

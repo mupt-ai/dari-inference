@@ -23,7 +23,7 @@ dari router create ./router.yml
 dari router get <router-id>
 ```
 
-The managed router supports automatic SLM selection, natural-language `custom_config` rules, BYOK provider keys through `provider_key_envs`, model reasoning-level constraints, Fast Mode, and imported eval scorecards. Public examples live in [`dari-router-core/examples/managed`](../dari-router-core/examples/managed/).
+The managed router supports automatic SLM selection, natural-language `custom_config` rules, BYOK provider keys through `provider_key_envs`, model reasoning-level constraints, Fast Mode, and imported eval scorecards. Public examples live in [`dari-router/examples/managed`](../dari-router/examples/managed/).
 
 ## Local development
 
@@ -34,6 +34,13 @@ docker compose up -d --build postgres db-migrate api routing
 ```
 
 The API requires the environment configured by the root Compose setup. The routing runtime resolves router configuration and provider credentials through the control plane's internal API.
+
+## Deployed environment diagnostics
+
+For approved read-only access to the deployed `dev` or `prod` database and
+retained routing blobs, follow
+[`libs/db/README.md#deployed-environment-human-diagnostics`](libs/db/README.md#deployed-environment-human-diagnostics).
+Use only the documented read-only helpers.
 
 ## Router resources
 

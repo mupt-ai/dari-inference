@@ -586,9 +586,9 @@ test("passes resolved eval scorecards to the selector", async () => {
           model_id: "openai/gpt-4.1-mini",
           thinking_level: "off",
           score: 67,
-          rank: 2,
-          rank_total: 2,
-          z_score: -1,
+          rank: 3,
+          rank_total: 3,
+          z_score: -1.41,
           notes: "fast",
         },
         {
@@ -596,8 +596,8 @@ test("passes resolved eval scorecards to the selector", async () => {
           thinking_level: "medium",
           score: 81,
           rank: 1,
-          rank_total: 2,
-          z_score: 1,
+          rank_total: 3,
+          z_score: 0.71,
           notes: null,
         },
         {
@@ -605,8 +605,8 @@ test("passes resolved eval scorecards to the selector", async () => {
           thinking_level: "high",
           score: 81,
           rank: 1,
-          rank_total: 2,
-          z_score: 1,
+          rank_total: 3,
+          z_score: 0.71,
           notes: null,
         }
       ],
@@ -621,7 +621,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
@@ -632,7 +632,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: {
         openai: "sk-managed-openai",
         fireworks: "sk-fireworks",
@@ -654,10 +654,10 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
-    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+    { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
   expect(testState.providerCalls[1]).toMatchObject({
-    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
     apiKey: "sk-fireworks",
   });
 });
@@ -675,7 +675,7 @@ test("filters text-only candidates before selector routing for image requests", 
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
       provider_key_sources: { openai: "managed", fireworks: "user" },
       evals: [],
@@ -693,19 +693,116 @@ test("filters text-only candidates before selector routing for image requests", 
     }],
   });
 
+  await Bun.sleep(0);
+
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details.candidate_pruning).toMatchObject({
+    capability_pruned_models: [
+      { model: "deepseek-ai/DeepSeek-V4-Pro-0813", reason: "image_input_unsupported" },
+    ],
+  });
+});
+
+test("disabling image capability filtering keeps text-only candidates for image requests", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813", reasoning_effort: "high", reason: "cheapest available" }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "user" },
+      image_capability_filtering: false,
+      evals: [],
+    },
+  });
+
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [{
+      role: "user",
+      content: [
+        { type: "input_text", text: "describe this" },
+        { type: "input_image", image_url: "data:image/png;base64,aGVsbG8=" },
+      ],
+    }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const offeredModels = new Set(
+    (selectorPayload.candidate_pairs as Array<{ model: string }>).map((pair) => pair.model),
+  );
+  expect(offeredModels).toEqual(new Set([
+    "openai/gpt-4.1-mini",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
+  ]));
+  expect(testState.providerCalls[1]).toMatchObject({
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+    apiKey: "sk-fireworks",
+  });
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details.candidate_pruning).not.toHaveProperty("capability_pruned_models");
+});
+
+test("disabling image capability filtering lets image requests reach text-only-model routers", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813", reasoning_effort: "high", reason: "only model" }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      image_capability_filtering: false,
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: "describe this" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+      ],
+    }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls[1]).toMatchObject({
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+    apiKey: "sk-fireworks",
+  });
 });
 
 test("rejects image requests when no enabled model accepts image input", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { fireworks: "sk-fireworks" },
       provider_key_sources: { fireworks: "user" },
       evals: [],
@@ -725,7 +822,7 @@ test("rejects image requests when no enabled model accepts image input", async (
 
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({
-    error: { code: "unsupported_input_modality" },
+    error: { code: "no_image_capable_candidates" },
   });
   expect(testState.providerCalls).toHaveLength(0);
   expect(testState.selectorRequests).toHaveLength(0);
@@ -812,7 +909,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "supports requested reasoning",
         }),
@@ -823,7 +920,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
     resolveBodyCheck: (body) => expect(body.api_key).toBe("dak_router"),
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: {
         openai: "sk-managed-openai",
         fireworks: "sk-fireworks",
@@ -838,7 +935,6 @@ test("drops previous decision when reasoning filter removes its model", async ()
           conversation_id: "c-openai",
           model: "openai/gpt-4.1-mini",
           message_depth: 2,
-          block_depth: 2,
           prompt_tokens: 2000,
           input_tokens: 0,
           cache_read_tokens: 1500,
@@ -858,11 +954,11 @@ test("drops previous decision when reasoning filter removes its model", async ()
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
-    { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", thinking_level: "high" },
+    { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
   expect(selectorPayload.previous_decision).toBeNull();
   expect(testState.providerCalls[1]).toMatchObject({
-    model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    model: "deepseek-ai/DeepSeek-V4-Pro-0813",
     apiKey: "sk-fireworks",
     sessionId: "c-openai",
   });
@@ -916,7 +1012,6 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
           conversation_id: "c-catalog",
           model,
           message_depth: 2,
-          block_depth: 2,
           prompt_tokens: 2000,
           input_tokens: 0,
           cache_read_tokens: 2000,
@@ -997,7 +1092,6 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
           conversation_id: "c-flash",
           model,
           message_depth: 2,
-          block_depth: 2,
           prompt_tokens: 2000,
           input_tokens: 0,
           cache_read_tokens: 2000,
@@ -1252,6 +1346,42 @@ test("custom routers without a config fail explicitly", async () => {
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0].status).toBe("selector_error");
   expect(testState.ingestPayloads[0].error_code).toBe("custom_config_missing");
+});
+
+test("image capability exclusions are audited even without a core pruning audit", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "user" },
+      routing_strategy: "custom",
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{
+      role: "user",
+      content: [
+        { type: "text", text: "describe this" },
+        { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+      ],
+    }],
+  });
+  await Bun.sleep(0);
+
+  // The missing custom config still fails the request, but the capability
+  // exclusions that already ran are preserved in the logged audit.
+  expect(response.status).toBe(502);
+  expect((await response.json()).error.code).toBe("custom_config_missing");
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details.candidate_pruning).toEqual({
+    capability_pruned_models: [
+      { model: "deepseek-ai/DeepSeek-V4-Pro-0813", reason: "image_input_unsupported" },
+    ],
+  });
 });
 
 test(

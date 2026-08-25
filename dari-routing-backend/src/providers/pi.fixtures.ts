@@ -14,7 +14,7 @@ export const { buildModel, completeProviderEventStream, modelContextWindow, mode
   (await import(piModulePath)) as typeof import("./pi");
 
 export const modelFixtures: Record<string, Record<string, unknown>> = {
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+  "deepseek-ai/DeepSeek-V4-Pro-0813": {
     id: "deepseek-ai/DeepSeek-V4-Pro",
     provider: "fireworks",
     api: "openai-completions",
@@ -24,7 +24,7 @@ export const modelFixtures: Record<string, Record<string, unknown>> = {
     supportedThinkingLevels: ["off", "high", "max"],
     defaultThinkingLevel: "high",
   },
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+  "deepseek-ai/DeepSeek-V4-Flash-0731": {
     id: "deepseek-ai/DeepSeek-V4-Flash-0731",
     provider: "fireworks",
     api: "openai-completions",
@@ -42,7 +42,7 @@ export const modelFixtures: Record<string, Record<string, unknown>> = {
     reasoning: true,
     supportedThinkingLevels: ["off"],
   },
-  "fireworks/zai-org/GLM-5.2": {
+  "zai-org/GLM-5.2": {
     id: "zai-org/GLM-5.2",
     provider: "fireworks",
     api: "openai-completions",

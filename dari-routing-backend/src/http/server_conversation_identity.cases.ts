@@ -168,7 +168,6 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
         next_model: stored.next_model,
         next_reasoning_effort: stored.next_reasoning_effort,
         message_depth: stored.message_depth,
-        block_depth: stored.block_depth,
         prompt_tokens: stored.prompt_tokens,
         input_tokens: stored.input_tokens,
         cache_read_tokens: stored.cache_read_tokens,

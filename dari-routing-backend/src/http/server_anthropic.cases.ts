@@ -5,21 +5,20 @@ import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
   handleRequest,
   postAnthropic,
+  routerBase,
   routerFetchMock,
   sseEvents,
-  testModelConfig,
   testState,
 } from "./server_test_fixture";
+import {
+  CLAUDE_CODE_CLIENT_HEADERS,
+  routeToClaude,
+} from "./server_anthropic_test_support";
 
 const CLAUDE = {
   provider: "anthropic",
   api: "anthropic-messages",
   model: "claude-sonnet-4-6",
-};
-
-const CLAUDE_CODE_CLIENT_HEADERS = {
-  "user-agent": "claude-cli/2.1.225 (external, cli)",
-  "x-app": "cli",
 };
 
 const CLAUDE_CODE_HEADERS = {
@@ -731,40 +730,91 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   });
 });
 
-function routeToClaude(
-  resolveBodyCheck?: (body: Record<string, unknown>) => void,
-): void {
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [{
-      type: "text",
-      text: JSON.stringify({
-        selected_model: "anthropic/claude-sonnet-4-6",
-        reasoning_effort: "high",
-        reason: "reasoning and images",
-      }),
-    }],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck,
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["anthropic/claude-sonnet-4-6"],
-      provider_keys: { anthropic: "sk-anthropic" },
-      provider_key_sources: { anthropic: "user" },
-      model_thinking_levels: { "anthropic/claude-sonnet-4-6": ["medium", "high"] },
-      model_configs: {
-        "anthropic/claude-sonnet-4-6": testModelConfig(
-          "anthropic/claude-sonnet-4-6",
-          { input: 3, output: 15 },
-          ["medium", "high"]
-        ),
-      },
-      evals: [],
-    },
-  });
-}
-
 async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
   yield* events;
 }
+
+// —— Anthropic-compatible model discovery ————————————————————————————————
+// Claude Desktop / Cowork gateway configuration probes GET /v1/models with
+// the Anthropic SDK: x-api-key auth plus an anthropic-version header. The
+// endpoint must accept that auth form and answer in the Anthropic list
+// shape, while bare-bearer Codex discovery keeps the Codex catalog shape.
+
+const ANTHROPIC_MODELS_BODY = {
+  data: ["Mythos", "Opus", "Fable", "Sonnet", "Haiku"].map((tier) => ({
+    type: "model",
+    id: tier.toLowerCase(),
+    display_name: `Dari Routing (${tier} tier)`,
+    created_at: "2026-01-01T00:00:00Z",
+  })),
+  first_id: "mythos",
+  last_id: "haiku",
+  has_more: false,
+};
+
+function modelsRequest(headers: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/models", {
+      method: "GET",
+      headers,
+    }),
+  );
+}
+
+test("models discovery with x-api-key and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    "x-api-key": "dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with x-api-key alone authenticates and returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({ "x-api-key": "dak_router" });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with bearer auth and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    Authorization: "Bearer dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery without any credential is rejected in the Anthropic error envelope", async () => {
+  const response = await modelsRequest({ "anthropic-version": "2023-06-01" });
+
+  expect(response.status).toBe(401);
+  const body = await response.json();
+  expect(body.type).toBe("error");
+  expect(body.error.type).toBe("authentication_error");
+});

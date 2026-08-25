@@ -192,14 +192,6 @@ export function ToolSkillInventory({
                         >
                           {row.observed_name}
                         </span>
-                        {!isTools && row.capability_id !== row.observed_name ? (
-                          <span
-                            className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground transition-colors group-hover:text-brand"
-                            title={row.capability_id}
-                          >
-                            {row.capability_id}
-                          </span>
-                        ) : null}
                       </span>
                     </button>
                   </td>

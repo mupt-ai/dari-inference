@@ -5,6 +5,8 @@ import path from "node:path";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
   const apiProxyTarget = env.VITE_API_PROXY_TARGET || "http://localhost:28081";
+  const routingProxyTarget =
+    env.VITE_ROUTING_PROXY_TARGET || "http://localhost:28082";
   const allowedHostsRaw =
     process.env.VITE_ALLOWED_HOSTS ?? env.VITE_ALLOWED_HOSTS ?? "";
   const allowedHosts = allowedHostsRaw
@@ -29,6 +31,11 @@ export default defineConfig(({ mode }) => {
         "/v1": {
           target: apiProxyTarget,
           changeOrigin: true,
+        },
+        "/_routing": {
+          target: routingProxyTarget,
+          changeOrigin: true,
+          rewrite: (requestPath) => requestPath.replace(/^\/_routing/, ""),
         },
       },
     },

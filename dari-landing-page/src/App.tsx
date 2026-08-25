@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import BenchmarkCandidates from "./BenchmarkCandidates";
 import { LinkButton, Reveal } from "./components/LandingPrimitives";
 
 const demoHref = "https://calendly.com/avyay-dari/30min";
@@ -91,7 +92,6 @@ function QualityMap() {
             <p>{task.label}</p>
             <span>{task.note}</span>
           </div>
-          <span className="estimate-label">Illustrative Estimates</span>
         </div>
         <div className="quality-plot" aria-label={plotSummary}>
           <span className="plot-cost-label">Cost</span>
@@ -216,7 +216,7 @@ function Hero() {
         <p className="eyebrow">The Model Router for AI Agents</p>
         <h1>Run More Agents. Spend the Same.</h1>
         <p className="hero-copy">
-          That’s the routing goal: send suitable work to lower-cost models and reserve frontier models for the hard requests, all within the quality bar and policies you set.
+          Route each request to the lowest-cost model that can handle it, within the quality and policy constraints you set.
         </p>
         <div className="hero-actions">
           <LinkButton href={appHref} variant="primary">Start Routing</LinkButton>
@@ -225,41 +225,6 @@ function Hero() {
       </Reveal>
       <Reveal delay={80}><QualityMap /></Reveal>
       </div>
-    </section>
-  );
-}
-
-const benchmarkResults = [
-  { value: "2.6×", claim: "Cheaper", detail: "Than the lowest-cost comparison run on the full suite." },
-  { value: "4.7%", claim: "Higher Accuracy", detail: "Than that lower-performing, higher-cost comparison run." },
-  { value: "7×", claim: "Cheaper", detail: "Than Fable 5 + Claude Code, within roughly four accuracy points." },
-] as const;
-
-function Evidence() {
-  return (
-    <section className="section page-shell" id="benchmarks">
-      <Reveal>
-        <div className="evidence-heading">
-          <p className="eyebrow">Measured, Not Assumed</p>
-          <h2>More Agent Work For The Same Budget.</h2>
-          <p className="section-lead">Results from dari.dev Router with the mini-SWE harness on the full 89-task Terminal-Bench 2.1 suite.</p>
-        </div>
-      </Reveal>
-      <div className="benchmark-results">
-        {benchmarkResults.map((result, index) => (
-          <Reveal key={result.value} delay={index * 55}>
-            <article className="benchmark-result">
-              <strong>{result.value}</strong>
-              <h3>{result.claim}</h3>
-              <p>{result.detail}</p>
-            </article>
-          </Reveal>
-        ))}
-      </div>
-      <Reveal delay={170}>
-        <p className="benchmark-note">Comparisons are calculated from the published Terminal-Bench 2.1 runs shown in our methodology. Cost ratios are rounded.</p>
-        <a className="text-link" href="/blog/auto-routing-models">Read the Benchmark Methodology <span aria-hidden="true">→</span></a>
-      </Reveal>
     </section>
   );
 }
@@ -383,7 +348,7 @@ function AgentInstallations() {
                 >{name}</button>
               ))}
             </div>
-            <div id="agent-install-panel" className="agent-install-panel" role="tabpanel" aria-labelledby={agentTabId(agent)} aria-live="polite">
+            <div id="agent-install-panel" className={`agent-install-panel ${agent === "Claude Code" ? "is-compact" : ""}`} role="tabpanel" aria-labelledby={agentTabId(agent)} aria-live="polite">
               <div className="agent-install-meta">
                 <span className="agent-protocol">{installation.label}</span>
                 <p>{installation.description}</p>
@@ -450,7 +415,7 @@ function CTA() {
 }
 
 export default function Landing() {
-  return <main><Nav /><Hero /><Evidence /><AgentInstallations /><Integration /><CTA /><Footer /></main>;
+  return <main><Nav /><Hero /><BenchmarkCandidates /><AgentInstallations /><Integration /><CTA /><Footer /></main>;
 }
 
 const plans = [

@@ -204,6 +204,7 @@ type RouterModelCost = {
 export type RouterModel = {
   id: string;
   provider: string;
+  default_provider?: string | null;
   provider_label?: string | null;
   display_name: string;
   cost: RouterModelCost;
@@ -259,6 +260,7 @@ export type Router = {
   name: string;
   is_default: boolean;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;
@@ -270,6 +272,7 @@ export type Router = {
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   eval_score_imputation: boolean;
+  image_capability_filtering: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
@@ -290,6 +293,7 @@ export type RouterTemplate = {
   name: string;
   description: string | null;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   provider_key_sources: Record<string, ProviderKeySource>;
   eval_ids: string[];
   routing_strategy: RoutingStrategy;
@@ -430,6 +434,22 @@ export type EvalSummary = {
 
 export type Eval = EvalSummary & {
   scores: EvalScore[];
+};
+
+export type EvalImputationCard = {
+  id: string;
+  min_score: number;
+  max_score: number;
+  scores: Array<{
+    model_id: string;
+    score: number;
+    thinking_level: ReasoningEffort | null;
+  }>;
+};
+
+export type EvalScorePreviewInputs = {
+  evals: Eval[];
+  imputation_reference_evals: EvalImputationCard[];
 };
 
 type CredentialsResponse = {
@@ -647,6 +667,7 @@ export async function deleteCustomRouterModel(
 export type CreateRouterInput = {
   name: string;
   enabled_models: string[];
+  model_providers?: Record<string, string>;
   provider_keys: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
   provider_key_sources?: Record<string, ProviderKeySource>;
@@ -664,6 +685,7 @@ export type CreateRouterInput = {
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
   eval_score_imputation?: boolean;
+  image_capability_filtering?: boolean;
   personal_oauth_enabled?: boolean;
   personal_oauth_fallback_enabled?: boolean;
 };
@@ -684,6 +706,7 @@ export async function updateRouter(
   payload: {
     name: string;
     enabled_models: string[];
+    model_providers?: Record<string, string>;
     provider_keys: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
     provider_key_sources?: Record<string, ProviderKeySource>;
@@ -703,6 +726,7 @@ export async function updateRouter(
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
     eval_score_imputation?: boolean;
+    image_capability_filtering?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
@@ -747,6 +771,16 @@ export async function getEval(
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}`
+  );
+}
+
+export async function getEvalScorePreviewInputs(
+  organizationId: string,
+  modelIds: string[],
+): Promise<EvalScorePreviewInputs> {
+  return apiFetch<EvalScorePreviewInputs>(
+    `/v1/organizations/${organizationId}/evals/score-preview-inputs`,
+    { method: "POST", body: { model_ids: modelIds } },
   );
 }
 

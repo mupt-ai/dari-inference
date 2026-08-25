@@ -1,3 +1,12 @@
+import {
+  createThinkingLevelRatios,
+  resolveRouterEvalScore,
+} from "@mupt-ai/dari-router/eval-score-imputation";
+import {
+  REASONING_EFFORTS,
+  type ReasoningEffort,
+} from "@mupt-ai/dari-router/policy-engine";
+
 import type {
   ProductionRoutingCandidate,
   ProductionRoutingExperiment,
@@ -34,6 +43,9 @@ export function auditCandidateEvalCoverage(args: {
   cards: readonly PublicEvalCatalogCard[];
   candidates: readonly ProductionRoutingCandidate[];
   minimumScoreCount?: number;
+  // Coverage uses the same exact/generic/imputed resolver as the selector, so
+  // a candidate counts only when imputation actually produces an in-range row.
+  imputeEvalScores?: boolean;
 }): GrpoCandidateCoverageAudit {
   const minimumScoreCount =
     args.minimumScoreCount ?? DEFAULT_MINIMUM_CANDIDATE_EVAL_SCORE_COUNT;
@@ -46,10 +58,22 @@ export function auditCandidateEvalCoverage(args: {
     throw new Error("Candidate eval coverage requires at least one usable public eval card");
   }
   assertUniqueCandidates(args.candidates);
+  const imputeEvalScores = args.imputeEvalScores ?? false;
+  const thinkingLevelRatios = createThinkingLevelRatios(usableCards);
 
   const candidates = args.candidates.map((candidate) => {
-    const scoredUsableCardCount = usableCards.filter((card) =>
-      hasMatchingScore(card, candidate)
+    const thinkingLevel = reasoningEffort(candidate);
+    const scoredUsableCardCount = usableCards.filter(
+      (card) =>
+        resolveRouterEvalScore({
+          scores: card.scores,
+          modelId: candidate.model,
+          thinkingLevel,
+          minScore: card.min_score,
+          maxScore: card.max_score,
+          impute: imputeEvalScores,
+          ratios: thinkingLevelRatios,
+        }) !== null,
     ).length;
     const coverageFraction = scoredUsableCardCount / usableCards.length;
     return {
@@ -105,15 +129,19 @@ export function constrainProductionRoutingExperiment(
   };
 }
 
-function hasMatchingScore(
-  card: PublicEvalCatalogCard,
+function reasoningEffort(
   candidate: ProductionRoutingCandidate,
-): boolean {
-  const modelScores = card.scores.filter((score) => score.model_id === candidate.model);
-  return (
-    modelScores.some((score) => score.thinking_level === candidate.reasoningEffort) ||
-    modelScores.some((score) => score.thinking_level === null)
-  );
+): ReasoningEffort {
+  if (!REASONING_EFFORTS.includes(candidate.reasoningEffort as ReasoningEffort)) {
+    throw new Error(
+      `Candidate ${candidate.model} has invalid reasoning effort ${candidate.reasoningEffort}`,
+    );
+  }
+  return candidate.reasoningEffort as ReasoningEffort;
+}
+
+function candidateKey(candidate: ProductionRoutingCandidate): string {
+  return `${candidate.model}\u0000${candidate.reasoningEffort}`;
 }
 
 function assertUniqueCandidates(
@@ -124,7 +152,7 @@ function assertUniqueCandidates(
     if (candidate.model.length === 0 || candidate.reasoningEffort.length === 0) {
       throw new Error("Candidate eval coverage identities must be non-empty strings");
     }
-    const key = `${candidate.model}\u0000${candidate.reasoningEffort}`;
+    const key = candidateKey(candidate);
     if (keys.has(key)) {
       throw new Error(
         `Candidate eval coverage received duplicate candidate ${candidate.model}/${candidate.reasoningEffort}`,

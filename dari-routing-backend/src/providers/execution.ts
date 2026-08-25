@@ -1,12 +1,12 @@
 import {
   isRecord,
-  providerForModel,
   type ModelPricing,
   type PricingLookup,
   type ReasoningEffort,
   type RoutingDecision,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
 import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
@@ -96,12 +96,16 @@ export function prepareProviderExecution(args: {
   const model = args.decision.selectedModel;
   // A missing key-source declaration is treated as a user-owned key, so an
   // unknown control-plane value can never trigger managed-key billing.
-  const keySource = args.credentials.provider_key_sources?.[providerForModel(model)] ?? "user";
+  const provider = executionProviderForModel(args.credentials, model);
+  const keySource = args.credentials.provider_key_sources?.[provider] ?? "user";
   return {
     model,
     apiKey: providerKeyForSelectedModel({ selectedModel: model, credentials: args.credentials }),
     pricing: args.pricing(model),
-    config: args.credentials.model_configs?.[model],
+    config: openRouterConfig(
+      args.credentials.model_configs?.[model],
+      args.credentials.zdr === true,
+    ),
     conversationId: args.conversationId,
     sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
     reasoningEffort: args.decision.reasoningEffort,
@@ -118,6 +122,17 @@ export function prepareProviderExecution(args: {
       "X-Dari-Provider-Key-Source": keySource,
       "X-Dari-Conversation-Id": args.conversationId,
     },
+  };
+}
+
+function openRouterConfig(
+  config: ResolvedRouterModelConfig | undefined,
+  zdr: boolean,
+): ResolvedRouterModelConfig | undefined {
+  if (!config || config.provider !== "openrouter" || !zdr) return config;
+  return {
+    ...config,
+    openrouter_routing: { data_collection: "deny", zdr: true },
   };
 }
 

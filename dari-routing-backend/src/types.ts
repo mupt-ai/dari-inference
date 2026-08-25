@@ -48,6 +48,10 @@ export type ResolvedRouterModelConfig = {
   supports_managed_key?: boolean;
   fast_mode?: boolean;
   fast_mode_cost?: RouterModelPrice | null;
+  openrouter_routing?: {
+    data_collection: "deny";
+    zdr: true;
+  };
 };
 
 export type ResolvedRouter = {
@@ -67,6 +71,9 @@ export type ResolvedRouter = {
   // When true, the selector prompt fills missing per-level eval scores by
   // linear interpolation between bracketing known levels.
   eval_score_imputation?: boolean;
+  // Absent means ON: image-bearing requests exclude candidates whose model
+  // cannot accept image input before strategy resolution.
+  image_capability_filtering?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

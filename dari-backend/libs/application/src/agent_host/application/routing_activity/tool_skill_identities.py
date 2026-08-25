@@ -19,6 +19,7 @@ from agent_host.db import (
 
 from .query import ActivityCriteria
 from .sql import activity_identity_api_key, activity_identity_key
+from .tool_skill_grouping import tool_skill_group_column
 from .tool_skill_types import (
     RoutingToolSkillIdentity,
     RoutingToolSkillIdentityApiKey,
@@ -46,11 +47,12 @@ async def load_tool_skill_item_identities(
 ) -> dict[str, tuple[RoutingToolSkillTopIdentity, ...]]:
     if not capability_ids:
         return {}
+    group_column = tool_skill_group_column(event_type)
     identity_api_key = activity_identity_api_key()
     result_rows = (
         await session.execute(
             select(
-                RoutingToolSkillEvent.capability_id,
+                group_column.label("capability_id"),
                 RoutingRequest.attributed_user_id,
                 identity_api_key.label("identity_api_key_id"),
                 func.count(RoutingToolSkillEvent.id).label("uses"),
@@ -63,10 +65,10 @@ async def load_tool_skill_item_identities(
             .where(
                 *criteria,
                 RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id.in_(capability_ids),
+                group_column.in_(capability_ids),
             )
             .group_by(
-                RoutingToolSkillEvent.capability_id,
+                group_column,
                 RoutingRequest.attributed_user_id,
                 identity_api_key,
             )
@@ -129,6 +131,7 @@ async def load_tool_skill_detail_identities(
     event_type: str,
     capability_id: str,
 ) -> tuple[RoutingToolSkillIdentity, ...]:
+    group_column = tool_skill_group_column(event_type)
     identity_api_key = activity_identity_api_key()
     result_rows = (
         await session.execute(
@@ -146,7 +149,7 @@ async def load_tool_skill_detail_identities(
             .where(
                 *criteria,
                 RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id == capability_id,
+                group_column == capability_id,
             )
             .group_by(
                 RoutingRequest.attributed_user_id,

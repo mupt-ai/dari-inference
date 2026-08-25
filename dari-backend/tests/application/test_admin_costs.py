@@ -110,6 +110,7 @@ async def _seed_admin_org(session: AsyncSession) -> None:
         ModelRouterEnabledModel(
             router_id=router.id,
             model_id="openai/gpt-admin",
+            provider="openai",
             row_index=0,
         )
     )

@@ -14,6 +14,7 @@ import {
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { resolveRouter } from "../strategies/routing";
 import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
+import { publicCatalogSelectorEvals } from "./eval_catalog";
 import { buildRoutingContext } from "./routing_context";
 
 export type RoutingStateIdentity =
@@ -85,7 +86,6 @@ export async function loadProductionRoutingExperiment(
           ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
           evals: stateArgs.evals,
           prefix_hits: stateArgs.prefixHits ?? [],
-          public_eval_catalog: undefined,
         },
         previousDecision: stateArgs.previousDecision,
       }),
@@ -133,6 +133,9 @@ export async function buildProductionRoutingState(args: {
       costEstimates: resolution.costEstimates,
       messages: selectorSafeMessages(context.selectorMessages),
       imputeEvalScores: args.credentials.eval_score_imputation ?? false,
+      imputationReferenceEvals: args.credentials.eval_score_imputation === true
+        ? publicCatalogSelectorEvals(args.credentials.public_eval_catalog)
+        : undefined,
     }),
     selectorSystemPrompt: SELECTOR_SYSTEM_PROMPT,
   };

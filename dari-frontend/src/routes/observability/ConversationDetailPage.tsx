@@ -201,6 +201,7 @@ function ConversationDetailContent({
             />
             <ConversationModelRoute
               steps={steps}
+              modelPath={conversation.model_path}
               totalModelSteps={conversation.model_steps}
             />
             <ConversationTimeline

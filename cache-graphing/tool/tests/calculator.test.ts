@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import providerModelMappings from "../../../dari-backend/config/provider-model-mappings.json";
 import routerModelCatalog from "../../../dari-backend/config/router-model-catalog.json";
 import { calculateScenario, costForTurn, DEFAULT_SCENARIO, estimateCachedTokens } from "../src/core/calculator";
 import {
@@ -51,20 +52,20 @@ describe("cache calculator", () => {
     const warm = costForTurn(model, 2_000, 1_536, 0, { anthropicWriteMode: "5m" });
     const belowMinimum = costForTurn(model, 1_000, 0, 0, { anthropicWriteMode: "5m" });
 
-    expect(model.pricing.cacheWrite).toBe(6.25);
+    expect(model.pricing.cacheWrite).toBe(5);
     expect(cold.cacheWriteTokens).toBe(2_000);
     expect(cold.uncachedInputTokens).toBe(0);
-    expect(cold.cacheWriteCost).toBeCloseTo((2_000 * 6.25) / MTOK);
+    expect(cold.cacheWriteCost).toBeCloseTo((2_000 * 5) / MTOK);
 
     expect(warm.cachedInputTokens).toBe(1_536);
     expect(warm.cacheWriteTokens).toBe(464);
     expect(warm.uncachedInputTokens).toBe(0);
-    expect(warm.cacheReadCost).toBeCloseTo((1_536 * 0.5) / MTOK);
-    expect(warm.cacheWriteCost).toBeCloseTo((464 * 6.25) / MTOK);
+    expect(warm.cacheReadCost).toBeCloseTo((1_536 * 0.4) / MTOK);
+    expect(warm.cacheWriteCost).toBeCloseTo((464 * 5) / MTOK);
 
     expect(belowMinimum.cacheWriteTokens).toBe(0);
     expect(belowMinimum.uncachedInputTokens).toBe(1_000);
-    expect(belowMinimum.inputCost).toBeCloseTo((1_000 * 5) / MTOK);
+    expect(belowMinimum.inputCost).toBeCloseTo((1_000 * 4) / MTOK);
   });
 
   test("uses normal input billing when a generic cache-write rate is zero", () => {
@@ -230,13 +231,13 @@ describe("cache calculator", () => {
   test("uses Sol as the incumbent and GLM 5.2 as the switch candidate", () => {
     expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.6-sol");
     expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5");
-    expect(defaultModelIdForProvider("fireworks")).toBe("fireworks/zai-org/GLM-5.2");
-    expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.1");
+    expect(defaultModelIdForProvider("fireworks")).toBe("zai-org/GLM-5.2");
+    expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.2");
     expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.6-sol");
-    expect(DEFAULT_SCENARIO.candidateModelId).toBe("fireworks/zai-org/GLM-5.2");
+    expect(DEFAULT_SCENARIO.candidateModelId).toBe("zai-org/GLM-5.2");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
       newInputTokensPerTurn: 1200,
-      billedOutputTokensPerTurn: 236,
+      billedOutputTokensPerTurn: 340,
       serializedAssistantTokensPerTurn: 150
     });
     expect(DEFAULT_SCENARIO.candidateShape).toEqual({
@@ -261,18 +262,18 @@ describe("cache calculator", () => {
   });
 
   test("includes Fireworks DeepSeek V4 Flash pricing", () => {
-    const flash = modelById("fireworks/deepseek-ai/DeepSeek-V4-Flash");
+    const flash = modelById("deepseek-ai/DeepSeek-V4-Flash-0731");
 
     expect(flash.pricing).toEqual({
       input: 0.14,
-      cachedInput: 0.03,
+      cachedInput: 0.028,
       output: 0.28
     });
     expect(flash.contextWindow).toBe(1_000_000);
   });
 
   test("includes Meta Muse Spark pricing with its benchmark-derived cache prior", () => {
-    const muse = modelById("meta/muse-spark-1.1");
+    const muse = modelById("meta/muse-spark-1.2");
 
     expect(muse.pricing).toEqual({
       input: 1.25,
@@ -283,37 +284,45 @@ describe("cache calculator", () => {
     expect(defaultCacheHitProbabilityForModel(muse.id)).toBe(0.96);
   });
 
-  test("maps every router catalog model and its calculator-relevant metadata", () => {
+  test("maps every supported default offering and its calculator-relevant metadata", () => {
+    const supportedProviders = new Set<Provider>(["openai", "anthropic", "fireworks", "meta"]);
     for (const catalogModel of routerModelCatalog.models) {
+      if (!supportedProviders.has(catalogModel.default_provider as Provider)) continue;
+      const defaultMappings = providerModelMappings.provider_model_mappings.filter(
+        (mapping) => mapping.model_id === catalogModel.id && mapping.provider === catalogModel.default_provider
+      );
+      expect(defaultMappings).toHaveLength(1);
+      const mapping = defaultMappings[0];
+      const provider = catalogModel.default_provider as Provider;
       const preset = modelById(catalogModel.id);
-      expect(modelsForProvider(catalogModel.provider as Provider).map((model) => model.id)).toContain(catalogModel.id);
+      expect(modelsForProvider(provider).map((model) => model.id)).toContain(catalogModel.id);
       expect(preset.label).toContain(catalogModel.display_name);
-      expect(preset.contextWindow).toBe(catalogModel.context_window);
-      expect(preset.supportedThinkingLevels).toEqual(catalogModel.supported_thinking_levels);
-      expect(preset.defaultThinkingLevel).toBe(catalogModel.default_thinking_level);
+      expect(preset.contextWindow).toBe(mapping.context_window);
+      expect(preset.supportedThinkingLevels).toEqual(mapping.supported_thinking_levels);
+      expect(preset.defaultThinkingLevel).toBe(mapping.default_thinking_level);
       expect(preset.averageOutputTokens).toEqual(catalogModel.average_output_tokens);
-      expect(preset.supportsFastMode).toBe(catalogModel.supports_fast_mode ?? false);
+      expect(preset.supportsFastMode).toBe(mapping.supports_fast_mode ?? false);
       expect(preset.pricing).toMatchObject({
-        input: catalogModel.cost.input,
-        cachedInput: catalogModel.cost.cached_input,
-        output: catalogModel.cost.output
+        input: mapping.cost.input,
+        cachedInput: mapping.cost.cached_input,
+        output: mapping.cost.output
       });
-      if (catalogModel.provider === "anthropic") {
-        expect(preset.pricing.cacheWrite5m).toBe(catalogModel.cost.cache_write);
+      if (provider === "anthropic") {
+        expect(preset.pricing.cacheWrite5m).toBe(mapping.cost.cache_write);
       } else {
-        expect(preset.pricing.cacheWrite).toBe(catalogModel.cost.cache_write > 0 ? catalogModel.cost.cache_write : undefined);
+        expect(preset.pricing.cacheWrite).toBe(mapping.cost.cache_write > 0 ? mapping.cost.cache_write : undefined);
       }
-      if (catalogModel.fast_mode_cost) {
+      if (mapping.fast_mode_cost) {
         expect(preset.fastModePricing).toMatchObject({
-          input: catalogModel.fast_mode_cost.input,
-          cachedInput: catalogModel.fast_mode_cost.cached_input,
-          output: catalogModel.fast_mode_cost.output
+          input: mapping.fast_mode_cost.input,
+          cachedInput: mapping.fast_mode_cost.cached_input,
+          output: mapping.fast_mode_cost.output
         });
-        if (catalogModel.provider === "anthropic") {
-          expect(preset.fastModePricing?.cacheWrite5m).toBe(catalogModel.fast_mode_cost.cache_write);
+        if (provider === "anthropic") {
+          expect(preset.fastModePricing?.cacheWrite5m).toBe(mapping.fast_mode_cost.cache_write);
         } else {
           expect(preset.fastModePricing?.cacheWrite).toBe(
-            catalogModel.fast_mode_cost.cache_write > 0 ? catalogModel.fast_mode_cost.cache_write : undefined
+            mapping.fast_mode_cost.cache_write > 0 ? mapping.fast_mode_cost.cache_write : undefined
           );
         }
       } else {
@@ -328,20 +337,27 @@ describe("cache calculator", () => {
     const luna = modelById("openai/gpt-5.6-luna");
 
     expect(sol.supportedThinkingLevels).toEqual(["off", "low", "medium", "high", "xhigh", "max"]);
-    expect(sol.averageOutputTokens.medium).toBe(236);
-    expect(sol.pricing).toEqual({ input: 5, cachedInput: 0.5, output: 30, cacheWrite: 6.25 });
-    expect(pricingForModel(sol.id, true)).toEqual({ input: 10, cachedInput: 1, output: 60, cacheWrite: 12.5 });
+    expect(sol.averageOutputTokens.medium).toBe(340);
+    expect(sol.pricing).toEqual({ input: 4, output: 20, cachedInput: 0.4, cacheWrite: 5 });
+    expect(pricingForModel(sol.id, true)).toEqual({ input: 8, output: 40, cachedInput: 0.8, cacheWrite: 10 });
     expect(terra.pricing).toEqual({ input: 2, cachedInput: 0.2, output: 12, cacheWrite: 2.5 });
     expect(luna.pricing).toEqual({ input: 0.2, cachedInput: 0.02, output: 1.2, cacheWrite: 0.25 });
   });
 
   test("keeps canonical catalog IDs while accepting legacy Fireworks embed IDs", () => {
-    expect(modelById("fireworks/glm-5p2").id).toBe("fireworks/zai-org/GLM-5.2");
-    expect(modelById("fireworks/deepseek-v4-pro").id).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+    expect(modelById("fireworks/glm-5p2").id).toBe("zai-org/GLM-5.2");
+    expect(modelById("fireworks/deepseek-v4-pro").id).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
+    expect(modelById("fireworks/deepseek-ai/DeepSeek-V4-Pro").id).toBe(
+      "deepseek-ai/DeepSeek-V4-Pro-0813"
+    );
+    expect(modelById("fireworks/deepseek-v4-flash").id).toBe(
+      "deepseek-ai/DeepSeek-V4-Flash-0731"
+    );
+    expect(modelById("meta/muse-spark-1.1").id).toBe("meta/muse-spark-1.2");
   });
 
   test("rejects Fast Mode for models without catalog Fast Mode pricing", () => {
-    expect(() => pricingForModel("fireworks/zai-org/GLM-5.2", true)).toThrow("does not support Fast Mode");
+    expect(() => pricingForModel("zai-org/GLM-5.2", true)).toThrow("does not support Fast Mode");
   });
 
   test("fails explicitly for unknown model IDs", () => {
@@ -352,7 +368,7 @@ describe("cache calculator", () => {
     const result = calculateScenario(
       scenario({
         currentModelId: "anthropic/claude-haiku-4-5",
-        candidateModelId: "anthropic/claude-sonnet-4-6",
+        candidateModelId: "anthropic/claude-fable-5",
         branchPrefixTokens: 2_048
       })
     );
@@ -361,7 +377,7 @@ describe("cache calculator", () => {
       "Branch prefix is below Anthropic Claude Haiku 4.5's 4.1K cache minimum."
     );
     expect(result.warnings).not.toContain(
-      "Branch prefix is below Anthropic Claude Sonnet 4.6's 1.0K cache minimum."
+      "Branch prefix is below Anthropic Claude Fable 5's 512 cache minimum."
     );
   });
 });

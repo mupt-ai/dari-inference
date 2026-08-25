@@ -119,8 +119,13 @@ const cases: PayloadCase[] = [
   ),
   ...["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-0731"].flatMap((nativeName) => {
     const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : nativeName === "deepseek-v4-flash-0731" ? "DeepSeek-V4-Flash-0731" : "DeepSeek-V4-Flash";
+    const model = nativeName === "deepseek-v4-pro"
+      ? "deepseek-ai/DeepSeek-V4-Pro-0813"
+      : nativeName === "deepseek-v4-flash-0731"
+        ? "deepseek-ai/DeepSeek-V4-Flash-0731"
+        : `fireworks/deepseek-ai/${displayName}`;
     return (["off", "high", "max"] as const).map((level) => ({
-      model: `fireworks/deepseek-ai/${displayName}`,
+      model,
       config: modelConfig(
         "fireworks",
         `accounts/fireworks/models/${nativeName}`,
@@ -134,7 +139,7 @@ const cases: PayloadCase[] = [
     }));
   }),
   ...(["off", "high", "max"] as const).map((level) => ({
-    model: "fireworks/zai-org/GLM-5.2",
+    model: "zai-org/GLM-5.2",
     config: modelConfig(
       "fireworks",
       "accounts/fireworks/models/glm-5p2",
@@ -212,16 +217,16 @@ const defaultExpectations: Record<
   "anthropic/claude-haiku-4-5": {
     expected: { thinking: { type: "disabled" } },
   },
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+  "deepseek-ai/DeepSeek-V4-Pro-0813": {
     expected: { reasoning_effort: "high" },
   },
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
     expected: { reasoning_effort: "high" },
   },
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+  "deepseek-ai/DeepSeek-V4-Flash-0731": {
     expected: { reasoning_effort: "high" },
   },
-  "fireworks/zai-org/GLM-5.2": {
+  "zai-org/GLM-5.2": {
     expected: { reasoning_effort: "max" },
   },
   "meta/muse-spark-1.1": {

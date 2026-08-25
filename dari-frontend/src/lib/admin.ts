@@ -76,6 +76,7 @@ export type RouterTemplateInput = {
   name: string;
   description: string | null;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   eval_ids: string[];
   routing_strategy: RoutingStrategy;
   custom_config?: RouterCustomConfig;

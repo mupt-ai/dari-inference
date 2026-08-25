@@ -2,102 +2,54 @@
   "source_wide": {},
   "eval_scoped": {
     "evl_public_hil": {
-      "openai/gpt-5.5": {
-        "medium": "GPT-5.5"
-      },
       "openai/gpt-5.6-sol": {
         "medium": "GPT 5.6 Sol"
       },
       "anthropic/claude-fable-5": {
         "high": "Claude Fable 5"
       },
-      "anthropic/claude-opus-4-8": {
-        "off": "Claude Opus 4.8"
-      },
-      "fireworks/zai-org/GLM-5.2": {
+      "zai-org/GLM-5.2": {
         "max": "GLM 5.2"
       }
     },
     "evl_public_mcp_atlas": {
-      "openai/gpt-5.5": {
-        "xhigh": "gpt-5.5 (xhigh)"
-      },
       "openai/gpt-5.6-sol": {
         "medium": "gpt-5.6 (sol)"
       },
       "anthropic/claude-fable-5": {
         "high": "Claude Fable 5"
       },
-      "anthropic/claude-opus-4-8": {
-        "max": "claude-opus-4-8 (max)"
-      },
-      "meta/muse-spark-1.1": {
-        "medium": "Muse Spark 1.1"
-      },
-      "fireworks/moonshotai/Kimi-K3": {
+      "moonshotai/Kimi-K3": {
         "max": "Kimi K3 (max)"
       }
     },
     "evl_public_swe_atlas_qna": {
-      "openai/gpt-5.5": {
-        "xhigh": "GPT 5.5 (Codex) xHigh"
-      },
       "openai/gpt-5.6-sol": {
         "xhigh": "GPT-5.6-Sol (Codex) xHigh*"
       },
       "anthropic/claude-fable-5": {
         "xhigh": "Fable-5 (Claude Code) xHigh*"
       },
-      "anthropic/claude-opus-4-8": {
-        "xhigh": "Opus 4.8 (Claude Code) xhigh"
-      },
-      "anthropic/claude-sonnet-4-6": {
-        "high": "Sonnet 4.6 (Claude Code)"
-      },
-      "meta/muse-spark-1.1": {
-        "xhigh": "Muse Spark 1.1 (Mini-SWE-Agent) xHigh"
-      },
-      "fireworks/zai-org/GLM-5.2": {
+      "zai-org/GLM-5.2": {
         "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_refactoring": {
-      "openai/gpt-5.5": {
-        "xhigh": "GPT-5.5 (Codex) xHigh"
-      },
       "anthropic/claude-fable-5": {
         "xhigh": "Fable-5 (Claude Code) xHigh"
       },
-      "anthropic/claude-opus-4-8": {
-        "high": "Opus 4.8 (Claude Code)"
-      },
-      "anthropic/claude-sonnet-4-6": {
-        "high": "Sonnet-4.6 (Claude Code)"
-      },
-      "fireworks/zai-org/GLM-5.2": {
+      "zai-org/GLM-5.2": {
         "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_tw": {
-      "openai/gpt-5.5": {
-        "xhigh": "GPT-5.5 (Codex) xHigh"
-      },
       "openai/gpt-5.6-sol": {
         "xhigh": "GPT-5.6-Sol (Codex) xHigh*"
       },
       "anthropic/claude-fable-5": {
         "xhigh": "Fable-5 (Claude Code) xHigh*"
       },
-      "anthropic/claude-opus-4-8": {
-        "xhigh": "Opus 4.8 (Claude Code) xhigh"
-      },
-      "anthropic/claude-sonnet-4-6": {
-        "high": "Sonnet-4.6 (Claude Code)"
-      },
-      "meta/muse-spark-1.1": {
-        "xhigh": "Muse Spark 1.1 (Mini-SWE-Agent) xHigh"
-      },
-      "fireworks/zai-org/GLM-5.2": {
+      "zai-org/GLM-5.2": {
         "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     }

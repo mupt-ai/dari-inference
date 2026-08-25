@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
+
 import { FIXED_TURN_COST_PROJECTED_TURNS } from "@mupt-ai/dari-router/policy-engine";
 
+import { DEFAULT_HARBOR_DATASET } from "../../adapters/harbor/defaults.js";
 import { DEFAULT_SWEBENCH_MAX_TURNS } from "../../adapters/swebench/defaults.js";
 import { defaultRunId } from "../../utils/ids.js";
 import {
@@ -19,6 +21,9 @@ import {
 const DEFAULT_TASK_COUNT = 10;
 const MAX_TRAINING_TASK_COUNT = 40;
 const MAX_EVALUATION_TASK_COUNT = 12;
+const MAX_HARBOR_TASK_COUNT = 47;
+const MAX_TOTAL_TASK_COUNT = 60;
+const MAX_TOTAL_GROUP_COUNT = 120;
 const DEFAULT_TRAJECTORY_COUNT = 6;
 const DEFAULT_BUDGET_USD = 200;
 const DEFAULT_SEED = 42;
@@ -39,6 +44,11 @@ export const GRPO_RUN_FLAGS = [
   "offset",
   "limit",
   "tasks",
+  "harbor-tasks",
+  "harbor-dataset",
+  "eval-pool",
+  "candidate-sets",
+  "sets-per-task",
   "trajectories",
   "trajectory-concurrency",
   "max-turns",
@@ -73,6 +83,12 @@ export interface RunGrpoOptions {
   runId: string;
   outDir: string;
   taskCount: number;
+  harborTaskCount: number;
+  harborDataset: string;
+  totalTaskCount: number;
+  evalPool: GrpoEvalPoolConfig | undefined;
+  candidateSets: GrpoCandidateSet[] | undefined;
+  setsPerTask: number;
   trajectoryCount: number;
   trajectoryConcurrency: number;
   maxTurns: number;
@@ -108,6 +124,35 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
       `--tasks must be between ${minimumTaskCount} and ${maximumTaskCount} in ${mode} mode`,
     );
   }
+  const harborTaskFlag = numberFlag(flags, "harbor-tasks") ?? 0;
+  const harborTaskCount = harborTaskFlag === 0
+    ? 0
+    : positiveInteger(harborTaskFlag, "harbor-tasks");
+  if (harborTaskCount > MAX_HARBOR_TASK_COUNT) {
+    throw new Error(`--harbor-tasks must be at most ${MAX_HARBOR_TASK_COUNT}`);
+  }
+  const harborDataset = stringValueFlag(flags, "harbor-dataset") ?? DEFAULT_HARBOR_DATASET;
+  const baseTaskCount = taskCount + harborTaskCount;
+  if (baseTaskCount > MAX_TOTAL_TASK_COUNT) {
+    throw new Error(`--tasks plus --harbor-tasks must be at most ${MAX_TOTAL_TASK_COUNT}`);
+  }
+  const candidateSets = resolveCandidateSets(stringValueFlag(flags, "candidate-sets"));
+  const setsPerTaskFlag = numberFlag(flags, "sets-per-task");
+  if (candidateSets === undefined && setsPerTaskFlag !== undefined) {
+    throw new Error("--sets-per-task requires --candidate-sets");
+  }
+  const setsPerTask = candidateSets === undefined
+    ? 1
+    : positiveInteger(setsPerTaskFlag ?? 2, "sets-per-task");
+  if (candidateSets !== undefined && setsPerTask > candidateSets.length) {
+    throw new Error("--sets-per-task cannot exceed the number of candidate sets");
+  }
+  const totalTaskCount = baseTaskCount * setsPerTask;
+  if (totalTaskCount > MAX_TOTAL_GROUP_COUNT) {
+    throw new Error(
+      `The run would contain ${totalTaskCount} task groups; the cap is ${MAX_TOTAL_GROUP_COUNT}`,
+    );
+  }
 
   const trajectoryCount = positiveInteger(
     numberFlag(flags, "trajectories") ?? (mode === "evaluation" ? 1 : DEFAULT_TRAJECTORY_COUNT),
@@ -133,11 +178,11 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   const stopAfterTaskCount = stopAfterTaskFlag === undefined
     ? undefined
     : positiveInteger(stopAfterTaskFlag, "stop-after-tasks");
-  if (stopAfterTaskCount !== undefined && stopAfterTaskCount > taskCount) {
-    throw new Error("--stop-after-tasks cannot exceed --tasks");
+  if (stopAfterTaskCount !== undefined && stopAfterTaskCount > totalTaskCount) {
+    throw new Error("--stop-after-tasks cannot exceed the total selected task count");
   }
   const seed = positiveInteger(numberFlag(flags, "seed") ?? DEFAULT_SEED, "seed");
-  const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), taskCount, seed);
+  const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), totalTaskCount, seed);
   const leaseTurns = (stringValueFlag(flags, "lease-turns") ?? "")
     .split(",")
     .map((entry) => entry.trim())
@@ -203,6 +248,9 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     "policy-timeout-ms",
   );
   const frozenResolvePath = stringValueFlag(flags, "frozen-resolve");
+  if (frozenResolvePath !== undefined && candidateSets !== undefined) {
+    throw new Error("Use either --frozen-resolve or --candidate-sets, not both");
+  }
   // The manifest pins the resolve by content so a resume cannot silently run
   // against a different candidate set, catalog, or pricing than launch froze.
   const frozenResolveSha256 = frozenResolvePath === undefined
@@ -212,12 +260,13 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   // and skips router resolution entirely, so neither identifier is read.
   // routerId still namespaces prefix-hit hashes, so it only has to be stable
   // across the run, not real.
-  const organizationId = frozenResolvePath === undefined
-    ? requiredStringFlag(flags, "organization-id")
-    : stringValueFlag(flags, "organization-id") ?? "frozen-resolve";
-  const routerId = frozenResolvePath === undefined
-    ? requiredStringFlag(flags, "router-id")
-    : stringValueFlag(flags, "router-id") ?? "frozen-resolve-router";
+  const usesFrozenCredentials = frozenResolvePath !== undefined || candidateSets !== undefined;
+  const organizationId = usesFrozenCredentials
+    ? stringValueFlag(flags, "organization-id") ?? "frozen-resolve"
+    : requiredStringFlag(flags, "organization-id");
+  const routerId = usesFrozenCredentials
+    ? stringValueFlag(flags, "router-id") ?? "frozen-resolve-router"
+    : requiredStringFlag(flags, "router-id");
   const policyTokenEnv = stringFlag(flags, "policy-token-env") ?? "GRPO_POLICY_TOKEN";
 
   return {
@@ -233,6 +282,12 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     runId,
     outDir,
     taskCount,
+    harborTaskCount,
+    harborDataset,
+    totalTaskCount,
+    evalPool: resolveEvalPool(stringValueFlag(flags, "eval-pool")),
+    candidateSets,
+    setsPerTask,
     trajectoryCount,
     trajectoryConcurrency,
     maxTurns,
@@ -249,6 +304,87 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     routerHistoryCharBudget,
     verbose: booleanFlag(flags, "verbose"),
   };
+}
+
+export interface GrpoCandidateSet {
+  key: string;
+  path: string;
+  sha256: string;
+}
+
+/**
+ * Frozen-resolve files, one per candidate set, pinned by content. The set key
+ * is the file basename so group directories and manifests stay readable.
+ */
+function resolveCandidateSets(value: string | undefined): GrpoCandidateSet[] | undefined {
+  if (value === undefined) return undefined;
+  const paths = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  if (paths.length < 2) {
+    throw new Error("--candidate-sets needs at least two comma-separated resolve files");
+  }
+  const sets = paths.map((path) => ({
+    key: basename(path).replace(/\.[^.]*$/, ""),
+    path,
+    sha256: createHash("sha256").update(readFileSync(path)).digest("hex"),
+  }));
+  if (new Set(sets.map((set) => set.key)).size !== sets.length) {
+    throw new Error("--candidate-sets file basenames must be unique; they name the sets");
+  }
+  return sets;
+}
+
+export interface GrpoEvalPoolConfig {
+  path: string;
+  sha256: string;
+  relevantIds: string[];
+  distractorIds: string[];
+  relevantRange: [number, number];
+  distractorRange: [number, number];
+}
+
+/**
+ * A frozen eval pool: task-relevant cards plus deliberate distractors, with
+ * per-group draw ranges. Pinned by content hash so a resume cannot silently
+ * run against a different pool file.
+ */
+function resolveEvalPool(path: string | undefined): GrpoEvalPoolConfig | undefined {
+  if (path === undefined) return undefined;
+  const bytes = readFileSync(path);
+  const parsed = JSON.parse(bytes.toString("utf8")) as {
+    relevant?: unknown;
+    distractors?: unknown;
+    relevantRange?: unknown;
+    distractorRange?: unknown;
+  };
+  const relevantIds = stringArray(parsed.relevant, "eval pool relevant");
+  const distractorIds = stringArray(parsed.distractors, "eval pool distractors");
+  return {
+    path,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    relevantIds,
+    distractorIds,
+    relevantRange: countRange(parsed.relevantRange, [5, 7], "relevantRange"),
+    distractorRange: countRange(parsed.distractorRange, [3, 5], "distractorRange"),
+  };
+}
+
+function stringArray(value: unknown, label: string): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.some((entry) => typeof entry !== "string" || entry.length === 0)) {
+    throw new Error(`${label} must be a non-empty array of eval ids`);
+  }
+  return value as string[];
+}
+
+function countRange(value: unknown, fallback: [number, number], label: string): [number, number] {
+  if (value === undefined) return fallback;
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new Error(`eval pool ${label} must be a [min, max] pair`);
+  }
+  const [minimum, maximum] = value as [unknown, unknown];
+  if (typeof minimum !== "number" || typeof maximum !== "number") {
+    throw new Error(`eval pool ${label} must contain numbers`);
+  }
+  return [positiveInteger(minimum, label), positiveInteger(maximum, label)];
 }
 
 function resolveGroupSeeds(value: string | undefined, taskCount: number, seed: number): number[] {

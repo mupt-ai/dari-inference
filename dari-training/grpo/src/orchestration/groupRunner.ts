@@ -150,6 +150,7 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
       catalog: options.experiment.publicEvalCatalog,
     }).cards,
     candidates: availableCandidates,
+    imputeEvalScores: options.imputeEvalScores ?? false,
   });
   const eligibleCandidates = requireEligibleCandidates(candidateEvalCoverage);
   const experiment = constrainProductionRoutingExperiment(

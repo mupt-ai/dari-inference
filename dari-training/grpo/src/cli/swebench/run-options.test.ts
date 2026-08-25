@@ -86,12 +86,12 @@ describe("SWE-bench GRPO options", () => {
         "--preference-bonus-weight",
         "0.15",
         "--preferred-models",
-        "fireworks/zai-org/GLM-5.2,fireworks/deepseek-ai/DeepSeek-V4-Flash",
+        "zai-org/GLM-5.2,fireworks/deepseek-ai/DeepSeek-V4-Flash",
       ),
     ).toMatchObject({
       preferenceBonusWeight: 0.15,
       preferredModels: [
-        "fireworks/zai-org/GLM-5.2",
+        "zai-org/GLM-5.2",
         "fireworks/deepseek-ai/DeepSeek-V4-Flash",
       ],
     });
@@ -143,7 +143,26 @@ describe("SWE-bench GRPO options", () => {
       stopAfterTaskCount: 20,
     });
     expect(() => options("--tasks", "8", "--stop-after-tasks", "9")).toThrow(
-      "--stop-after-tasks cannot exceed --tasks",
+      "--stop-after-tasks cannot exceed the total selected task count",
+    );
+    expect(
+      options("--tasks", "8", "--harbor-tasks", "1", "--stop-after-tasks", "9"),
+    ).toMatchObject({ stopAfterTaskCount: 9, totalTaskCount: 9 });
+  });
+
+  it("adds harbor tasks on top of the SWE-bench selection", () => {
+    expect(options("--tasks", "30", "--harbor-tasks", "20")).toMatchObject({
+      taskCount: 30,
+      harborTaskCount: 20,
+      harborDataset: "dari-ai/nextjs-selfbench",
+      totalTaskCount: 50,
+      groupSeeds: Array.from({ length: 50 }, (_, index) => 42 + index),
+    });
+    expect(() => options("--tasks", "40", "--harbor-tasks", "21")).toThrow(
+      "--tasks plus --harbor-tasks must be at most 60",
+    );
+    expect(() => options("--harbor-tasks", "48")).toThrow(
+      "--harbor-tasks must be at most 47",
     );
   });
 

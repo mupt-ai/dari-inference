@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AliasChoices,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -45,9 +46,9 @@ RoutingRequestBlobFormat = Literal[
 RoutingToolSkillEventType = Literal["tool_call", "skill_use"]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
-    "chat_skill_loader_tool",
-    "codex_explicit_injection",
-    "anthropic_skill_activation",
+    "skill_content_injection",
+    "skill_command_expansion",
+    "skill_tool_activation",
 ]
 RoutingToolSkillMode = Literal["tools", "skills"]
 ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
@@ -138,6 +139,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
+    model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] = Field(
         default_factory=list,
@@ -159,6 +161,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -170,6 +173,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
+    model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
     eval_ids: list[str] | None = Field(
         default=None,
@@ -191,6 +195,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
     eval_score_imputation: bool | None = None
+    image_capability_filtering: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -213,6 +218,7 @@ class RouterModelResponseBody(BaseModel):
     provider: str
     display_name: str
     cost: RouterModelCostResponseBody
+    default_provider: str | None = None
     deprecated: bool = False
     provider_label: str | None = None
     native_model_id: str | None = None
@@ -300,6 +306,7 @@ class RouterResponseBody(BaseModel):
     name: str
     is_default: bool
     enabled_models: list[str]
+    model_providers: dict[str, str]
     providers: list[str]
     provider_key_sources: ProviderKeySources
     provider_credential_ids: ProviderCredentialIds
@@ -311,6 +318,7 @@ class RouterResponseBody(BaseModel):
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
+    image_capability_filtering: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
@@ -531,12 +539,10 @@ class ResolveRouterPrefixHitBody(BaseModel):
     loose_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
+    provider: str | None = None
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
-    # Deprecated rollout depth; provider cache lookback uses
-    # provider_block_depth.
-    block_depth: int
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
     prompt_tokens: int
@@ -580,6 +586,7 @@ class ResolveRouterResponseBody(BaseModel):
     fallback_requires_different_provider: bool = True
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -682,11 +689,15 @@ class RoutingPrefixEntryIngest(BaseModel):
     loose_prefix_hash: RoutingPrefixHash | None = None
     conversation_id: str
     model: str
+    provider: str | None = None
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
-    # Deprecated rollout depth retained for the lease-generation fence.
-    block_depth: int
+    # block_depth remains an accepted input only while pre-contract routing
+    # revisions drain after the API-first deployment.
+    lease_depth: int = Field(
+        validation_alias=AliasChoices("lease_depth", "block_depth")
+    )
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
     input_tokens: int
@@ -915,7 +926,12 @@ class RecordRoutingUsagePayload(BaseModel):
 
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
-    provider: Literal["fireworks", "openai", "anthropic", "dari"]
+    # Every built-in execution provider is accepted so a provider gaining
+    # managed-key support cannot silently drop spend records; openrouter and
+    # xai are BYOK-only today.
+    provider: Literal[
+        "fireworks", "openai", "anthropic", "meta", "openrouter", "xai", "dari"
+    ]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)
     input_tokens: int = Field(ge=0)

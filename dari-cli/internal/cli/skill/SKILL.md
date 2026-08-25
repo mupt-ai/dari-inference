@@ -38,6 +38,17 @@ dari router create ./router.yml
 
 The command accepts a file or a directory containing `router.yml` or `router.yaml`. The CLI strictly parses and validates the manifest before sending it to the managed API.
 
+Models default to the provider shown by `dari router models`; the CLI resolves those defaults from the model catalog during create. Bind a model to a different provider with `model_providers` (when present, it must cover every enabled model):
+
+```yaml
+enabled_models:
+  - openai/gpt-5.6-sol
+  - zai-org/GLM-5.2
+model_providers:
+  openai/gpt-5.6-sol: openai
+  zai-org/GLM-5.2: fireworks
+```
+
 ## Provider Keys
 
 Use Dari-managed keys when available:
@@ -74,7 +85,7 @@ custom_config:
     - when: planning and architecture
       use: openai/gpt-5.6-sol
       thinking_level: high
-  default: fireworks/deepseek-ai/DeepSeek-V4-Flash-0731
+  default: deepseek-ai/DeepSeek-V4-Flash-0731
   default_thinking_level: off
 ```
 
@@ -83,7 +94,7 @@ When `model_thinking_levels` is present, it must list every enabled model:
 ```yaml
 model_thinking_levels:
   openai/gpt-5.6-sol: [low, medium, high]
-  fireworks/deepseek-ai/DeepSeek-V4-Flash-0731: [off]
+  deepseek-ai/DeepSeek-V4-Flash-0731: [off]
 ```
 
 ## Evals
@@ -131,7 +142,7 @@ dari router delete <router-id-or-endpoint>
 
 ## Examples
 
-- Managed-router manifests: https://github.com/mupt-ai/dari-router-core/tree/main/examples/managed
+- Managed-router manifests: https://github.com/mupt-ai/dari-router/tree/main/examples/managed
 - Router Framework documentation: https://docs.dari.dev/framework/overview
-- Router Framework examples: https://github.com/mupt-ai/dari-router-core/tree/main/examples
+- Router Framework examples: https://github.com/mupt-ai/dari-router/tree/main/examples
 - Managed router docs: https://docs.dari.dev/router/create-a-router

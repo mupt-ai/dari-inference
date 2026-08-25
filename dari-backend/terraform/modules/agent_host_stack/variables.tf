@@ -276,6 +276,24 @@ variable "landing_page_ssl_certificate_ids" {
   default     = []
 }
 
+variable "business_landing_page_hostnames" {
+  description = "Public hostnames routed to the standalone business landing page."
+  type        = list(string)
+  default     = []
+}
+
+variable "business_landing_page_backend_bucket_id" {
+  description = "Backend bucket resource ID serving business_landing_page_hostnames."
+  type        = string
+  default     = null
+}
+
+variable "business_landing_page_ssl_certificate_ids" {
+  description = "Managed SSL certificate resource IDs for business_landing_page_hostnames."
+  type        = list(string)
+  default     = []
+}
+
 variable "additional_cors_allow_origins" {
   description = "Extra origins to add to the API's CORS allowlist beyond the web frontend. Use for local dev hosts like http://localhost:5173."
   type        = list(string)
@@ -295,6 +313,31 @@ variable "private_service_cidr_prefix_length" {
 variable "vpc_connector_cidr" {
   description = "CIDR range for the Serverless VPC Access connector."
   type        = string
+}
+
+variable "human_database_readers_group_email" {
+  description = "Optional Google Workspace group granted read-only production diagnostics through Cloud SQL IAM and the retained routing-log bucket."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.human_database_readers_group_email == null ? true : (
+      length(var.human_database_readers_group_email) <= 63 &&
+      can(regex("^[^@[:space:]]+@[^@[:space:]]+$", var.human_database_readers_group_email))
+    )
+    error_message = "human_database_readers_group_email must be null or a valid group email no longer than 63 characters."
+  }
+}
+
+variable "human_database_access_zone" {
+  description = "Optional zone for the private human database forwarding VM. Defaults to the primary region's a zone."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.human_database_access_zone == null ? true : can(regex("^[a-z]+-[a-z0-9]+[0-9]-[a-z]$", var.human_database_access_zone))
+    error_message = "human_database_access_zone must be null or a valid Google Cloud zone such as us-central1-a."
+  }
 }
 
 variable "secret_names" {

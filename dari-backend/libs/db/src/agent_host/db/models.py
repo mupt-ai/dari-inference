@@ -619,6 +619,12 @@ class ModelRouter(Base):
         default=False,
         server_default=text("false"),
     )
+    image_capability_filtering: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -691,6 +697,7 @@ class ModelRouterEnabledModel(Base):
         primary_key=True,
     )
     model_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
     fast_mode: Mapped[bool] = mapped_column(
         Boolean,
@@ -1284,13 +1291,15 @@ class RoutingPrefixEntry(Base):
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    # Execution provider that wrote the cache entry; nullable for legacy rows.
+    provider: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Selector recommendation for the next request. ``model`` remains the
     # provider that actually served this turn and owns the cache metadata.
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Deprecated target-independent depth retained during the rolling contract
-    # window and used only to fence asynchronous lease writes.
+    # Legacy physical name retained while the lease-depth contract rolls out.
+    # New code must not read it; writers temporarily dual-write the fence.
     block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Exact serving-provider-visible block depth used for provider-cache
     # lookback. NULL on entries written before provider-aware accounting.
@@ -1592,8 +1601,8 @@ class RoutingToolSkillEvent(Base):
         ),
         CheckConstraint(
             "evidence_source in "
-            "('model_tool_call', 'chat_skill_loader_tool', "
-            "'codex_explicit_injection', 'anthropic_skill_activation')",
+            "('model_tool_call', 'skill_content_injection', "
+            "'skill_command_expansion', 'skill_tool_activation')",
             name="ck_routing_tool_skill_events_source_valid",
         ),
         CheckConstraint(
@@ -1609,6 +1618,11 @@ class RoutingToolSkillEvent(Base):
             "ix_routing_tool_skill_events_type_capability",
             "event_type",
             "capability_id",
+        ),
+        Index(
+            "ix_routing_tool_skill_events_type_observed_name",
+            "event_type",
+            "observed_name",
         ),
         Index(
             "ix_routing_tool_skill_events_exchange_context_call",

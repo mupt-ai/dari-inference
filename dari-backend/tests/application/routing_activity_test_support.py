@@ -100,7 +100,7 @@ async def activity_env() -> AsyncIterator[ActivityEnv]:
             organization_id,
             user_id=owner.user_id,
             name="Activity Router",
-            enabled_models=["openai/gpt-4.1-mini"],
+            enabled_models=["openai/gpt-5.6-sol"],
             provider_keys={"openai": "sk-openai"},
         )
         assigned_key = await organization_service.create_api_key(
@@ -164,7 +164,7 @@ def make_request(
     api_key_id: str | None = None,
     attributed_user_id: str | None = None,
     status: str = "completed",
-    model: str | None = "openai/gpt-4.1-mini",
+    model: str | None = "openai/gpt-5.6-sol",
     provider: str | None = "openai",
     provider_key_source: str | None = None,
     input_tokens: int | None = 0,
@@ -296,7 +296,7 @@ async def seed_activity(env: ActivityEnv) -> tuple[datetime, datetime]:
                 suffix="shared-unknown-price",
                 received_at=start + timedelta(hours=1, minutes=10),
                 api_key_id=env.shared_key_id,
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 input_tokens=500,
                 cache_write_tokens=200,

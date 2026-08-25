@@ -31,8 +31,10 @@ test("creates and edits a router", async ({ page, request }) => {
   await page.goto("/routers/new");
   await expect(page.getByRole("heading", { name: "Create Router" })).toBeVisible();
 
-  await page.getByRole("searchbox", { name: "Filter Models" }).fill("Kimi K3");
-  await page.getByRole("checkbox", { name: "Add Kimi K3" }).check();
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("Kimi K3");
+  await page.getByRole("checkbox", { name: "Select Kimi K3" }).check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 2 of 4: Evals")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
@@ -68,14 +70,29 @@ test("filters conversations and opens conversation detail", async ({
     session.access_token,
     organizationId,
   );
-  await ingestConversation(request, organizationId, router.id, "browser-smoke-target");
+  const targetStartedAt = Date.now();
+  for (let step = 0; step < 26; step += 1) {
+    await ingestConversation(
+      request,
+      organizationId,
+      router.id,
+      "browser-smoke-target",
+      {
+        model:
+          step === 0 ? "openai/gpt-5.6-sol" : "openai/gpt-5.6-terra",
+        step,
+        receivedAt: new Date(targetStartedAt + step).toISOString(),
+      },
+    );
+  }
   await ingestConversation(
     request,
     organizationId,
     router.id,
     "browser-smoke-distractor",
   );
-  await signIn(page, session);
+  // The extra router keeps this org above the onboarding threshold.
+  await signIn(page, session, { expectOnboarding: false });
 
   await page.goto("/activity/conversations");
   const target = page.getByRole("button", {
@@ -103,8 +120,22 @@ test("filters conversations and opens conversation detail", async ({
   await expect(
     page.getByRole("heading", { name: "Conversation Timeline" }),
   ).toBeVisible();
+  await expect(
+    page.getByText("Showing 25 of 26 Steps", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("2 Models Used · 2 Route Segments · 26 Model Steps"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Show Route" }).click();
-  await expect(page.getByRole("list", { name: "Model Route" })).toBeVisible();
+  const modelRoute = page.getByRole("list", { name: "Model Route" });
+  await expect(modelRoute).toBeVisible();
+  await expect(modelRoute.getByRole("listitem")).toHaveCount(2);
+  await expect(modelRoute.getByRole("listitem").nth(0)).toContainText(
+    "openai/gpt-5.6-sol",
+  );
+  await expect(modelRoute.getByRole("listitem").nth(1)).toContainText(
+    "openai/gpt-5.6-terra",
+  );
 });
 
 async function createSession(
@@ -134,7 +165,11 @@ async function bootstrapUser(
   return (await response.json()) as BootstrappedUser;
 }
 
-async function signIn(page: Page, session: BrowserSession): Promise<void> {
+async function signIn(
+  page: Page,
+  session: BrowserSession,
+  { expectOnboarding = true }: { expectOnboarding?: boolean } = {},
+): Promise<void> {
   const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
   await page.addInitScript(
     ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
@@ -142,6 +177,12 @@ async function signIn(page: Page, session: BrowserSession): Promise<void> {
   );
   await page.goto("/routers");
   await expect(page).toHaveURL(/\/routers$/);
+  if (expectOnboarding) {
+    // An org with at most one router opens the onboarding wizard once its
+    // routers load; dismiss it so flows start from the routers page instead
+    // of racing the dialog.
+    await page.getByRole("button", { name: "Skip Setup" }).click();
+  }
   await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
 }
 
@@ -156,7 +197,7 @@ async function createRouterFixture(
       headers: authHeaders(accessToken),
       data: {
         name: "Browser Activity Router",
-        enabled_models: ["openai/gpt-5.6-sol"],
+        enabled_models: ["openai/gpt-5.6-sol", "openai/gpt-5.6-terra"],
         provider_keys: {},
         provider_key_sources: { openai: "managed" },
       },
@@ -171,8 +212,12 @@ async function ingestConversation(
   organizationId: string,
   routerId: string,
   conversationId: string,
+  {
+    model = "openai/gpt-5.6-sol",
+    step = 0,
+    receivedAt = new Date().toISOString(),
+  }: { model?: string; step?: number; receivedAt?: string } = {},
 ): Promise<void> {
-  const now = new Date().toISOString();
   const usage = {
     input_tokens: 24,
     cache_read_tokens: 0,
@@ -189,13 +234,13 @@ async function ingestConversation(
   const response = await request.post(`${apiURL}/internal/routing/requests`, {
     headers: { "X-Dari-Internal-Token": internalToken },
     data: {
-      request_id: `chatcmpl-${conversationId}`,
+      request_id: `chatcmpl-${conversationId}-${step}`,
       organization_id: organizationId,
       router_id: routerId,
       api_key_id: null,
       attributed_user_id: null,
-      received_at: now,
-      completed_at: now,
+      received_at: receivedAt,
+      completed_at: receivedAt,
       stream: false,
       zdr: false,
       status: "completed",
@@ -206,7 +251,7 @@ async function ingestConversation(
       prefix_warm_tokens: null,
       message_count: 1,
       has_tools: false,
-      selected_model: "openai/gpt-5.6-sol",
+      selected_model: model,
       selected_provider: "openai",
       provider_key_source: "managed",
       selector_latency_ms: 10,
@@ -224,7 +269,7 @@ async function ingestConversation(
       }),
       selector: {
         selector_model: "openai/gpt-5.6-luna",
-        candidate_models: ["openai/gpt-5.6-sol"],
+        candidate_models: [model],
         evals: [],
         cost_estimates: [],
         previous_model: null,

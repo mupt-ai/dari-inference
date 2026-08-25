@@ -4,7 +4,6 @@
 // Reporting failures are always logged and swallowed.
 
 import {
-  providerForModel,
   selectPrefixHit,
   type CandidateCostEstimate,
   type CandidatePruningAudit,
@@ -14,7 +13,9 @@ import {
   type RoutingDecision,
   type RoutingStrategy,
 } from "@mupt-ai/dari-router/policy-engine";
+import type { ImageCapabilityPrunedModel } from "../context/routing_context";
 import { HttpError, errorCode } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
 import type {
   InteractionOutput,
   InteractionRequest,
@@ -33,6 +34,7 @@ import {
   type SelectorTrace,
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
+import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
 import { trackBackgroundTelemetry } from "./background";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
 import {
@@ -56,6 +58,16 @@ import {
 import { scrubSecrets } from "./scrub";
 import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
+
+// The decision's candidate_pruning audit: core cache-aware pruning, extended
+// with models excluded up front for missing hard capabilities (image input).
+// Capability exclusions stand alone when core strategy resolution produced no
+// pruning audit (custom routing without a usable config).
+export type ReportedCandidatePruning =
+  | (CandidatePruningAudit & {
+      capability_pruned_models?: ImageCapabilityPrunedModel[];
+    })
+  | { capability_pruned_models: ImageCapabilityPrunedModel[] };
 
 type ReportOutcome = {
   errorCode?: string;
@@ -128,6 +140,7 @@ export class RequestReporter {
       credentials: ResolvedRouter;
       routerId: string;
       interaction: InteractionRequest;
+      harnessConversationIdentity?: HarnessConversationIdentity;
       leaseDepth: number;
       providerBlockDepthFor: (model: string) => number;
       zdr: boolean;
@@ -141,9 +154,10 @@ export class RequestReporter {
       identityHit?: PrefixHit;
       hits: ChainHits;
       costEstimates: CandidateCostEstimate[];
-      // Cache-aware selector-candidate pruning outcome. Null when custom
-      // routing configuration cannot produce candidates.
-      pruning: CandidatePruningAudit | null;
+      // Cache-aware selector-candidate pruning outcome, plus any pre-strategy
+      // capability exclusions. Null when custom routing configuration cannot
+      // produce candidates.
+      pruning: ReportedCandidatePruning | null;
       pricing: PricingLookup | null;
       chainByModel: ReadonlyMap<string, string[]>;
       // The request's loose (client-durable) chain for the entry's loose
@@ -333,7 +347,9 @@ export class RequestReporter {
       const nextReasoningEffort = fallbackServed
         ? reasoningBucket
         : this.nextDecision?.reasoningEffort ?? reasoningBucket;
-      const selectedProvider = selectedModel ? providerForModel(selectedModel) : null;
+      const selectedProvider = selectedModel
+        ? executionProviderForModel(a.credentials, selectedModel)
+        : null;
       const keySource = selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
         : null;
@@ -371,6 +387,7 @@ export class RequestReporter {
       const benchmarkReplay = estimateBenchmarkReplay({
         enabledModels: a.credentials.enabled_models,
         modelPrices: a.credentials.model_prices ?? {},
+        executionProvider: (model) => executionProviderForModel(a.credentials, model),
         priorHit: a.identityHit,
         receivedAtMs: a.receivedAt.getTime(),
         promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
@@ -546,6 +563,7 @@ export class RequestReporter {
           routerId: a.routerId,
           request: a.interaction,
           output: completedOutput ?? undefined,
+          harnessConversationIdentity: a.harnessConversationIdentity,
           zdr: a.zdr,
         }),
         tool_result_observations: toolResultObservations({

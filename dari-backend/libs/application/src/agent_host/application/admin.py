@@ -23,7 +23,6 @@ from agent_host.domain import generate_prefixed_id
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 
-from .routing_model_catalog import provider_for_model
 
 ADMIN_EMAILS = frozenset({"avyay@mupt.ai", "ben@mupt.ai"})
 
@@ -383,9 +382,7 @@ def _admin_router_summary(
         updated_at=normalize_utc(router.updated_at),
         deleted_at=normalize_utc(router.deleted_at) if router.deleted_at else None,
         enabled_models=model_ids,
-        providers=tuple(
-            sorted({provider_for_model(model_id) for model_id in model_ids})
-        ),
+        providers=tuple(sorted(router.provider_names)),
         routing_strategy=router.routing_strategy,
         zdr=router.zdr,
     )

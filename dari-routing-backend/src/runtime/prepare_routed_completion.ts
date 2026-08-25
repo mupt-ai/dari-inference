@@ -1,12 +1,15 @@
+import type { CandidatePruningAudit } from "@mupt-ai/dari-router/policy-engine";
+
 import {
   buildRoutingContext,
   derivePrefixLookupHashes,
+  type ImageCapabilityPrunedModel,
   type RoutingContext,
 } from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
-import { RequestReporter } from "../telemetry/report";
+import { RequestReporter, type ReportedCandidatePruning } from "../telemetry/report";
 import type { ClientHarness, ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -81,6 +84,7 @@ export async function prepareRoutedCompletion(args: {
     credentials,
     routerId: canonicalRouterId,
     interaction: args.interaction,
+    harnessConversationIdentity: args.harnessConversationIdentity,
     leaseDepth: routing.leaseDepth,
     providerBlockDepthFor: routing.providerBlockDepthFor,
     zdr: routing.zdr,
@@ -92,7 +96,10 @@ export async function prepareRoutedCompletion(args: {
     identityHit: routing.identityHit,
     hits: routing.hits,
     costEstimates: routing.reportingCostEstimates,
-    pruning: candidateResolution.pruning,
+    pruning: reportedPruning(
+      candidateResolution.pruning,
+      routing.imageCapabilityPrunedModels,
+    ),
     pricing: routing.pricing,
     chainByModel: routing.prefix.chainByModel,
     looseChain: routing.prefix.looseChain,
@@ -112,4 +119,17 @@ export async function prepareRoutedCompletion(args: {
     routing,
     reporter,
   };
+}
+
+// Core's cache-aware pruning audit, extended with the context layer's image
+// capability exclusions. The exclusions survive on their own when custom
+// routing produced no core audit (missing config), so the error path keeps
+// its candidate_pruning trail.
+function reportedPruning(
+  core: CandidatePruningAudit | null,
+  imagePruned: ImageCapabilityPrunedModel[] | undefined,
+): ReportedCandidatePruning | null {
+  if (imagePruned === undefined) return core;
+  const capability = { capability_pruned_models: imagePruned };
+  return core === null ? capability : { ...core, ...capability };
 }

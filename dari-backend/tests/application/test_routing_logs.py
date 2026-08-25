@@ -62,7 +62,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.attributed_user_id == log_env.user_id
     assert row.selector_model == "openai/gpt-5.4-nano"
     assert row.selector_evals == [{"id": "evl_1", "name": "Benchmark"}]
-    assert row.selector_previous_model == "anthropic/claude-sonnet-4-6"
+    assert row.selector_previous_model == "anthropic/claude-fable-5"
     assert row.selector_pricing_known is True
     assert row.selector_cache_read_tokens == 2000
 
@@ -98,8 +98,10 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.router_id == log_env.router_id
     assert entry.prompt_tokens == 2510
     assert entry.benchmark_replay_depth == 2510
+    assert entry.block_depth == 3
     assert entry.provider_block_depth == 5
     assert entry.prompt_anchor_depth == 3
+    assert entry.pending_lease_decided_at_depth == 3
     assert entry.reasoning_bucket == "high"
 
 
@@ -177,7 +179,7 @@ async def test_record_request_persists_structured_tool_and_skill_events(
                     capability_id="implementation-journal",
                     observed_name="Implementation Journal",
                     skill_version="2.1.0",
-                    evidence_source="codex_explicit_injection",
+                    evidence_source="skill_content_injection",
                     ordinal=2,
                 ),
             ],
@@ -363,14 +365,27 @@ async def test_record_request_is_idempotent_on_request_id(log_env: LogEnv) -> No
         log_env,
         tool_skill_events=[
             RoutingToolSkillEventIngest(
-                event_type="tool_call",
-                tool_call_id="call_retry_1",
-                exchange_context_hash="c" * 64,
-                capability_id="read_file",
-                observed_name="read_file",
-                evidence_source="model_tool_call",
+                event_type="skill_use",
+                capability_id="codex:name:openai-docs",
+                observed_name="openai-docs",
+                evidence_source="skill_content_injection",
                 ordinal=2,
-            )
+            ),
+            RoutingToolSkillEventIngest(
+                event_type="skill_use",
+                capability_id="unattributed:name:openai-docs",
+                observed_name="openai-docs",
+                evidence_source="skill_command_expansion",
+                ordinal=3,
+            ),
+            RoutingToolSkillEventIngest(
+                event_type="skill_use",
+                tool_call_id="call_retry_skill_1",
+                capability_id="claude:name:openai-docs",
+                observed_name="openai-docs",
+                evidence_source="skill_tool_activation",
+                ordinal=4,
+            ),
         ],
         tool_result_observations=[
             RoutingToolResultObservationIngest(
@@ -394,8 +409,38 @@ async def test_record_request_is_idempotent_on_request_id(log_env: LogEnv) -> No
         .scalars()
         .all()
     )
-    assert len(events) == 1
+    assert len(events) == 3
     assert len(observations) == 1
+
+
+async def test_distinct_requests_store_distinct_skill_invocations(
+    log_env: LogEnv,
+) -> None:
+    event = RoutingToolSkillEventIngest(
+        event_type="skill_use",
+        capability_id="unattributed:name:openai-docs",
+        observed_name="openai-docs",
+        evidence_source="skill_command_expansion",
+        ordinal=0,
+    )
+    first = await log_env.service.record_request(
+        log_env.session,
+        env_payload(
+            log_env, request_id="skill-invocation-a", tool_skill_events=[event]
+        ),
+    )
+    second = await log_env.service.record_request(
+        log_env.session,
+        env_payload(
+            log_env, request_id="skill-invocation-b", tool_skill_events=[event]
+        ),
+    )
+
+    assert first.id != second.id
+    events = (
+        (await log_env.session.execute(select(RoutingToolSkillEvent))).scalars().all()
+    )
+    assert len(events) == 2
 
 
 async def test_record_request_honors_current_router_zdr_over_snapshot(
@@ -605,7 +650,7 @@ async def test_record_request_touches_and_cleans_prefix_entries(
             prefix_hash="c" * 64,
             router_id=log_env.router_id,
             conversation_id="c-old",
-            model="openai/gpt-4.1-mini",
+            model="openai/gpt-5.6-sol",
             message_depth=2,
             input_tokens=1,
             cache_read_tokens=0,
@@ -1070,7 +1115,7 @@ async def test_record_pending_lease_fence_covers_rows_appended_after_a_clear(
     appended = appended.model_copy(
         update={
             "prefix_entry": prefix_entry.model_copy(
-                update={"prefix_hash": "d" * 64, "block_depth": 7}
+                update={"prefix_hash": "d" * 64, "lease_depth": 7}
             )
         }
     )

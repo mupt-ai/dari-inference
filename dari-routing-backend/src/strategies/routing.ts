@@ -4,7 +4,6 @@ import {
   buildSizedSelectorRequest,
   isRecord,
   parseSelectorDecision,
-  providerForModel,
   sameRoutingCandidate,
   selectorSafeMessages,
   type CandidateCostEstimate,
@@ -21,6 +20,8 @@ import {
   type SelectorInput,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
+import { providerLabel } from "../models/provider_defaults";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
@@ -115,7 +116,9 @@ export type SelectModelArgs = {
   sessionId?: string;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
+  executionProviderForModel?: (model: string) => string;
   imputeEvalScores?: boolean;
+  imputationReferenceEvals?: RouterEval[];
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -197,6 +200,7 @@ export async function selectModel(
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
     imputeEvalScores: args.imputeEvalScores,
+    imputationReferenceEvals: args.imputationReferenceEvals,
   });
   const runArgs: SelectorAdapterArgs = {
     ...args,
@@ -313,6 +317,7 @@ function validateSelectorRun(run: SelectorRun, args: SelectModelArgs): SelectorR
     selected,
     enabled: args.modelFallbackEnabled,
     requiresDifferentProvider: args.fallbackRequiresDifferentProvider,
+    providerForModel: args.executionProviderForModel,
   });
   return fallbackDecision
     ? { ...primaryRun, fallbackDecision }
@@ -331,7 +336,7 @@ export function providerKeyForSelectedModel(args: {
   selectedModel: string;
   credentials: ResolvedRouter;
 }): string {
-  const provider = providerForModel(args.selectedModel);
+  const provider = executionProviderForModel(args.credentials, args.selectedModel);
   const key = args.credentials.provider_keys[provider]?.trim();
   if (!key) {
     const source = args.credentials.provider_key_sources?.[provider] ?? "user";
@@ -420,13 +425,3 @@ function sumFiniteField(
   return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 
-function providerLabel(provider: string): string {
-  if (provider === "openai") return "OpenAI";
-  if (provider === "anthropic") return "Anthropic";
-  if (provider === "fireworks") return "Fireworks";
-  return provider
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ") || provider;
-}

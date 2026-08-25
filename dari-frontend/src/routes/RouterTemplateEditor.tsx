@@ -60,6 +60,7 @@ export default function RouterTemplateEditor() {
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
     Record<string, ReasoningEffort[]>
   >({});
+  const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [primaryRetries, setPrimaryRetries] = useState(1);
@@ -117,6 +118,7 @@ export default function RouterTemplateEditor() {
       setName("New Router Template");
       setDescription("");
       setModelThinkingLevels({});
+      setModelProviders({});
       setFastModels([]);
       setSpeculativeRouting(true);
       setPrimaryRetries(1);
@@ -147,6 +149,7 @@ export default function RouterTemplateEditor() {
         setName(item.name);
         setDescription(item.description ?? "");
         setModelThinkingLevels(item.model_thinking_levels);
+        setModelProviders(item.model_providers);
         setFastModels(item.fast_models);
         setSpeculativeRouting(item.speculative_routing);
         setPrimaryRetries(item.primary_retries);
@@ -202,6 +205,7 @@ export default function RouterTemplateEditor() {
       name: name.trim(),
       description: description.trim() || null,
       enabled_models: models,
+      model_providers: modelProviders,
       eval_ids: evalIds,
       routing_strategy: strategy,
       ...(customConfig ? { custom_config: customConfig } : {}),
@@ -426,6 +430,8 @@ export default function RouterTemplateEditor() {
               groups={modelGroups}
               value={modelThinkingLevels}
               onChange={setModelThinkingLevels}
+              modelProviders={modelProviders}
+              onModelProvidersChange={setModelProviders}
               fastModels={fastModels}
               onFastModelsChange={setFastModels}
               disabled={action !== null}

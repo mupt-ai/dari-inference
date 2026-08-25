@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
   RouterFallbackProviderField,
+  RouterImageCapabilityFilteringField,
   RouterModelFallbackField,
   RouterModelsKeysSection,
   RouterEvalsSection,
@@ -68,6 +69,7 @@ export default function RouterNew() {
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
+  const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
@@ -77,6 +79,8 @@ export default function RouterNew() {
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
+  const [imageCapabilityFiltering, setImageCapabilityFiltering] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
@@ -112,6 +116,7 @@ export default function RouterNew() {
     organizationId: ctx.currentOrg.id,
     models,
     modelGroups,
+    modelProviders,
   });
 
   useEffect(() => {
@@ -120,6 +125,7 @@ export default function RouterNew() {
       setName("Production Router");
       setModelThinkingLevels({});
       setFastModels([]);
+      setModelProviders({});
       setPrimaryRetries(1);
       setModelFallbackEnabled(true);
       setFallbackRequiresDifferentProvider(true);
@@ -127,6 +133,7 @@ export default function RouterNew() {
       setPersonalOAuthEnabled(true);
       setPersonalOAuthFallbackEnabled(true);
       setEvalScoreImputation(false);
+      setImageCapabilityFiltering(true);
       setEvalIds([]);
       setStrategy("slm");
       setCustom(defaultCustomFormState());
@@ -155,6 +162,7 @@ export default function RouterNew() {
         setName(found.name);
         setModelThinkingLevels(found.model_thinking_levels);
         setFastModels(found.fast_models);
+        setModelProviders(found.model_providers);
         setSpeculativeRouting(found.speculative_routing);
         setPrimaryRetries(found.primary_retries);
         setModelFallbackEnabled(found.model_fallback_enabled);
@@ -230,6 +238,7 @@ export default function RouterNew() {
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
+        model_providers: modelProviders,
         provider_keys: providerKeyUpdates,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
@@ -251,6 +260,7 @@ export default function RouterNew() {
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
+        image_capability_filtering: imageCapabilityFiltering,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -416,6 +426,12 @@ export default function RouterNew() {
                 disabled={formDisabled}
                 id="router-create-speculative-routing"
               />
+              <RouterImageCapabilityFilteringField
+                checked={imageCapabilityFiltering}
+                onCheckedChange={setImageCapabilityFiltering}
+                disabled={formDisabled}
+                id="router-create-image-capability-filtering"
+              />
               {models.some((model) => model.startsWith("openai/")) ? (
                   <RouterPersonalOAuthField
                     checked={personalOAuthEnabled}
@@ -461,6 +477,8 @@ export default function RouterNew() {
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           fastModels={fastModels}
           onFastModelsChange={setFastModels}
+          modelProviders={modelProviders}
+          onModelProvidersChange={setModelProviders}
           providers={providers}
           credentials={credentials}
           credentialsError={credentialsError}

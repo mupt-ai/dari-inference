@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { DIALOG_OVERLAY_CLASS } from "@/components/ui/dialog-classes";
 import { createApiKey, type IssuedOrganizationApiKey } from "@/lib/auth";
 import { ROUTING_URL } from "@/lib/env";
+import { defaultRouterEndpointBase } from "@/lib/routingEndpoints";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 
 import {
   buildAgentSnippet,
   buildSnippet,
-  routingEndpointBase,
   STEPS,
   type AgentTool,
   type SnippetLanguage,
@@ -129,13 +129,13 @@ export function OnboardingWizard({
   const inertWhileConfirming = (
     confirmingClose ? { inert: "" } : {}
   ) as React.HTMLAttributes<HTMLDivElement>;
-  const endpointBase = routingEndpointBase();
-  const snippet = endpointBase
-    ? buildSnippet(language, endpointBase, issued?.api_key ?? null)
-    : "";
-  const agentSnippet = ROUTING_URL
-    ? buildAgentSnippet(agentTool, ROUTING_URL, issued?.api_key ?? null)
-    : "";
+  const endpointBase = defaultRouterEndpointBase(ROUTING_URL);
+  const snippet = buildSnippet(language, endpointBase, issued?.api_key ?? null);
+  const agentSnippet = buildAgentSnippet(
+    agentTool,
+    ROUTING_URL,
+    issued?.api_key ?? null,
+  );
 
   async function handleCopy(target: string, value: string) {
     const epoch = closeEpochRef.current;

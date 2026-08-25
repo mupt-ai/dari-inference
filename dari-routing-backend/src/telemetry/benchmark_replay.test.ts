@@ -20,6 +20,19 @@ const PRICES: Record<string, RouterModelPrice> = {
   },
 };
 
+// Test models self-identify: openai/… serves on openai, anthropic/… on
+// anthropic. Production callers resolve this from the router's bindings.
+const EXECUTION_PROVIDERS: Record<string, string> = {
+  "openai/gpt-4.1-mini": "openai",
+  "anthropic/claude-sonnet-4-6": "anthropic",
+};
+
+function executionProvider(model: string): string {
+  const provider = EXECUTION_PROVIDERS[model];
+  if (!provider) throw new Error(`missing test execution provider for ${model}`);
+  return provider;
+}
+
 function priorHit(args: {
   depth?: number;
   promptTokens: number;
@@ -34,7 +47,6 @@ function priorHit(args: {
       next_model: null,
       next_reasoning_effort: null,
       message_depth: 2,
-      block_depth: 1,
       prompt_tokens: args.promptTokens,
       ...(args.depth === undefined
         ? {}
@@ -54,6 +66,7 @@ test("prices a cold turn at the benchmark cache-write and output rates", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 100_000,
     outputTokens: 10_000,
@@ -67,6 +80,7 @@ test("prices a warm continuation from synchronized benchmark depth", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     priorHit: priorHit({ depth: 100_000, promptTokens: 100_000, ageMs: 60_000 }),
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 110_000,
@@ -81,6 +95,7 @@ test("restarts cold after the provider warmth window expires", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     priorHit: priorHit({
       depth: 110_000,
       promptTokens: 110_000,
@@ -99,6 +114,7 @@ test("does not shrink the running benchmark depth", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     priorHit: priorHit({ depth: 120_000, promptTokens: 100_000, ageMs: 1_000 }),
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 100_000,
@@ -113,6 +129,7 @@ test("bootstraps depth from prefix entries written before the new field", () => 
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     priorHit: priorHit({ promptTokens: 80_000, ageMs: 1_000 }),
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 100_000,
@@ -127,6 +144,7 @@ test("advances depth but omits cost when no enabled model has pricing", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: ["missing/model"],
     modelPrices: {},
+    executionProvider: () => "missing",
     priorHit: priorHit({ depth: 100, promptTokens: 100, ageMs: 1_000 }),
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 150,
@@ -143,6 +161,7 @@ test("prices fresh tokens below the provider minimum at the input rate", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 500,
     outputTokens: 0,
@@ -158,6 +177,7 @@ test("switches to cache-write rate at or above the provider minimum", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 1024,
     outputTokens: 0,
@@ -174,6 +194,7 @@ test("preserves prior benchmark depth when observed usage is zero", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: Object.keys(PRICES),
     modelPrices: PRICES,
+    executionProvider,
     priorHit: priorHit({ depth: 100_000, promptTokens: 100_000, ageMs: 1_000 }),
     receivedAtMs: RECEIVED_AT_MS,
     promptTokens: 0,

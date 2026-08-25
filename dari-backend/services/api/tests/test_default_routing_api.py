@@ -83,7 +83,7 @@ def test_default_router_resolves_and_can_be_switched() -> None:
             headers=auth_headers(token_b),
             json={
                 "name": "Second Router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-second"},
             },
         )
@@ -144,14 +144,14 @@ def test_default_router_resolves_and_can_be_switched() -> None:
         last_used_at = asyncio.run(load_last_used_at())
 
     expected_models = [
+        "openai/gpt-5.6-luna",
         "openai/gpt-5.6-sol",
-        "fireworks/zai-org/GLM-5.2",
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "zai-org/GLM-5.2",
     ]
     expected_levels = {
-        "openai/gpt-5.6-sol": ["medium", "high", "xhigh"],
-        "fireworks/zai-org/GLM-5.2": ["high"],
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ["off", "high", "max"],
+        "openai/gpt-5.6-luna": ["medium"],
+        "openai/gpt-5.6-sol": ["medium", "xhigh"],
+        "zai-org/GLM-5.2": ["high"],
     }
     assert resolved_a.status_code == resolved_b.status_code == 200
     assert resolved_a.json()["organization_id"] == organization_a
@@ -179,10 +179,10 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     assert resolved_management.json()["api_key_id"] == management_key.json()["id"]
     assert rejected_invalid.status_code == 401
     assert [router["name"] for router in routers_b.json()["routers"]] == [
-        "Dari Default"
+        "Dari Recommended Router"
     ]
-    assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is True
-    assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is True
+    assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is False
+    assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is False
     assert protected_delete.status_code == 400
     assert all(last_used_at.values())
 

@@ -7,7 +7,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def render_upgrade_sql() -> str:
+def render_migration_sql(*command: str) -> str:
     env = os.environ | {
         "DATABASE_URL": "postgresql://agent_host_app:agent_host_dev@localhost/agent_host",
     }
@@ -18,9 +18,7 @@ def render_upgrade_sql() -> str:
             "alembic",
             "-c",
             "libs/db/alembic.ini",
-            "upgrade",
-            "head",
-            "--sql",
+            *command,
         ],
         capture_output=True,
         check=True,
@@ -29,6 +27,108 @@ def render_upgrade_sql() -> str:
         text=True,
     )
     return result.stdout
+
+
+def render_upgrade_sql() -> str:
+    return render_migration_sql("upgrade", "head", "--sql")
+
+
+def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() -> None:
+    sql = render_migration_sql(
+        "downgrade",
+        "24fd6164b476:2d7cd679e9ae",
+        "--sql",
+    )
+
+    conversion = "UPDATE routing_tool_skill_events SET evidence_source = CASE"
+    restored_constraint = (
+        "ALTER TABLE routing_tool_skill_events ADD CONSTRAINT "
+        "ck_routing_tool_skill_events_source_valid"
+    )
+    assert conversion in sql
+    assert "WHEN evidence_source = 'skill_content_injection'" in sql
+    assert "THEN 'codex_explicit_injection'" in sql
+    assert "WHEN evidence_source = 'skill_tool_activation'" in sql
+    assert "THEN 'anthropic_skill_activation'" in sql
+    assert "WHEN evidence_source = 'skill_command_expansion'" in sql
+    assert "THEN 'chat_skill_loader_tool'" in sql
+    assert sql.index(conversion) < sql.index(restored_constraint)
+
+
+def test_human_diagnostics_migration_exposes_all_application_tables_safely() -> None:
+    sql = render_migration_sql(
+        "upgrade",
+        "24fd6164b476:75a7a4d167d1",
+        "--sql",
+    )
+
+    expected_views = {
+        "cost_events",
+        "eval_scores",
+        "evals",
+        "model_router_enabled_models",
+        "model_router_eval_imports",
+        "model_routers",
+        "organization_api_keys",
+        "organization_billing_subscriptions",
+        "organization_credentials",
+        "organization_credit_grants",
+        "organization_invitations",
+        "organization_memberships",
+        "organizations",
+        "router_templates",
+        "routing_model_catalog_entries",
+        "routing_prefix_entries",
+        "routing_requests",
+        "routing_tool_result_observations",
+        "routing_tool_skill_events",
+        "users",
+    }
+
+    assert "CREATE ROLE agent_host_human_diagnostics_reader NOLOGIN" in sql
+    assert "CREATE SCHEMA diagnostics" in sql
+    for view_name in expected_views:
+        assert f"CREATE VIEW diagnostics.{view_name}" in sql
+
+    assert "request_blob_key" in sql
+    assert "request_blob_format" in sql
+    assert "provider_keys_kms_key_name" in sql
+    assert "kms_key_name" in sql
+    assert "credential_id" in sql
+    assert "key_hash" not in sql
+    assert "value_fingerprint" not in sql
+    assert "ciphertext" not in sql
+    assert "provider_keys_ciphertext" not in sql
+    assert "SELECT *" not in sql
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA diagnostics" in sql
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" not in sql
+    assert (
+        'GRANT agent_host_human_diagnostics_reader TO "production-db-readers@mupt.ai"'
+    ) in sql
+
+
+def test_human_diagnostics_group_grant_followup_is_reversible() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "75a7a4d167d1:f8b4e2c19d67",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "f8b4e2c19d67:75a7a4d167d1",
+        "--sql",
+    )
+
+    assert "rolname = 'agent_host_human_diagnostics_reader'" in upgrade_sql
+    assert "rolname = 'production-db-readers@mupt.ai'" in upgrade_sql
+    assert (
+        'GRANT agent_host_human_diagnostics_reader TO "production-db-readers@mupt.ai"'
+        in upgrade_sql
+    )
+    assert (
+        "REVOKE agent_host_human_diagnostics_reader FROM "
+        '"production-db-readers@mupt.ai"' in downgrade_sql
+    )
 
 
 def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
@@ -111,6 +211,27 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "fk_router_enabled_models_model_id_catalog" in sql
     assert "jsonb_array_elements_text" in sql
     assert "ALTER TABLE model_routers DROP COLUMN enabled_models" in sql
+    assert "ALTER TABLE model_router_enabled_models ADD COLUMN provider TEXT" in sql
+    assert "ELSE split_part(model_id, '/', 1) END WHERE provider IS NULL" in sql
+    assert (
+        "WHEN model_id IN ('deepseek-ai/DeepSeek-V4-Pro-0813', "
+        "'deepseek-ai/DeepSeek-V4-Flash-0731', 'moonshotai/Kimi-K3', "
+        "'zai-org/GLM-5.2') THEN 'fireworks'" in sql
+    )
+    assert "SET fast_mode = new_row.fast_mode OR old_row.fast_mode" in sql
+    assert (
+        "SET native_model_id = CASE "
+        "WHEN position('/' in id) > 0 THEN substr(id, position('/' in id) + 1) "
+        "ELSE id END "
+        "WHERE native_model_id IS NULL"
+    ) in sql
+    assert "UPDATE router_templates SET config_json = jsonb_set" in sql
+    assert "jsonb_build_object('zai-org/GLM-5.2', 'fireworks')" in sql
+    assert "ALTER TABLE routing_prefix_entries ADD COLUMN provider TEXT" in sql
+    assert (
+        "ALTER TABLE model_router_enabled_models ALTER COLUMN provider SET NOT NULL"
+        in sql
+    )
     assert "UPDATE model_routers AS router" in sql
     assert "FROM model_router_enabled_models AS enabled" in sql
     assert "AND enabled.model_id LIKE 'baseten/%'" in sql
@@ -127,14 +248,16 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     )
     assert "DELETE FROM routing_model_catalog_entries WHERE provider = 'baseten'" in sql
     assert "CREATE TABLE organization_billing_subscriptions" in sql
-    assert (
-        "ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT"
-    ) in sql
+    assert ("ALTER TABLE routing_requests ADD COLUMN request_blob_format TEXT") in sql
     assert (
         "UPDATE routing_requests SET request_blob_format = 'chat_projection_v1' "
         "WHERE request_blob_key IS NOT NULL"
     ) in sql
     assert "request_blob_format TEXT DEFAULT" not in sql
+    assert (
+        "UPDATE routing_requests SET request_blob_format = 'chat_projection_v1' "
+        "WHERE request_blob_key IS NOT NULL AND request_blob_format IS NULL"
+    ) in sql
     assert "uq_organization_billing_subscriptions_provider_subscription_id" in sql
     assert "CREATE TABLE organization_invitations" in sql
     assert "CREATE TABLE organization_memberships" in sql

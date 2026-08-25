@@ -74,7 +74,7 @@ async def test_get_router_request_selector_output_streams_blob(
     )
     assert payload.content_type == "text/plain; charset=utf-8"
     body = b"".join([chunk async for chunk in payload.chunks])
-    assert body == b'{"selected_model":"anthropic/claude-sonnet-4-6"}'
+    assert body == b'{"selected_model":"anthropic/claude-fable-5"}'
 
 
 async def test_get_router_request_selector_output_missing_not_found(
@@ -153,7 +153,7 @@ async def test_get_router_request_client_payload_isolation(log_env: LogEnv) -> N
         log_env.organization_id,
         user_id=log_env.user_id,
         name="Other Router",
-        enabled_models=["openai/gpt-4.1-mini"],
+        enabled_models=["openai/gpt-5.6-sol"],
         provider_keys={"openai": "sk-openai"},
     )
 

@@ -86,6 +86,25 @@ describe("GRPO trajectory rewards", () => {
     );
   });
 
+  it("scales penalties to passing spend only", () => {
+    const group = buildGrpoRewardGroup({
+      outcomes: [
+        { trajectoryId: "huge-failure", testsPassed: false, costUsd: 100 },
+        { trajectoryId: "cheap-success", testsPassed: true, costUsd: 2 },
+        { trajectoryId: "pricey-success", testsPassed: true, costUsd: 4 },
+      ],
+      costPenaltyWeight: 0.05,
+    });
+    const byId = new Map(group.trajectories.map((trajectory) => [trajectory.trajectoryId, trajectory]));
+
+    // A $100 failure must not set the scale: the priciest PASS normalizes to
+    // 1, keeping the full penalty spread between the successes.
+    expect(byId.get("pricey-success")?.normalizedCost).toBe(1);
+    expect(byId.get("cheap-success")?.normalizedCost).toBe(0.5);
+    expect(byId.get("huge-failure")?.normalizedCost).toBe(0);
+    expect(byId.get("huge-failure")?.costPenalty).toBe(0);
+  });
+
   it("keeps every successful trajectory above every failed trajectory", () => {
     const group = buildGrpoRewardGroup({
       outcomes: [
@@ -103,7 +122,9 @@ describe("GRPO trajectory rewards", () => {
     expect(byId.get("cheap-success")?.reward).toBeGreaterThan(
       byId.get("expensive-success")?.reward ?? Number.POSITIVE_INFINITY,
     );
-    expect(byId.get("cheap-failure")?.reward).toBeGreaterThan(
+    // Failures are cost-blind: pricing a losing rollout's spend rewards
+    // failing cheaply, which trains abandoning expensive attempts.
+    expect(byId.get("cheap-failure")?.reward).toBe(
       byId.get("expensive-failure")?.reward ?? Number.POSITIVE_INFINITY,
     );
     expect(group.hasLearningSignal).toBe(true);

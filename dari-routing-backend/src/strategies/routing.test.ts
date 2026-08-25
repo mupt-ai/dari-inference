@@ -79,7 +79,7 @@ beforeEach(() => {
   selectorError = null;
   selectorContextWindows = {
     "openai/gpt-5.6-luna": 128_000,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": 131_000,
+    "deepseek-ai/DeepSeek-V4-Pro-0813": 131_000,
   };
   selectorMessage = {
     stopReason: "stop",
@@ -343,6 +343,47 @@ test("runtime fallback skips same-provider candidates when a different provider 
   });
 });
 
+test("runtime fallback uses resolved execution provider, not canonical prefix", async () => {
+  selectorMessage = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "xai/grok-4.5",
+          reasoning_effort: "medium",
+          reason: "best",
+        }),
+      },
+    ],
+  };
+
+  const run = await selectModel({
+    messages: [{ role: "user", content: "hello" }],
+    candidates: mediumCandidates(
+      "xai/grok-4.5",
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    modelFallbackEnabled: true,
+    fallbackRequiresDifferentProvider: true,
+    executionProviderForModel: (model) =>
+      ({
+        "xai/grok-4.5": "openrouter",
+        "openai/gpt-4.1-mini": "openrouter",
+        "anthropic/claude-sonnet-4-6": "openai",
+      })[model] ?? model.split("/", 1)[0],
+  });
+
+  // grok-4.5 and gpt-4.1-mini are both served by openrouter, so the fallback
+  // must skip the same-provider candidate and land on the different provider.
+  expect(run.fallbackDecision).toEqual({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "medium",
+    reason: "Runtime-selected fallback for the routed primary decision.",
+  });
+});
+
 test("production owns fallback derivation for injected selectors such as GRPO", async () => {
   selectorBackend = {
     selectorModel: "grpo-policy-v1",
@@ -442,24 +483,24 @@ test("passes imported eval scorecards to the selector", async () => {
       min_score: 0,
       max_score: 100,
       scores: [
-        // Rank and z-score come from every model on the card, including the
-        // one that is not an enabled candidate.
+        // Rank and z-score compare only the current scored candidate actions;
+        // the legacy model row is not part of the routing population.
         {
           model_id: "openai/gpt-4.1-mini",
           thinking_level: "medium",
           score: 67,
-          rank: 3,
-          rank_total: 3,
-          z_score: -1.17,
+          rank: 2,
+          rank_total: 2,
+          z_score: -1,
           notes: "fast",
         },
         {
           model_id: "anthropic/claude-sonnet-4-6",
           thinking_level: "medium",
           score: 81,
-          rank: 2,
-          rank_total: 3,
-          z_score: -0.1,
+          rank: 1,
+          rank_total: 2,
+          z_score: 1,
           notes: null,
         },
       ],
@@ -536,18 +577,18 @@ test("passes only matching thinking-level eval scores to the selector", async ()
         {
           model_id: "openai/gpt-4.1-mini",
           score: 67,
-          rank: 2,
-          rank_total: 4,
-          z_score: 0.74,
+          rank: 1,
+          rank_total: 2,
+          z_score: 1,
           notes: "high row",
           thinking_level: "high",
         },
         {
           model_id: "anthropic/claude-sonnet-4-6",
           score: 22,
-          rank: 3,
-          rank_total: 4,
-          z_score: -0.79,
+          rank: 2,
+          rank_total: 2,
+          z_score: -1,
           notes: "off row",
           thinking_level: "off",
         },
@@ -621,9 +662,9 @@ test("filters eval scores to the candidate set and drops emptied cards", async (
           model_id: "openai/gpt-4.1-mini",
           thinking_level: "medium",
           score: 67,
-          rank: 2,
-          rank_total: 2,
-          z_score: -1,
+          rank: 1,
+          rank_total: 1,
+          z_score: 0,
           notes: null,
         },
       ],

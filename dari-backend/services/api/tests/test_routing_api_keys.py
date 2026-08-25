@@ -52,12 +52,12 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "description": "Imported by a router.",
                 "scores": [
                     {
-                        "model_id": "openai/gpt-4.1-mini",
+                        "model_id": "openai/gpt-5.6-sol",
                         "score": 91,
                         "notes": "internal QA",
                     },
                     {
-                        "model_id": "anthropic/claude-sonnet-4-6",
+                        "model_id": "anthropic/claude-fable-5",
                         "score": 84,
                         "notes": "alternate candidate",
                     },
@@ -69,8 +69,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Production router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
-                "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
                 "provider_keys": {"openai": "sk-openai"},
                 "eval_ids": [eval_card.json()["id"]],
             },
@@ -118,7 +118,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert eval_card.status_code == 201
     assert eval_card.json()["row_count"] == 2
     assert created.status_code == 201
-    assert created.json()["enabled_models"] == ["openai/gpt-4.1-mini"]
+    assert created.json()["enabled_models"] == ["openai/gpt-5.6-sol"]
     assert created.json()["provider_key_sources"] == {"openai": "user"}
     assert created.json()["evals"][0]["name"] == "Router Benchmark"
     assert created.json()["evals"][0]["row_count"] == 2
@@ -130,7 +130,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
         "attributed_user_id": api_key.json()["attributed_to_user_id"],
-        "enabled_models": ["openai/gpt-4.1-mini"],
+        "enabled_models": ["openai/gpt-5.6-sol"],
         "provider_keys": {"openai": "sk-openai"},
         "provider_key_sources": {"openai": "user"},
         "zdr": False,
@@ -139,39 +139,59 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "model_fallback_enabled": True,
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
+        "image_capability_filtering": True,
         "credit_exhausted": False,
         "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
-        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+        "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
         "fast_models": [],
         "model_prices": {
-            "openai/gpt-4.1-mini": {
-                "input": 0.4,
-                "output": 1.6,
-                "cached_input": 0.1,
-                "cache_write": 0.0,
+            "openai/gpt-5.6-sol": {
+                "input": 4.0,
+                "output": 20.0,
+                "cached_input": 0.4,
+                "cache_write": 5.0,
             }
         },
         "model_configs": {
-            "openai/gpt-4.1-mini": {
+            "openai/gpt-5.6-sol": {
                 "provider": "openai",
-                "native_model_id": "gpt-4.1-mini",
+                "native_model_id": "gpt-5.6-sol",
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
-                "context_window": 1_047_576,
-                "supported_thinking_levels": ["off"],
-                "default_thinking_level": "off",
-                "average_output_tokens": {"off": 99},
+                "context_window": 1_050_000,
+                "supported_thinking_levels": [
+                    "off",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                ],
+                "default_thinking_level": "medium",
+                "average_output_tokens": {
+                    "off": 99,
+                    "low": 230,
+                    "medium": 340,
+                    "high": 480,
+                    "xhigh": 700,
+                    "max": 840,
+                },
                 "cost": {
-                    "input": 0.4,
-                    "output": 1.6,
-                    "cached_input": 0.1,
-                    "cache_write": 0.0,
+                    "input": 4.0,
+                    "output": 20.0,
+                    "cached_input": 0.4,
+                    "cache_write": 5.0,
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
-                "fast_mode_cost": None,
+                "fast_mode_cost": {
+                    "input": 8.0,
+                    "output": 40.0,
+                    "cached_input": 0.8,
+                    "cache_write": 10.0,
+                },
             }
         },
         "evals": [
@@ -183,7 +203,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "max_score": 100.0,
                 "scores": [
                     {
-                        "model_id": "openai/gpt-4.1-mini",
+                        "model_id": "openai/gpt-5.6-sol",
                         "score": 91.0,
                         "notes": "internal QA",
                         "thinking_level": None,
@@ -218,7 +238,7 @@ def test_router_management_accepts_platform_api_key() -> None:
             headers=headers,
             json={
                 "name": "API key router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_key_sources": {"openai": "managed"},
             },
         )
@@ -233,7 +253,7 @@ def test_router_management_accepts_platform_api_key() -> None:
             headers=headers,
             json={
                 "name": "API key router renamed",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_key_sources": {"openai": "managed"},
             },
         )
@@ -272,7 +292,7 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Existing credential router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_credential_ids": {
                     "openai": credential.json()["id"],
                 },
@@ -284,7 +304,7 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Existing credential router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_credential_ids": {
                     "openai": credential.json()["id"],
                 },
@@ -351,30 +371,30 @@ def test_router_custom_strategy_round_trip() -> None:
         "rules": [
             {
                 "when": "planning and architecture",
-                "use": "anthropic/claude-sonnet-4-6",
+                "use": "anthropic/claude-fable-5",
                 "thinking_level": "medium",
             },
             {
                 "when": "implementation and refactors",
-                "use": "openai/gpt-4.1-mini",
+                "use": "openai/gpt-5.6-sol",
             },
         ],
-        "default": "openai/gpt-4.1-mini",
+        "default": "openai/gpt-5.6-sol",
     }
     canonical_config = {
         "rules": [
             {
                 "when": "planning and architecture",
-                "use": "anthropic/claude-sonnet-4-6",
+                "use": "anthropic/claude-fable-5",
                 "thinking_level": "medium",
             },
             {
                 "when": "implementation and refactors",
-                "use": "openai/gpt-4.1-mini",
+                "use": "openai/gpt-5.6-sol",
                 "thinking_level": None,
             },
         ],
-        "default": "openai/gpt-4.1-mini",
+        "default": "openai/gpt-5.6-sol",
         "default_thinking_level": None,
     }
     with build_test_client() as client:
@@ -390,8 +410,8 @@ def test_router_custom_strategy_round_trip() -> None:
             json={
                 "name": "Custom router",
                 "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-fable-5",
                 ],
                 "provider_keys": {
                     "openai": "sk-openai",
@@ -416,14 +436,14 @@ def test_router_custom_strategy_round_trip() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Broken custom router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
                 "routing_strategy": "custom",
                 "custom_config": {
                     "rules": [
                         {
                             "when": "planning",
-                            "use": "anthropic/claude-sonnet-4-6",
+                            "use": "anthropic/claude-fable-5",
                             "thinking_level": "medium",
                         }
                     ],
@@ -436,8 +456,8 @@ def test_router_custom_strategy_round_trip() -> None:
             json={
                 "name": "Custom router",
                 "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-fable-5",
                 ],
                 "provider_keys": {},
                 "routing_strategy": "slm",
@@ -472,7 +492,7 @@ def test_router_create_rejects_misspelled_eval_import_field() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Typo Benchmark",
-                "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
+                "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 91}],
             },
         )
         created = client.post(
@@ -480,7 +500,7 @@ def test_router_create_rejects_misspelled_eval_import_field() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Typo router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
                 "eval_id": eval_card.json()["id"],
             },
@@ -511,7 +531,7 @@ def test_router_can_use_managed_provider_keys() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Managed router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -533,7 +553,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "organization_id": organization_id,
         "api_key_id": api_key.json()["id"],
         "attributed_user_id": api_key.json()["attributed_to_user_id"],
-        "enabled_models": ["openai/gpt-4.1-mini"],
+        "enabled_models": ["openai/gpt-5.6-sol"],
         "provider_keys": {"openai": "test-managed-openai-key"},
         "provider_key_sources": {"openai": "managed"},
         "zdr": False,
@@ -542,39 +562,61 @@ def test_router_can_use_managed_provider_keys() -> None:
         "model_fallback_enabled": True,
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
+        "image_capability_filtering": True,
         "credit_exhausted": False,
         "org_credits_exhausted": False,
         "routing_strategy": "slm",
         "custom_config": None,
-        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+        "model_thinking_levels": {
+            "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
+        },
         "fast_models": [],
         "model_prices": {
-            "openai/gpt-4.1-mini": {
-                "input": 0.4,
-                "output": 1.6,
-                "cached_input": 0.1,
-                "cache_write": 0.0,
+            "openai/gpt-5.6-sol": {
+                "input": 4.0,
+                "output": 20.0,
+                "cached_input": 0.4,
+                "cache_write": 5.0,
             }
         },
         "model_configs": {
-            "openai/gpt-4.1-mini": {
+            "openai/gpt-5.6-sol": {
                 "provider": "openai",
-                "native_model_id": "gpt-4.1-mini",
+                "native_model_id": "gpt-5.6-sol",
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
-                "context_window": 1_047_576,
-                "supported_thinking_levels": ["off"],
-                "default_thinking_level": "off",
-                "average_output_tokens": {"off": 99},
+                "context_window": 1_050_000,
+                "supported_thinking_levels": [
+                    "off",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                ],
+                "default_thinking_level": "medium",
+                "average_output_tokens": {
+                    "off": 99,
+                    "low": 230,
+                    "medium": 340,
+                    "high": 480,
+                    "xhigh": 700,
+                    "max": 840,
+                },
                 "cost": {
-                    "input": 0.4,
-                    "output": 1.6,
-                    "cached_input": 0.1,
-                    "cache_write": 0.0,
+                    "input": 4.0,
+                    "output": 20.0,
+                    "cached_input": 0.4,
+                    "cache_write": 5.0,
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
-                "fast_mode_cost": None,
+                "fast_mode_cost": {
+                    "input": 8.0,
+                    "output": 40.0,
+                    "cached_input": 0.8,
+                    "cache_write": 10.0,
+                },
             }
         },
         "evals": [],
@@ -600,7 +642,7 @@ def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> N
             headers=_auth_headers(token),
             json={
                 "name": "Muse Spark router",
-                "enabled_models": ["meta/muse-spark-1.1"],
+                "enabled_models": ["meta/muse-spark-1.2"],
                 "provider_keys": {},
                 "provider_key_sources": {"meta": "managed"},
             },
@@ -618,11 +660,11 @@ def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> N
     assert resolved.json()["provider_keys"] == {"meta": "test-managed-meta-ai-key"}
     assert resolved.json()["provider_key_sources"] == {"meta": "managed"}
     assert resolved.json()["model_thinking_levels"] == {
-        "meta/muse-spark-1.1": ["minimal", "low", "medium", "high", "xhigh"]
+        "meta/muse-spark-1.2": ["minimal", "low", "medium", "high", "xhigh"]
     }
-    assert resolved.json()["model_configs"]["meta/muse-spark-1.1"] == {
+    assert resolved.json()["model_configs"]["meta/muse-spark-1.2"] == {
         "provider": "meta",
-        "native_model_id": "muse-spark-1.1",
+        "native_model_id": "muse-spark-1.2",
         "api": "openai-completions",
         "base_url": "https://api.meta.ai/v1",
         "context_window": 1_048_576,
@@ -636,11 +678,11 @@ def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> N
         ],
         "default_thinking_level": "medium",
         "average_output_tokens": {
-            "minimal": 1024,
-            "low": 1024,
-            "medium": 1024,
-            "high": 1024,
-            "xhigh": 1024,
+            "minimal": 193,
+            "low": 300,
+            "medium": 400,
+            "high": 578,
+            "xhigh": 771,
         },
         "cost": {
             "input": 1.25,
@@ -667,7 +709,7 @@ def test_router_rejects_managed_source_with_provider_key() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Managed router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-user-openai"},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -690,7 +732,7 @@ def test_managed_provider_keys_require_configured_managed_key() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Managed router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -729,7 +771,7 @@ def test_internal_resolve_requires_routing_key_and_router_org() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Routing key router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
             },
         )
@@ -769,7 +811,7 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             headers=_auth_headers(token),
             json={
                 "name": "Router Update Benchmark",
-                "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 91}],
+                "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 91}],
             },
         )
         created = client.post(
@@ -777,7 +819,7 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             headers=_auth_headers(token),
             json={
                 "name": "Eval update router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
                 "eval_ids": [eval_card.json()["id"]],
             },
@@ -787,7 +829,7 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             headers=_auth_headers(token),
             json={
                 "name": "Eval update router renamed",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": ""},
             },
         )
@@ -796,7 +838,7 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             headers=_auth_headers(token),
             json={
                 "name": "Eval update router cleared",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": ""},
                 "eval_ids": [],
             },
@@ -830,8 +872,8 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
             json={
                 "name": "Update router",
                 "enabled_models": [
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-fable-5",
                 ],
                 "provider_keys": {
                     "openai": "sk-openai-original",
@@ -844,7 +886,7 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
             headers=_auth_headers(token),
             json={
                 "name": "Update router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "", "anthropic": ""},
             },
         )
@@ -881,7 +923,7 @@ def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "Managed router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {},
                 "provider_key_sources": {"openai": "managed"},
             },
@@ -891,7 +933,7 @@ def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
             headers=_auth_headers(token),
             json={
                 "name": "User-key router",
-                "enabled_models": ["openai/gpt-4.1-mini"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
             },
         )
@@ -927,7 +969,7 @@ def test_internal_routing_usage_records_managed_cost_event() -> None:
         "organization_id": "",
         "router_id": "rtr_usage_test",
         "provider": "openai",
-        "model": "openai/gpt-4.1-mini",
+        "model": "openai/gpt-5.6-sol",
         "provider_request_id": "resp_usage_1",
         "input_tokens": 1000,
         "cached_input_tokens": 100,
@@ -970,7 +1012,7 @@ def test_internal_routing_usage_records_managed_cost_event() -> None:
     assert event.managed is True
     assert event.event_kind == "llm_call"
     assert event.provider == "openai"
-    assert event.model == "openai/gpt-4.1-mini"
+    assert event.model == "openai/gpt-5.6-sol"
     assert event.provider_request_id == "resp_usage_1"
     assert event.input_tokens == 1000
     assert event.cached_input_tokens == 100
@@ -980,7 +1022,7 @@ def test_internal_routing_usage_records_managed_cost_event() -> None:
         "source": "routing_api",
         "router_id": "rtr_usage_test",
         "requested_model": "dari/routing",
-        "selected_model": "openai/gpt-4.1-mini",
+        "selected_model": "openai/gpt-5.6-sol",
     }
 
 
@@ -1021,7 +1063,7 @@ def test_internal_routing_usage_bills_same_provider_request_id_per_org() -> None
             "organization_id": organization_id,
             "router_id": "rtr_cross_org",
             "provider": "openai",
-            "model": "openai/gpt-4.1-mini",
+            "model": "openai/gpt-5.6-sol",
             "provider_request_id": "resp_shared_1",
             "input_tokens": 10,
             "cached_input_tokens": 0,
@@ -1069,7 +1111,7 @@ def test_internal_routing_usage_rejects_invalid_payloads() -> None:
         "organization_id": "org_validation",
         "router_id": "rtr_validation",
         "provider": "openai",
-        "model": "openai/gpt-4.1-mini",
+        "model": "openai/gpt-5.6-sol",
         "provider_request_id": "resp_validation_1",
         "input_tokens": 10,
         "cached_input_tokens": 0,

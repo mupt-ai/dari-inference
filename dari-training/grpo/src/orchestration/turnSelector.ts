@@ -127,7 +127,20 @@ export class GrpoTrajectoryTurnSelector {
     const previousCandidate = this.previousCandidate();
     const routingState = await this.routingStateForRequest(request, prefixHits);
     const candidates = routingCandidates(routingState);
-    const lease = this.activeLease(turnIndex);
+    let lease = this.activeLease(turnIndex);
+    // Production prunes candidates whose context window the conversation has
+    // outgrown. A lease on a pruned candidate cannot be served, so it ends
+    // early and this turn gets a fresh policy decision from the surviving
+    // set instead of failing the trajectory.
+    if (
+      lease !== undefined &&
+      !candidates.some((candidate) => sameCandidate(candidate, lease!.decision.candidate))
+    ) {
+      // The stash was captured for the dead lease's scheduled end; the fresh
+      // decision this turn must see current state, not that lagged snapshot.
+      this.pendingLeaseObservation = undefined;
+      lease = undefined;
+    }
     if (lease !== undefined) {
       const lag = this.options.decisionTurnLag ?? 0;
       const stashTurn = lease.endTurn - lag;

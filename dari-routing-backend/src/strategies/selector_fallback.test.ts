@@ -12,7 +12,7 @@ import { withSelectorFallback } from "./selector_fallback";
 
 const CANDIDATES = [
   { model: "openai/gpt-5.4", reasoningEffort: "medium" as const },
-  { model: "fireworks/deepseek-ai/DeepSeek-V4-Pro", reasoningEffort: "high" as const },
+  { model: "deepseek-ai/DeepSeek-V4-Pro-0813", reasoningEffort: "high" as const },
 ];
 
 const REQUEST = {

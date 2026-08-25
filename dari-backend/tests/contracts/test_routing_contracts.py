@@ -9,13 +9,54 @@ from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
     ResolveRouterResponseBody,
+    RecordRoutingUsagePayload,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
+    RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
+
+
+def _prefix_entry_payload() -> dict[str, object]:
+    return {
+        "prefix_hash": "a" * 64,
+        "conversation_id": "conv_1",
+        "model": "openai/gpt-5.5",
+        "message_depth": 4,
+        "provider_block_depth": 5,
+        "prompt_anchor_depth": 3,
+        "input_tokens": 10,
+        "cache_read_tokens": 20,
+        "cache_write_tokens": 0,
+        "prompt_tokens": 30,
+        "tool_choice_fp": "t" * 64,
+        "response_format_fp": "r" * 64,
+    }
+
+
+def test_prefix_entry_accepts_lease_depth_and_rollout_alias() -> None:
+    payload = _prefix_entry_payload()
+
+    current = RoutingPrefixEntryIngest.model_validate({**payload, "lease_depth": 3})
+    previous = RoutingPrefixEntryIngest.model_validate({**payload, "block_depth": 2})
+
+    assert current.lease_depth == 3
+    assert previous.lease_depth == 2
+    assert "block_depth" not in current.model_dump()
+
+
+def test_prefix_entry_rejects_ambiguous_depth_fields() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RoutingPrefixEntryIngest.model_validate(
+            {
+                **_prefix_entry_payload(),
+                "lease_depth": 3,
+                "block_depth": 2,
+            }
+        )
 
 
 def test_router_model_catalog_response_accepts_provider_groups() -> None:
@@ -155,6 +196,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.personal_oauth_enabled is True
     assert default_strategy.personal_oauth_fallback_enabled is True
     assert default_strategy.eval_score_imputation is False
+    assert default_strategy.image_capability_filtering is True
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
@@ -169,6 +211,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.fallback_requires_different_provider is None
     assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
+    assert update_default.image_capability_filtering is None
 
     with pytest.raises(ValidationError):
         CreateRouterPayload(
@@ -470,3 +513,29 @@ def test_routing_request_status_matches_db_check_constraint() -> None:
     from agent_host.db.models import ROUTING_REQUEST_STATUS_VALUES
 
     assert set(get_args(RoutingRequestStatus)) == set(ROUTING_REQUEST_STATUS_VALUES)
+
+
+def test_record_routing_usage_accepts_every_builtin_execution_provider() -> None:
+    # Managed billing must accept any built-in execution provider so a
+    # provider gaining managed-key support cannot silently drop spend records.
+    base = {
+        "organization_id": "org_1",
+        "router_id": "rtr_1",
+        "model": "deepseek-ai/DeepSeek-V4-Pro-0813",
+        "provider_request_id": "req-1",
+        "input_tokens": 10,
+        "output_tokens": 5,
+        "input_cost_usd": "0.001",
+        "cached_input_cost_usd": "0",
+        "output_cost_usd": "0.002",
+        "total_cost_usd": "0.003",
+        "started_at": "2026-08-16T00:00:00Z",
+        "ended_at": "2026-08-16T00:00:01Z",
+    }
+    for provider in ("fireworks", "openai", "anthropic", "meta", "openrouter", "xai"):
+        payload = RecordRoutingUsagePayload.model_validate(
+            {**base, "provider": provider}
+        )
+        assert payload.provider == provider
+    with pytest.raises(ValidationError):
+        RecordRoutingUsagePayload.model_validate({**base, "provider": "acme"})

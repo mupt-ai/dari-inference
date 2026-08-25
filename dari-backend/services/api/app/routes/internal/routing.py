@@ -129,7 +129,10 @@ async def resolve_model_router(
         ):
             credit_exhausted = org_credits_exhausted
     public_eval_catalog = None
-    if payload.include_public_eval_catalog:
+    if payload.include_public_eval_catalog or (
+        resolved.eval_score_imputation and resolved.evals
+    ):
+        # Public evals calibrate imputation without becoming selector imports.
         public_eval_catalog = await eval_service.resolve_public_catalog(
             session,
             model_configs=resolved.model_configs,
@@ -150,6 +153,7 @@ async def resolve_model_router(
             resolved.fallback_requires_different_provider
         ),
         eval_score_imputation=resolved.eval_score_imputation,
+        image_capability_filtering=resolved.image_capability_filtering,
         credit_exhausted=credit_exhausted,
         org_credits_exhausted=org_credits_exhausted,
         routing_strategy=resolved.routing_strategy,
@@ -260,10 +264,10 @@ async def resolve_model_router(
                 loose_hash=hit.loose_hash,
                 conversation_id=hit.conversation_id,
                 model=hit.model,
+                provider=hit.provider,
                 next_model=hit.next_model,
                 next_reasoning_effort=hit.next_reasoning_effort,
                 message_depth=hit.message_depth,
-                block_depth=hit.block_depth,
                 provider_block_depth=hit.provider_block_depth,
                 prompt_anchor_depth=hit.prompt_anchor_depth,
                 prompt_tokens=hit.prompt_tokens,

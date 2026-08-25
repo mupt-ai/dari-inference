@@ -385,12 +385,18 @@ class RoutingRequestLogService:
                 "model": clip_optional_string(
                     entry.model, max_chars=MODEL_NAME_MAX_CHARS
                 ),
+                "provider": clip_optional_string(
+                    entry.provider, max_chars=MODEL_NAME_MAX_CHARS
+                ),
                 "next_model": clip_optional_string(
                     entry.next_model, max_chars=MODEL_NAME_MAX_CHARS
                 ),
                 "next_reasoning_effort": entry.next_reasoning_effort,
                 "message_depth": entry.message_depth,
-                "block_depth": entry.block_depth,
+                # Dual-write during the contract rollout. The deployed API no
+                # longer reads this column, so a later phase can stop writing
+                # it without making rollback unsafe.
+                "block_depth": entry.lease_depth,
                 "provider_block_depth": entry.provider_block_depth,
                 "prompt_anchor_depth": entry.prompt_anchor_depth,
                 "input_tokens": entry.input_tokens,
@@ -417,7 +423,7 @@ class RoutingRequestLogService:
                 # slow prefetch decided earlier cannot stamp rows appended
                 # after a newer clear or stamp (the fence column is never
                 # NULL-writable on post-feature rows).
-                "pending_lease_decided_at_depth": entry.block_depth,
+                "pending_lease_decided_at_depth": entry.lease_depth,
                 "reason": clip_optional_string(
                     entry.reason, max_chars=REASON_MAX_CHARS
                 ),
@@ -462,7 +468,7 @@ class RoutingRequestLogService:
                             func.coalesce(
                                 RoutingPrefixEntry.pending_lease_decided_at_depth, 0
                             ),
-                            entry.block_depth,
+                            entry.lease_depth,
                         ),
                     },
                     where=RoutingPrefixEntry.updated_at < cache_clock,

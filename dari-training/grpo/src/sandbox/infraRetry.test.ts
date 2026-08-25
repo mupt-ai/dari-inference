@@ -29,6 +29,15 @@ describe("sandbox infrastructure retry classification", () => {
     ).toBe(true);
   });
 
+  it("retries sandbox operations aborted by transient infrastructure", () => {
+    expect(isRetryableSandboxInfrastructureError(new DOMException("This operation was aborted", "AbortError"))).toBe(true);
+    expect(isRetryableSandboxInfrastructureError(new Error("This operation was aborted"))).toBe(true);
+  });
+
+  it("does not retry an AbortError without the known infrastructure message", () => {
+    expect(isRetryableSandboxInfrastructureError(new DOMException("The caller stopped the request", "AbortError"))).toBe(false);
+  });
+
   it("does not retry deterministic command failures", () => {
     expect(
       isRetryableSandboxInfrastructureError(

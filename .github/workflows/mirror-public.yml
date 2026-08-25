@@ -46,8 +46,8 @@ jobs:
         include:
           - prefix: dari-cli
             repo_name: dari-cli
-          - prefix: dari-router-core
-            repo_name: dari-router-core
+          - prefix: dari-router
+            repo_name: dari-router
     steps:
       - uses: actions/checkout@v4
         with:
