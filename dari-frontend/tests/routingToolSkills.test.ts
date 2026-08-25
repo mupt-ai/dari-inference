@@ -31,9 +31,10 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
 
   await getRoutingToolSkillActivity("org_123", {
     ...common,
-    mode: "tools",
+    mode: "skills",
     bucketSeconds: 900,
     sourceProtocols: ["openai_chat"],
+    seriesMetric: "file_reads",
   });
   await getRoutingToolSkillInventory("org_123", {
     ...common,
@@ -61,21 +62,29 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
   expect(pathParts(requestedPaths[0])).toEqual({
     pathname: "/v1/organizations/org_123/routing/activity/tools-skills",
     sourceScope: "openai_chat",
+    seriesMetric: "file_reads",
   });
   expect(pathParts(requestedPaths[1])).toEqual({
     pathname: "/v1/organizations/org_123/routing/activity/tools-skills/inventory",
     sourceScope: "openai_responses,anthropic_messages",
+    seriesMetric: null,
   });
   expect(pathParts(requestedPaths[2])).toEqual({
     pathname: "/v1/organizations/org_123/routing/activity/tools-skills/detail",
     sourceScope: "all",
+    seriesMetric: null,
   });
 });
 
-function pathParts(path: string): { pathname: string; sourceScope: string | null } {
+function pathParts(path: string): {
+  pathname: string;
+  sourceScope: string | null;
+  seriesMetric: string | null;
+} {
   const url = new URL(path, "http://activity.test");
   return {
     pathname: url.pathname,
     sourceScope: url.searchParams.get("source_scope"),
+    seriesMetric: url.searchParams.get("series_metric"),
   };
 }

@@ -757,6 +757,7 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     response = await tool_views.get_routing_tool_skill_activity(
         mode="tools",
         bucket_seconds=900,
+        series_metric="uses",
         query=_activity_query(),
         series_id=["mcp__repo__read_file"],
         session=object(),
@@ -773,6 +774,7 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert service.calls[0]["mode"] == "tools"
+    assert service.calls[0]["series_metric"] == "uses"
     assert service.calls[0]["series_ids"] == ("mcp__repo__read_file",)
     assert response.total_uses == 3
     assert response.items[0].top_identity is not None

@@ -80,10 +80,13 @@ export function ToolsView({
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   const [skillTrendMetric, setSkillTrendMetric] =
     useState<ToolSkillTrendMetric>("uses");
+  const isTools = mode === "tools";
+  const seriesMetric = isTools ? "uses" : skillTrendMetric;
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
     filterScopeKey,
     mode,
+    seriesMetric,
     seriesIds,
   ]);
   const activityResource =
@@ -126,6 +129,7 @@ export function ToolsView({
           mode,
           bucketSeconds,
           sourceProtocols,
+          seriesMetric,
           seriesIds: seriesIds ?? undefined,
         },
         controller.signal,
@@ -142,6 +146,7 @@ export function ToolsView({
     activityResource.begin,
     bucketSeconds,
     refreshVersion,
+    seriesMetric,
     sourceProtocols,
     timeRange.endMs,
     timeRange.startMs,
@@ -233,7 +238,6 @@ export function ToolsView({
     activity?.items.find((item) => item.capability_id === selectedId) ??
     null;
   const selectedSeriesIds = seriesIds ?? activity?.selected_series_ids ?? [];
-  const isTools = mode === "tools";
   const topItem = activity?.items[0] ?? null;
   const activityLoading = activityResource.isLoading && !activity;
 

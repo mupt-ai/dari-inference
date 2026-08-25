@@ -12,6 +12,7 @@ from agent_host.contracts import (
 )
 
 ToolSkillMode = Literal["tools", "skills"]
+ToolSkillSeriesMetric = Literal["uses", "file_reads"]
 MAX_ACTIVITY_ITEMS = 1000
 DEFAULT_SERIES_COUNT = 5
 MAX_SELECTED_SERIES = 10

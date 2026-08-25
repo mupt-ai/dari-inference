@@ -1508,3 +1508,103 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             1,
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_skill_series_defaults_follow_the_selected_metric(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 22, tzinfo=UTC)
+    request_suffix = "skill-series-metric"
+    activity_env.session.add(
+        make_request(
+            activity_env,
+            suffix=request_suffix,
+            received_at=start,
+            api_key_id=activity_env.assigned_key_id,
+            attributed_user_id=activity_env.user_id,
+        )
+    )
+    await activity_env.session.flush()
+    activity_env.session.add_all(
+        [
+            make_tool_skill_event(
+                suffix=f"skill-use-{index}",
+                request_suffix=request_suffix,
+                ordinal=index,
+                event_type="skill_use",
+                capability_id=f"unattributed:name:frequent-skill-{index}",
+                observed_name=f"frequent-skill-{index}",
+                evidence_source="skill_command_expansion",
+            )
+            for index in range(6)
+        ]
+        + [
+            make_tool_skill_event(
+                suffix="skill-read-only",
+                request_suffix=request_suffix,
+                ordinal=6,
+                event_type="skill_load",
+                capability_id="unattributed:name:read-only-skill",
+                observed_name="read-only-skill",
+                evidence_source="skill_file_read",
+            )
+        ]
+    )
+    await activity_env.session.commit()
+
+    filters = RoutingActivityFilters(
+        start=start,
+        end=start + timedelta(hours=1),
+        bucket_seconds=900,
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    )
+    uses_activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+    )
+    assert len(uses_activity.selected_series_ids) == 5
+    assert "read-only-skill" not in uses_activity.selected_series_ids
+
+    reads_activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+        series_metric="file_reads",
+    )
+    assert reads_activity.items[0].capability_id == "read-only-skill"
+    assert reads_activity.selected_series_ids[0] == "read-only-skill"
+    assert sum(point.file_reads for point in reads_activity.series) == 1
+
+    explicitly_selected = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+        series_metric="file_reads",
+        series_ids=("frequent-skill-5",),
+    )
+    assert explicitly_selected.selected_series_ids == ("frequent-skill-5",)
+
+    inventory = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        mode="skills",
+        query=RoutingToolSkillInventoryQuery(
+            sort_by="file_reads",
+            sort_direction="desc",
+        ),
+    )
+    assert inventory.items[0].capability_id == "read-only-skill"

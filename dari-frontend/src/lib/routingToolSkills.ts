@@ -118,6 +118,7 @@ export type RoutingToolSkillDetail = {
 
 export type RoutingToolSkillActivityFilters = RoutingActivityOverviewFilters & {
   mode: RoutingToolSkillMode;
+  seriesMetric: "uses" | "file_reads";
   seriesIds?: string[];
 };
 
@@ -143,6 +144,7 @@ export function getRoutingToolSkillActivity(
 ): Promise<RoutingToolSkillActivity> {
   const params = routingToolSkillParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
+  params.set("series_metric", filters.seriesMetric);
   for (const seriesId of filters.seriesIds ?? []) {
     params.append("series_id", seriesId);
   }

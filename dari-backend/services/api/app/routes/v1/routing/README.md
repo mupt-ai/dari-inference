@@ -392,8 +392,9 @@ The list endpoint returns:
   catalog-matched skill-file reads reported separately;
 - request-time person/shared-key attribution inherited through the parent
   `routing_requests` row;
-- nonzero time-series buckets for the five highest-volume items by default, or
-  up to ten explicitly selected `series_id` values;
+- nonzero time-series buckets for the five highest-use items by default, the
+  five highest-read skills when `series_metric=file_reads`, or up to ten
+  explicitly selected `series_id` values;
 - the same organization/time/dimension filter options used by Activity.
 
 The detail endpoint returns one item's focused series, complete person/key

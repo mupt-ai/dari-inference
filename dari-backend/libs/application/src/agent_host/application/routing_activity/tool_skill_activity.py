@@ -42,6 +42,7 @@ from .tool_skill_types import (
     RoutingToolSkillSource,
     RoutingToolSkillVersion,
     ToolSkillMode,
+    ToolSkillSeriesMetric,
 )
 
 
@@ -62,13 +63,14 @@ async def load_tool_skill_activity(
     end: datetime,
     bucket_seconds: int,
     mode: ToolSkillMode,
+    series_metric: ToolSkillSeriesMetric,
     criteria: ActivityCriteria,
     series_ids: tuple[str, ...],
 ) -> RoutingToolSkillActivity:
     total_uses, total_file_reads, total_items = await _load_totals(
         session, criteria, mode
     )
-    item_rows = await _load_item_rows(session, criteria, mode)
+    item_rows = await _load_item_rows(session, criteria, mode, series_metric)
     identities = await load_tool_skill_item_identities(
         session,
         organization_id=organization_id,
@@ -294,14 +296,25 @@ async def _load_item_rows(
     session: AsyncSession,
     criteria: ActivityCriteria,
     mode: ToolSkillMode,
+    series_metric: ToolSkillSeriesMetric,
 ) -> list[_ToolSkillItemRow]:
     group_column = tool_skill_group_column(mode)
+    primary_count = (
+        tool_skill_usage_count(mode)
+        if series_metric == "uses"
+        else skill_file_read_count()
+    )
+    secondary_count = (
+        skill_file_read_count()
+        if series_metric == "uses"
+        else tool_skill_usage_count(mode)
+    )
     rows = (
         await session.execute(
             _item_statement(criteria, mode)
             .order_by(
-                tool_skill_usage_count(mode).desc(),
-                skill_file_read_count().desc(),
+                primary_count.desc(),
+                secondary_count.desc(),
                 func.max(RoutingToolSkillEvent.observed_name),
                 group_column,
             )
