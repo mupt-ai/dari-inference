@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
   RouterFallbackProviderField,
+  RouterImageCapabilityFilteringField,
   RouterModelFallbackField,
   RouterModelsKeysSection,
   RouterEvalsSection,
@@ -78,6 +79,8 @@ export default function RouterNew() {
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
+  const [imageCapabilityFiltering, setImageCapabilityFiltering] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
@@ -130,6 +133,7 @@ export default function RouterNew() {
       setPersonalOAuthEnabled(true);
       setPersonalOAuthFallbackEnabled(true);
       setEvalScoreImputation(false);
+      setImageCapabilityFiltering(true);
       setEvalIds([]);
       setStrategy("slm");
       setCustom(defaultCustomFormState());
@@ -256,6 +260,7 @@ export default function RouterNew() {
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
+        image_capability_filtering: imageCapabilityFiltering,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -420,6 +425,12 @@ export default function RouterNew() {
                 onCheckedChange={setSpeculativeRouting}
                 disabled={formDisabled}
                 id="router-create-speculative-routing"
+              />
+              <RouterImageCapabilityFilteringField
+                checked={imageCapabilityFiltering}
+                onCheckedChange={setImageCapabilityFiltering}
+                disabled={formDisabled}
+                id="router-create-image-capability-filtering"
               />
               {models.some((model) => model.startsWith("openai/")) ? (
                   <RouterPersonalOAuthField

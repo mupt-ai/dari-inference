@@ -163,6 +163,36 @@ export function RouterSpeculativeRoutingField({
   );
 }
 
+export function RouterImageCapabilityFilteringField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-image-capability-filtering",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Image Capability Filtering"
+      helpLabel="Image Capability Filtering Help"
+      helpContent={
+        <>
+          Excludes models that cannot accept image input from routing when the
+          conversation contains images. When disabled, image requests may route
+          to text-only models.
+        </>
+      }
+    />
+  );
+}
+
 export function RouterPrimaryRetriesField({
   value,
   onValueChange,
@@ -462,6 +492,9 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled,
   onPersonalOAuthFallbackEnabledChange,
   personalOAuthFallbackId,
+  imageCapabilityFiltering = true,
+  onImageCapabilityFilteringChange,
+  imageCapabilityFilteringId,
   models,
   modelGroups,
   strategy,
@@ -490,6 +523,11 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled: boolean;
   onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
   personalOAuthFallbackId?: string;
+  // Optional because router templates do not carry this setting; their editor
+  // hides runtime options and never provides a handler.
+  imageCapabilityFiltering?: boolean;
+  onImageCapabilityFilteringChange?: (next: boolean) => void;
+  imageCapabilityFilteringId?: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
@@ -558,6 +596,17 @@ export function RouterRoutingSection({
             onCheckedChange={onSpeculativeRoutingChange}
             disabled={disabled}
             id={speculativeRoutingId}
+          />
+        </div>
+      ) : null}
+
+      {showRuntimeOptions && onImageCapabilityFilteringChange ? (
+        <div className="mt-4">
+          <RouterImageCapabilityFilteringField
+            checked={imageCapabilityFiltering}
+            onCheckedChange={onImageCapabilityFilteringChange}
+            disabled={disabled}
+            id={imageCapabilityFilteringId}
           />
         </div>
       ) : null}
