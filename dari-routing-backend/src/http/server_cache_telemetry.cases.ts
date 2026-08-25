@@ -661,6 +661,80 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   }
 });
 
+test("selector retains projected costs for OpenAI subscription candidates", async () => {
+  const sol = "openai/gpt-5.6-sol";
+  const luna = "openai/gpt-5.6-luna";
+  const candidates = [sol, luna];
+  const costs: Record<
+    string,
+    { input: number; output: number; cached_input: number; cache_write: number }
+  > = {
+    [sol]: { input: 4, output: 20, cached_input: 0.4, cache_write: 5 },
+    [luna]: { input: 0.2, output: 1.2, cached_input: 0.02, cache_write: 0.25 },
+  };
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: luna,
+        reasoning_effort: "medium",
+        reason: "cheaper",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: candidates,
+      model_thinking_levels: Object.fromEntries(
+        candidates.map((model) => [model, ["medium"]]),
+      ),
+      provider_keys: { "openai-codex": "subscription-token" },
+      provider_key_sources: { "openai-codex": "user" },
+      model_prices: costs,
+      model_configs: Object.fromEntries(
+        candidates.map((model) => [
+          model,
+          testModelConfig(model, costs[model], ["medium"], {
+            provider: "openai-codex",
+            api: "openai-codex-responses",
+          }),
+        ]),
+      ),
+      evals: [],
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Inspect this repository" }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(
+    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1]?.content),
+  );
+  const byModel = new Map(
+    (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((estimate) => [
+      estimate.model,
+      estimate,
+    ]),
+  );
+  for (const model of candidates) {
+    const fixed = byModel.get(model)?.fixed_turn_cost_estimate as {
+      projections: Array<{ projected_turns: number; total_cost_usd: number }>;
+    };
+    expect(fixed.projections.map((projection) => projection.projected_turns)).toEqual([
+      5, 10, 30,
+    ]);
+    for (const projection of fixed.projections) {
+      expect(projection.total_cost_usd).toBeGreaterThan(0);
+    }
+  }
+});
+
 test("warm incumbent prunes fake-cheap cold switches from the selector and audits them", async () => {
   const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "openai/gpt-5.2";

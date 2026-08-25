@@ -110,6 +110,65 @@ docker compose down
 This keeps normal development local. Use the shared Cloud SQL `dev` instance
 only for environment-level verification.
 
+## Deployed Environment Human Diagnostics
+
+Approved members of `production-db-readers@mupt.ai` can query the curated
+diagnostics schema in either deployed environment without a shared database
+password:
+
+```bash
+bash scripts/cloud_psql_readonly.sh dev
+bash scripts/cloud_psql_readonly.sh prod
+```
+
+Run either command from `dari-backend/`. The helper uses the active `gcloud`
+account, opens an IAP-only SSH forwarding tunnel through the selected
+environment's `agent-host-db-bastion`, obtains a short-lived Cloud SQL IAM
+login token, and launches `psql` with read-only transactions and query
+timeouts. Each bastion has no public IP, database credentials, service account,
+or interactive shell.
+
+The account must be an explicitly approved member of the Workspace group.
+Being in the broader `mupt.ai` domain does not grant access. Add and remove
+members in Google Admin; Terraform manages what the group can access.
+
+The session's search path starts with `diagnostics`, which contains explicit
+read-only views over every application table. The views expose operational
+state, including credential ownership and KMS metadata, while omitting
+credential ciphertext, API-key verifier hashes, router provider-key ciphertext,
+and credential-value fingerprints. Direct access to the source tables remains
+denied, so future columns are not exposed until a reviewed diagnostics view is
+updated. The script also disables local `psql` history.
+
+Retained, non-ZDR routing payloads remain in each environment's routing-log
+bucket. Resolve the reviewed pointer from `diagnostics.routing_requests` and
+stream one object without saving it locally with:
+
+```bash
+bash scripts/cloud_routing_blob_readonly.sh dev rreq_0123456789abcdef0123456789abcdef --request
+bash scripts/cloud_routing_blob_readonly.sh prod rreq_0123456789abcdef0123456789abcdef --response
+bash scripts/cloud_routing_blob_readonly.sh prod rreq_0123456789abcdef0123456789abcdef --selector-prompt
+bash scripts/cloud_routing_blob_readonly.sh prod rreq_0123456789abcdef0123456789abcdef --selector-output
+```
+
+The helper rejects ZDR rows, missing objects, and pointers outside the expected
+environment routing-log bucket. Request blobs report their persisted format;
+responses remain in the client-facing source protocol. Bucket access uses the
+active `gcloud` identity directly and does not grant KMS, Secret Manager, write,
+or delete permissions.
+
+Prerequisites:
+
+- `gcloud`, `psql`, `nc`, and `jq`
+- an active approved Google account (`gcloud auth login` if needed)
+- the Terraform-managed access resources deployed in the selected environment
+
+To use a different local port:
+
+```bash
+DARI_DB_LOCAL_PORT=55433 bash scripts/cloud_psql_readonly.sh dev
+```
+
 ## CI validation
 
 GitHub Actions validates the migration chain against an ephemeral Postgres 16

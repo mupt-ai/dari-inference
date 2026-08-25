@@ -435,6 +435,22 @@ export type Eval = EvalSummary & {
   scores: EvalScore[];
 };
 
+export type EvalImputationCard = {
+  id: string;
+  min_score: number;
+  max_score: number;
+  scores: Array<{
+    model_id: string;
+    score: number;
+    thinking_level: ReasoningEffort | null;
+  }>;
+};
+
+export type EvalScorePreviewInputs = {
+  evals: Eval[];
+  imputation_reference_evals: EvalImputationCard[];
+};
+
 type CredentialsResponse = {
   credentials: OrganizationCredential[];
 };
@@ -752,6 +768,16 @@ export async function getEval(
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}`
+  );
+}
+
+export async function getEvalScorePreviewInputs(
+  organizationId: string,
+  modelIds: string[],
+): Promise<EvalScorePreviewInputs> {
+  return apiFetch<EvalScorePreviewInputs>(
+    `/v1/organizations/${organizationId}/evals/score-preview-inputs`,
+    { method: "POST", body: { model_ids: modelIds } },
   );
 }
 

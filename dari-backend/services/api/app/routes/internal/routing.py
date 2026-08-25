@@ -153,6 +153,7 @@ async def resolve_model_router(
             resolved.fallback_requires_different_provider
         ),
         eval_score_imputation=resolved.eval_score_imputation,
+        image_capability_filtering=resolved.image_capability_filtering,
         credit_exhausted=credit_exhausted,
         org_credits_exhausted=org_credits_exhausted,
         routing_strategy=resolved.routing_strategy,

@@ -48,6 +48,8 @@ module "agent_host_stack" {
   db_point_in_time_recovery_enabled  = false
   db_tier                            = var.db_tier
   environment                        = var.environment
+  human_database_access_zone         = "us-central1-a"
+  human_database_readers_group_email = "production-db-readers@mupt.ai"
   network_cidr                       = "10.10.0.0/24"
   private_service_cidr_prefix_length = 16
   project_id                         = var.project_id

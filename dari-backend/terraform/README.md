@@ -122,6 +122,36 @@ The main stack provisions:
 - public Cloud Run Dari routing service
 - optional global HTTPS load balancer in front of the API and routing services
 
+### Human Deployment Diagnostics
+
+The dev and prod stacks each provision a private, IAP-only SSH forwarding VM
+for members of `production-db-readers@mupt.ai`. Terraform owns each VM,
+narrowly scoped firewall rules, IAM bindings, Cloud SQL IAM group user, and IAM
+database authentication flag. The VMs have no public IP, service account,
+database credentials, or interactive shell; each can forward only to its own
+environment's Cloud SQL private IP on port `5432`.
+
+The Workspace group must exist before applying either stack. Manage group
+membership in Google Admin rather than Terraform so adding or removing an
+approved engineer does not require an infrastructure deployment. Before the
+first environment apply containing these resources, apply the matching
+bootstrap change so the Terraform deployer has Compute instance and IAP admin
+permissions.
+
+The database migration creates the non-login diagnostics reader role and
+explicit non-secret views over every application table after Terraform creates
+the Cloud SQL IAM group user. Operators connect with
+`scripts/cloud_psql_readonly.sh`; no application database password is
+distributed.
+
+The same group receives `roles/storage.objectViewer` on each environment's
+routing-log bucket so retained, non-ZDR request, response, and selector blobs
+can be inspected through `scripts/cloud_routing_blob_readonly.sh`. These
+bindings do not grant access to app-data buckets, Cloud KMS, Secret Manager, or
+any write/delete operation. Database access traverses the environment's IAP
+bastion; routing-blob reads use the approved engineer's active `gcloud`
+identity directly.
+
 GitHub Actions should be configured with:
 
 - environment variables:

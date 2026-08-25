@@ -87,7 +87,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | Path | Purpose | Distribution |
 | --- | --- | --- |
 | `dari-cli/` | Go CLI for router, credential, and organization workflows, including agent instructions exposed by `dari --skill` | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
-| `dari-router/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package consumed from this monorepo; not yet registry-published |
+| `dari-router/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package published as [`@mupt-ai/dari-router`](https://www.npmjs.com/package/@mupt-ai/dari-router) and mirrored to [`mupt-ai/dari-router`](https://github.com/mupt-ai/dari-router) |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |

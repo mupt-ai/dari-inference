@@ -6,11 +6,11 @@
       "default_provider": "openai",
       "average_output_tokens": {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 400,
-        "max": 260
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840
       }
     },
     {
@@ -19,11 +19,11 @@
       "default_provider": "openai",
       "average_output_tokens": {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 260,
-        "max": 260
+        "low": 240,
+        "medium": 380,
+        "high": 560,
+        "xhigh": 800,
+        "max": 950
       }
     },
     {
@@ -32,11 +32,11 @@
       "default_provider": "openai",
       "average_output_tokens": {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 260,
-        "max": 260
+        "low": 190,
+        "medium": 280,
+        "high": 390,
+        "xhigh": 530,
+        "max": 640
       }
     },
     {
@@ -44,12 +44,12 @@
       "display_name": "Claude Opus 5",
       "default_provider": "anthropic",
       "average_output_tokens": {
-        "off": 155,
-        "low": 291,
-        "medium": 372,
-        "high": 465,
-        "xhigh": 539,
-        "max": 620
+        "off": 250,
+        "low": 450,
+        "medium": 700,
+        "high": 1400,
+        "xhigh": 2800,
+        "max": 3400
       }
     },
     {

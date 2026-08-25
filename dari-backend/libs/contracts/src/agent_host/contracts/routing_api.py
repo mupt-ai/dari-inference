@@ -161,6 +161,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -194,6 +195,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
     eval_score_imputation: bool | None = None
+    image_capability_filtering: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -316,6 +318,7 @@ class RouterResponseBody(BaseModel):
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
+    image_capability_filtering: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
@@ -583,6 +586,7 @@ class ResolveRouterResponseBody(BaseModel):
     fallback_requires_different_provider: bool = True
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

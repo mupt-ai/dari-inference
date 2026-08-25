@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
+import { createThinkingLevelRatios } from "@mupt-ai/dari-router/eval-score-imputation";
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -12,8 +13,8 @@ import {
 import { useEvalScoreCoverage } from "@/hooks/useEvalScoreCoverage";
 import type { EvalSummary } from "@/lib/auth";
 import {
-  createThinkingLevelRatios,
   resolveEvalScore,
+  toRouterImputationEvals,
   type EvalScoreCoverageByEval,
   type ResolvedEvalScore,
   type ThinkingLevelRatios,
@@ -68,9 +69,13 @@ export function RouterEvalChecklist({
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
   const evalIds = useMemo(() => evals.map((item) => item.id), [evals]);
-  const { scoreCoverage, error } = useEvalScoreCoverage(
+  const modelIds = useMemo(
+    () => Object.keys(modelThinkingLevels),
+    [modelThinkingLevels],
+  );
+  const { scoreCoverage, imputationReferences, error } = useEvalScoreCoverage(
     organizationId,
-    evalIds,
+    modelIds,
     evalIds.length > 0,
   );
 
@@ -84,15 +89,24 @@ export function RouterEvalChecklist({
       ),
     [evals],
   );
-  // Learn thinking-level ratios from every loaded eval, not just selected
-  // ones, so toggling Impute Missing Scores previews interpolated values
-  // immediately instead of waiting for a selection to provide a basis.
   const thinkingLevelRatios = useMemo(() => {
-    const allCoverage = Object.fromEntries(
-      evalIds.map((evalId) => [evalId, scoreCoverage?.[evalId] ?? []]),
+    const calibrationCoverage: EvalScoreCoverageByEval = Object.fromEntries(
+      (imputationReferences ?? []).map((item) => [item.id, item.scores]),
     );
-    return createThinkingLevelRatios(allCoverage, scoreRanges);
-  }, [scoreCoverage, scoreRanges, evalIds]);
+    const calibrationRanges: Record<string, { minScore: number; maxScore: number }> =
+      Object.fromEntries(
+        (imputationReferences ?? []).map((item) => [item.id, item.range]),
+      );
+    for (const evalId of selected) {
+      calibrationCoverage[evalId] = scoreCoverage?.[evalId] ?? [];
+      if (scoreRanges[evalId] !== undefined) {
+        calibrationRanges[evalId] = scoreRanges[evalId];
+      }
+    }
+    return createThinkingLevelRatios(
+      toRouterImputationEvals(calibrationCoverage, calibrationRanges),
+    );
+  }, [imputationReferences, scoreCoverage, scoreRanges, selected]);
   const columns = useMemo(
     () =>
       buildScoreColumns(
