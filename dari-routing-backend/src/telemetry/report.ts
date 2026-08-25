@@ -13,6 +13,7 @@ import {
   type RoutingDecision,
   type RoutingStrategy,
 } from "@mupt-ai/dari-router/policy-engine";
+import type { ImageCapabilityPrunedModel } from "../context/routing_context";
 import { HttpError, errorCode } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
 import type {
@@ -57,6 +58,16 @@ import {
 import { scrubSecrets } from "./scrub";
 import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
 import { toolResultObservations, toolSkillEvents } from "./tool_observations";
+
+// The decision's candidate_pruning audit: core cache-aware pruning, extended
+// with models excluded up front for missing hard capabilities (image input).
+// Capability exclusions stand alone when core strategy resolution produced no
+// pruning audit (custom routing without a usable config).
+export type ReportedCandidatePruning =
+  | (CandidatePruningAudit & {
+      capability_pruned_models?: ImageCapabilityPrunedModel[];
+    })
+  | { capability_pruned_models: ImageCapabilityPrunedModel[] };
 
 type ReportOutcome = {
   errorCode?: string;
@@ -143,9 +154,10 @@ export class RequestReporter {
       identityHit?: PrefixHit;
       hits: ChainHits;
       costEstimates: CandidateCostEstimate[];
-      // Cache-aware selector-candidate pruning outcome. Null when custom
-      // routing configuration cannot produce candidates.
-      pruning: CandidatePruningAudit | null;
+      // Cache-aware selector-candidate pruning outcome, plus any pre-strategy
+      // capability exclusions. Null when custom routing configuration cannot
+      // produce candidates.
+      pruning: ReportedCandidatePruning | null;
       pricing: PricingLookup | null;
       chainByModel: ReadonlyMap<string, string[]>;
       // The request's loose (client-durable) chain for the entry's loose

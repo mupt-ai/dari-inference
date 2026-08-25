@@ -70,6 +70,88 @@ test("production SLM requests reuse the leased decision without invoking the sel
   });
 });
 
+test("a newly arrived image ends a lease held by a text-only model and re-routes", async () => {
+  const textTurns = [
+    { role: "user", content: "hello" },
+    { role: "assistant", content: "hi" },
+  ];
+  const payload = {
+    model: "dari/routing",
+    messages: [
+      ...textTurns,
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "now describe this" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,aGVsbG8=" } },
+        ],
+      },
+    ],
+  };
+  // The stored hit covers the two text-only turns; the chain over that prefix
+  // is unaffected by the image-bearing third message.
+  const chain = prefixChain("rtr_managed", { ...payload, messages: textTurns });
+  const fingerprints = optionsFingerprints(payload);
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: "openai/gpt-4.1-mini",
+        reasoning_effort: "off",
+        reason: "accepts image input",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "user" },
+      evals: [],
+      prefix_hits: [{
+        hash: chain[1],
+        conversation_id: "c-image-breaks-lease",
+        model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+        reasoning_bucket: "high",
+        message_depth: 2,
+        prompt_tokens: 2000,
+        input_tokens: 0,
+        cache_read_tokens: 1500,
+        cache_write_tokens: 500,
+        tool_choice_fp: fingerprints.tool_choice_fp,
+        response_format_fp: fingerprints.response_format_fp,
+        reason: "initial selector decision",
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const response = await postChat(payload);
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  // The leased model cannot accept the image, so the lease dissolves and the
+  // selector re-routes among the image-capable candidates only.
+  expect(testState.selectorRequests).toHaveLength(1);
+  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+  ]);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    DEFAULT_SELECTOR_MODEL,
+    "openai/gpt-4.1-mini",
+  ]);
+  const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
+  expect(details).not.toHaveProperty("routing_lease");
+  expect(details.candidate_pruning).toMatchObject({
+    capability_pruned_models: [
+      { model: "deepseek-ai/DeepSeek-V4-Pro-0813", reason: "image_input_unsupported" },
+    ],
+  });
+});
+
 test("credit exhaustion bypasses the lease so the selector can choose a user-owned key", async () => {
   const payload = {
     model: "dari/routing",

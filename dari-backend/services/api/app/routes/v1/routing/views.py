@@ -104,6 +104,7 @@ async def create_router(
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
+            image_capability_filtering=payload.image_capability_filtering,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -406,6 +407,7 @@ async def update_router(
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
+            image_capability_filtering=payload.image_capability_filtering,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -501,6 +503,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "eval_score_imputation": item.eval_score_imputation,
+            "image_capability_filtering": item.image_capability_filtering,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,
             "updated_at": item.updated_at,

@@ -162,6 +162,7 @@ class ModelRouterSummary:
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
 
 
 async def normalize_router_template_configuration(
@@ -334,6 +335,7 @@ class ResolvedModelRouter:
     model_fallback_enabled: bool = True
     fallback_requires_different_provider: bool = True
     eval_score_imputation: bool = False
+    image_capability_filtering: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -691,6 +693,7 @@ class ModelRouterService:
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = None,
+        image_capability_filtering: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -798,6 +801,11 @@ class ModelRouterService:
             eval_score_imputation=(
                 False if eval_score_imputation is None else eval_score_imputation
             ),
+            image_capability_filtering=(
+                True
+                if image_capability_filtering is None
+                else image_capability_filtering
+            ),
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -846,6 +854,7 @@ class ModelRouterService:
                     record.personal_oauth_fallback_enabled
                 ),
                 "eval_score_imputation": record.eval_score_imputation,
+                "image_capability_filtering": record.image_capability_filtering,
             },
         )
         return await self._summary(session, record)
@@ -876,6 +885,7 @@ class ModelRouterService:
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = None,
+        image_capability_filtering: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -1013,6 +1023,8 @@ class ModelRouterService:
             record.personal_oauth_enabled = personal_oauth_enabled
         if eval_score_imputation is not None:
             record.eval_score_imputation = eval_score_imputation
+        if image_capability_filtering is not None:
+            record.image_capability_filtering = image_capability_filtering
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         now = datetime.now(tz=UTC)
@@ -1274,6 +1286,7 @@ class ModelRouterService:
                 router.fallback_requires_different_provider
             ),
             eval_score_imputation=router.eval_score_imputation,
+            image_capability_filtering=router.image_capability_filtering,
         )
         return resolved
 
@@ -1482,6 +1495,7 @@ class ModelRouterService:
             personal_oauth_enabled=record.personal_oauth_enabled,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
             eval_score_imputation=record.eval_score_imputation,
+            image_capability_filtering=record.image_capability_filtering,
         )
 
     async def _current_router_eval_ids(

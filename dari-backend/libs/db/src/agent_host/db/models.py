@@ -619,6 +619,12 @@ class ModelRouter(Base):
         default=False,
         server_default=text("false"),
     )
+    image_capability_filtering: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
