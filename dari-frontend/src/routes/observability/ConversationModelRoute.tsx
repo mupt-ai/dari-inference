@@ -9,11 +9,7 @@ import {
   formatNumber,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-
-type ModelRouteSegment = {
-  model: string;
-  provider: string | null;
-};
+import { modelRouteDescription } from "@/routes/observability/conversationModelRouteData";
 
 type ModelRouteTotal = {
   model: string;
@@ -26,16 +22,17 @@ type ModelRouteTotal = {
 
 export function ConversationModelRoute({
   steps,
+  modelPath,
   totalModelSteps,
 }: {
   steps: RoutingConversationStep[];
+  modelPath: string[];
   totalModelSteps: number;
 }) {
-  const segments = modelRouteSegments(steps);
   const totals = modelRouteTotals(steps);
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
-  const partial = steps.length < totalModelSteps;
+  const partialTotals = steps.length < totalModelSteps;
 
   return (
     <Panel className="mt-5">
@@ -48,17 +45,15 @@ export function ConversationModelRoute({
         <div className="min-w-0">
           <h2 className="text-sm font-medium">Model Route</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            {segments.length === 0
-              ? "No downstream model was selected."
-              : `${totals.length} ${totals.length === 1 ? "Model" : "Models"} Used · ${segments.length} ${segments.length === 1 ? "Route Segment" : "Route Segments"} · ${steps.length} ${steps.length === 1 ? "Model Step" : "Model Steps"}`}
+            {modelRouteDescription(modelPath, totalModelSteps)}
           </p>
-          {partial ? (
+          {partialTotals ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
-              {`Route reflects the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; load older steps to see the full conversation route.`}
+              {`Usage totals reflect the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; the route shows the full conversation.`}
             </p>
           ) : null}
         </div>
-        {segments.length > 0 ? (
+        {modelPath.length > 0 ? (
           <Button
             type="button"
             variant="ghost"
@@ -79,16 +74,16 @@ export function ConversationModelRoute({
           </Button>
         ) : null}
       </div>
-      {expanded && segments.length > 0 ? (
+      {expanded && modelPath.length > 0 ? (
         <div id={contentId}>
           <div className="overflow-x-auto px-4 py-4 [scrollbar-width:none] sm:px-5 [&::-webkit-scrollbar]:hidden">
             <ol className="flex min-w-max items-center" aria-label="Model Route">
-              {segments.map((segment, index) => (
-                <li key={`${index}-${segment.model}`} className="flex items-center">
+              {modelPath.map((model, index) => (
+                <li key={`${index}-${model}`} className="flex items-center">
                   <span className="max-w-64 border-b border-brand/50 px-1 pb-1 text-xs text-foreground">
-                    {segment.model}
+                    {model}
                   </span>
-                  {index < segments.length - 1 ? (
+                  {index < modelPath.length - 1 ? (
                     <span className="flex w-9 shrink-0 items-center justify-center text-brand">
                       <ArrowRight className="size-3.5" aria-hidden="true" />
                     </span>
@@ -176,25 +171,6 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
       </tbody>
     </table>
   );
-}
-
-function modelRouteSegments(
-  steps: RoutingConversationStep[],
-): ModelRouteSegment[] {
-  const segments: ModelRouteSegment[] = [];
-  for (const step of steps) {
-    const model = step.selected_model ?? "Selector Unresolved";
-    const previous = segments.at(-1);
-    if (
-      previous &&
-      previous.model === model &&
-      previous.provider === step.selected_provider
-    ) {
-      continue;
-    }
-    segments.push({ model, provider: step.selected_provider });
-  }
-  return segments;
 }
 
 function modelRouteTotals(steps: RoutingConversationStep[]): ModelRouteTotal[] {
